@@ -16,3 +16,7 @@
 - GREEN: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260709-route-process-master-alignment --mode preview` -> PASS，delete/blocked/warnings 均为 `<none>`。
 - GREEN: git-stage-boundary -> PASS，暂存区仅包含本任务任务文档、SQL、SQL 契约测试、证据 TSV 与本任务请求日志条目。
 - BLOCKER: git-commit -> 初次提交被 TDD hook 阻止，原因是未设置 `TDD_TASK_DIR` 环境变量；准备带任务目录环境变量重试。
+- RED: release-migration-metadata-gate -> FAIL，测试服发布 `build-release` 阶段发现 `sql/mysql/20260709_mes_route_process_master_alignment.sql` 的 `-- release-migration:` 首行只包含说明性过程名 `intruoyi_align_mes_route_process_to_process_master_by_code`，不符合发布脚本要求的 `allowedEnvironments/dependsOn/type/riskLevel` key-value 元数据。
+- IMPLEMENTATION: 将 SQL release metadata 修正为 `allowedEnvironments=test,backup,prod; dependsOn=20260512_mes_base_schema; type=data; riskLevel=medium`，并补充契约测试校验 metadata key 集合与 key-value 形态。
+- GREEN: `python -X utf8 -m pytest script/tests/test_mes_route_process_alignment_sql.py -q` -> PASS，6 tests。
+- GREEN: release-migration-metadata-gate -> PASS，单文件与全量 `sql/mysql` release migration policy gate 均通过。

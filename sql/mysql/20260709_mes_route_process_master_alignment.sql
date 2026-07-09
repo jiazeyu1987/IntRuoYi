@@ -1,4 +1,4 @@
--- release-migration: intruoyi_align_mes_route_process_to_process_master_by_code
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260512_mes_base_schema; type=data; riskLevel=medium
 -- Goal:
 --   Align active mes_pro_route_process.process_id values to the canonical
 --   mes_pro_process master row for the same tenant_id + code.

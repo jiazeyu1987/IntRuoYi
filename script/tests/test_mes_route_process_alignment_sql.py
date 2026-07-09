@@ -19,6 +19,10 @@ def test_route_process_alignment_sql_contains_required_scope_and_rule_tokens():
 
     for token in [
         "release-migration:",
+        "allowedEnvironments=test,backup,prod",
+        "dependsOn=20260512_mes_base_schema",
+        "type=data",
+        "riskLevel=medium",
         "intruoyi_align_mes_route_process_to_process_master_by_code",
         "mes_pro_route_process",
         "mes_pro_process",
@@ -29,6 +33,18 @@ def test_route_process_alignment_sql_contains_required_scope_and_rule_tokens():
         "tmp_route_process_alignment_updates",
     ]:
         assert token in sql, f"alignment SQL must include token: {token}"
+
+
+def test_route_process_alignment_sql_uses_valid_release_migration_metadata():
+    first_line = read_sql().splitlines()[0]
+    assert first_line.startswith("-- release-migration:")
+    metadata = first_line.split(":", 1)[1]
+
+    segments = [segment.strip() for segment in metadata.split(";") if segment.strip()]
+    keys = {segment.split("=", 1)[0].strip() for segment in segments}
+
+    assert keys == {"allowedEnvironments", "dependsOn", "type", "riskLevel"}
+    assert all("=" in segment for segment in segments)
 
 
 def test_route_process_alignment_sql_is_fail_fast_for_missing_and_ambiguous_data():
