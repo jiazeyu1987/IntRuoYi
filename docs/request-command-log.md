@@ -429,3 +429,20 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - GREEN: `node tests/e2e/mes-route-flow-entry-auto-layout-static.spec.js`、`node tests/e2e/mes-route-flow-graph-static.spec.js`、`node tests/e2e/mes-route-edit-default-flow-tab-static.spec.js`、`node tests/e2e/mes-route-basic-info-tab-static.spec.js` -> PASS。
 - GREEN: `$env:NODE_OPTIONS='--max-old-space-size=8192'; pnpm ts:check` -> PASS。
 - BLOCKER: 当前混合工作区已有大量非本任务改动，且前端目标文件存在未提交重叠改动；为避免夹带其它任务或用户改动，本轮不提交。
+
+# 2026-07-09 排产员工作台当前工序显示修复
+
+## 用户需求
+
+- 排产员工作台的工序名称和编码不是正在排产的工序和编码。
+
+## 执行命令
+
+- 读取 `docs/powershell-memory.md`、`docs/experience-index.md`、`docs/agent-memory/project-error-prevention.md`、`D:\ProjectPackage\Int\IntPP\FRONTEND_STYLE.md`、`bug-regression-fix-loop`、`frontend-feature-delivery`、`backend-api-delivery` 与 `task-closeout-cleanup` 规则 -> PASS。
+- 创建 `doc/tasks/20260709-scheduler-workbench-current-process-wip/`，记录 BDD、经验门禁和设计约束 -> PASS。
+- RED: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProScheduleOrderServiceImplTest#getProcessWipStatistics_shouldUseCurrentProcessSnapshotForWorkbenchWip" test` -> FAIL，期望 1 行但返回 2 行，后续未完成工序被统计进工作台。
+- 修复结果：`MesProScheduleOrderServiceImpl#getProcessWipStatistics` 改为先按每个排产工单解析当前未完成工序，再按当前工序聚合；`processCode` / `processName` 来自排产工序快照。
+- GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProScheduleOrderServiceImplTest#getProcessWipStatistics_shouldUseCurrentProcessSnapshotForWorkbenchWip" test` -> PASS。
+- GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProScheduleOrderServiceImplTest#getProcessWipStatistics_shouldUseCurrentProcessSnapshotForWorkbenchWip,MesProScheduleOrderServiceImplTest#getProcessWipStatistics_shouldAggregateCurrentUnfinishedEnabledProcessPerOrder,MesProScheduleOrderServiceImplTest#getProcessWipStatistics_shouldExposeListMetricsForWorkbenchTable,MesProScheduleOrderServiceImplTest#getProcessWipStatistics_shouldExposeNightShiftAndPlannedStartDateMixedState" test` -> PASS，4 tests PASS。
+- GREEN: bug-regression evidence validation 与 backend-api evidence validation -> PASS。
+- GREEN: `task_closeout.py --task-id 20260709-scheduler-workbench-current-process-wip --mode preview` -> PASS。

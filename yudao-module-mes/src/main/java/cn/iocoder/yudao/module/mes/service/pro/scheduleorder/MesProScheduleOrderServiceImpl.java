@@ -1299,16 +1299,14 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         List<MesProScheduleOrderProcessDO> allProcesses = scheduleOrderProcessMapper.selectListByScheduleOrderIds(
                 scheduleOrders.stream().map(MesProScheduleOrderDO::getId).collect(Collectors.toSet()));
-        Map<Long, MesProProcessDO> processMap = processMapper.selectListByIds(
-                        allProcesses.stream()
-                                .map(MesProScheduleOrderProcessDO::getProcessId)
-                                .filter(Objects::nonNull)
-                                .collect(Collectors.toSet()))
-                .stream()
-                .collect(Collectors.toMap(MesProProcessDO::getId, item -> item, (left, right) -> left));
+        Map<Long, List<MesProScheduleOrderProcessDO>> processesByScheduleOrderId = allProcesses.stream()
+                .collect(Collectors.groupingBy(MesProScheduleOrderProcessDO::getScheduleOrderId, LinkedHashMap::new,
+                        Collectors.toList()));
         Map<Long, List<Long>> scheduleOrderIdsByProcessId = new LinkedHashMap<>();
-        List<MesProScheduleOrderProcessDO> wipProcesses = allProcesses.stream()
-                .filter(this::isProcessWip)
+        List<MesProScheduleOrderProcessDO> wipProcesses = scheduleOrders.stream()
+                .map(order -> resolveCurrentProcess(processesByScheduleOrderId.getOrDefault(order.getId(),
+                        Collections.emptyList())).orElse(null))
+                .filter(Objects::nonNull)
                 .toList();
         wipProcesses.forEach(process -> scheduleOrderIdsByProcessId
                         .computeIfAbsent(process.getProcessId(), key -> new ArrayList<>())
@@ -1319,17 +1317,17 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         Map<Long, BigDecimal> todayFeedbackQuantityByProcessId = sumTodayFinishedFeedbackByProcessId(wipProcesses);
         return scheduleOrderIdsByProcessId.entrySet().stream()
                 .map(entry -> {
-                    MesProProcessDO process = processMap.get(entry.getKey());
                     List<MesProScheduleOrderProcessDO> processRows = wipProcessesByProcessId
                             .getOrDefault(entry.getKey(), Collections.emptyList());
+                    MesProScheduleOrderProcessDO processSnapshot = processRows.isEmpty() ? null : processRows.get(0);
                     BigDecimal shiftCapacityTotal = sumProcessQuantity(processRows,
                             MesProScheduleOrderProcessDO::getShiftCapacityTotal);
                     BigDecimal unfinishedDemandQuantity = sumProcessQuantity(processRows,
                             MesProScheduleOrderProcessDO::getRemainingQuantity);
                     return MesProScheduleOrderProcessWipRespVO.builder()
                             .processId(entry.getKey())
-                            .processCode(process == null ? null : process.getCode())
-                            .processName(process == null ? null : process.getName())
+                            .processCode(processSnapshot == null ? null : processSnapshot.getProcessCode())
+                            .processName(processSnapshot == null ? null : processSnapshot.getProcessName())
                             .wipOrderCount((long) entry.getValue().size())
                             .shiftCapacityTotal(shiftCapacityTotal)
                             .shiftStatus(resolveProcessShiftStatus(processRows))

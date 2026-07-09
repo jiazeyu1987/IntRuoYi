@@ -170,7 +170,7 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
-    void getProcessWipStatistics_shouldAggregateEveryUnfinishedEnabledProcess() {
+    void getProcessWipStatistics_shouldAggregateCurrentUnfinishedEnabledProcessPerOrder() {
         MesProScheduleOrderDO firstOrder = MesProScheduleOrderDO.builder()
                 .id(900401L)
                 .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
@@ -185,6 +185,8 @@ class MesProScheduleOrderServiceImplTest {
                 .id(800401L)
                 .scheduleOrderId(900401L)
                 .processId(700401L)
+                .processCode("B010")
+                .processName("吹球囊成型")
                 .sort(1)
                 .enabled(Boolean.TRUE)
                 .progressPercent(new BigDecimal("35"))
@@ -194,6 +196,8 @@ class MesProScheduleOrderServiceImplTest {
                 .id(800402L)
                 .scheduleOrderId(900401L)
                 .processId(700402L)
+                .processCode("A020")
+                .processName("组装")
                 .sort(2)
                 .enabled(Boolean.TRUE)
                 .progressPercent(new BigDecimal("20"))
@@ -203,43 +207,105 @@ class MesProScheduleOrderServiceImplTest {
                 .id(800403L)
                 .scheduleOrderId(900402L)
                 .processId(700402L)
+                .processCode("A020")
+                .processName("组装")
                 .sort(2)
                 .enabled(Boolean.TRUE)
                 .progressPercent(new BigDecimal("10"))
                 .remainingQuantity(new BigDecimal("90"))
                 .build();
-        MesProProcessDO blowProcess = MesProProcessDO.builder()
-                .id(700401L)
-                .code("B010")
-                .name("吹球囊成型")
-                .build();
-        MesProProcessDO assemblyProcess = MesProProcessDO.builder()
-                .id(700402L)
-                .code("A020")
-                .name("组装")
-                .build();
 
         when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(firstOrder, secondOrder));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900401L, 900402L)))
                 .thenReturn(List.of(firstOrderBlow, firstOrderAssembly, secondOrderAssembly));
-        when(processMapper.selectListByIds(Set.of(700401L, 700402L)))
-                .thenReturn(List.of(blowProcess, assemblyProcess));
 
         List<MesProScheduleOrderProcessWipRespVO> result = scheduleOrderService.getProcessWipStatistics();
 
         assertEquals(2, result.size());
-        MesProScheduleOrderProcessWipRespVO assemblyWip = result.get(0);
+        MesProScheduleOrderProcessWipRespVO assemblyWip = result.stream()
+                .filter(row -> row.getProcessId().equals(700402L))
+                .findFirst()
+                .orElseThrow();
         assertEquals(700402L, assemblyWip.getProcessId());
         assertEquals("A020", assemblyWip.getProcessCode());
         assertEquals("组装", assemblyWip.getProcessName());
-        assertEquals(2L, assemblyWip.getWipOrderCount());
-        assertEquals(List.of(900401L, 900402L), assemblyWip.getScheduleOrderIds());
-        MesProScheduleOrderProcessWipRespVO blowWip = result.get(1);
+        assertEquals(1L, assemblyWip.getWipOrderCount());
+        assertEquals(List.of(900402L), assemblyWip.getScheduleOrderIds());
+        MesProScheduleOrderProcessWipRespVO blowWip = result.stream()
+                .filter(row -> row.getProcessId().equals(700401L))
+                .findFirst()
+                .orElseThrow();
         assertEquals(700401L, blowWip.getProcessId());
         assertEquals("B010", blowWip.getProcessCode());
         assertEquals("吹球囊成型", blowWip.getProcessName());
         assertEquals(1L, blowWip.getWipOrderCount());
         assertEquals(List.of(900401L), blowWip.getScheduleOrderIds());
+    }
+
+    @Test
+    void getProcessWipStatistics_shouldUseCurrentProcessSnapshotForWorkbenchWip() {
+        MesProScheduleOrderDO firstOrder = MesProScheduleOrderDO.builder()
+                .id(900451L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderDO secondOrder = MesProScheduleOrderDO.builder()
+                .id(900452L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO firstCurrentProcess = MesProScheduleOrderProcessDO.builder()
+                .id(800451L)
+                .scheduleOrderId(900451L)
+                .processId(700451L)
+                .processCode("CUR-451")
+                .processName("当前吹球囊")
+                .sort(1)
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("20"))
+                .remainingQuantity(new BigDecimal("80"))
+                .shiftCapacityTotal(new BigDecimal("40"))
+                .build();
+        MesProScheduleOrderProcessDO firstNextProcess = MesProScheduleOrderProcessDO.builder()
+                .id(800452L)
+                .scheduleOrderId(900451L)
+                .processId(700452L)
+                .processCode("NEXT-452")
+                .processName("后续组装")
+                .sort(2)
+                .enabled(Boolean.TRUE)
+                .progressPercent(BigDecimal.ZERO)
+                .remainingQuantity(new BigDecimal("100"))
+                .shiftCapacityTotal(new BigDecimal("50"))
+                .build();
+        MesProScheduleOrderProcessDO secondCurrentProcess = MesProScheduleOrderProcessDO.builder()
+                .id(800453L)
+                .scheduleOrderId(900452L)
+                .processId(700451L)
+                .processCode("CUR-451")
+                .processName("当前吹球囊")
+                .sort(1)
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("10"))
+                .remainingQuantity(new BigDecimal("90"))
+                .shiftCapacityTotal(new BigDecimal("45"))
+                .build();
+
+        when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(firstOrder, secondOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900451L, 900452L)))
+                .thenReturn(List.of(firstCurrentProcess, firstNextProcess, secondCurrentProcess));
+
+        List<MesProScheduleOrderProcessWipRespVO> result = scheduleOrderService.getProcessWipStatistics();
+
+        assertEquals(1, result.size());
+        MesProScheduleOrderProcessWipRespVO currentWip = result.get(0);
+        assertEquals(700451L, currentWip.getProcessId());
+        assertEquals("CUR-451", currentWip.getProcessCode());
+        assertEquals("当前吹球囊", currentWip.getProcessName());
+        assertEquals(2L, currentWip.getWipOrderCount());
+        assertEquals(new BigDecimal("85.000000"), currentWip.getShiftCapacityTotal());
+        assertEquals(new BigDecimal("170.000000"), currentWip.getUnfinishedDemandQuantity());
+        assertEquals(List.of(900451L, 900452L), currentWip.getScheduleOrderIds());
     }
 
     @Test
@@ -253,16 +319,13 @@ class MesProScheduleOrderServiceImplTest {
                 .id(800501L)
                 .scheduleOrderId(900501L)
                 .processId(700501L)
+                .processCode("P-501")
+                .processName("球囊成型")
                 .enabled(Boolean.TRUE)
                 .progressPercent(new BigDecimal("40"))
                 .remainingQuantity(new BigDecimal("150.000000"))
                 .shiftCapacityTotal(new BigDecimal("50.000000"))
                 .nightShiftEnabled(Boolean.TRUE)
-                .build();
-        MesProProcessDO processDefinition = MesProProcessDO.builder()
-                .id(700501L)
-                .code("P-501")
-                .name("球囊成型")
                 .build();
         MesProFeedbackDO todayFeedback = MesProFeedbackDO.builder()
                 .id(910501L)
@@ -277,7 +340,6 @@ class MesProScheduleOrderServiceImplTest {
         when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(order));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900501L)))
                 .thenReturn(List.of(process));
-        when(processMapper.selectListByIds(Set.of(700501L))).thenReturn(List.of(processDefinition));
         when(feedbackMapper.selectFinishedListByScheduleOrderProcessIdsToday(Set.of(800501L), LocalDate.now()))
                 .thenReturn(List.of(todayFeedback));
 
@@ -309,6 +371,8 @@ class MesProScheduleOrderServiceImplTest {
                 .id(800601L)
                 .scheduleOrderId(900601L)
                 .processId(700601L)
+                .processCode("P-601")
+                .processName("混合工序")
                 .enabled(Boolean.TRUE)
                 .progressPercent(new BigDecimal("25"))
                 .remainingQuantity(new BigDecimal("40.000000"))
@@ -320,6 +384,8 @@ class MesProScheduleOrderServiceImplTest {
                 .id(800602L)
                 .scheduleOrderId(900602L)
                 .processId(700601L)
+                .processCode("P-601")
+                .processName("混合工序")
                 .enabled(Boolean.TRUE)
                 .progressPercent(new BigDecimal("15"))
                 .remainingQuantity(new BigDecimal("30.000000"))
@@ -327,16 +393,10 @@ class MesProScheduleOrderServiceImplTest {
                 .nightShiftEnabled(Boolean.FALSE)
                 .plannedStartTime(LocalDateTime.of(2026, 7, 10, 0, 0))
                 .build();
-        MesProProcessDO processDefinition = MesProProcessDO.builder()
-                .id(700601L)
-                .code("P-601")
-                .name("混合工序")
-                .build();
 
         when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(firstOrder, secondOrder));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900601L, 900602L)))
                 .thenReturn(List.of(firstProcess, secondProcess));
-        when(processMapper.selectListByIds(Set.of(700601L))).thenReturn(List.of(processDefinition));
         when(feedbackMapper.selectFinishedListByScheduleOrderProcessIdsToday(Set.of(800601L, 800602L), LocalDate.now()))
                 .thenReturn(List.of());
 
