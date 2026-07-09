@@ -7,7 +7,7 @@
 - [x] 复现发布 SQL prepared SIGNAL 风险并记录 RED 测试。
 - [x] 最小修复 SQL 冲突检查实现。
 - [x] 运行 SQL 契约测试与发布迁移策略检查。
-- [ ] 提交后端修复并交回测试服发布流程重新构建。
+- [x] 提交后端修复并交回测试服发布流程重新构建。
 
 ## 预期验证
 - python -X utf8 -m pytest script/tests/test_release_sql_no_prepared_signal.py -q 通过。
@@ -15,7 +15,7 @@
 - git status --short 仅包含本任务相关文件，提交后工作区干净。
 
 ## 当前状态
-进行中：已添加 RED 测试并确认能捕获 prepared SIGNAL 风险；后端仓缺少 docs/experience-index.md，已记录为流程问题，临时按维护仓发布经验索引执行本发布修复门禁。
+已完成：后端 SQL 修复与验证已完成，并已提交到临时发布 worktree；待合入 int_main 后重新构建测试服发布包。
 
 ## 设计约束检查
 - 是否引入 fallback/降级/吞异常：否。

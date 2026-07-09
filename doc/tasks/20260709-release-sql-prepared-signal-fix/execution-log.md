@@ -12,3 +12,6 @@
   - GREEN: python -X utf8 script/release/run-release-migration-policy-gate.py --sql-root sql/mysql -> PASS；证据见维护任务 evidence/verify-release-migration-policy-gate-precommit.log。
 - 2026-07-09T22:03:08
   - ISSUE: backend commit hook required TDD_TASK_DIR; 阶段=后端修复提交；现象=首次 git commit 被钩子拦截：TDD compliance failed: set TDD_TASK_DIR；影响=未产生提交，修复仍在暂存区；原因判断=提交钩子要求显式绑定任务目录；处理动作=记录问题并带 TDD_TASK_DIR 重试提交；结果=待重试；是否可前置检查=是；是否可自动化=是；下次避免=所有仓库提交前统一设置 TDD_TASK_DIR 为当前任务目录。
+- 2026-07-09T22:04:17
+  - GREEN: git commit -> PASS，commit=b0dedcdc904ec66800ecedd601cfc5ed7a9600a1，message=任务: 修复发布 SQL prepared SIGNAL。
+  - GREEN: backend-fix-task-close -> PASS，任务文档标记完成，等待合入 int_main 后重建发布包。
