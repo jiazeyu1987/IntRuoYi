@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
@@ -155,7 +156,7 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
                 throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_CODEX_TIMEOUT);
             }
 
-            String stdout = getStdout(stdoutFuture);
+            String stdout = getStdout(stdoutFuture, remainingTimeoutMs(startNanos));
             int exitCode = process.exitValue();
             log.info("Batch record image recognition process finished, fileName={}, pid={}, exitCode={}, elapsedMs={}, stdoutChars={}",
                     fileName, pid, exitCode, elapsedMs, stdout.length());
@@ -187,6 +188,10 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
             log.warn("Batch record image recognition I/O failed, fileName={}, message={}", fileName, ex.getMessage(), ex);
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_PARSE_FAILED,
                     ex.getMessage());
+        } catch (TimeoutException ex) {
+            log.warn("Batch record image recognition stdout wait timed out, fileName={}, timeoutMs={}, elapsedMs={}",
+                    fileName, timeoutMs, elapsedMs(startNanos), ex);
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_CODEX_TIMEOUT);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             log.warn("Batch record image recognition interrupted, fileName={}", fileName, ex);
@@ -272,13 +277,586 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
             log.warn("Codex CLI image parse missing structured item.completed output, stdoutPreview={}", trimForLog(stdout));
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID);
         }
-        CodexImageResponse response = JsonUtils.parseObjectQuietly(structuredText, CodexImageResponse.class);
+        CodexImageResponse response = parseStructuredJsonPayload(structuredText);
         if (response == null) {
             log.warn("Codex CLI image parse output is not valid JSON payload, payloadPreview={}",
                     trimForLog(structuredText));
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID);
         }
         return response;
+    }
+
+    private CodexImageResponse parseStructuredJsonPayload(String structuredText) {
+        CodexImageResponse directResponse = JsonUtils.parseObjectQuietly(structuredText, CodexImageResponse.class);
+        if (isValidStructuredResponse(directResponse)) {
+            return directResponse;
+        }
+        CodexImageResponse domainResponse = parseLossReportDomainPayload(structuredText);
+        if (domainResponse != null) {
+            return domainResponse;
+        }
+        CodexImageResponse semanticResponse = parseLossReportSemanticPayload(structuredText);
+        if (semanticResponse != null) {
+            return semanticResponse;
+        }
+        CodexImageResponse chineseResponse = parseLossReportChinesePayload(structuredText);
+        if (chineseResponse != null) {
+            return chineseResponse;
+        }
+        for (String candidate : extractBalancedJsonObjectCandidates(structuredText)) {
+            CodexImageResponse response = JsonUtils.parseObjectQuietly(candidate, CodexImageResponse.class);
+            if (isValidStructuredResponse(response)) {
+                return response;
+            }
+            CodexImageResponse candidateDomainResponse = parseLossReportDomainPayload(candidate);
+            if (candidateDomainResponse != null) {
+                return candidateDomainResponse;
+            }
+            CodexImageResponse candidateSemanticResponse = parseLossReportSemanticPayload(candidate);
+            if (candidateSemanticResponse != null) {
+                return candidateSemanticResponse;
+            }
+            CodexImageResponse candidateChineseResponse = parseLossReportChinesePayload(candidate);
+            if (candidateChineseResponse != null) {
+                return candidateChineseResponse;
+            }
+        }
+        CodexImageResponse markdownResponse = parseLossReportMarkdownPayload(structuredText);
+        if (markdownResponse != null) {
+            return markdownResponse;
+        }
+        return null;
+    }
+
+    private boolean isValidStructuredResponse(CodexImageResponse response) {
+        return response != null && response.getTables() != null && !response.getTables().isEmpty();
+    }
+
+    private CodexImageResponse parseLossReportDomainPayload(String structuredText) {
+        LossReportDomainResponse domainResponse =
+                JsonUtils.parseObjectQuietly(structuredText, LossReportDomainResponse.class);
+        if (domainResponse == null || !domainResponse.hasLossReportShape()) {
+            return null;
+        }
+        return buildLossReportResponse(domainResponse, "converted_loss_report_domain_json");
+    }
+
+    private CodexImageResponse parseLossReportSemanticPayload(String structuredText) {
+        LossReportSemanticResponse semanticResponse =
+                JsonUtils.parseObjectQuietly(structuredText, LossReportSemanticResponse.class);
+        if (semanticResponse == null || !semanticResponse.hasLossReportShape()) {
+            return null;
+        }
+        LossReportDomainResponse domainResponse = new LossReportDomainResponse();
+        if (semanticResponse.getBasicInfo() != null) {
+            domainResponse.setProductName(semanticResponse.getBasicInfo().getProductName());
+            domainResponse.setModelSpecification(semanticResponse.getBasicInfo().getModelSpec());
+            domainResponse.setBatchNumber(semanticResponse.getBasicInfo().getBatchNo());
+            domainResponse.setProductionQuantity(semanticResponse.getBasicInfo().getProductionQty());
+        }
+        domainResponse.setLossDescriptionFields(buildSemanticLossDescriptionFields(semanticResponse));
+        domainResponse.setDisposalOptions(buildSemanticDisposalOptions(semanticResponse));
+        if (semanticResponse.getApproval() != null) {
+            domainResponse.setApproverDate(semanticResponse.getApproval().getApproverDate());
+        }
+        return buildLossReportResponse(domainResponse, "converted_loss_report_semantic_json");
+    }
+
+    private CodexImageResponse parseLossReportChinesePayload(String structuredText) {
+        LossReportChineseResponse chineseResponse =
+                JsonUtils.parseObjectQuietly(structuredText, LossReportChineseResponse.class);
+        if (chineseResponse == null || !chineseResponse.hasLossReportShape()) {
+            return null;
+        }
+        LossReportDomainResponse domainResponse = new LossReportDomainResponse();
+        if (chineseResponse.getBasicInfo() != null) {
+            domainResponse.setProductName(chineseResponse.getBasicInfo().getProductName());
+            domainResponse.setModelSpecification(chineseResponse.getBasicInfo().getModelSpecification());
+            domainResponse.setBatchNumber(chineseResponse.getBasicInfo().getBatchNumber());
+            domainResponse.setProductionQuantity(chineseResponse.getBasicInfo().getProductionQuantity());
+        }
+        domainResponse.setLossDescriptionFields(buildChineseLossDescriptionFields(chineseResponse));
+        domainResponse.setDisposalOptions(buildChineseDisposalOptions(chineseResponse));
+        if (chineseResponse.getApproval() != null) {
+            domainResponse.setApproverDate(chineseResponse.getApproval().getApproverDate());
+        }
+        domainResponse.setEffectiveDate(chineseResponse.getEffectiveDate());
+        return buildLossReportResponse(domainResponse, "converted_loss_report_chinese_json");
+    }
+
+    private CodexImageResponse parseLossReportMarkdownPayload(String structuredText) {
+        if (!looksLikeLossReportMarkdown(structuredText)) {
+            return null;
+        }
+        LossReportDomainResponse domainResponse = new LossReportDomainResponse();
+        List<String> lossDescriptionFields = extractPlainTextLossReportFields(structuredText);
+        if (lossDescriptionFields.isEmpty()) {
+            lossDescriptionFields = extractMarkdownSingleColumnSection(structuredText, "记录内容字段");
+        }
+        if (lossDescriptionFields.isEmpty()) {
+            lossDescriptionFields = extractMarkdownSingleColumnSection(structuredText, "报耗描述");
+        }
+        if (lossDescriptionFields.isEmpty()) {
+            lossDescriptionFields = extractMarkdownFieldValueSection(structuredText, "报耗描述区");
+        }
+        if (lossDescriptionFields.isEmpty()) {
+            lossDescriptionFields = extractMarkdownFieldValueSection(structuredText, "报损/不合格信息");
+        }
+        if (lossDescriptionFields.isEmpty()) {
+            lossDescriptionFields = extractMarkdownFieldValueSection(structuredText, "不合格信息");
+        }
+        if (lossDescriptionFields.isEmpty()) {
+            lossDescriptionFields = extractMarkdownFieldValueSection(structuredText, "损耗/不合格信息");
+        }
+        if (lossDescriptionFields.isEmpty()) {
+            lossDescriptionFields = extractMarkdownFieldValueSection(structuredText, "主体信息字段");
+        }
+        if (lossDescriptionFields.isEmpty()) {
+            lossDescriptionFields = extractMarkdownBulletSection(structuredText, "报耗描述区域");
+        }
+        domainResponse.setLossDescriptionFields(lossDescriptionFields);
+        int optionCount = countMarkdownDisposalRows(structuredText);
+        if (optionCount == 0) {
+            optionCount = countPlainTextDisposalRows(structuredText);
+        }
+        if (optionCount == 0) {
+            optionCount = extractMarkdownRepeatedItemCount(structuredText);
+        }
+        domainResponse.setDisposalOptions(buildBlankDisposalOptions(optionCount));
+        domainResponse.setEffectiveDate(extractMarkdownEffectiveDate(structuredText));
+        if (!domainResponse.hasLossReportShape()) {
+            return null;
+        }
+        return buildLossReportResponse(domainResponse, "converted_loss_report_markdown");
+    }
+
+    private CodexImageResponse buildLossReportResponse(LossReportDomainResponse domainResponse, String issue) {
+        CodexImageResponse response = new CodexImageResponse();
+        response.setConfidence(domainResponse.getConfidence() == null ? 0.95D : domainResponse.getConfidence());
+        response.setIssues(List.of(issue));
+
+        CodexTable table = new CodexTable();
+        table.setTitle("生产过程损耗报告单");
+        table.setTemplateName("生产过程损耗报告单");
+        table.setProductName(StrUtil.blankToDefault(domainResponse.getProductName(), ""));
+        table.setRows(buildLossReportRows(domainResponse));
+        response.setTables(List.of(table));
+        return response;
+    }
+
+    private boolean looksLikeLossReportMarkdown(String structuredText) {
+        return StrUtil.isNotBlank(structuredText)
+                && structuredText.contains("产品名称")
+                && structuredText.contains("型号规格")
+                && structuredText.contains("批号")
+                && structuredText.contains("生产数量")
+                && (structuredText.contains("**记录内容字段**")
+                || structuredText.contains("**不合格信息**")
+                || structuredText.contains("**损耗/不合格信息**")
+                || structuredText.contains("**主体信息字段**")
+                || structuredText.contains("**报耗描述**")
+                || structuredText.contains("**报耗描述区**")
+                || structuredText.contains("**报损/不合格信息**")
+                || structuredText.contains("**报耗描述区域**")
+                || structuredText.contains("结构化字段建议")
+                || structuredText.contains("```text"))
+                && (structuredText.contains("损耗描述")
+                || structuredText.contains("投料描述")
+                || structuredText.contains("报耗描述")
+                || structuredText.contains("不合格日期"))
+                && (structuredText.contains("**异常/处置选项**")
+                || structuredText.contains("**处置记录**")
+                || structuredText.contains("**处置选项明细**")
+                || structuredText.contains("**班次/类别勾选区**")
+                || structuredText.contains("**报废/其他明细**")
+                || structuredText.contains("**勾选记录区**")
+                || structuredText.contains("**处置/报废勾选明细**")
+                || structuredText.contains("处置选择项")
+                || structuredText.contains("重复处置行数")
+                || structuredText.contains("□报废"))
+                && structuredText.contains("报废")
+                && structuredText.contains("其他");
+    }
+
+    private List<String> extractPlainTextLossReportFields(String structuredText) {
+        List<String> values = new ArrayList<>();
+        boolean inTextBlock = false;
+        boolean inLossDescription = false;
+        for (String line : structuredText.split("\\R")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("```")) {
+                inTextBlock = !inTextBlock;
+                continue;
+            }
+            if (!inTextBlock || StrUtil.isBlank(trimmed) || trimmed.startsWith("|")) {
+                continue;
+            }
+            String normalized = normalizeLossReportFieldLabel(trimmed
+                    .replace("：", "")
+                    .replace(":", ""));
+            if (StrUtil.isBlank(normalized)) {
+                continue;
+            }
+            if ("报耗描述".equals(normalized) || "损耗描述".equals(normalized) || "投料描述".equals(normalized)) {
+                inLossDescription = true;
+                continue;
+            }
+            if (!inLossDescription) {
+                continue;
+            }
+            if (normalized.contains("□报废") || normalized.contains("□其他")
+                    || normalized.contains("批准人/日期") || normalized.contains("生效日期")) {
+                break;
+            }
+            if ("产品名称".equals(normalized) || "型号规格".equals(normalized)
+                    || "批号".equals(normalized) || "生产数量".equals(normalized)) {
+                continue;
+            }
+            values.add(normalized);
+        }
+        return values;
+    }
+
+    private List<String> extractMarkdownSingleColumnSection(String structuredText, String sectionTitle) {
+        List<String> values = new ArrayList<>();
+        boolean inSection = false;
+        for (String line : structuredText.split("\\R")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("**") && trimmed.endsWith("**")) {
+                inSection = trimmed.contains(sectionTitle);
+                continue;
+            }
+            if (!inSection || !trimmed.startsWith("|")) {
+                continue;
+            }
+            List<String> cells = parseMarkdownCells(trimmed);
+            if (cells.size() != 1
+                    || "字段".equals(cells.get(0))
+                    || "损耗描述".equals(cells.get(0))
+                    || isMarkdownSeparator(cells.get(0))) {
+                continue;
+            }
+            String fieldLabel = normalizeLossReportFieldLabel(cells.get(0));
+            if ("损耗描述".equals(fieldLabel)) {
+                continue;
+            }
+            values.add(fieldLabel);
+        }
+        return values;
+    }
+
+    private List<String> extractMarkdownBulletSection(String structuredText, String sectionTitle) {
+        List<String> values = new ArrayList<>();
+        boolean inSection = false;
+        for (String line : structuredText.split("\\R")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("**") && trimmed.endsWith("**")) {
+                inSection = trimmed.contains(sectionTitle);
+                continue;
+            }
+            if (!inSection || !trimmed.startsWith("-")) {
+                continue;
+            }
+            String value = normalizeLossReportFieldLabel(trimmed.substring(1).trim()
+                    .replace("：", "")
+                    .replace(":", ""));
+            if (StrUtil.isBlank(value) || "损耗描述".equals(value)) {
+                continue;
+            }
+            values.add(value);
+        }
+        return values;
+    }
+
+    private List<String> extractMarkdownFieldValueSection(String structuredText, String sectionTitle) {
+        List<String> values = new ArrayList<>();
+        boolean inSection = false;
+        for (String line : structuredText.split("\\R")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("**") && trimmed.endsWith("**")) {
+                inSection = trimmed.contains(sectionTitle);
+                continue;
+            }
+            if (!inSection || !trimmed.startsWith("|")) {
+                continue;
+            }
+            List<String> cells = parseMarkdownCells(trimmed);
+            if (cells.size() < 2
+                    || "字段".equals(cells.get(0))
+                    || "字段名称".equals(cells.get(0))
+                    || "项目".equals(cells.get(0))
+                    || isMarkdownSeparator(cells.get(0))) {
+                continue;
+            }
+            String fieldLabel = normalizeLossReportFieldLabel(cells.get(0));
+            if ("损耗描述".equals(fieldLabel)) {
+                continue;
+            }
+            values.add(fieldLabel);
+        }
+        return values;
+    }
+
+    private String normalizeLossReportFieldLabel(String text) {
+        String normalized = StrUtil.blankToDefault(text, "").trim()
+                .replace("：", "")
+                .replace(":", "");
+        if ("投料描述".equals(normalized) || "报耗描述".equals(normalized)) {
+            return "损耗描述";
+        }
+        return normalized;
+    }
+
+    private int countMarkdownDisposalRows(String structuredText) {
+        int count = 0;
+        boolean inSection = false;
+        for (String line : structuredText.split("\\R")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("**") && trimmed.endsWith("**")) {
+                inSection = trimmed.contains("异常/处置选项")
+                        || trimmed.contains("处置记录")
+                        || trimmed.contains("处置选项明细")
+                        || trimmed.contains("报废/其他明细")
+                        || trimmed.contains("班次/类别勾选区")
+                        || trimmed.contains("勾选记录区")
+                        || trimmed.contains("处置/报废勾选明细");
+                continue;
+            }
+            if (!inSection || !trimmed.startsWith("|")) {
+                continue;
+            }
+            List<String> cells = parseMarkdownCells(trimmed);
+            if (cells.stream().anyMatch(this::isMarkdownSeparator)) {
+                continue;
+            }
+            boolean hasDisposalChoice = cells.stream()
+                    .anyMatch(cell -> cell.contains("□") && (cell.contains("报废") || cell.contains("其他")));
+            boolean hasBareDisposalChoice = cells.size() >= 2 && cells.get(0).matches("\\d+")
+                    && cells.stream().anyMatch(cell -> "□".equals(cell));
+            boolean isHeader = cells.stream().anyMatch(cell -> "序号".equals(cell) || "报废".equals(cell) || "其他".equals(cell));
+            if ((hasDisposalChoice || hasBareDisposalChoice) && !isHeader) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private int countPlainTextDisposalRows(String structuredText) {
+        int count = 0;
+        for (String line : structuredText.split("\\R")) {
+            String trimmed = line.trim();
+            if (trimmed.contains("□报废") && trimmed.contains("□其他")) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private int extractMarkdownRepeatedItemCount(String structuredText) {
+        for (String line : structuredText.split("\\R")) {
+            String trimmed = line.trim();
+            if (!trimmed.contains("行重复项")) {
+                continue;
+            }
+            for (String token : trimmed.split("\\D+")) {
+                if (StrUtil.isNotBlank(token)) {
+                    return Integer.parseInt(token);
+                }
+            }
+        }
+        return 0;
+    }
+
+    private List<String> buildSemanticLossDescriptionFields(LossReportSemanticResponse semanticResponse) {
+        LossReportSemanticDescription description = semanticResponse.getLossDescription();
+        if (description == null) {
+            return List.of();
+        }
+        List<String> fields = new ArrayList<>();
+        addIfSemanticFieldPresent(fields, description.getNonconformingDate(), "不合格日期");
+        addIfSemanticFieldPresent(fields, description.getProcessName(), "工序名称");
+        addIfSemanticFieldPresent(fields, description.getNonconformingQty(), "不合格数量");
+        addIfSemanticFieldPresent(fields, description.getNonconformingReason(), "不合格原因");
+        addIfSemanticFieldPresent(fields, description.getDisposalMethod(), "处置方式");
+        addIfSemanticFieldPresent(fields, description.getProductionOperatorDate(), "生产人员/日期");
+        addIfSemanticFieldPresent(fields, description.getInspector(), "检验人员");
+        addIfSemanticFieldPresent(fields, description.getConfirmationDate(), "确认日期");
+        return fields;
+    }
+
+    private void addIfSemanticFieldPresent(List<String> fields, String value, String fieldName) {
+        fields.add(fieldName);
+    }
+
+    private List<LossReportDisposalOption> buildSemanticDisposalOptions(LossReportSemanticResponse semanticResponse) {
+        List<LossReportSemanticScrapItem> scrapItems = safeList(semanticResponse.getScrapItems());
+        if (scrapItems.isEmpty()) {
+            return List.of();
+        }
+        List<LossReportDisposalOption> options = new ArrayList<>();
+        for (LossReportSemanticScrapItem item : scrapItems) {
+            LossReportDisposalOption option = new LossReportDisposalOption();
+            option.setScrap(item.getScrap());
+            option.setOther(item.getOther());
+            option.setOtherText(item.getOtherText());
+            options.add(option);
+        }
+        return options;
+    }
+
+    private List<LossReportDisposalOption> buildBlankDisposalOptions(int optionCount) {
+        List<LossReportDisposalOption> options = new ArrayList<>();
+        for (int index = 0; index < optionCount; index++) {
+            options.add(new LossReportDisposalOption());
+        }
+        return options;
+    }
+
+    private List<String> buildChineseLossDescriptionFields(LossReportChineseResponse chineseResponse) {
+        LossReportChineseLossInfo lossInfo = chineseResponse.getLossInfo();
+        if (lossInfo == null) {
+            return List.of();
+        }
+        List<String> fields = new ArrayList<>();
+        fields.add("不合格日期");
+        fields.add("工序名称");
+        fields.add("不合格数量");
+        fields.add("不合格原因");
+        fields.add("处置方式");
+        fields.add("生产人员/日期");
+        fields.add("检验人员");
+        fields.add("确认日期");
+        return fields;
+    }
+
+    private List<LossReportDisposalOption> buildChineseDisposalOptions(LossReportChineseResponse chineseResponse) {
+        List<LossReportChineseShiftRecord> shiftRecords = safeList(chineseResponse.getShiftRecords());
+        if (shiftRecords.isEmpty()) {
+            return List.of();
+        }
+        List<LossReportDisposalOption> options = new ArrayList<>();
+        for (LossReportChineseShiftRecord shiftRecord : shiftRecords) {
+            LossReportDisposalOption option = new LossReportDisposalOption();
+            option.setScrap("报废".equals(StrUtil.trim(shiftRecord.getShift())));
+            option.setOther(StrUtil.isNotBlank(shiftRecord.getOther()));
+            option.setOtherText(StrUtil.blankToDefault(shiftRecord.getOther(), ""));
+            options.add(option);
+        }
+        return options;
+    }
+
+    private String extractMarkdownEffectiveDate(String structuredText) {
+        for (String line : structuredText.split("\\R")) {
+            String trimmed = line.trim();
+            int index = trimmed.indexOf("生效日期");
+            if (index < 0) {
+                continue;
+            }
+            String value = trimmed.substring(index + "生效日期".length()).replace("：", "").replace(":", "").trim();
+            return value.replace("|", "").trim();
+        }
+        return "";
+    }
+
+    private List<String> parseMarkdownCells(String rowText) {
+        String normalized = rowText.trim();
+        if (!normalized.startsWith("|") || !normalized.endsWith("|")) {
+            return List.of();
+        }
+        String body = normalized.substring(1, normalized.length() - 1);
+        List<String> cells = new ArrayList<>();
+        for (String cell : body.split("\\|", -1)) {
+            cells.add(cell.trim());
+        }
+        return cells;
+    }
+
+    private boolean isMarkdownSeparator(String text) {
+        return StrUtil.isNotBlank(text) && text.matches(":?-{3,}:?");
+    }
+
+    private List<CodexRow> buildLossReportRows(LossReportDomainResponse domainResponse) {
+        List<CodexRow> rows = new ArrayList<>();
+        rows.add(row(cell(StrUtil.blankToDefault(domainResponse.getCompany(), ""), 1, 8)));
+        rows.add(row(
+                cell("产品名称", 1, 1), cell(StrUtil.blankToDefault(domainResponse.getProductName(), ""), 1, 1),
+                cell("型号规格", 1, 1), cell(StrUtil.blankToDefault(domainResponse.getModelSpecification(), ""), 1, 1),
+                cell("批号", 1, 1), cell(StrUtil.blankToDefault(domainResponse.getBatchNumber(), ""), 1, 1),
+                cell("生产数量", 1, 1), cell(StrUtil.blankToDefault(domainResponse.getProductionQuantity(), ""), 1, 1)));
+        rows.add(row(cell("损耗描述：", 1, 8)));
+        for (String field : safeList(domainResponse.getLossDescriptionFields())) {
+            rows.add(row(cell(StrUtil.blankToDefault(field, ""), 1, 4), cell("", 1, 4)));
+        }
+        List<LossReportDisposalOption> disposalOptions = safeList(domainResponse.getDisposalOptions());
+        int optionCount = disposalOptions.isEmpty() ? 8 : disposalOptions.size();
+        for (int index = 0; index < optionCount; index++) {
+            LossReportDisposalOption option = index < disposalOptions.size() ? disposalOptions.get(index) : null;
+            rows.add(row(
+                    cell(Boolean.TRUE.equals(option == null ? null : option.getScrap()) ? "☑报废" : "□报废", 1, 1),
+                    cell(Boolean.TRUE.equals(option == null ? null : option.getOther()) ? "☑其他：" : "□其他：", 1, 1),
+                    cell(option == null ? "" : StrUtil.blankToDefault(option.getOtherText(), ""), 1, 6)));
+        }
+        rows.add(row(cell("批准人/日期：", 1, 4), cell(StrUtil.blankToDefault(domainResponse.getApproverDate(), ""), 1, 4)));
+        rows.add(row(cell("生效日期： " + StrUtil.blankToDefault(domainResponse.getEffectiveDate(), ""), 1, 8)));
+        return rows;
+    }
+
+    private CodexRow row(CodexCell... cells) {
+        CodexRow row = new CodexRow();
+        row.setCells(List.of(cells));
+        return row;
+    }
+
+    private CodexCell cell(String text, int rowSpan, int colSpan) {
+        CodexCell cell = new CodexCell();
+        cell.setText(StrUtil.blankToDefault(text, ""));
+        cell.setRowSpan(rowSpan);
+        cell.setColSpan(colSpan);
+        return cell;
+    }
+
+    private <T> List<T> safeList(List<T> list) {
+        return list == null ? List.of() : list;
+    }
+
+    private List<String> extractBalancedJsonObjectCandidates(String text) {
+        List<String> candidates = new ArrayList<>();
+        boolean inString = false;
+        boolean escaped = false;
+        int depth = 0;
+        int startIndex = -1;
+        for (int index = 0; index < text.length(); index++) {
+            char character = text.charAt(index);
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (character == '\\') {
+                    escaped = true;
+                } else if (character == '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            if (character == '"') {
+                inString = true;
+                continue;
+            }
+            if (character == '{') {
+                if (depth == 0) {
+                    startIndex = index;
+                }
+                depth++;
+                continue;
+            }
+            if (character == '}' && depth > 0) {
+                depth--;
+                if (depth == 0 && startIndex >= 0) {
+                    candidates.add(text.substring(startIndex, index + 1));
+                    startIndex = -1;
+                }
+            }
+        }
+        return candidates;
     }
 
     private List<MesProBatchRecordParsedTable> toParsedTables(CodexImageResponse response) {
@@ -439,13 +1017,12 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
         return String.join(" ", summary);
     }
 
-    private String getStdout(Future<String> stdoutFuture) throws InterruptedException, IOException {
+    private String getStdout(Future<String> stdoutFuture, long remainingTimeoutMs)
+            throws InterruptedException, IOException, TimeoutException {
         try {
-            return stdoutFuture.get(STDOUT_DRAIN_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            return stdoutFuture.get(Math.max(1L, remainingTimeoutMs), TimeUnit.MILLISECONDS);
         } catch (ExecutionException ex) {
             throw new IOException("failed_to_read_codex_stdout", ex.getCause());
-        } catch (TimeoutException ex) {
-            throw new IOException("timeout_waiting_for_codex_stdout", ex);
         }
     }
 
@@ -459,6 +1036,10 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
 
     private long elapsedMs(long startNanos) {
         return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+    }
+
+    private long remainingTimeoutMs(long startNanos) {
+        return timeoutMs - elapsedMs(startNanos);
     }
 
     private int sizeOf(List<?> list) {
@@ -490,5 +1071,188 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
         private String text;
         private Integer rowSpan;
         private Integer colSpan;
+    }
+
+    @Data
+    public static class LossReportDomainResponse {
+        private Double confidence;
+        private String company;
+        @JsonProperty("product_name")
+        private String productName;
+        @JsonProperty("model_specification")
+        private String modelSpecification;
+        @JsonProperty("batch_number")
+        private String batchNumber;
+        @JsonProperty("production_quantity")
+        private String productionQuantity;
+        @JsonProperty("loss_description_fields")
+        private List<String> lossDescriptionFields;
+        @JsonProperty("disposal_options")
+        private List<LossReportDisposalOption> disposalOptions;
+        @JsonProperty("approver_date")
+        private String approverDate;
+        @JsonProperty("effective_date")
+        private String effectiveDate;
+
+        public boolean hasLossReportShape() {
+            return StrUtil.isNotBlank(company)
+                    || lossDescriptionFields != null && !lossDescriptionFields.isEmpty()
+                    || disposalOptions != null && !disposalOptions.isEmpty()
+                    || StrUtil.isNotBlank(effectiveDate);
+        }
+    }
+
+    @Data
+    public static class LossReportDisposalOption {
+        private Boolean scrap;
+        private Boolean other;
+        @JsonProperty("other_text")
+        private String otherText;
+    }
+
+    @Data
+    public static class LossReportSemanticResponse {
+        private LossReportSemanticBasicInfo basicInfo;
+        private LossReportSemanticDescription lossDescription;
+        private List<LossReportSemanticScrapItem> scrapItems;
+        private LossReportSemanticApproval approval;
+
+        public boolean hasLossReportShape() {
+            return basicInfo != null
+                    || lossDescription != null
+                    || scrapItems != null && !scrapItems.isEmpty()
+                    || approval != null;
+        }
+    }
+
+    @Data
+    public static class LossReportSemanticBasicInfo {
+        private String productName;
+        private String modelSpec;
+        private String batchNo;
+        private String productionQty;
+    }
+
+    @Data
+    public static class LossReportSemanticDescription {
+        private String description;
+        private String nonconformingDate;
+        private String processName;
+        private String nonconformingQty;
+        private String nonconformingReason;
+        private String disposalMethod;
+        private String productionOperatorDate;
+        private String inspector;
+        private String confirmationDate;
+    }
+
+    @Data
+    public static class LossReportSemanticScrapItem {
+        private Boolean scrap;
+        private Boolean other;
+        private String otherText;
+    }
+
+    @Data
+    public static class LossReportSemanticApproval {
+        private String approverDate;
+    }
+
+    @Data
+    public static class LossReportChineseResponse {
+        @JsonProperty("基础信息")
+        private LossReportChineseBasicInfo basicInfo;
+        @JsonProperty("报损信息")
+        private LossReportChineseLossInfo lossInfo;
+        @JsonProperty("报耗信息")
+        private LossReportChineseLossInfo alternateLossInfo;
+        @JsonProperty("班次记录")
+        private List<LossReportChineseShiftRecord> shiftRecords;
+        @JsonProperty("处置记录")
+        private List<LossReportChineseShiftRecord> disposalRecords;
+        @JsonProperty("批准信息")
+        private LossReportChineseApproval approval;
+        @JsonProperty("审批信息")
+        private LossReportChineseApproval alternateApproval;
+        @JsonProperty("生效日期")
+        private String effectiveDate;
+
+        public LossReportChineseLossInfo getLossInfo() {
+            return lossInfo == null ? alternateLossInfo : lossInfo;
+        }
+
+        public List<LossReportChineseShiftRecord> getShiftRecords() {
+            return shiftRecords == null ? disposalRecords : shiftRecords;
+        }
+
+        public LossReportChineseApproval getApproval() {
+            return approval == null ? alternateApproval : approval;
+        }
+
+        public boolean hasLossReportShape() {
+            return basicInfo != null
+                    || getLossInfo() != null
+                    || getShiftRecords() != null && !getShiftRecords().isEmpty()
+                    || getApproval() != null
+                    || StrUtil.isNotBlank(effectiveDate);
+        }
+    }
+
+    @Data
+    public static class LossReportChineseBasicInfo {
+        @JsonProperty("产品名称")
+        private String productName;
+        @JsonProperty("型号规格")
+        private String modelSpecification;
+        @JsonProperty("批号")
+        private String batchNumber;
+        @JsonProperty("生产数量")
+        private String productionQuantity;
+    }
+
+    @Data
+    public static class LossReportChineseLossInfo {
+        @JsonProperty("报耗描述")
+        private String lossDescription;
+        @JsonProperty("损耗描述")
+        private String alternateLossDescription;
+        @JsonProperty("不合格日期")
+        private String nonconformingDate;
+        @JsonProperty("工序名称")
+        private String processName;
+        @JsonProperty("不合格数量")
+        private String nonconformingQuantity;
+        @JsonProperty("不合格原因")
+        private String nonconformingReason;
+        @JsonProperty("处置方式")
+        private String disposalMethod;
+        @JsonProperty("生产人员/日期")
+        private String productionOperatorDate;
+        @JsonProperty("检验人员")
+        private String inspector;
+        @JsonProperty("确认日期")
+        private String confirmationDate;
+    }
+
+    @Data
+    public static class LossReportChineseShiftRecord {
+        @JsonProperty("班次")
+        private String shift;
+        @JsonProperty("报废")
+        private Boolean scrap;
+        @JsonProperty("其他")
+        private String other;
+    }
+
+    @Data
+    public static class LossReportChineseApproval {
+        @JsonProperty("批准人/日期")
+        private String approverDate;
+        @JsonProperty("审批人/日期")
+        private String alternateApproverDate;
+
+        public String getApproverDate() {
+            return StrUtil.blankToDefault(approverDate, alternateApproverDate);
+        }
     }
 }

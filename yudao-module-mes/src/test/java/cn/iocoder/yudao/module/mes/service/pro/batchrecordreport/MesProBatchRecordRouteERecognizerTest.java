@@ -118,6 +118,31 @@ class MesProBatchRecordRouteERecognizerTest {
     }
 
     @Test
+    void recognize_whenSourceWordIsLossReport_usesSourceStructureWithoutImageParser() {
+        FailingImageParser imageParser = new FailingImageParser();
+        MesProBatchRecordRouteERecognizer recognizer =
+                new MesProBatchRecordRouteERecognizer(
+                        new StubDocParser(List.of(createLossReportSourceTable())),
+                        imageParser);
+
+        List<MesProBatchRecordParsedTable> tables = recognizer.recognize(
+                Path.of(SOURCE_DOC_FILE_NAME), new byte[]{1}, "8.3-09（E 1）生产过程损耗报告单.doc");
+
+        assertEquals(1, tables.size());
+        assertEquals(0, imageParser.callCount());
+        List<MesProBatchRecordParsedCell> metadataRow = tables.get(0).getRows().get(0);
+        assertEquals(8, metadataRow.size());
+        assertEquals("产品名称", metadataRow.get(0).getText());
+        assertEquals("", metadataRow.get(1).getText());
+        assertEquals("型号规格", metadataRow.get(2).getText());
+        assertEquals("", metadataRow.get(3).getText());
+        assertEquals("批号", metadataRow.get(4).getText());
+        assertEquals("", metadataRow.get(5).getText());
+        assertEquals("生产数量", metadataRow.get(6).getText());
+        assertEquals("", metadataRow.get(7).getText());
+    }
+
+    @Test
     void renderTemplatePng_whenTemplateHasManyRows_preservesSourceRowHeight() throws Exception {
         MesProBatchRecordRouteERecognizer recognizer =
                 new MesProBatchRecordRouteERecognizer(new MesProBatchRecordDocParser(),
@@ -372,6 +397,21 @@ class MesProBatchRecordRouteERecognizerTest {
                     .widthPx(240)
                     .heightPx(29)
                     .build();
+        }
+    }
+
+    private static final class FailingImageParser implements MesProBatchRecordImageParser {
+
+        private int callCount;
+
+        @Override
+        public List<MesProBatchRecordParsedTable> parse(String originalFileName, byte[] bytes) {
+            callCount++;
+            throw new AssertionError("loss report should be recognized from source Word table");
+        }
+
+        private int callCount() {
+            return callCount;
         }
     }
 
