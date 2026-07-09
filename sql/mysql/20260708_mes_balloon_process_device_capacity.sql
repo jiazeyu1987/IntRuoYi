@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_mes_dv_machinery_extend; type=schema-data; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_mes_dv_machinery_extend; type=schema; riskLevel=medium
 -- 球囊扩张导管工序设置与设备产能联动：按桌面 Excel Sheet1 导入 tenant_id=1 数据。
 
 SET @target_tenant_id = 1;

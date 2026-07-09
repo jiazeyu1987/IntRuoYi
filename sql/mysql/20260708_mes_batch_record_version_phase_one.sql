@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260514_mes_batch_record_report,20260612_mes_edhr_multi_batch_route; type=schema; riskLevel=medium
 -- eDHR batch record Word import version approval phase one.
 -- Non-destructive migration: only creates version-control tables and adds nullable version references.
 
