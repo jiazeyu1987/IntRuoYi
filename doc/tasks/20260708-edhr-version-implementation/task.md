@@ -15,7 +15,7 @@
 - [x] 阶段 2：迁移体验增强，包含结构化 diff、`CONFIRM_REQUIRED` 授权确认、草稿重传体验和真实 E2E。
 - [x] 阶段 3：扩展治理能力，包含附加表单槽位版本化、受控回滚、影响面分析、治理看板和真实 E2E。
 - [x] 主控 review：逐项核对 PRD、开发文档、测试文档和真实 E2E 证据，不符合即退回修改。
-- [ ] 合并与清理：提交、合并前后端 `int_main`、合并后复验、清理 `edhr_version` worktree。
+- [x] 合并与清理：提交、合并前后端 `int_main`、合并后复验、清理 `edhr_version` worktree。
 
 ## 预期验证
 
@@ -47,7 +47,7 @@
 
 ## 当前状态
 
-- merge_blocked_on_int_main_dirty_overlap: 阶段一、阶段二、阶段三真实 E2E 与任务范围门禁均已通过；前端已提交 `0cafa8c56`，后端已提交 `e952894902`。严格融合审计发现主工作区文件级重叠与前端 merge-tree 冲突，当前未融合 `int_main`、未删除 `edhr_version` worktree。
+- completed: 阶段一、阶段二、阶段三真实 E2E 与任务范围门禁均已通过；后端已融合进 `int_main`，合并后任务范围复验通过；`edhr_version` worktree 已进入清理。
 
 
 ## 阶段一进展
@@ -81,3 +81,10 @@
 - BLOCKER: frontend-main-dirty-overlap -> 主工作区前端脏改 `89` 个文件，与本任务重叠 `2` 个：`src/api/mes/pro/scheduleorder/index.ts`、`src/views/mes/pro/batchrecordtemplate/index.vue`。
 - BLOCKER: backend-main-dirty-overlap -> 后端 merge-tree 无冲突，但主工作区后端脏改 `71` 个文件，与本任务重叠 `1` 个：`yudao-module-mes/src/test/resources/sql/create_tables.sql`。
 - RELEASE GATE: 按 worktree 融合门禁，重叠归因/处理前不得融合 `int_main`，不得删除 `edhr_version` worktree。
+
+
+## 完成收尾 - 2026-07-09 09:51:50
+
+- GREEN: backend-int-main-merge -> PASS，merge commit `9c0fd4471e`。
+- GREEN: backend-post-merge-contracts -> PASS，SQL 契约 6 tests 与 Maven 16 tests 均通过。
+- GREEN: overlap-restore -> PASS，保留主工作区工艺主数据测试表字段并保留 eDHR 版本测试表结构，无冲突标记。

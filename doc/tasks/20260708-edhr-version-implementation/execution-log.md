@@ -170,3 +170,10 @@
 - BLOCKER: frontend-main-dirty-overlap -> FAIL，主工作区前端脏改 `89` 个文件，与本任务重叠 `src/api/mes/pro/scheduleorder/index.ts`、`src/views/mes/pro/batchrecordtemplate/index.vue`。
 - BLOCKER: backend-main-dirty-overlap -> FAIL，后端 merge-tree 退出码 `0`，但主工作区后端脏改 `71` 个文件，与本任务重叠 `yudao-module-mes/src/test/resources/sql/create_tables.sql`。
 - BLOCKER: merge-cleanup -> 按 worktree 门禁，重叠归因/处理前不得融合 `int_main`，不得删除 `edhr_version` worktree。
+
+
+## 合并后收尾 - 2026-07-09 09:51:50
+
+- GREEN: backend-int-main-merge -> PASS，`git merge --no-ff codex/edhr_version` 生成 merge commit `9c0fd4471e`。
+- GREEN: backend-overlap-restore -> PASS，恢复本地重叠脏改后 `create_tables.sql` 同时包含 eDHR 版本表和工艺主数据字段，无冲突标记。
+- GREEN: backend-post-merge-contracts -> PASS，SQL 契约 6 tests 与 Maven 16 tests 均通过。
