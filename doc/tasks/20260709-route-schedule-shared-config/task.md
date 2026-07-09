@@ -47,10 +47,14 @@
 - GREEN：`node tests/e2e/mes-schedule-route-shared-config-static.spec.js` -> PASS。
 - GREEN：`node tests/e2e/mes-schedule-route-production-factor-static.spec.js` -> PASS。
 
+## 影响面补修
+
+- [completed] M6：修复生产工单准入、准入差异和自动排产刷新中残留的产品维度过滤。
+
 ## 当前状态
 
-COMPLETED：工艺排产路线已改为路线级共用配置；本次不操作服务器或真实环境数据。
+COMPLETED：影响面补修已完成并通过定向回归；更宽 MES 回归被当前工作区另一组未提交 `RouteUse -> RouteFlow` 迁移改动阻断，阻断点与本次路线级排产配置修复无关。本次不操作服务器或真实环境数据。
 
 ## Current Status
 
-Completed.
+Completed; wider regression blocked by unrelated dirty workspace changes.

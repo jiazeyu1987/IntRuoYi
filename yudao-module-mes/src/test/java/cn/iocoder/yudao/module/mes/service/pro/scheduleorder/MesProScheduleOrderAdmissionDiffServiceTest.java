@@ -112,10 +112,10 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
                         .workOrderId(101L)
                         .status(MesProScheduleOrderStatusEnum.PREPARE.getStatus())
                         .build()));
-        when(routeProductMapper.selectByItemId(10L)).thenReturn(MesProRouteProductDO.builder()
+        when(routeProductMapper.selectListByItemId(10L)).thenReturn(List.of(MesProRouteProductDO.builder()
                 .routeId(201L)
                 .itemId(10L)
-                .build());
+                .build()));
         when(routeMapper.selectById(201L)).thenReturn(MesProRouteDO.builder()
                 .id(201L)
                 .status(CommonStatusEnum.ENABLE.getStatus())
@@ -199,10 +199,10 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
         when(workOrderMapper.selectPage(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(new PageResult<>(List.of(workOrder), 1L));
         when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(104L))).thenReturn(List.of());
-        when(routeProductMapper.selectByItemId(14L)).thenReturn(MesProRouteProductDO.builder()
+        when(routeProductMapper.selectListByItemId(14L)).thenReturn(List.of(MesProRouteProductDO.builder()
                 .routeId(204L)
                 .itemId(14L)
-                .build());
+                .build()));
         when(routeMapper.selectById(204L)).thenReturn(MesProRouteDO.builder()
                 .id(204L)
                 .status(CommonStatusEnum.ENABLE.getStatus())
@@ -289,10 +289,10 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
         when(workOrderMapper.selectPage(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(new PageResult<>(List.of(workOrder), 1L));
         when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(105L))).thenReturn(List.of());
-        when(routeProductMapper.selectByItemId(15L)).thenReturn(MesProRouteProductDO.builder()
+        when(routeProductMapper.selectListByItemId(15L)).thenReturn(List.of(MesProRouteProductDO.builder()
                 .routeId(205L)
                 .itemId(15L)
-                .build());
+                .build()));
         when(routeMapper.selectById(205L)).thenReturn(MesProRouteDO.builder()
                 .id(205L)
                 .status(CommonStatusEnum.ENABLE.getStatus())
@@ -372,10 +372,10 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
     }
 
     private void mockReadyRoute(Long productId, Long routeId, Long routeVersionId, Long routeProcessId, Long processId) {
-        when(routeProductMapper.selectByItemId(productId)).thenReturn(MesProRouteProductDO.builder()
+        when(routeProductMapper.selectListByItemId(productId)).thenReturn(List.of(MesProRouteProductDO.builder()
                 .routeId(routeId)
                 .itemId(productId)
-                .build());
+                .build()));
         when(routeMapper.selectById(routeId)).thenReturn(MesProRouteDO.builder()
                 .id(routeId)
                 .status(CommonStatusEnum.ENABLE.getStatus())

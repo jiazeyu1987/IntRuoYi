@@ -22,8 +22,24 @@ GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTes
 
 GREEN: `node tests/e2e/mes-schedule-route-shared-config-static.spec.js` -> PASS。
 
+BLOCKER: wider-route-schedule-regression -> `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest,MesProRouteProcessControllerTest,MesProRouteProcessControllerWorkstationViewTest,MesProScheduleOrderAdmissionTest,MesProScheduleOrderAdmissionDiffServiceTest,MesProAutoScheduleServiceImplTest,MesProSchedulerWorkbenchRouteConfigPackageServiceTest" test` 当前被工作区另一组未提交 `RouteUse -> RouteFlow` 迁移改动阻断，testCompile 报 `MesProRouteUseConfigDO`、`MesProRouteUseProcessConfigDO`、`MesProRouteUseProcessBatchRecordDO`、`MesProRouteUseTypeEnum` 等旧类型缺失；本任务定向影响面验证已通过，未把该无关迁移纳入本次提交范围。
+
 GREEN: `node tests/e2e/mes-schedule-route-production-factor-static.spec.js` -> PASS。
 
 GREEN: evidence-validators -> PASS，backend/database/frontend evidence 均有效。
 
 GREEN: closeout-preview -> PASS，blocked/warnings 均为 `<none>`，仅预览删除临时 evidence 文件。
+
+RED: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest,MesProRouteServiceImplTest,MesProRouteProcessControllerTest,MesProRouteProcessControllerWorkstationViewTest,MesProScheduleOrderAdmissionTest,MesProScheduleOrderAdmissionDiffServiceTest,MesProAutoScheduleServiceImplTest,MesProSchedulerWorkbenchRouteConfigPackageServiceTest" test` -> FAIL，影响面验证发现 `MesProScheduleOrderServiceImpl.buildScheduleConfigMap` 与 `MesProAutoScheduleServiceImpl.refreshScheduleOrderProcessesFromRouteConfig` 仍按 `itemId` 过滤配置，路线级 `itemId=null` 配置被漏读，生产工单准入报缺少路线排产策略配置。
+
+GREEN: 影响面补修 -> PASS，`MesProScheduleOrderServiceImpl` 的生产工单创建、准入差异与当前配置解析改为按路线版本和路线工序读取配置；`MesProAutoScheduleServiceImpl` 自动排产刷新改为按 `routeProcessId` 映射路线级配置，不再按 `itemId` 过滤。
+
+GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProScheduleOrderAdmissionTest,MesProScheduleOrderAdmissionDiffServiceTest" test` -> PASS，12 tests，0 failures。
+
+GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProAutoScheduleServiceImplTest" test` -> PASS，53 tests，0 failures。
+
+GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest" test` -> PASS，11 tests，0 failures。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_mes_route_schedule_config_shared_sql.py script/tests/test_mes_route_schedule_config_item_capacity_sql.py -q` -> PASS，6 tests。
+
+GREEN: `node tests/e2e/mes-schedule-route-shared-config-static.spec.js` -> PASS。

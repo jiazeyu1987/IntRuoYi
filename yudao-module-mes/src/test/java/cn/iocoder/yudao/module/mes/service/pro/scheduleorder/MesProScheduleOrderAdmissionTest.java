@@ -108,7 +108,7 @@ class MesProScheduleOrderAdmissionTest {
         reqVO.setPromiseDate(LocalDate.of(2026, 6, 30));
 
         when(workOrderMapper.selectById(100L)).thenReturn(workOrder);
-        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(100L)).thenReturn(null);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(100L))).thenReturn(List.of());
         when(routeProductMapper.selectByItemId(20L)).thenReturn(null);
 
         ServiceException ex = assertThrows(ServiceException.class,
@@ -137,7 +137,7 @@ class MesProScheduleOrderAdmissionTest {
         reqVO.setPromiseDate(LocalDate.of(2026, 7, 1));
 
         when(workOrderMapper.selectById(101L)).thenReturn(workOrder);
-        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(101L)).thenReturn(null);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(101L))).thenReturn(List.of());
         when(routeProductMapper.selectByItemId(21L)).thenReturn(routeProduct);
         when(routeMapper.selectById(31L)).thenReturn(route);
         when(routeProcessMapper.selectListByRouteId(31L)).thenReturn(Collections.emptyList());
@@ -169,7 +169,7 @@ class MesProScheduleOrderAdmissionTest {
         reqVO.setPromiseDate(LocalDate.of(2026, 7, 2));
 
         when(workOrderMapper.selectById(102L)).thenReturn(workOrder);
-        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(102L)).thenReturn(null);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(102L))).thenReturn(List.of());
         when(scheduleOrderMapper.selectMaxCodeByPrefix(anyString())).thenReturn(null);
         when(routeProductMapper.selectByItemId(22L)).thenReturn(routeProduct);
         when(routeMapper.selectById(32L)).thenReturn(route);
@@ -229,7 +229,7 @@ class MesProScheduleOrderAdmissionTest {
         reqVO.setPromiseDate(LocalDate.of(2026, 7, 3));
 
         when(workOrderMapper.selectById(103L)).thenReturn(workOrder);
-        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(103L)).thenReturn(null);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(103L))).thenReturn(List.of());
         when(routeProductMapper.selectByItemId(23L)).thenReturn(routeProduct);
         when(routeMapper.selectById(33L)).thenReturn(route);
         when(routeProcessMapper.selectListByRouteId(33L)).thenReturn(List.of(routeProcess));
@@ -262,7 +262,7 @@ class MesProScheduleOrderAdmissionTest {
         reqVO.setPromiseDate(LocalDate.of(2026, 7, 4));
 
         when(workOrderMapper.selectById(104L)).thenReturn(workOrder);
-        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(104L)).thenReturn(null);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(104L))).thenReturn(List.of());
         when(routeProductMapper.selectByItemId(24L)).thenReturn(routeProduct);
         when(routeMapper.selectById(34L)).thenReturn(route);
         when(routeProcessMapper.selectListByRouteId(34L)).thenReturn(List.of(routeProcess));
@@ -302,7 +302,7 @@ class MesProScheduleOrderAdmissionTest {
         reqVO.setPromiseDate(LocalDate.of(2026, 7, 5));
 
         when(workOrderMapper.selectById(105L)).thenReturn(workOrder);
-        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(105L)).thenReturn(null);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(105L))).thenReturn(List.of());
         when(routeProductMapper.selectByItemId(25L)).thenReturn(routeProduct);
         when(routeMapper.selectById(35L)).thenReturn(route);
         when(routeProcessMapper.selectListByRouteId(35L)).thenReturn(List.of(routeProcess));

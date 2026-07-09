@@ -652,26 +652,24 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             return processes;
         }
         Long routeVersionId = resolveScheduleOrderRouteVersionId(scheduleOrder);
-        Long productId = scheduleOrder.getProductId();
-        if (routeVersionId == null || productId == null) {
+        if (routeVersionId == null) {
             return processes;
         }
         List<MesProRouteScheduleConfigDO> configs = routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId);
         if (CollUtil.isEmpty(configs)) {
             return processes;
         }
-        Map<Long, MesProRouteScheduleConfigDO> itemConfigByRouteProcessId = configs.stream()
-                .filter(config -> Objects.equals(productId, config.getItemId()))
+        Map<Long, MesProRouteScheduleConfigDO> configByRouteProcessId = configs.stream()
                 .filter(config -> config.getRouteProcessId() != null)
                 .collect(Collectors.toMap(MesProRouteScheduleConfigDO::getRouteProcessId, config -> config, (left, right) -> left));
-        if (itemConfigByRouteProcessId.isEmpty()) {
+        if (configByRouteProcessId.isEmpty()) {
             return processes;
         }
         for (MesProScheduleOrderProcessDO process : processes) {
             if (process == null || process.getRouteProcessId() == null) {
                 continue;
             }
-            MesProRouteScheduleConfigDO config = itemConfigByRouteProcessId.get(process.getRouteProcessId());
+            MesProRouteScheduleConfigDO config = configByRouteProcessId.get(process.getRouteProcessId());
             if (config == null) {
                 continue;
             }
