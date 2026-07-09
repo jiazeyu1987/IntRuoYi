@@ -261,9 +261,6 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             }
             for (int i = 0; i < submittedCount; i++) {
                 CandidateOutcome candidateOutcome = takeCandidateOutcome(completionService);
-                if (candidateOutcome.outcome() == ProgressOutcome.SKIPPED) {
-                    continue;
-                }
                 updateProgressAfterCandidate(task, progress, candidateOutcome.outcome(),
                         candidateOutcome.lastFailureMessage());
             }

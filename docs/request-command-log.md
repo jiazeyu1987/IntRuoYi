@@ -349,3 +349,18 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 只读排查 -> PASS，确认 tenant=1 的 `route_id=922067 / RT000006 / 球囊扩张压力泵` 数据完整，但测试租户页面命中 tenant=122 的 `route_id=922060 / RT000006 / E2E-WORD-1783433099306`；该路线已有 14 个表单绑定但缺少 42 条填写人规则，且压力泵三类填写员角色只存在 tenant=1。
 - 修复执行 -> PASS，按 `system_role.code` 与 `system_role_category.code=batch-record` 补齐 tenant=122 的三类压力泵填写员角色，并为 `route_id=922060` 的 14 个工序补齐 `FILL / QUALITY_FILL / EQUIPMENT_FILL` 共 42 条规则。
 - 修复回查 -> PASS，tenant=122 `route_id=922060 / RT000006` 当前 `route_process_rows=14`、`batch_bindings=14`、`matched_reports=14`、`enabled_fill_rules=42`，14 道工序均可联出批记录表单与三类填写人。
+
+# 2026-07-09 DCC 识别非超时问题修复
+
+## 用户需求
+
+- 解决本次 DCC 识别发现的问题，超时问题除外。
+
+## 执行命令
+
+- 创建并更新根任务文档 `doc/tasks/20260709-dcc-recognition-non-timeout-errors/`，记录 BDD、设计约束、经验门禁、RED/GREEN 证据。
+- RED: `mvn.cmd -pl yudao-module-dcc -am "-Dtest=DccProjectCodeCodexCliClientImplTest#recognizeProjectCode_usesStrictOutputWhenCliExitsNonZeroAfterWritingResult,DccControlledFileBatchRecognitionServiceTest#processWaitingTasksCountsParallelDuplicateInProgressAsSkippedWithoutFailedLedger" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> FAIL，Codex 有效 JSON 结果因非零退出码被拒绝；并发重复处理中候选未计入批量进度。
+- 修复：`DccProjectCodeCodexCliClientImpl` 在非零退出时仅接受严格 JSON 结果文件；`DccControlledFileBatchRecognitionServiceImpl` 并发路径对 `SKIPPED` 候选计入进度。
+- GREEN: 同一目标用例命令 -> PASS，2 tests，0 failures。
+- GREEN: `mvn.cmd -pl yudao-module-dcc -am "-Dtest=DccControlledFileProjectCodeRecognitionServiceTest,DccControlledFileBatchRecognitionServiceTest,DccProjectCodeCodexCliClientImplTest,DccProjectCodeServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，94 tests，0 failures。
+- 收尾预览：`task_closeout.py --task-id 20260709-dcc-recognition-non-timeout-errors --mode preview` -> PASS，delete/blocked/warnings 均为 `<none>`。

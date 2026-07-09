@@ -42,6 +42,20 @@ class DccProjectCodeCodexCliClientImplTest {
     }
 
     @Test
+    void recognizeProjectCode_usesStrictOutputWhenCliExitsNonZeroAfterWritingResult() {
+        DccProjectCodeRecognitionProperties properties = new DccProjectCodeRecognitionProperties();
+        properties.setCodexCliCommand(fakeCodexCliCommand(" exit-nonzero-after-output"));
+        properties.setTimeoutSeconds(30);
+        DccProjectCodeCodexCliClientImpl client = new DccProjectCodeCodexCliClientImpl(properties);
+
+        DccProjectCodeRecognitionResult result = client.recognizeProjectCode(command());
+
+        assertEquals(700L, result.projectCodeId());
+        assertEquals(DccProjectCodeRecognitionMatchType.PROJECT_CODE, result.matchType());
+        assertEquals("CODE-A", result.matchText());
+    }
+
+    @Test
     void recognizeProjectCode_nonJsonOutputFailsFast() {
         DccProjectCodeRecognitionProperties properties = new DccProjectCodeRecognitionProperties();
         properties.setCodexCliCommand(fakeCodexCliCommand(" non-json"));

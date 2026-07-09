@@ -68,6 +68,9 @@ public class DccProjectCodeCodexCliClientImpl implements DccProjectCodeRecogniti
             String stdout = readFuture(stdoutFuture, "stdout");
             String stderr = readFuture(stderrFuture, "stderr");
             if (process.exitValue() != 0) {
+                if (Files.exists(outputFile)) {
+                    return parseProjectCodeRecognition(Files.readString(outputFile, StandardCharsets.UTF_8));
+                }
                 throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_FAILED,
                         "Codex CLI exited with code " + process.exitValue() + detailSuffix(stdout, stderr));
             }

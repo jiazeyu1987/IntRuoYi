@@ -40,6 +40,10 @@ public final class DccProjectCodeCodexCliTestMain {
                 : "{\"projectCodeId\":700,\"matchType\":\"PROJECT_CODE\",\"matchText\":\"CODE-A\"}";
         Path outputFile = Path.of(arguments.get(outputIndex + 1));
         Files.writeString(outputFile, payload, StandardCharsets.UTF_8);
+        if (arguments.contains("exit-nonzero-after-output")) {
+            System.err.println("warning: result was written before process exit");
+            System.exit(1);
+        }
         if (arguments.contains("hold-output")) {
             Path lockFile = outputFile.getParent().resolve("cleanup-lock.tmp");
             Files.writeString(lockFile, "lock", StandardCharsets.UTF_8);
