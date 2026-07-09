@@ -364,3 +364,16 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - GREEN: 同一目标用例命令 -> PASS，2 tests，0 failures。
 - GREEN: `mvn.cmd -pl yudao-module-dcc -am "-Dtest=DccControlledFileProjectCodeRecognitionServiceTest,DccControlledFileBatchRecognitionServiceTest,DccProjectCodeCodexCliClientImplTest,DccProjectCodeServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，94 tests，0 failures。
 - 收尾预览：`task_closeout.py --task-id 20260709-dcc-recognition-non-timeout-errors --mode preview` -> PASS，delete/blocked/warnings 均为 `<none>`。
+# 2026-07-09 生产订单补齐工艺路线关联产品
+
+## 用户需求
+
+- 在工艺路线详情“关联产品”页签红框位置新增按钮，点击后把生产订单中产品名称等于当前工艺路线名称的产品编号补齐到当前路线关联产品。
+
+## 执行命令
+
+- 读取 `docs/powershell-memory.md`、`docs/experience-index.md`、`docs/agent-memory/project-error-prevention.md`、`D:\ProjectPackage\Int\IntPP\FRONTEND_STYLE.md` -> PASS。
+- 创建 `doc/tasks/20260709-route-product-bind-from-work-orders/`，记录 BDD、经验门禁、设计约束和后端证据 -> PASS。
+- RED: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteProductBindFromWorkOrdersTest" test` -> FAIL，缺少批量补齐 VO、service method、controller endpoint。
+- 实现结果：新增 `POST /mes/pro/route-product/bind-from-work-orders`，按工艺路线名称精确匹配生产订单产品，去重插入 `mes_pro_route_product`，其它路线已绑定冲突 fail fast。
+- GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteProductBindFromWorkOrdersTest" test` -> PASS，4 tests。

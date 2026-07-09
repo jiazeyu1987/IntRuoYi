@@ -372,6 +372,9 @@ public interface ErrorCodeConstants {
     // ========== MES 生产管理-工艺路线产品（1-040-501-200） ==========
     ErrorCode PRO_ROUTE_PRODUCT_NOT_EXISTS = new ErrorCode(1_040_501_200, "工艺路线产品不存在");
     ErrorCode PRO_ROUTE_PRODUCT_ITEM_DUPLICATE = new ErrorCode(1_040_501_201, "此产品已配置了工艺路线");
+    ErrorCode PRO_ROUTE_PRODUCT_WORK_ORDER_MATCH_EMPTY = new ErrorCode(1_040_501_202, "未找到产品名称等于当前工艺路线名称的生产订单产品：{}");
+    ErrorCode PRO_ROUTE_PRODUCT_ITEM_BOUND_OTHER_ROUTE = new ErrorCode(1_040_501_203, "以下产品已配置了其它工艺路线：{}");
+    ErrorCode PRO_ROUTE_PRODUCT_ROUTE_NAME_EMPTY = new ErrorCode(1_040_501_204, "工艺路线名称不能为空，无法从生产订单补齐产品");
     // ========== MES 生产管理-工艺路线产品BOM（1-040-501-300） ==========
     ErrorCode PRO_ROUTE_PRODUCT_BOM_NOT_EXISTS = new ErrorCode(1_040_501_300, "工艺路线产品 BOM 不存在");
     ErrorCode PRO_ROUTE_PRODUCT_BOM_DUPLICATE = new ErrorCode(1_040_501_301, "当前 BOM 物料在此工序已经配置过");

@@ -29,6 +29,15 @@ public interface MesProRouteProductMapper extends BaseMapperX<MesProRouteProduct
         return selectList(MesProRouteProductDO::getItemId, itemId);
     }
 
+    default List<MesProRouteProductDO> selectListByItemIds(Collection<Long> itemIds) {
+        if (itemIds == null || itemIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProRouteProductDO>()
+                .in(MesProRouteProductDO::getItemId, itemIds)
+                .orderByAsc(MesProRouteProductDO::getId));
+    }
+
     default MesProRouteProductDO selectByRouteIdAndItemId(Long routeId, Long itemId) {
         return selectOne(MesProRouteProductDO::getRouteId, routeId,
                 MesProRouteProductDO::getItemId, itemId);
