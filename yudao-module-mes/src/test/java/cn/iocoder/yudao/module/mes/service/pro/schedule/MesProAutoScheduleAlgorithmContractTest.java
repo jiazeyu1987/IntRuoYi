@@ -16,7 +16,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
@@ -31,8 +31,8 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProCapacityActualMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProCapacityPlanMapper;
@@ -49,7 +49,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRouteStatusEnum;
-import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesTimeUnitTypeEnum;
 import cn.iocoder.yudao.module.mes.service.cal.holiday.MesCalHolidayService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanService;
@@ -115,8 +115,8 @@ class MesProAutoScheduleAlgorithmContractTest {
     @Mock private MesProRouteProcessService routeProcessService;
     @Mock private MesProRouteService routeService;
     @Mock private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
-    @Mock private MesProRouteUseConfigMapper routeUseConfigMapper;
-    @Mock private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    @Mock private MesProRouteFlowConfigMapper routeFlowConfigMapper;
+    @Mock private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Mock private MesProRouteVersionMapper routeVersionMapper;
     @Mock private MesProScheduleOrderService scheduleOrderService;
     @Mock private MesMdProductionLineService productionLineService;
@@ -174,11 +174,11 @@ class MesProAutoScheduleAlgorithmContractTest {
                 MesProRouteProcessDO.builder().id(31L).routeId(200L).processId(301L).sort(2).prepareTime(0).waitTime(0).colorCode("#52c41a").build()));
         lenient().when(routeService.getRouteMapIgnoreDeleted(any())).thenReturn(Map.of(200L,
                 MesProRouteDO.builder().id(200L).code("ROUTE-A").name("路线A").build()));
-        lenient().when(routeUseConfigMapper.selectByRouteIdAndUseType(200L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseConfigDO.builder()
+        lenient().when(routeFlowConfigMapper.selectByRouteIdAndUseType(200L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder()
                         .id(21L)
                         .routeId(200L)
-                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType())
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
                         .enabled(true)
                         .build());
         lenient().when(itemService.getItemMap(any())).thenAnswer(invocation -> {
@@ -314,12 +314,12 @@ class MesProAutoScheduleAlgorithmContractTest {
         MesProAutoSchedulePreviewReqVO reqVO = req();
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(reqVO);
         reqVO.setCalendarContextToken(preview.getCalendarContextToken());
-        when(scheduleOrderService.preflight(any())).thenReturn(blockedPreflightResp("工艺批记录路线缺少默认批记录"));
+        when(scheduleOrderService.preflight(any())).thenReturn(blockedPreflightResp("工艺流程批记录配置缺少默认批记录"));
 
         ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.apply(reqVO));
 
         assertEquals(PRO_AUTO_SCHEDULE_PREFLIGHT_BLOCKED.getCode(), ex.getCode());
-        assertTrue(ex.getMessage().contains("工艺批记录路线缺少默认批记录"));
+        assertTrue(ex.getMessage().contains("工艺流程批记录配置缺少默认批记录"));
         verify(taskMapper, never()).insert(any(MesProTaskDO.class));
         verify(taskScheduleExtMapper, never()).insert(any(MesProTaskScheduleExtDO.class));
         verify(scheduleOrderMapper, never()).updateById(any(MesProScheduleOrderDO.class));

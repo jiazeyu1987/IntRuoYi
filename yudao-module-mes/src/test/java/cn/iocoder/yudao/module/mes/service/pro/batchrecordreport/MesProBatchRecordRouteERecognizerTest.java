@@ -18,6 +18,7 @@ import java.util.List;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -142,7 +143,7 @@ class MesProBatchRecordRouteERecognizerTest {
     }
 
     @Test
-    void recognize_whenSourceWordIsLossReport_expandsMergedBodyFillableFields() {
+    void recognize_whenSourceWordIsLossReport_preservesHorizontalDetailTableLayout() {
         MesProBatchRecordRouteERecognizer recognizer =
                 recognizer(new StubDocParser(List.of(createLossReportSourceTable())),
                         new FailingImageParser());
@@ -151,34 +152,26 @@ class MesProBatchRecordRouteERecognizerTest {
                 Path.of(SOURCE_DOC_FILE_NAME), new byte[]{1}, "8.3-09（E 1）生产过程损耗报告单.doc");
 
         MesProBatchRecordParsedTable table = tables.get(0);
-        assertTrue(table.getRows().size() > 12, "loss report merged body must be expanded into structured rows");
-        assertEquals(List.of(
-                        "损耗描述", "不合格日期", "工序名称", "不合格数量", "不合格原因", "处置方式",
-                        "生产人员/日期", "检验人员", "确认/日期", "批准人/日期"),
-                table.getRows().stream()
-                        .flatMap(List::stream)
-                        .map(MesProBatchRecordParsedCell::getText)
-                        .filter(text -> text != null && !text.isBlank())
-                        .filter(text -> !text.startsWith("□"))
-                        .filter(text -> !"产品名称".equals(text))
-                        .filter(text -> !"型号规格".equals(text))
-                        .filter(text -> !"批号".equals(text))
-                        .filter(text -> !"生产数量".equals(text))
-                        .toList());
+        assertLossReportHorizontalLayout(table);
         long fillableCount = table.getRows().stream()
                 .flatMap(List::stream)
                 .filter(MesProBatchRecordParsedCell::isFillable)
                 .count();
-        assertEquals(29, fillableCount, "top fields, body fields, disposal check rows and approver must be fillable");
+        assertEquals(47, fillableCount,
+                "top fields, eight horizontal detail rows, merged personnel fields and approver must be fillable");
 
         JSONObject root = JSON.parseObject(new MesProBatchRecordReportJsonBuilder().build(table, "EBR_TEST_LOSS"));
         List<BatchRecordReportCellRuleVO> suggestions = MesProBatchRecordCellRuleSupport.buildSuggestions(root);
-        assertEquals(29, suggestions.size(), "expanded loss report fields must become JSON fillForm suggestions");
+        assertEquals(47, suggestions.size(), "horizontal loss report fields must become JSON fillForm suggestions");
         assertTrue(suggestions.stream().anyMatch(rule -> "不合格日期".equals(rule.getLabel())));
         assertTrue(suggestions.stream().anyMatch(rule -> "不合格原因".equals(rule.getLabel())));
-        assertTrue(suggestions.stream().anyMatch(rule -> "□报废".equals(rule.getLabel())));
-        assertTrue(suggestions.stream().anyMatch(rule -> "□其他：".equals(rule.getLabel())));
-        assertTrue(suggestions.stream().anyMatch(rule -> "批准人/日期".equals(rule.getLabel())));
+        assertEquals(8, suggestions.stream()
+                .filter(rule -> rule.getLabel() != null && rule.getLabel().contains("□其他")).count());
+        assertTrue(suggestions.stream()
+                .filter(rule -> rule.getLabel() != null && rule.getLabel().contains("□其他"))
+                .allMatch(rule -> "STRING".equals(rule.getValueType())));
+        assertTrue(suggestions.stream().anyMatch(rule -> rule.getLabel() != null
+                && rule.getLabel().startsWith("批准人/日期")));
     }
 
     @Test
@@ -194,19 +187,60 @@ class MesProBatchRecordRouteERecognizerTest {
         assertEquals(1, tables.size());
         assertEquals(0, imageParser.callCount());
         MesProBatchRecordParsedTable table = tables.get(0);
-        assertEquals(19, table.getRows().size(), "real loss report must expand header, body, eight disposal rows and approval");
+        assertLossReportHorizontalLayout(table);
         JSONObject root = JSON.parseObject(new MesProBatchRecordReportJsonBuilder().build(table, "EBR_REAL_LOSS"));
         List<BatchRecordReportCellRuleVO> suggestions = MesProBatchRecordCellRuleSupport.buildSuggestions(root);
-        assertEquals(29, suggestions.size(), "real loss report JSON must expose every fillable field");
+        assertEquals(47, suggestions.size(), "real loss report JSON must expose every horizontal fillable field");
         assertTrue(suggestions.stream().anyMatch(rule -> "产品名称".equals(rule.getLabel())));
         assertTrue(suggestions.stream().anyMatch(rule -> "不合格日期".equals(rule.getLabel())));
         assertTrue(suggestions.stream().anyMatch(rule -> "工序名称".equals(rule.getLabel())));
         assertTrue(suggestions.stream().anyMatch(rule -> "不合格数量".equals(rule.getLabel())));
         assertTrue(suggestions.stream().anyMatch(rule -> "不合格原因".equals(rule.getLabel())));
-        assertTrue(suggestions.stream().anyMatch(rule -> "处置方式".equals(rule.getLabel())));
-        assertEquals(8, suggestions.stream().filter(rule -> "□报废".equals(rule.getLabel())).count());
-        assertEquals(8, suggestions.stream().filter(rule -> "□其他：".equals(rule.getLabel())).count());
-        assertTrue(suggestions.stream().anyMatch(rule -> "批准人/日期".equals(rule.getLabel())));
+        assertEquals(8, suggestions.stream()
+                .filter(rule -> rule.getLabel() != null && rule.getLabel().contains("□其他")).count());
+        assertTrue(suggestions.stream()
+                .filter(rule -> rule.getLabel() != null && rule.getLabel().contains("□其他"))
+                .allMatch(rule -> "STRING".equals(rule.getValueType())));
+        assertTrue(suggestions.stream().anyMatch(rule -> rule.getLabel() != null
+                && rule.getLabel().startsWith("批准人/日期")));
+    }
+
+    private static void assertLossReportHorizontalLayout(MesProBatchRecordParsedTable table) {
+        assertEquals(12, table.getRows().size(),
+                "loss report must keep top row, description row, horizontal header, eight detail rows and approval");
+        assertEquals("损耗描述：", table.getRows().get(1).get(0).getText());
+        assertEquals(8, table.getRows().get(1).get(0).getColSpan());
+        assertEquals(List.of("不合格日期", "工序名称", "不合格数量", "不合格原因", "处置方式", "生产人员/日期", "检验人员\n确认/日期"),
+                table.getRows().get(2).stream().map(MesProBatchRecordParsedCell::getText).toList());
+        assertEquals(2, table.getRows().get(2).get(4).getColSpan());
+
+        List<MesProBatchRecordParsedCell> firstDetailRow = table.getRows().get(3);
+        assertEquals(8, firstDetailRow.size());
+        assertEquals("", firstDetailRow.get(0).getText());
+        assertTrue(firstDetailRow.get(0).isFillable());
+        assertEquals("", firstDetailRow.get(3).getText());
+        assertTrue(firstDetailRow.get(3).isFillable());
+        assertEquals("□报废   □其他：", firstDetailRow.get(4).getText());
+        assertFalse(firstDetailRow.get(4).isFillable());
+        assertEquals(1, firstDetailRow.get(4).getColSpan());
+        assertEquals("", firstDetailRow.get(5).getText());
+        assertTrue(firstDetailRow.get(5).isFillable());
+        assertEquals(1, firstDetailRow.get(5).getColSpan());
+        assertEquals(8, firstDetailRow.get(6).getRowSpan());
+        assertTrue(firstDetailRow.get(6).isFillable());
+        assertEquals(8, firstDetailRow.get(7).getRowSpan());
+        assertTrue(firstDetailRow.get(7).isFillable());
+
+        List<MesProBatchRecordParsedCell> secondDetailRow = table.getRows().get(4);
+        assertEquals(6, secondDetailRow.size(),
+                "merged personnel columns must only appear on the first detail row");
+        assertEquals("□报废   □其他：", secondDetailRow.get(4).getText());
+        assertFalse(secondDetailRow.get(4).isFillable());
+        assertEquals("", secondDetailRow.get(5).getText());
+        assertTrue(secondDetailRow.get(5).isFillable());
+
+        assertEquals("批准人/日期：", table.getRows().get(11).get(0).getText());
+        assertTrue(table.getRows().get(11).get(1).isFillable());
     }
 
     @Test

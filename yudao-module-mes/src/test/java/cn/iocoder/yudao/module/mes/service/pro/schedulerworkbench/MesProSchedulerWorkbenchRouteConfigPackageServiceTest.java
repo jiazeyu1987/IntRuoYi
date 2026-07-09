@@ -6,8 +6,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourceRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigRespVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseConfigSaveReqVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseProcessConfigRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowConfigSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowProcessConfigRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchRouteConfigImportRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
@@ -25,7 +25,7 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationWorker
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteResourceService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
-import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteUseConfigService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowConfigService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -57,7 +57,7 @@ class MesProSchedulerWorkbenchRouteConfigPackageServiceTest {
     @Mock
     private MesProRouteService routeService;
     @Mock
-    private MesProRouteUseConfigService routeUseConfigService;
+    private MesProRouteFlowConfigService routeFlowConfigService;
     @Mock
     private MesProRouteScheduleConfigService routeScheduleConfigService;
     @Mock
@@ -87,7 +87,7 @@ class MesProSchedulerWorkbenchRouteConfigPackageServiceTest {
                 .setName("导管路线")
                 .setActiveRouteVersionId(100L);
         when(routeService.getRoutePageRespVO(any())).thenReturn(new PageResult<>(List.of(route), 1L));
-        when(routeUseConfigService.getRouteUseProcessConfigList(10L, "SCHEDULE"))
+        when(routeFlowConfigService.getRouteFlowProcessConfigList(10L, "SCHEDULE"))
                 .thenReturn(List.of(useProcess(200L)));
         when(routeScheduleConfigService.getConfigRespListByRouteVersionId(100L))
                 .thenReturn(List.of(scheduleConfig(200L)));
@@ -195,14 +195,14 @@ class MesProSchedulerWorkbenchRouteConfigPackageServiceTest {
         MesProSchedulerWorkbenchRouteConfigImportRespVO respVO =
                 service.importPackage(objectMapper.writeValueAsBytes(payload));
 
-        ArgumentCaptor<MesProRouteUseConfigSaveReqVO> useConfigCaptor =
-                ArgumentCaptor.forClass(MesProRouteUseConfigSaveReqVO.class);
-        verify(routeUseConfigService).saveRouteUseConfigForConfigPackageImport(useConfigCaptor.capture());
+        ArgumentCaptor<MesProRouteFlowConfigSaveReqVO> useConfigCaptor =
+                ArgumentCaptor.forClass(MesProRouteFlowConfigSaveReqVO.class);
+        verify(routeFlowConfigService).saveRouteFlowConfigForConfigPackageImport(useConfigCaptor.capture());
         verify(routeScheduleConfigService).saveConfig(any());
         verify(routeResourceService).saveResource(any());
         assertEquals(10L, useConfigCaptor.getValue().getRouteId());
         assertEquals(1, respVO.getRouteCount());
-        assertEquals(1, respVO.getUseConfigProcessCount());
+        assertEquals(1, respVO.getFlowConfigProcessCount());
         assertEquals(1, respVO.getScheduleConfigCount());
         assertEquals(1, respVO.getResourceCount());
     }
@@ -241,13 +241,13 @@ class MesProSchedulerWorkbenchRouteConfigPackageServiceTest {
         MesProSchedulerWorkbenchRouteConfigImportRespVO respVO =
                 service.importPackage(objectMapper.writeValueAsBytes(payload));
 
-        ArgumentCaptor<MesProRouteUseConfigSaveReqVO> useConfigCaptor =
-                ArgumentCaptor.forClass(MesProRouteUseConfigSaveReqVO.class);
+        ArgumentCaptor<MesProRouteFlowConfigSaveReqVO> useConfigCaptor =
+                ArgumentCaptor.forClass(MesProRouteFlowConfigSaveReqVO.class);
         ArgumentCaptor<MesProRouteScheduleConfigSaveReqVO> scheduleCaptor =
                 ArgumentCaptor.forClass(MesProRouteScheduleConfigSaveReqVO.class);
         ArgumentCaptor<MesProRouteResourceSaveReqVO> resourceCaptor =
                 ArgumentCaptor.forClass(MesProRouteResourceSaveReqVO.class);
-        verify(routeUseConfigService).saveRouteUseConfigForConfigPackageImport(useConfigCaptor.capture());
+        verify(routeFlowConfigService).saveRouteFlowConfigForConfigPackageImport(useConfigCaptor.capture());
         verify(routeScheduleConfigService).saveConfig(scheduleCaptor.capture());
         verify(routeResourceService, times(2)).saveResource(resourceCaptor.capture());
 
@@ -272,7 +272,7 @@ class MesProSchedulerWorkbenchRouteConfigPackageServiceTest {
         assertEquals(1400L, machineReq.getWorkstationId());
         assertEquals(1600L, machineReq.getWorkstationMachineId());
         assertEquals(1, respVO.getRouteCount());
-        assertEquals(1, respVO.getUseConfigProcessCount());
+        assertEquals(1, respVO.getFlowConfigProcessCount());
         assertEquals(1, respVO.getScheduleConfigCount());
         assertEquals(2, respVO.getResourceCount());
     }
@@ -392,8 +392,8 @@ class MesProSchedulerWorkbenchRouteConfigPackageServiceTest {
         assertEquals(1200L, scheduleCaptor.getValue().getRouteProcessId());
     }
 
-    private MesProRouteUseProcessConfigRespVO useProcess(Long routeProcessId) {
-        MesProRouteUseProcessConfigRespVO vo = new MesProRouteUseProcessConfigRespVO();
+    private MesProRouteFlowProcessConfigRespVO useProcess(Long routeProcessId) {
+        MesProRouteFlowProcessConfigRespVO vo = new MesProRouteFlowProcessConfigRespVO();
         vo.setRouteProcessId(routeProcessId);
         vo.setEnabled(true);
         vo.setRemark("schedule");

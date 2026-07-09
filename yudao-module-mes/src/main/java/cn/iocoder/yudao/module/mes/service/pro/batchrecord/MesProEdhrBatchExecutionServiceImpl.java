@@ -45,8 +45,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBa
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
@@ -73,14 +73,14 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRe
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProEdhrDossierConstants;
-import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
@@ -252,9 +252,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
-    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Resource
-    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
+    private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Resource
     private MesProProcessMapper processMapper;
     @Resource
@@ -496,23 +496,23 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private MesProRouteProcessDO resolveFirstBatchRecordRouteProcess(Long routeId,
                                                                      List<MesProRouteProcessDO> routeProcesses,
                                                                      List<String> missingItems) {
-        String batchUseType = MesProRouteUseTypeEnum.BATCH.getType();
+        String batchUseType = MesProRouteFlowConfigTypeEnum.BATCH.getType();
         Map<Long, MesProRouteProcessDO> routeProcessMap = routeProcesses.stream()
                 .collect(Collectors.toMap(MesProRouteProcessDO::getId, item -> item, (left, right) -> left));
-        List<MesProRouteUseProcessConfigDO> enabledConfigs =
-                routeUseProcessConfigMapper.selectListByRouteIdAndUseType(routeId, batchUseType).stream()
+        List<MesProRouteFlowProcessConfigDO> enabledConfigs =
+                routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(routeId, batchUseType).stream()
                         .filter(config -> Boolean.TRUE.equals(config.getEnabled()))
                         .toList();
         Set<Long> enabledRouteProcessIds = enabledConfigs.stream()
-                .map(MesProRouteUseProcessConfigDO::getRouteProcessId)
+                .map(MesProRouteFlowProcessConfigDO::getRouteProcessId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        List<MesProRouteUseProcessBatchRecordDO> batchRecords =
-                routeUseProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(enabledRouteProcessIds, batchUseType);
+        List<MesProRouteFlowProcessBatchRecordDO> batchRecords =
+                routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(enabledRouteProcessIds, batchUseType);
         Set<Long> boundRouteProcessIds = batchRecords.stream()
                 .filter(record -> StrUtil.isNotBlank(record.getBatchRecordReportId()))
                 .filter(record -> record.getReportSort() != null && record.getReportSort() > 0)
-                .map(MesProRouteUseProcessBatchRecordDO::getRouteProcessId)
+                .map(MesProRouteFlowProcessBatchRecordDO::getRouteProcessId)
                 .collect(Collectors.toSet());
         if (enabledConfigs.isEmpty() || batchRecords.isEmpty() || boundRouteProcessIds.isEmpty()
                 || !routeProcessMap.keySet().containsAll(enabledRouteProcessIds)) {
@@ -938,7 +938,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         }
         MesProRouteProcessDO routeProcess = taskConfig.routeProcess();
         MesProProcessDO process = taskConfig.process();
-        MesProRouteUseProcessBatchRecordDO batchRecord = taskConfig.batchRecord();
+        MesProRouteFlowProcessBatchRecordDO batchRecord = taskConfig.batchRecord();
         MesProBatchRecordReportDO report = taskConfig.report();
         String slotConfigSnapshotHash = resolveSlotConfigSnapshotHash(batchRecord);
         return new MesProEdhrBatchExecutionTaskDO()
@@ -972,7 +972,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setBlockerMessage(null);
     }
 
-    private String resolveSlotConfigSnapshotHash(MesProRouteUseProcessBatchRecordDO batchRecord) {
+    private String resolveSlotConfigSnapshotHash(MesProRouteFlowProcessBatchRecordDO batchRecord) {
         if (batchRecord == null) {
             return null;
         }
@@ -1464,32 +1464,32 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (routeProcesses.isEmpty()) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
         }
-        String batchUseType = MesProRouteUseTypeEnum.BATCH.getType();
+        String batchUseType = MesProRouteFlowConfigTypeEnum.BATCH.getType();
         Map<Long, MesProRouteProcessDO> routeProcessMap = routeProcesses.stream()
                 .collect(Collectors.toMap(MesProRouteProcessDO::getId, item -> item, (left, right) -> left,
                         LinkedHashMap::new));
-        List<MesProRouteUseProcessConfigDO> enabledConfigs =
-                routeUseProcessConfigMapper.selectListByRouteIdAndUseType(route.getId(), batchUseType).stream()
+        List<MesProRouteFlowProcessConfigDO> enabledConfigs =
+                routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(route.getId(), batchUseType).stream()
                         .filter(config -> Boolean.TRUE.equals(config.getEnabled()))
                         .toList();
         if (enabledConfigs.isEmpty()) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
         }
-        for (MesProRouteUseProcessConfigDO config : enabledConfigs) {
+        for (MesProRouteFlowProcessConfigDO config : enabledConfigs) {
             if (!routeProcessMap.containsKey(config.getRouteProcessId())) {
                 throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
             }
         }
-        Map<Long, MesProRouteUseProcessConfigDO> configMap = enabledConfigs.stream()
-                .collect(Collectors.toMap(MesProRouteUseProcessConfigDO::getRouteProcessId, item -> item,
+        Map<Long, MesProRouteFlowProcessConfigDO> configMap = enabledConfigs.stream()
+                .collect(Collectors.toMap(MesProRouteFlowProcessConfigDO::getRouteProcessId, item -> item,
                         (left, right) -> left, LinkedHashMap::new));
-        List<MesProRouteUseProcessBatchRecordDO> batchRecords =
-                routeUseProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(configMap.keySet(), batchUseType);
-        Map<Long, List<MesProRouteUseProcessBatchRecordDO>> recordMap = batchRecords.stream()
-                .collect(Collectors.groupingBy(MesProRouteUseProcessBatchRecordDO::getRouteProcessId,
+        List<MesProRouteFlowProcessBatchRecordDO> batchRecords =
+                routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(configMap.keySet(), batchUseType);
+        Map<Long, List<MesProRouteFlowProcessBatchRecordDO>> recordMap = batchRecords.stream()
+                .collect(Collectors.groupingBy(MesProRouteFlowProcessBatchRecordDO::getRouteProcessId,
                         LinkedHashMap::new, Collectors.toList()));
         Set<String> reportIds = batchRecords.stream()
-                .map(MesProRouteUseProcessBatchRecordDO::getBatchRecordReportId)
+                .map(MesProRouteFlowProcessBatchRecordDO::getBatchRecordReportId)
                 .filter(StrUtil::isNotBlank)
                 .collect(Collectors.toSet());
         if (reportIds.isEmpty()) {
@@ -1513,22 +1513,22 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                         .thenComparing(MesProRouteProcessDO::getId, Comparator.nullsLast(Long::compareTo)))
                 .toList();
         for (MesProRouteProcessDO routeProcess : orderedRouteProcesses) {
-            MesProRouteUseProcessConfigDO config = configMap.get(routeProcess.getId());
+            MesProRouteFlowProcessConfigDO config = configMap.get(routeProcess.getId());
             if (config == null) {
                 continue;
             }
             String executionMode = resolveBatchExecutionMode(config.getExecutionMode());
-            List<MesProRouteUseProcessBatchRecordDO> records =
+            List<MesProRouteFlowProcessBatchRecordDO> records =
                     recordMap.getOrDefault(routeProcess.getId(), Collections.emptyList()).stream()
-                            .sorted(Comparator.comparing(MesProRouteUseProcessBatchRecordDO::getReportSort,
+                            .sorted(Comparator.comparing(MesProRouteFlowProcessBatchRecordDO::getReportSort,
                                             Comparator.nullsLast(Integer::compareTo))
-                                    .thenComparing(MesProRouteUseProcessBatchRecordDO::getId,
+                                    .thenComparing(MesProRouteFlowProcessBatchRecordDO::getId,
                                             Comparator.nullsLast(Long::compareTo)))
                             .toList();
             if (records.isEmpty()) {
                 continue;
             }
-            for (MesProRouteUseProcessBatchRecordDO record : records) {
+            for (MesProRouteFlowProcessBatchRecordDO record : records) {
                 if (StrUtil.isBlank(record.getBatchRecordReportId())
                         || record.getReportSort() == null || record.getReportSort() <= 0) {
                     throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
@@ -3238,7 +3238,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
 
     private record BatchTaskConfig(MesProRouteProcessDO routeProcess,
                                    MesProProcessDO process,
-                                   MesProRouteUseProcessBatchRecordDO batchRecord,
+                                   MesProRouteFlowProcessBatchRecordDO batchRecord,
                                    MesProBatchRecordReportDO report,
                                    String executionMode,
                                    String specialNodeType,

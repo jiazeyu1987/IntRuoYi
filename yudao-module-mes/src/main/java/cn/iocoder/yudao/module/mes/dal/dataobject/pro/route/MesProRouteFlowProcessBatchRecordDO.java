@@ -12,22 +12,22 @@ import lombok.NoArgsConstructor;
 import lombok.ToString;
 
 /**
- * MES 工艺路线用途工序批记录 DO
+ * MES 工艺流程工序批记录 DO
  */
-@TableName("mes_pro_route_use_process_batch_record")
-@KeySequence("mes_pro_route_use_process_batch_record_seq")
+@TableName("mes_pro_route_flow_process_batch_record")
+@KeySequence("mes_pro_route_flow_process_batch_record_seq")
 @Data
 @EqualsAndHashCode(callSuper = true)
 @ToString(callSuper = true)
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class MesProRouteUseProcessBatchRecordDO extends BaseDO {
+public class MesProRouteFlowProcessBatchRecordDO extends BaseDO {
 
     @TableId
     private Long id;
 
-    private Long routeUseProcessConfigId;
+    private Long routeFlowProcessConfigId;
 
     private Long routeId;
 

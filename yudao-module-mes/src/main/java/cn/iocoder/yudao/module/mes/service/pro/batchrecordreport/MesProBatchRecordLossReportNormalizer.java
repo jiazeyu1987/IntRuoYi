@@ -10,6 +10,8 @@ import java.util.Objects;
 public class MesProBatchRecordLossReportNormalizer {
 
     private static final int MIN_COLUMN_WIDTH_PX = 72;
+    private static final int LOSS_REPORT_COLUMN_COUNT = 8;
+    private static final String LOSS_REPORT_DISPOSAL_LABEL_TEXT = "□报废   □其他：";
 
     public boolean isLossReportSourceTable(MesProBatchRecordParsedTable table) {
         return table != null && table.getRows() != null && !table.getRows().isEmpty()
@@ -113,21 +115,13 @@ public class MesProBatchRecordLossReportNormalizer {
         MesProBatchRecordParsedCell approvalCell = firstCellContaining(sourceRows, "批准人");
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
         rows.add(markAlternatingBlankCellsFillable(sourceRows.get(0)));
-        rows.add(lossReportSectionRow("损耗描述", bodyCell));
-        rows.add(lossReportLabelValueRow("不合格日期", bodyCell, MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT));
-        rows.add(lossReportLabelValueRow("工序名称", bodyCell, MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT));
-        rows.add(lossReportLabelValueRow("不合格数量", bodyCell, MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT));
-        rows.add(lossReportLabelValueRow("不合格原因", bodyCell, MesProBatchRecordReportShapeRules.INPUT_TYPE_TEXTAREA));
-        rows.add(lossReportLabelValueRow("处置方式", bodyCell, MesProBatchRecordReportShapeRules.INPUT_TYPE_TEXTAREA));
-        rows.add(lossReportLabelValueRow("生产人员/日期", bodyCell, MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT));
-        rows.add(lossReportLabelValueRow("检验人员", bodyCell, MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT));
-        rows.add(lossReportLabelValueRow("确认/日期", bodyCell, MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT));
+        rows.add(lossReportDescriptionRow(bodyCell));
+        rows.add(lossReportDetailHeaderRow(bodyCell));
         int disposalLineCount = countLossReportDisposalLines(bodyCell);
         for (int index = 0; index < disposalLineCount; index++) {
-            rows.add(lossReportDisposalRow(bodyCell));
+            rows.add(lossReportDetailDataRow(bodyCell, index, disposalLineCount));
         }
-        rows.add(lossReportLabelValueRow("批准人/日期", approvalCell == null ? bodyCell : approvalCell,
-                MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT));
+        rows.add(lossReportApprovalRow(approvalCell == null ? bodyCell : approvalCell));
         appendNonSemanticLossReportTailRows(sourceRows, rows);
         return rows;
     }
@@ -198,37 +192,64 @@ public class MesProBatchRecordLossReportNormalizer {
         return row;
     }
 
-    private List<MesProBatchRecordParsedCell> lossReportSectionRow(String text, MesProBatchRecordParsedCell sourceCell) {
+    private List<MesProBatchRecordParsedCell> lossReportDescriptionRow(MesProBatchRecordParsedCell sourceCell) {
         return List.of(MesProBatchRecordParsedCell.builder()
-                .text(text)
+                .text("损耗描述：")
                 .rowSpan(1)
-                .colSpan(8)
+                .colSpan(LOSS_REPORT_COLUMN_COUNT)
                 .widthPx(resolveLossReportWidth(sourceCell))
                 .heightPx(28)
                 .bold(true)
-                .horizontalAlign("center")
+                .horizontalAlign("left")
                 .verticalAlign("middle")
                 .build());
     }
 
-    private List<MesProBatchRecordParsedCell> lossReportLabelValueRow(String label,
-                                                                      MesProBatchRecordParsedCell sourceCell,
-                                                                      String inputType) {
+    private List<MesProBatchRecordParsedCell> lossReportDetailHeaderRow(MesProBatchRecordParsedCell sourceCell) {
         int width = resolveLossReportWidth(sourceCell);
-        int height = MesProBatchRecordReportShapeRules.INPUT_TYPE_TEXTAREA.equals(inputType) ? 44 : 28;
         return List.of(
-                labelCell(label, 3, width * 3 / 8, height),
-                fillableCell("", 5, width * 5 / 8, height, inputType)
+                labelCell("不合格日期", 1, width / LOSS_REPORT_COLUMN_COUNT, 44),
+                labelCell("工序名称", 1, width / LOSS_REPORT_COLUMN_COUNT, 44),
+                labelCell("不合格数量", 1, width / LOSS_REPORT_COLUMN_COUNT, 44),
+                labelCell("不合格原因", 1, width / LOSS_REPORT_COLUMN_COUNT, 44),
+                labelCell("处置方式", 2, width * 2 / LOSS_REPORT_COLUMN_COUNT, 44),
+                labelCell("生产人员/日期", 1, width / LOSS_REPORT_COLUMN_COUNT, 44),
+                labelCell("检验人员\n确认/日期", 1, width / LOSS_REPORT_COLUMN_COUNT, 44)
         );
     }
 
-    private List<MesProBatchRecordParsedCell> lossReportDisposalRow(MesProBatchRecordParsedCell sourceCell) {
+    private List<MesProBatchRecordParsedCell> lossReportDetailDataRow(MesProBatchRecordParsedCell sourceCell,
+                                                                      int detailIndex,
+                                                                      int detailRowCount) {
         int width = resolveLossReportWidth(sourceCell);
+        List<MesProBatchRecordParsedCell> row = new ArrayList<>();
+        row.add(fillableCell("", 1, width / LOSS_REPORT_COLUMN_COUNT, 32,
+                MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT));
+        row.add(fillableCell("", 1, width / LOSS_REPORT_COLUMN_COUNT, 32,
+                MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT));
+        row.add(fillableCell("", 1, width / LOSS_REPORT_COLUMN_COUNT, 32,
+                MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT));
+        row.add(fillableCell("", 1, width / LOSS_REPORT_COLUMN_COUNT, 32,
+                MesProBatchRecordReportShapeRules.INPUT_TYPE_TEXTAREA));
+        row.add(staticTextCell(LOSS_REPORT_DISPOSAL_LABEL_TEXT, 1, width / LOSS_REPORT_COLUMN_COUNT, 32));
+        row.add(fillableCell("", 1, width / LOSS_REPORT_COLUMN_COUNT, 32,
+                MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT));
+        if (detailIndex == 0) {
+            row.add(fillableCell("", 1, width / LOSS_REPORT_COLUMN_COUNT, 32 * detailRowCount,
+                    detailRowCount, MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT));
+            row.add(fillableCell("", 1, width / LOSS_REPORT_COLUMN_COUNT, 32 * detailRowCount,
+                    detailRowCount, MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT));
+        }
+        return row;
+    }
+
+    private List<MesProBatchRecordParsedCell> lossReportApprovalRow(MesProBatchRecordParsedCell sourceCell) {
+        int width = resolveLossReportWidth(sourceCell);
+        int height = sourceCell == null || sourceCell.getHeightPx() <= 0 ? 48 : sourceCell.getHeightPx();
         return List.of(
-                labelCell("□报废", 1, width / 8, 28),
-                fillableCell("", 1, width / 8, 28, MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT),
-                labelCell("□其他：", 1, width / 8, 28),
-                fillableCell("", 5, width * 5 / 8, 28, MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT)
+                labelCell("批准人/日期：", 2, width * 2 / LOSS_REPORT_COLUMN_COUNT, height),
+                fillableCell("", 6, width * 6 / LOSS_REPORT_COLUMN_COUNT, height,
+                        MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT)
         );
     }
 
@@ -245,11 +266,29 @@ public class MesProBatchRecordLossReportNormalizer {
                 .build();
     }
 
-    private MesProBatchRecordParsedCell fillableCell(String text, int colSpan, int widthPx, int heightPx,
-                                                     String inputType) {
+    private MesProBatchRecordParsedCell staticTextCell(String text, int colSpan, int widthPx, int heightPx) {
         return MesProBatchRecordParsedCell.builder()
                 .text(text)
                 .rowSpan(1)
+                .colSpan(colSpan)
+                .widthPx(Math.max(MIN_COLUMN_WIDTH_PX, widthPx))
+                .heightPx(heightPx)
+                .bold(false)
+                .horizontalAlign("right")
+                .verticalAlign("middle")
+                .build();
+    }
+
+    private MesProBatchRecordParsedCell fillableCell(String text, int colSpan, int widthPx, int heightPx,
+                                                     String inputType) {
+        return fillableCell(text, colSpan, widthPx, heightPx, 1, inputType);
+    }
+
+    private MesProBatchRecordParsedCell fillableCell(String text, int colSpan, int widthPx, int heightPx,
+                                                     int rowSpan, String inputType) {
+        return MesProBatchRecordParsedCell.builder()
+                .text(text)
+                .rowSpan(rowSpan)
                 .colSpan(colSpan)
                 .widthPx(Math.max(MIN_COLUMN_WIDTH_PX, widthPx))
                 .heightPx(heightPx)

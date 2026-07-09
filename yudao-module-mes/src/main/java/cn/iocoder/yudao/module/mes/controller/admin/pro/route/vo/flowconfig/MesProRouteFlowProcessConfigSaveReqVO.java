@@ -1,4 +1,4 @@
-package cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig;
+package cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
@@ -8,9 +8,9 @@ import lombok.Data;
 import java.math.BigDecimal;
 import java.util.List;
 
-@Schema(description = "管理后台 - MES 工艺路线工序用途配置保存 Request VO")
+@Schema(description = "管理后台 - MES 工艺路线工序流程配置保存 Request VO")
 @Data
-public class MesProRouteUseProcessConfigSaveReqVO {
+public class MesProRouteFlowProcessConfigSaveReqVO {
 
     @Schema(description = "工艺路线工序ID", requiredMode = Schema.RequiredMode.REQUIRED, example = "100")
     @NotNull(message = "工艺路线工序不能为空")
@@ -28,7 +28,7 @@ public class MesProRouteUseProcessConfigSaveReqVO {
 
     @Schema(description = "用途内批记录报表列表")
     @Valid
-    private List<MesProRouteUseBatchRecordSaveReqVO> batchRecordReports;
+    private List<MesProRouteFlowBatchRecordSaveReqVO> batchRecordReports;
 
     @Schema(description = "备注")
     private String remark;

@@ -47,7 +47,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
@@ -64,7 +64,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
@@ -74,7 +74,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrd
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionOrderSyncRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
-import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleDailyCompareStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
@@ -125,13 +125,13 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_DISABLED;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_DISABLED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_NOT_CONFIRMED;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_NOT_EXISTS;
 
 /**
@@ -153,8 +153,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private static final String PREFLIGHT_WARN = "WARN";
     private static final String PREFLIGHT_BLOCKED = "BLOCKED";
     private static final String WARN_DEFAULT_ROUTE_SCHEDULE_CONFIG = "WARN_DEFAULT_ROUTE_SCHEDULE_CONFIG";
-    private static final String PERMISSION_ROUTE_UPDATE = "mes:pro-schedule-route:update";
-    private static final String PERMISSION_ROUTE_CONFIG_UPDATE = "mes:pro-route-schedule-config:update";
+    private static final String PERMISSION_ROUTE_UPDATE = "mes:pro-route:update";
+    private static final String PERMISSION_ROUTE_CONFIG_UPDATE = "mes:pro-route:schedule-config:update";
+    private static final String ROUTE_LIST_TARGET = "MesProRoute";
+    private static final String ROUTE_EDIT_TARGET = "MesProRouteEdit";
     private static final String PERMISSION_CALENDAR_UPDATE = "mes:pro-schedule-calendar:update";
     private static final BigDecimal DEFAULT_PRODUCTION_QUANTITY_FACTOR = new BigDecimal("1.000000");
 
@@ -187,7 +189,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     @Resource
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Resource
-    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Resource
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
     @Resource
@@ -241,7 +243,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
         Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap =
                 buildScheduleConfigMap(activeRouteVersion);
-        Map<Long, MesProRouteUseProcessConfigDO> scheduleRouteUseConfigMap = resolveScheduleRouteUseConfigMap(route.getId());
+        Map<Long, MesProRouteFlowProcessConfigDO> scheduleRouteFlowConfigMap = resolveScheduleRouteFlowConfigMap(route.getId());
         String routeVersion = activeRouteVersion == null ? nextRouteVersion(route.getCode()) : activeRouteVersion.getVersionNo();
         MesProScheduleOrderDO scheduleOrder = buildScheduleOrder(reqVO, workOrder, route, routeProcesses,
                 activeRouteVersion, routeVersion, resourceContext);
@@ -252,7 +254,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                     processMap.get(routeProcess.getProcessId()),
                     resourceContext.snapshotByRouteProcessId.getOrDefault(routeProcess.getId(),
                             ResourceSnapshot.unconfigured(routeProcess.getId())),
-                    activeRouteVersion, scheduleConfig, scheduleRouteUseConfigMap.get(routeProcess.getId())));
+                    activeRouteVersion, scheduleConfig, scheduleRouteFlowConfigMap.get(routeProcess.getId())));
         }
         return scheduleOrder.getId();
     }
@@ -846,12 +848,12 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private AdmissionRouteCheck checkWorkOrderRoute(MesProWorkOrderDO workOrder) {
         List<MesProRouteProductDO> routeProducts = routeProductMapper.selectListByItemId(workOrder.getProductId());
         if (CollUtil.isEmpty(routeProducts)) {
-            return AdmissionRouteCheck.blocked("BLOCKED_MISSING_ROUTE", "产品未绑定启用工艺排产路线",
+            return AdmissionRouteCheck.blocked("BLOCKED_MISSING_ROUTE", "产品未绑定启用工艺流程排产配置",
                     "工艺维护", routeAction(workOrder.getProductId(), null, "维护路线"));
         }
         if (routeProducts.size() > 1) {
             return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_PRODUCT_AMBIGUOUS",
-                    "产品绑定了多条工艺排产路线，请保留唯一启用路线后再入池", "工艺维护",
+                    "产品绑定了多条工艺流程排产配置，请保留唯一启用路线后再入池", "工艺维护",
                     routeAction(workOrder.getProductId(), null, "维护路线"));
         }
         MesProRouteProductDO routeProduct = routeProducts.get(0);
@@ -870,12 +872,12 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_PROCESS_MISSING", "工艺路线缺少工序",
                     "工艺维护", routeAction(workOrder.getProductId(), route.getId(), "维护路线工序"));
         }
-        Map<Long, MesProRouteUseProcessConfigDO> scheduleRouteUseConfigMap = resolveScheduleRouteUseConfigMap(route.getId());
+        Map<Long, MesProRouteFlowProcessConfigDO> scheduleRouteFlowConfigMap = resolveScheduleRouteFlowConfigMap(route.getId());
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
-            MesProRouteUseProcessConfigDO scheduleUseConfig = scheduleRouteUseConfigMap.get(routeProcess.getId());
+            MesProRouteFlowProcessConfigDO scheduleUseConfig = scheduleRouteFlowConfigMap.get(routeProcess.getId());
             if (scheduleUseConfig == null) {
                 return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_PROCESS_SCHEDULE_USE_MISSING",
-                        "工序缺少智能排产用途配置", "工艺维护",
+                        "工序缺少智能排产流程配置", "工艺维护",
                         routeAction(workOrder.getProductId(), route.getId(), "维护智能排产用途"));
             }
             if (!Boolean.TRUE.equals(scheduleUseConfig.getEnabled())) {
@@ -1004,7 +1006,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .toList()) {
             issues.add(buildPreflightIssue(scheduleOrder, disabledProcess,
                     "BLOCKED_ROUTE_PROCESS_DISABLED_FOR_SCHEDULE", PREFLIGHT_BLOCKED,
-                    "ROUTE_USE_CONFIG", scheduleOrder.getRouteId(),
+                    "ROUTE_FLOW_CONFIG", scheduleOrder.getRouteId(),
                     "工序已在智能排产用途关闭，不能进入自动排产或手动重排",
                     "工艺维护", routeAction(scheduleOrder.getProductId(), scheduleOrder.getRouteId(), "维护智能排产用途")));
         }
@@ -1127,7 +1129,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         if (routeId != null) {
             query.put("routeId", routeId);
         }
-        return buildIssueAction(label, "MesProScheduleRoute", query, PERMISSION_ROUTE_UPDATE);
+        return buildIssueAction(label, ROUTE_LIST_TARGET, query, PERMISSION_ROUTE_UPDATE);
     }
 
     private MesProScheduleOrderIssueActionRespVO routeConfigAction(MesProScheduleOrderDO scheduleOrder,
@@ -1144,7 +1146,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         if (routeProcessId != null) {
             query.put("routeProcessId", routeProcessId);
         }
-        return buildIssueAction(label, "MesProScheduleRoute", query, PERMISSION_ROUTE_CONFIG_UPDATE);
+        query.put("tab", "schedule-config");
+        return buildIssueAction(label, ROUTE_EDIT_TARGET, query, PERMISSION_ROUTE_CONFIG_UPDATE);
     }
 
     private MesProScheduleOrderIssueActionRespVO calendarAction(MesProScheduleOrderDO scheduleOrder,
@@ -2117,9 +2120,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                                                               ResourceSnapshot resourceSnapshot,
                                                               MesProRouteVersionDO activeRouteVersion,
                                                               MesProRouteScheduleConfigDO scheduleConfig,
-                                                              MesProRouteUseProcessConfigDO scheduleRouteUseConfig) {
-        Boolean processEnabled = resolveScheduleProcessEnabled(routeProcess, scheduleRouteUseConfig);
-        BigDecimal productionQuantityFactor = resolveProductionQuantityFactor(routeProcess, scheduleRouteUseConfig);
+                                                              MesProRouteFlowProcessConfigDO scheduleRouteFlowConfig) {
+        Boolean processEnabled = resolveScheduleProcessEnabled(routeProcess, scheduleRouteFlowConfig);
+        BigDecimal productionQuantityFactor = resolveProductionQuantityFactor(routeProcess, scheduleRouteFlowConfig);
         BigDecimal quantity = normalizeQuantity(workOrder.getQuantity())
                 .multiply(productionQuantityFactor)
                 .setScale(6, RoundingMode.HALF_UP);
@@ -2157,36 +2160,36 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private BigDecimal resolveProductionQuantityFactor(MesProRouteProcessDO routeProcess,
-                                                       MesProRouteUseProcessConfigDO scheduleRouteUseConfig) {
-        if (scheduleRouteUseConfig == null || scheduleRouteUseConfig.getProductionQuantityFactor() == null) {
+                                                       MesProRouteFlowProcessConfigDO scheduleRouteFlowConfig) {
+        if (scheduleRouteFlowConfig == null || scheduleRouteFlowConfig.getProductionQuantityFactor() == null) {
             return DEFAULT_PRODUCTION_QUANTITY_FACTOR;
         }
-        BigDecimal factor = scheduleRouteUseConfig.getProductionQuantityFactor();
+        BigDecimal factor = scheduleRouteFlowConfig.getProductionQuantityFactor();
         if (factor.compareTo(BigDecimal.ZERO) <= 0) {
-            throw exception(PRO_ROUTE_USE_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID, routeProcess.getId());
+            throw exception(PRO_ROUTE_FLOW_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID, routeProcess.getId());
         }
         return factor.setScale(6, RoundingMode.HALF_UP);
     }
 
-    private Map<Long, MesProRouteUseProcessConfigDO> resolveScheduleRouteUseConfigMap(Long routeId) {
-        List<MesProRouteUseProcessConfigDO> configs = routeUseProcessConfigMapper
-                .selectListByRouteIdAndUseType(routeId, MesProRouteUseTypeEnum.SCHEDULE.getType());
+    private Map<Long, MesProRouteFlowProcessConfigDO> resolveScheduleRouteFlowConfigMap(Long routeId) {
+        List<MesProRouteFlowProcessConfigDO> configs = routeFlowProcessConfigMapper
+                .selectListByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
         if (CollUtil.isEmpty(configs)) {
             return Collections.emptyMap();
         }
         return configs.stream()
                 .filter(config -> config.getRouteProcessId() != null)
-                .collect(Collectors.toMap(MesProRouteUseProcessConfigDO::getRouteProcessId,
+                .collect(Collectors.toMap(MesProRouteFlowProcessConfigDO::getRouteProcessId,
                         config -> config, (left, right) -> left, LinkedHashMap::new));
     }
 
     private Boolean resolveScheduleProcessEnabled(MesProRouteProcessDO routeProcess,
-                                                  MesProRouteUseProcessConfigDO scheduleRouteUseConfig) {
-        if (scheduleRouteUseConfig == null) {
-            throw exception(PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_REQUIRED, routeProcess.getProcessId());
+                                                  MesProRouteFlowProcessConfigDO scheduleRouteFlowConfig) {
+        if (scheduleRouteFlowConfig == null) {
+            throw exception(PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_REQUIRED, routeProcess.getProcessId());
         }
-        if (!Boolean.TRUE.equals(scheduleRouteUseConfig.getEnabled())) {
-            throw exception(PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_DISABLED, routeProcess.getProcessId());
+        if (!Boolean.TRUE.equals(scheduleRouteFlowConfig.getEnabled())) {
+            throw exception(PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_DISABLED, routeProcess.getProcessId());
         }
         return Boolean.TRUE;
     }
@@ -2425,9 +2428,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private void validateScheduleAdmissionRequirements(MesProRouteDO route, List<MesProRouteProcessDO> routeProcesses) {
-        Map<Long, MesProRouteUseProcessConfigDO> scheduleRouteUseConfigMap = resolveScheduleRouteUseConfigMap(route.getId());
+        Map<Long, MesProRouteFlowProcessConfigDO> scheduleRouteFlowConfigMap = resolveScheduleRouteFlowConfigMap(route.getId());
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
-            resolveScheduleProcessEnabled(routeProcess, scheduleRouteUseConfigMap.get(routeProcess.getId()));
+            resolveScheduleProcessEnabled(routeProcess, scheduleRouteFlowConfigMap.get(routeProcess.getId()));
         }
         MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
         Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap = buildScheduleConfigMap(activeRouteVersion);

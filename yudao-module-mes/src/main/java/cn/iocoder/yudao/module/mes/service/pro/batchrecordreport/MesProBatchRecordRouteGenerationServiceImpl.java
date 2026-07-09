@@ -9,21 +9,21 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
-import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -53,7 +53,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBa
 public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchRecordRouteGenerationService {
 
     private static final String PRODUCT_INFO_KEYWORD = "产品信息";
-    private static final String USE_TYPE_BATCH = MesProRouteUseTypeEnum.BATCH.getType();
+    private static final String USE_TYPE_BATCH = MesProRouteFlowConfigTypeEnum.BATCH.getType();
     private static final String EXECUTION_MODE_SEQUENTIAL = "SEQUENTIAL";
     private static final String RECORD_CATEGORY_BATCH_RECORD = "BATCH_RECORD";
     private static final String VALIDATION_PROFILE_CONTROLLED_BATCH = "CONTROLLED_BATCH";
@@ -77,11 +77,11 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
-    private MesProRouteUseConfigMapper routeUseConfigMapper;
+    private MesProRouteFlowConfigMapper routeFlowConfigMapper;
     @Resource
-    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Resource
-    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
+    private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
 
     @Override
     public void validateUploadedWordRoute(List<MesProBatchRecordParsedTable> parsedTables) {
@@ -132,13 +132,13 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
             processes.add(resolveProcess(binding.processName()));
         }
 
-        MesProRouteUseConfigDO useConfig = MesProRouteUseConfigDO.builder()
+        MesProRouteFlowConfigDO flowConfig = MesProRouteFlowConfigDO.builder()
                 .routeId(route.getId())
                 .useType(USE_TYPE_BATCH)
                 .configVersion(routeCode + "-BATCH-V1")
-                .remark("eDHR Word导入自动生成工艺批记录路线")
+                .remark("eDHR Word导入自动生成工艺流程批记录配置")
                 .build();
-        routeUseConfigMapper.insert(useConfig);
+        routeFlowConfigMapper.insert(flowConfig);
 
         int bindingCount = 0;
         for (int index = 0; index < bindings.size(); index++) {
@@ -156,8 +156,8 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                     .build();
             routeProcessMapper.insert(routeProcess);
 
-            MesProRouteUseProcessConfigDO processConfig = MesProRouteUseProcessConfigDO.builder()
-                    .routeUseConfigId(useConfig.getId())
+            MesProRouteFlowProcessConfigDO processConfig = MesProRouteFlowProcessConfigDO.builder()
+                    .routeFlowConfigId(flowConfig.getId())
                     .routeId(route.getId())
                     .routeProcessId(routeProcess.getId())
                     .useType(USE_TYPE_BATCH)
@@ -165,10 +165,10 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                     .executionMode(EXECUTION_MODE_SEQUENTIAL)
                     .remark("eDHR Word导入自动绑定批记录报表")
                     .build();
-            routeUseProcessConfigMapper.insert(processConfig);
+            routeFlowProcessConfigMapper.insert(processConfig);
 
-            routeUseProcessBatchRecordMapper.insert(MesProRouteUseProcessBatchRecordDO.builder()
-                    .routeUseProcessConfigId(processConfig.getId())
+            routeFlowProcessBatchRecordMapper.insert(MesProRouteFlowProcessBatchRecordDO.builder()
+                    .routeFlowProcessConfigId(processConfig.getId())
                     .routeId(route.getId())
                     .routeProcessId(routeProcess.getId())
                     .useType(USE_TYPE_BATCH)
@@ -328,6 +328,13 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
 
     private String normalizeProcessName(MesProBatchRecordParsedTable parsedTable) {
         String processName = StrUtil.trim(parsedTable.getTableTitle());
+        if (StrUtil.isBlank(processName)) {
+            throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED,
+                    "工序名称为空：表" + parsedTable.getSourceTableIndex());
+        }
+        if (processName.endsWith("生产记录") && processName.contains("工序")) {
+            processName = StrUtil.trim(StrUtil.removeSuffix(processName, "生产记录"));
+        }
         if (StrUtil.isBlank(processName)) {
             throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED,
                     "工序名称为空：表" + parsedTable.getSourceTableIndex());

@@ -57,10 +57,10 @@ public class MesProRouteRespVO {
     @Schema(description = "当前激活路线版本号", example = "V2")
     private String activeRouteVersionNo;
 
-    @Schema(description = "工艺排产路线用途是否启用", example = "true")
+    @Schema(description = "工艺流程排产配置用途是否启用", example = "true")
     private Boolean scheduleRouteEnabled;
 
-    @Schema(description = "工艺批记录路线用途是否启用", example = "false")
+    @Schema(description = "工艺流程批记录配置用途是否启用", example = "false")
     private Boolean batchRouteEnabled;
 
     @Schema(description = "创建时间", requiredMode = Schema.RequiredMode.REQUIRED)

@@ -32,7 +32,7 @@ import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -71,7 +71,7 @@ class MesProRouteScheduleConfigServiceTest {
 
         ServiceException ex = assertThrows(ServiceException.class, () -> service.saveConfig(reqVO));
 
-        assertEquals(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED.getCode(), ex.getCode());
+        assertEquals(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED.getCode(), ex.getCode());
         verify(routeScheduleConfigMapper, never()).insert(any(MesProRouteScheduleConfigDO.class));
     }
 
@@ -87,7 +87,7 @@ class MesProRouteScheduleConfigServiceTest {
 
         ServiceException ex = assertThrows(ServiceException.class, () -> service.saveConfig(reqVO));
 
-        assertEquals(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED.getCode(), ex.getCode());
+        assertEquals(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED.getCode(), ex.getCode());
         verify(routeScheduleConfigMapper, never()).insert(any(MesProRouteScheduleConfigDO.class));
     }
 

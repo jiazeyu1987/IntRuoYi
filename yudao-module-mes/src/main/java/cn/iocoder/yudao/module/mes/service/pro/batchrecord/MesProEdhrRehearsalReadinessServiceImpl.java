@@ -13,12 +13,12 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
-import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordCellRuleSupport;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import cn.iocoder.yudao.module.system.dal.dataobject.notify.NotifyTemplateDO;
@@ -84,7 +84,7 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
     @Resource
     private RoleMenuMapper roleMenuMapper;
     @Resource
-    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
+    private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Resource
     private MesProEdhrPermissionScopeMapper permissionScopeMapper;
     @Resource
@@ -275,8 +275,8 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
                                              Long routeId,
                                              Long executorUserId,
                                              Long approverUserId) {
-        List<MesProRouteUseProcessBatchRecordDO> records =
-                routeUseProcessBatchRecordMapper.selectListByRouteIdAndUseType(routeId, MesProRouteUseTypeEnum.BATCH.getType());
+        List<MesProRouteFlowProcessBatchRecordDO> records =
+                routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.BATCH.getType());
         if (CollUtil.isEmpty(records)) {
             addBlocker(result, "ROUTE_BATCH_RECORD_MISSING", "route", routeId,
                     "工艺路线未配置 eDHR 批记录表单。",
@@ -286,7 +286,7 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
         boolean hasMissingScope = false;
         boolean hasPermissionRuleGap = false;
         boolean hasProcessFormRuleGap = false;
-        for (MesProRouteUseProcessBatchRecordDO record : records) {
+        for (MesProRouteFlowProcessBatchRecordDO record : records) {
             MesProEdhrPermissionScopeDO scope = record.getPermissionScopeId() == null
                     ? null : permissionScopeMapper.selectById(record.getPermissionScopeId());
             if (scope == null) {
@@ -324,7 +324,7 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
     }
 
     private boolean checkProcessFormFillRule(MesProEdhrRehearsalReadinessResult result,
-                                             MesProRouteUseProcessBatchRecordDO record,
+                                             MesProRouteFlowProcessBatchRecordDO record,
                                              Long executorUserId) {
         MesProEdhrProcessFormPermissionRuleDO fillRule = processFormPermissionRuleMapper.selectEnabledFillRule(
                 record.getRouteProcessId(), record.getBatchRecordReportId());
@@ -347,7 +347,7 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
 
     private boolean checkRecordScopeAbilities(MesProEdhrRehearsalReadinessResult result,
                                               Long routeId,
-                                              MesProRouteUseProcessBatchRecordDO record,
+                                              MesProRouteFlowProcessBatchRecordDO record,
                                               MesProEdhrPermissionScopeDO scope,
                                               Long userId,
                                               String roleKey,
@@ -382,7 +382,7 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
     }
 
     private boolean checkTemplateReadiness(MesProEdhrRehearsalReadinessResult result,
-                                           MesProRouteUseProcessBatchRecordDO record) {
+                                           MesProRouteFlowProcessBatchRecordDO record) {
         String reportId = record.getBatchRecordReportId();
         if (StrUtil.isBlank(reportId)) {
             addBlocker(result, "TEMPLATE_REPORT_MISSING", "template", record.getId(),

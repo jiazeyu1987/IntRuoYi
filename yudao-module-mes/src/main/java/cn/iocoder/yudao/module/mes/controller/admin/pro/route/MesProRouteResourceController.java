@@ -31,7 +31,7 @@ public class MesProRouteResourceController {
 
     @GetMapping("/page")
     @Operation(summary = "获得产品工艺资源大表分页")
-    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-route:query')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:schedule-config:query')")
     public CommonResult<PageResult<MesProRouteResourceRespVO>> getResourcePage(
             @Valid MesProRouteResourcePageReqVO pageReqVO) {
         return success(routeResourceService.getResourcePage(pageReqVO));
@@ -39,7 +39,7 @@ public class MesProRouteResourceController {
 
     @PutMapping("/save")
     @Operation(summary = "保存产品工艺资源")
-    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-route:update')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:schedule-config:update')")
     public CommonResult<Boolean> saveResource(@Valid @RequestBody MesProRouteResourceSaveReqVO saveReqVO) {
         routeResourceService.saveResource(saveReqVO);
         return success(true);

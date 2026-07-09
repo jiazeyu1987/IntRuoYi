@@ -139,7 +139,7 @@ public class MesProRouteProcessController {
     @GetMapping("/get")
     @Operation(summary = "获得工艺路线工序")
     @Parameter(name = "id", description = "编号", required = true, example = "1024")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query', 'mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query', 'mes:pro-route:schedule-config:query', 'mes:pro-route:batch-record-config:query')")
     public CommonResult<MesProRouteProcessRespVO> getRouteProcess(@RequestParam("id") Long id) {
         MesProRouteProcessDO routeProcess = routeProcessService.getRouteProcess(id);
         return success(buildRouteProcessRespVO(routeProcess, null, LocalDate.now()));
@@ -148,7 +148,7 @@ public class MesProRouteProcessController {
     @GetMapping("/list-by-product")
     @Operation(summary = "按产品获得工序列表", description = "根据产品查找关联的工艺路线，返回该路线的工序列表")
     @Parameter(name = "productId", description = "产品编号", required = true, example = "1")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query', 'mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query', 'mes:pro-route:schedule-config:query', 'mes:pro-route:batch-record-config:query')")
     public CommonResult<List<MesProRouteProcessRespVO>> getRouteProcessListByProduct(@RequestParam("productId") Long productId) {
         List<MesProRouteProcessDO> list = routeProcessService.getRouteProcessListByProductId(productId);
         return success(buildRouteProcessRespVOList(list, null, LocalDate.now()));
@@ -168,7 +168,7 @@ public class MesProRouteProcessController {
     @Operation(summary = "按工艺路线获得工序列表")
     @Parameter(name = "routeId", description = "工艺路线编号", required = true, example = "1")
     @Parameter(name = "calendarDate", description = "生效日期，默认今天")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query', 'mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query', 'mes:pro-route:schedule-config:query', 'mes:pro-route:batch-record-config:query')")
     public CommonResult<List<MesProRouteProcessRespVO>> getRouteProcessListByRoute(
             @RequestParam("routeId") Long routeId,
             @RequestParam(value = "calendarDate", required = false) LocalDate calendarDate) {
@@ -180,7 +180,7 @@ public class MesProRouteProcessController {
     @Operation(summary = "按工艺路线+工序获得工序配置")
     @Parameter(name = "routeId", description = "工艺路线编号", required = true, example = "1")
     @Parameter(name = "processId", description = "工序编号", required = true, example = "1")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query', 'mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query', 'mes:pro-route:schedule-config:query', 'mes:pro-route:batch-record-config:query')")
     public CommonResult<MesProRouteProcessRespVO> getRouteProcessByRouteAndProcess(
             @RequestParam("routeId") Long routeId,
             @RequestParam("processId") Long processId) {

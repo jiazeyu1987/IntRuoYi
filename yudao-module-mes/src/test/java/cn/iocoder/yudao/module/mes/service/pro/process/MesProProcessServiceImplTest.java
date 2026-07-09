@@ -11,8 +11,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBa
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.repair.MesDvRepairMapper;
@@ -20,8 +20,8 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFo
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
@@ -65,9 +65,9 @@ class MesProProcessServiceImplTest {
     @Mock
     private MesProRouteMapper routeMapper;
     @Mock
-    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Mock
-    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
+    private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Mock
     private MesProBatchRecordReportMapper batchRecordReportMapper;
     @Mock
@@ -183,17 +183,17 @@ class MesProProcessServiceImplTest {
         when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
                 MesProRouteDO.builder().id(922067L).code("RT000006").name("球囊扩张压力泵").build()
         ));
-        when(routeUseProcessConfigMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
-                .thenReturn(List.of(MesProRouteUseProcessConfigDO.builder()
+        when(routeFlowProcessConfigMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
+                .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder()
                         .id(9001L)
                         .routeId(922067L)
                         .routeProcessId(922665L)
                         .useType("BATCH")
                         .enabled(true)
                         .build()));
-        when(routeUseProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
-                .thenReturn(List.of(MesProRouteUseProcessBatchRecordDO.builder()
-                        .routeUseProcessConfigId(9001L)
+        when(routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
+                .thenReturn(List.of(MesProRouteFlowProcessBatchRecordDO.builder()
+                        .routeFlowProcessConfigId(9001L)
                         .routeId(922067L)
                         .routeProcessId(922665L)
                         .useType("BATCH")
@@ -270,16 +270,16 @@ class MesProProcessServiceImplTest {
                 MesProRouteDO.builder().id(922051L).code("RT000001").name("E2E-WORD-ROUTE-20260707174807").build(),
                 MesProRouteDO.builder().id(922067L).code("RT000006").name("球囊扩张压力泵").build()
         ));
-        when(routeUseProcessConfigMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
+        when(routeFlowProcessConfigMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
                 .thenReturn(List.of(
-                        MesProRouteUseProcessConfigDO.builder()
+                        MesProRouteFlowProcessConfigDO.builder()
                                 .id(9001L)
                                 .routeId(922051L)
                                 .routeProcessId(922051L)
                                 .useType("BATCH")
                                 .enabled(true)
                                 .build(),
-                        MesProRouteUseProcessConfigDO.builder()
+                        MesProRouteFlowProcessConfigDO.builder()
                                 .id(9002L)
                                 .routeId(922067L)
                                 .routeProcessId(922784L)
@@ -287,18 +287,18 @@ class MesProProcessServiceImplTest {
                                 .enabled(true)
                                 .build()
                 ));
-        when(routeUseProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
+        when(routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
                 .thenReturn(List.of(
-                        MesProRouteUseProcessBatchRecordDO.builder()
-                                .routeUseProcessConfigId(9001L)
+                        MesProRouteFlowProcessBatchRecordDO.builder()
+                                .routeFlowProcessConfigId(9001L)
                                 .routeId(922051L)
                                 .routeProcessId(922051L)
                                 .useType("BATCH")
                                 .batchRecordReportId("report-e2e")
                                 .reportSort(1)
                                 .build(),
-                        MesProRouteUseProcessBatchRecordDO.builder()
-                                .routeUseProcessConfigId(9002L)
+                        MesProRouteFlowProcessBatchRecordDO.builder()
+                                .routeFlowProcessConfigId(9002L)
                                 .routeId(922067L)
                                 .routeProcessId(922784L)
                                 .useType("BATCH")
@@ -329,7 +329,7 @@ class MesProProcessServiceImplTest {
         assertEquals("report-pressure-pump", row.getBatchRecordForms().get(0).getReportId());
         assertEquals("压力泵生产填写员", row.getProductionFillerNames());
         verify(processFormPermissionRuleMapper, never()).selectEnabledFillRules(922051L, "report-e2e");
-        verify(routeUseProcessBatchRecordMapper).selectListByRouteProcessIdsAndUseType(
+        verify(routeFlowProcessBatchRecordMapper).selectListByRouteProcessIdsAndUseType(
                 argThat(ids -> ids.size() == 1 && ids.contains(922784L)), org.mockito.ArgumentMatchers.eq("BATCH"));
     }
 
@@ -352,16 +352,16 @@ class MesProProcessServiceImplTest {
                 MesProRouteDO.builder().id(922051L).code("RT000001").name("E2E-WORD-ROUTE-20260707174807").build(),
                 MesProRouteDO.builder().id(922067L).code("RT000006").name("球囊扩张压力泵").build()
         ));
-        when(routeUseProcessConfigMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
+        when(routeFlowProcessConfigMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
                 .thenReturn(List.of(
-                        MesProRouteUseProcessConfigDO.builder()
+                        MesProRouteFlowProcessConfigDO.builder()
                                 .id(9001L)
                                 .routeId(922051L)
                                 .routeProcessId(922051L)
                                 .useType("BATCH")
                                 .enabled(true)
                                 .build(),
-                        MesProRouteUseProcessConfigDO.builder()
+                        MesProRouteFlowProcessConfigDO.builder()
                                 .id(9002L)
                                 .routeId(922067L)
                                 .routeProcessId(922784L)
@@ -369,9 +369,9 @@ class MesProProcessServiceImplTest {
                                 .enabled(true)
                                 .build()
                 ));
-        when(routeUseProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
+        when(routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
                 .thenReturn(List.of(
-                        MesProRouteUseProcessBatchRecordDO.builder()
+                        MesProRouteFlowProcessBatchRecordDO.builder()
                                 .routeId(922051L)
                                 .routeProcessId(922051L)
                                 .useType("BATCH")
@@ -379,7 +379,7 @@ class MesProProcessServiceImplTest {
                                 .batchRecordReportId("report-e2e")
                                 .reportSort(1)
                                 .build(),
-                        MesProRouteUseProcessBatchRecordDO.builder()
+                        MesProRouteFlowProcessBatchRecordDO.builder()
                                 .routeId(922067L)
                                 .routeProcessId(922784L)
                                 .useType("BATCH")
@@ -387,7 +387,7 @@ class MesProProcessServiceImplTest {
                                 .batchRecordReportId("report-pressure-pump")
                                 .reportSort(1)
                                 .build(),
-                        MesProRouteUseProcessBatchRecordDO.builder()
+                        MesProRouteFlowProcessBatchRecordDO.builder()
                                 .routeId(922067L)
                                 .routeProcessId(922784L)
                                 .useType("BATCH")

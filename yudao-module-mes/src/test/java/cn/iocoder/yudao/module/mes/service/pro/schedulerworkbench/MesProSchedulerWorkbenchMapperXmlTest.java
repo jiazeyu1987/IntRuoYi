@@ -36,8 +36,10 @@ class MesProSchedulerWorkbenchMapperXmlTest {
         String mapperXml = Files.readString(MAPPER_XML, StandardCharsets.UTF_8);
         String sql = selectSql(mapperXml, "selectBottlenecks");
 
-        assertTrue(sql.contains("'/mes/pro/schedule-route' AS targetPath"),
-                "工作台瓶颈入口必须指向工艺路线正式路由");
+        assertTrue(sql.contains("CONCAT('/mes/pro/route/edit/', schedule_order.route_id,"),
+                "工作台瓶颈入口必须指向工艺流程编辑页");
+        assertTrue(sql.contains("'?tab=schedule-config&amp;routeProcessId=', process_snapshot.route_process_id) AS targetPath"),
+                "工作台瓶颈入口必须带上排产配置 Tab 和目标路线工序");
         assertTrue(!sql.contains("'/mes/pro/route' AS targetPath"),
                 "工作台瓶颈入口不得再指向旧工艺路线路由");
     }

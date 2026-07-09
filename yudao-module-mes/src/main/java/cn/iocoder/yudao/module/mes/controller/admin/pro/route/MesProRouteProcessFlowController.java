@@ -33,7 +33,7 @@ public class MesProRouteProcessFlowController {
     @GetMapping("/get")
     @Operation(summary = "获得工艺路线工序流转关系图")
     @Parameter(name = "routeId", description = "工艺路线编号", required = true)
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-route:schedule-config:query', 'mes:pro-route:batch-record-config:query')")
     public CommonResult<MesProRouteProcessFlowGraphRespVO> getGraph(@RequestParam("routeId") Long routeId) {
         return success(flowService.getGraph(routeId));
     }

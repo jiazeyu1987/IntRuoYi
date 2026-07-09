@@ -16,8 +16,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_ROUTE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_ROUTE_REQUIRED;
 
 @Service
 @Validated
@@ -72,14 +72,14 @@ public class MesProScheduleResourceAdjustmentServiceImpl implements MesProSchedu
     private void validateRouteAndProcess(Long routeId, Long routeProcessId) {
         MesProRouteDO route = routeMapper.selectById(routeId);
         if (route == null) {
-            throw exception(PRO_ROUTE_USE_CONFIG_ROUTE_REQUIRED);
+            throw exception(PRO_ROUTE_FLOW_CONFIG_ROUTE_REQUIRED);
         }
         if (routeProcessId == null) {
             return;
         }
         MesProRouteProcessDO routeProcess = routeProcessMapper.selectById(routeProcessId);
         if (routeProcess == null || !routeId.equals(routeProcess.getRouteId())) {
-            throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
+            throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
         }
     }
 

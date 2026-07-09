@@ -395,3 +395,37 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - GREEN: `node tests/e2e/mes-schedule-route-shared-config-static.spec.js`、`node tests/e2e/mes-schedule-route-production-factor-static.spec.js` -> PASS。
 - GREEN: backend/database/frontend evidence 校验 -> PASS。
 - GREEN: `task_closeout.py --task-id 20260709-route-schedule-shared-config --mode preview` -> PASS，blocked/warnings 均为 `<none>`。
+
+# 2026-07-09 工艺路线基础信息 Tab 调整
+
+## 用户需求
+
+- 将工艺路线编辑页红框中的基础信息字段作为独立“基础信息”Tab，插入在“组成工序”和“流转关系图”之间；页面顶部标题、返回列表和保存按钮保留。
+
+## 执行命令
+
+- 读取 `docs/powershell-memory.md`、`docs/experience-index.md`、`docs/login-access.md`、`D:\ProjectPackage\Int\IntPP\FRONTEND_STYLE.md`、frontend-feature-delivery 与 task-closeout-cleanup 规则 -> PASS。
+- 创建 `doc/tasks/20260709-route-basic-info-tab/`，记录 BDD、经验门禁、设计约束和前端证据 -> PASS。
+- RED: `node tests/e2e/mes-route-basic-info-tab-static.spec.js` -> FAIL，缺少 `basic` Tab 类型和基础信息 Tab。
+- 实现结果：`RouteFormContent.vue` 将编码、名称、负责人、说明、备注移动到“基础信息”Tab；已有路线 Tab 顺序为“组成工序 / 基础信息 / 流转关系图 / 关联产品”；新建路线未生成 ID 前只显示基础信息；`RouteEditPage.vue` 仍默认进入流转关系图。
+- GREEN: `node tests/e2e/mes-route-basic-info-tab-static.spec.js`、`node tests/e2e/mes-route-edit-default-flow-tab-static.spec.js`、`node tests/e2e/mes-route-edit-page-static.spec.js` -> PASS。
+- GREEN: `$env:NODE_OPTIONS='--max-old-space-size=8192'; pnpm ts:check` -> PASS；默认堆内存执行曾 OOM，已用显式 Node 堆内存参数复验通过。
+- GREEN: frontend evidence 校验和 `task_closeout.py --task-id 20260709-route-basic-info-tab --mode preview` -> PASS。
+- BLOCKER: 官方登录 preflight 未通过；默认 Playwright headless shell 报 ICU 数据错误，改用系统 Chrome 后等待 `/system/auth/login` 响应超时，未继续真实页面 E2E。
+- BLOCKER: 当前混合工作区已有大量非本任务改动，且前端目标文件存在本轮开始前的重叠未提交改动；为避免夹带其它任务或用户改动，本轮不提交。
+
+# 2026-07-09 工艺路线流转关系图进入时自动布局
+
+## 用户需求
+
+- 进入工艺路线编辑页“流转关系图”Tab 时，默认点一次“自动布局”。
+
+## 执行命令
+
+- 读取 `docs/powershell-memory.md`、`docs/experience-index.md`、`D:\ProjectPackage\Int\IntPP\FRONTEND_STYLE.md`、frontend-feature-delivery 与 evidence contract -> PASS。
+- 创建 `doc/tasks/20260709-route-flow-entry-auto-layout/`，记录 BDD、经验门禁、设计约束和前端证据 -> PASS。
+- RED: `node tests/e2e/mes-route-flow-entry-auto-layout-static.spec.js` -> FAIL，缺少 flow Tab 进入事件监听与子组件自动布局入口。
+- 实现结果：`RouteFormContent.vue` 在默认进入或切换到 `flow` Tab 时调用 `RouteFlowGraphDesigner.autoLayoutOnEntry()`；`RouteFlowGraphDesigner.vue` 复用现有 `handleAutoLayout()`，等图节点加载完成后执行一次，不改保存接口和布局算法。
+- GREEN: `node tests/e2e/mes-route-flow-entry-auto-layout-static.spec.js`、`node tests/e2e/mes-route-flow-graph-static.spec.js`、`node tests/e2e/mes-route-edit-default-flow-tab-static.spec.js`、`node tests/e2e/mes-route-basic-info-tab-static.spec.js` -> PASS。
+- GREEN: `$env:NODE_OPTIONS='--max-old-space-size=8192'; pnpm ts:check` -> PASS。
+- BLOCKER: 当前混合工作区已有大量非本任务改动，且前端目标文件存在未提交重叠改动；为避免夹带其它任务或用户改动，本轮不提交。

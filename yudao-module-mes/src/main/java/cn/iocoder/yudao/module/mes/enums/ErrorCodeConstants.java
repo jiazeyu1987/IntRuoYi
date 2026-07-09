@@ -214,8 +214,8 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_SCHEDULE_ORDER_DELETE_BLOCKED = new ErrorCode(1_040_270_011, "排产工单存在已报工或已完成记录，不能删除");
     ErrorCode PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED = new ErrorCode(1_040_270_012, "排产工单缺少路线排产策略配置，processId={}");
     ErrorCode PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED = new ErrorCode(1_040_270_013, "排产资源缺少班次小时配置，routeProcessId={}, workstationId={}");
-    ErrorCode PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_REQUIRED = new ErrorCode(1_040_270_014, "排产工单缺少智能排产用途配置，processId={}");
-    ErrorCode PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_DISABLED = new ErrorCode(1_040_270_015, "排产工单工序已关闭智能排产用途，processId={}");
+    ErrorCode PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_REQUIRED = new ErrorCode(1_040_270_014, "排产工单缺少智能排产流程配置，processId={}");
+    ErrorCode PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_DISABLED = new ErrorCode(1_040_270_015, "排产工单工序已关闭智能排产用途，processId={}");
     ErrorCode PRO_SCHEDULE_ORDER_MANUAL_FINISH_STATUS_INVALID = new ErrorCode(1_040_270_016, "排产工单当前状态不允许人工完成");
     ErrorCode PRO_SCHEDULE_ORDER_MANUAL_FINISH_ALREADY = new ErrorCode(1_040_270_017, "排产工单已人工完成，不能重复操作");
     ErrorCode PRO_SCHEDULE_ORDER_MANUAL_FINISH_NOT_ACTIVE = new ErrorCode(1_040_270_018, "排产工单未处于人工完成状态，不能撤销");
@@ -244,26 +244,26 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_FEEDBACK_IMPORT_DIRECT_MATCH_FAILED = new ErrorCode(1_040_272_017, "李萍报工单第{}行匹配失败：{}");
     ErrorCode PRO_FEEDBACK_IMPORT_DIRECT_MATCH_NOT_UNIQUE = new ErrorCode(1_040_272_018, "李萍报工单第{}行匹配到多条{}，请先清理数据");
 
-    // ========== MES 工艺路线用途配置（1-040-271-000） ==========
-    ErrorCode PRO_ROUTE_USE_TYPE_INVALID = new ErrorCode(1_040_271_000, "工艺路线用途类型不正确");
-    ErrorCode PRO_ROUTE_USE_CONFIG_ROUTE_REQUIRED = new ErrorCode(1_040_271_001, "工艺路线不存在");
-    ErrorCode PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED = new ErrorCode(1_040_271_002, "工艺路线工序不存在或不属于当前工艺路线");
-    ErrorCode PRO_ROUTE_USE_CONFIG_BATCH_REPORT_REQUIRED = new ErrorCode(1_040_271_003, "工艺批记录路线启用工序必须配置至少一张批记录表格");
-    ErrorCode PRO_ROUTE_USE_CONFIG_BATCH_REPORT_NOT_EXISTS = new ErrorCode(1_040_271_004, "工艺批记录路线引用的批记录报表不存在");
-    ErrorCode PRO_ROUTE_USE_CONFIG_BATCH_REPORT_DUPLICATE = new ErrorCode(1_040_271_005, "同一工序不能重复绑定同一张批记录表格");
-    ErrorCode PRO_ROUTE_USE_CONFIG_EXECUTION_MODE_INVALID = new ErrorCode(1_040_271_006, "工艺批记录路线执行模式必须为 SEQUENTIAL 或 PARALLEL");
-    ErrorCode PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_REQUIRED = new ErrorCode(1_040_271_007, "工艺批记录路线记录类型和校验策略不能为空");
-    ErrorCode PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_INVALID = new ErrorCode(1_040_271_008, "工艺批记录路线记录类型必须为 BATCH_RECORD 或 INTERNAL_RECORD");
-    ErrorCode PRO_ROUTE_USE_CONFIG_VALIDATION_PROFILE_MISMATCH = new ErrorCode(1_040_271_009, "工艺批记录路线记录类型与校验策略不匹配");
-    ErrorCode PRO_ROUTE_USE_CONFIG_FORM_SLOT_TYPE_REQUIRED = new ErrorCode(1_040_271_020, "工艺批记录路线表单槽位类型不能为空");
-    ErrorCode PRO_ROUTE_USE_CONFIG_FORM_SLOT_TYPE_INVALID = new ErrorCode(1_040_271_021, "工艺批记录路线表单槽位类型无效");
-    ErrorCode PRO_ROUTE_USE_CONFIG_MAIN_FORM_SLOT_REQUIRED = new ErrorCode(1_040_271_022, "工艺批记录路线每个启用工序必须至少配置一张 MAIN 主表");
-    ErrorCode PRO_ROUTE_USE_CONFIG_FORM_SLOT_PERMISSION_SCOPE_REQUIRED = new ErrorCode(1_040_271_023, "工艺批记录路线附属表单槽位必须配置对象级权限范围");
-    ErrorCode PRO_ROUTE_USE_CONFIG_FORM_SLOT_OWNER_ROLE_REQUIRED = new ErrorCode(1_040_271_024, "工艺批记录路线附属表单槽位必须配置责任角色");
-    ErrorCode PRO_ROUTE_USE_CONFIG_REQUIRED_POLICY_INVALID = new ErrorCode(1_040_271_025, "工艺批记录路线必填策略无效");
-    ErrorCode PRO_ROUTE_USE_CONFIG_CONDITION_CONFIG_MISSING = new ErrorCode(1_040_271_026, "工艺批记录路线条件必填槽位必须配置触发条件");
-    ErrorCode PRO_ROUTE_USE_CONFIG_ROUTE_DISABLED = new ErrorCode(1_040_271_027, "工艺流程已经禁用，请先启用工艺流程");
-    ErrorCode PRO_ROUTE_USE_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID = new ErrorCode(1_040_271_028, "工艺排产路线生产系数必须大于 0，routeProcessId={}");
+    // ========== MES 工艺流程配置配置（1-040-271-000） ==========
+    ErrorCode PRO_ROUTE_FLOW_TYPE_INVALID = new ErrorCode(1_040_271_000, "工艺流程配置类型不正确");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_ROUTE_REQUIRED = new ErrorCode(1_040_271_001, "工艺路线不存在");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED = new ErrorCode(1_040_271_002, "工艺路线工序不存在或不属于当前工艺路线");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_REQUIRED = new ErrorCode(1_040_271_003, "工艺流程批记录配置启用工序必须配置至少一张批记录表格");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_NOT_EXISTS = new ErrorCode(1_040_271_004, "工艺流程批记录配置引用的批记录报表不存在");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_DUPLICATE = new ErrorCode(1_040_271_005, "同一工序不能重复绑定同一张批记录表格");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_EXECUTION_MODE_INVALID = new ErrorCode(1_040_271_006, "工艺流程批记录配置执行模式必须为 SEQUENTIAL 或 PARALLEL");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_RECORD_CATEGORY_REQUIRED = new ErrorCode(1_040_271_007, "工艺流程批记录配置记录类型和校验策略不能为空");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_RECORD_CATEGORY_INVALID = new ErrorCode(1_040_271_008, "工艺流程批记录配置记录类型必须为 BATCH_RECORD 或 INTERNAL_RECORD");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_VALIDATION_PROFILE_MISMATCH = new ErrorCode(1_040_271_009, "工艺流程批记录配置记录类型与校验策略不匹配");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_FORM_SLOT_TYPE_REQUIRED = new ErrorCode(1_040_271_020, "工艺流程批记录配置表单槽位类型不能为空");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_FORM_SLOT_TYPE_INVALID = new ErrorCode(1_040_271_021, "工艺流程批记录配置表单槽位类型无效");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_MAIN_FORM_SLOT_REQUIRED = new ErrorCode(1_040_271_022, "工艺流程批记录配置每个启用工序必须至少配置一张 MAIN 主表");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_FORM_SLOT_PERMISSION_SCOPE_REQUIRED = new ErrorCode(1_040_271_023, "工艺流程批记录配置附属表单槽位必须配置对象级权限范围");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_FORM_SLOT_OWNER_ROLE_REQUIRED = new ErrorCode(1_040_271_024, "工艺流程批记录配置附属表单槽位必须配置责任角色");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_REQUIRED_POLICY_INVALID = new ErrorCode(1_040_271_025, "工艺流程批记录配置必填策略无效");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_CONDITION_CONFIG_MISSING = new ErrorCode(1_040_271_026, "工艺流程批记录配置条件必填槽位必须配置触发条件");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_ROUTE_DISABLED = new ErrorCode(1_040_271_027, "工艺流程已经禁用，请先启用工艺流程");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID = new ErrorCode(1_040_271_028, "工艺流程排产配置生产系数必须大于 0，routeProcessId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED = new ErrorCode(1_040_271_010, "工艺路线工序缺少排产班次小时配置，processId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED = new ErrorCode(1_040_271_011, "工艺路线排产配置引用的排程日历规则不存在或未配置");
     ErrorCode PRO_ROUTE_SCHEDULE_HOURLY_CAPACITY_REQUIRED = new ErrorCode(1_040_271_012, "工艺路线工序排产小时产能必须大于 0，routeProcessId={}");

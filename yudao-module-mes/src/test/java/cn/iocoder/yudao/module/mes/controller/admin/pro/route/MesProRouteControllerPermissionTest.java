@@ -17,7 +17,7 @@ class MesProRouteControllerPermissionTest {
         Method method = MesProRouteController.class.getDeclaredMethod("getRoutePage", MesProRoutePageReqVO.class);
 
         assertEquals(
-                "@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')",
+                "@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-route:schedule-config:query', 'mes:pro-route:batch-record-config:query')",
                 method.getAnnotation(PreAuthorize.class).value());
     }
 
@@ -47,11 +47,11 @@ class MesProRouteControllerPermissionTest {
 
     @Test
     void scheduleConfigEndpoints_useScheduleRoutePermissions() throws Exception {
-        assertEquals("@ss.hasPermission('mes:pro-schedule-route:update')",
+        assertEquals("@ss.hasPermission('mes:pro-route:schedule-config:update')",
                 MesProRouteScheduleConfigController.class.getDeclaredMethod(
                         "saveConfig", MesProRouteScheduleConfigSaveReqVO.class)
                         .getAnnotation(PreAuthorize.class).value());
-        assertEquals("@ss.hasPermission('mes:pro-schedule-route:query')",
+        assertEquals("@ss.hasPermission('mes:pro-route:schedule-config:query')",
                 MesProRouteScheduleConfigController.class.getDeclaredMethod(
                         "getConfigListByRouteVersion", Long.class)
                         .getAnnotation(PreAuthorize.class).value());

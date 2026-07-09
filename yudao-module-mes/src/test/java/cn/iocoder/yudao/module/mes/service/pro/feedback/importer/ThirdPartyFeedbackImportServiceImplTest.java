@@ -9,8 +9,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
@@ -21,15 +21,15 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackImportRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
-import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
@@ -91,9 +91,9 @@ class ThirdPartyFeedbackImportServiceImplTest {
     @Mock
     private MesProProcessMapper processMapper;
     @Mock
-    private MesProRouteUseConfigMapper routeUseConfigMapper;
+    private MesProRouteFlowConfigMapper routeFlowConfigMapper;
     @Mock
-    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Mock
     private MesProTaskScheduleExtMapper taskScheduleExtMapper;
     @Mock
@@ -293,12 +293,12 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L))).thenReturn(List.of(scheduleOrder));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
         when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
-        when(routeUseConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).build());
-        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseProcessConfigDO.builder()
-                        .id(801L).routeUseConfigId(800L).routeId(500L).routeProcessId(600L)
-                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(true).build());
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).build());
+        when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowProcessConfigDO.builder()
+                        .id(801L).routeFlowConfigId(800L).routeId(500L).routeProcessId(600L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(true).build());
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
@@ -403,12 +403,12 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L))).thenReturn(List.of(scheduleOrder));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
         when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
-        when(routeUseConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).build());
-        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseProcessConfigDO.builder()
-                        .id(801L).routeUseConfigId(800L).routeId(500L).routeProcessId(600L)
-                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(true).build());
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).build());
+        when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowProcessConfigDO.builder()
+                        .id(801L).routeFlowConfigId(800L).routeId(500L).routeProcessId(600L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(true).build());
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
@@ -514,12 +514,12 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L))).thenReturn(List.of(scheduleOrder));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
         when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
-        when(routeUseConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).build());
-        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseProcessConfigDO.builder()
-                        .id(801L).routeUseConfigId(800L).routeId(500L).routeProcessId(600L)
-                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(true).build());
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).build());
+        when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowProcessConfigDO.builder()
+                        .id(801L).routeFlowConfigId(800L).routeId(500L).routeProcessId(600L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(true).build());
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
@@ -608,12 +608,12 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L))).thenReturn(List.of(scheduleOrder));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
         when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
-        when(routeUseConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).build());
-        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseProcessConfigDO.builder()
-                        .id(801L).routeUseConfigId(800L).routeId(500L).routeProcessId(600L)
-                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(true).build());
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).build());
+        when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowProcessConfigDO.builder()
+                        .id(801L).routeFlowConfigId(800L).routeId(500L).routeProcessId(600L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(true).build());
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
@@ -687,12 +687,12 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L))).thenReturn(List.of(scheduleOrder));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
         when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
-        when(routeUseConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).build());
-        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseProcessConfigDO.builder()
-                        .id(801L).routeUseConfigId(800L).routeId(500L).routeProcessId(600L)
-                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(true).build());
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).build());
+        when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowProcessConfigDO.builder()
+                        .id(801L).routeFlowConfigId(800L).routeId(500L).routeProcessId(600L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(true).build());
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
@@ -767,12 +767,12 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L))).thenReturn(List.of(scheduleOrder));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
         when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
-        when(routeUseConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).build());
-        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseProcessConfigDO.builder()
-                        .id(801L).routeUseConfigId(800L).routeId(500L).routeProcessId(600L)
-                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(true).build());
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).build());
+        when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowProcessConfigDO.builder()
+                        .id(801L).routeFlowConfigId(800L).routeId(500L).routeProcessId(600L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(true).build());
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
@@ -850,12 +850,12 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L, 101L))).thenReturn(List.of(scheduleOrder));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
         when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
-        when(routeUseConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).build());
-        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseProcessConfigDO.builder()
-                        .id(801L).routeUseConfigId(800L).routeId(500L).routeProcessId(600L)
-                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(true).build());
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).build());
+        when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowProcessConfigDO.builder()
+                        .id(801L).routeFlowConfigId(800L).routeId(500L).routeProcessId(600L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(true).build());
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
@@ -914,12 +914,12 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L))).thenReturn(List.of(scheduleOrder));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
         when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
-        when(routeUseConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).build());
-        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseProcessConfigDO.builder()
-                        .id(801L).routeUseConfigId(800L).routeId(500L).routeProcessId(600L)
-                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(false).build());
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).build());
+        when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowProcessConfigDO.builder()
+                        .id(801L).routeFlowConfigId(800L).routeId(500L).routeProcessId(600L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(false).build());
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L))).thenReturn(List.of());
 
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
@@ -966,12 +966,12 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L))).thenReturn(List.of(scheduleOrder));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
         when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
-        when(routeUseConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).build());
-        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseProcessConfigDO.builder()
-                        .id(801L).routeUseConfigId(800L).routeId(500L).routeProcessId(600L)
-                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(true).build());
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).build());
+        when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowProcessConfigDO.builder()
+                        .id(801L).routeFlowConfigId(800L).routeId(500L).routeProcessId(600L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(true).build());
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(
                         MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build(),
@@ -1035,12 +1035,12 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L))).thenReturn(List.of(scheduleOrder));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
         when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
-        when(routeUseConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).build());
-        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
-                .thenReturn(MesProRouteUseProcessConfigDO.builder()
-                        .id(801L).routeUseConfigId(800L).routeId(500L).routeProcessId(600L)
-                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(true).build());
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).build());
+        when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowProcessConfigDO.builder()
+                        .id(801L).routeFlowConfigId(800L).routeId(500L).routeProcessId(600L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(true).build());
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(
                         MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build(),

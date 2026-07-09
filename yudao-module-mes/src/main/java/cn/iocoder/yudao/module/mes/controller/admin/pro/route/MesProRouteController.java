@@ -145,14 +145,14 @@ public class MesProRouteController {
     @GetMapping("/get")
     @Operation(summary = "获得工艺路线")
     @Parameter(name = "id", description = "编号", required = true, example = "1024")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-route:schedule-config:query', 'mes:pro-route:batch-record-config:query')")
     public CommonResult<MesProRouteRespVO> getRoute(@RequestParam("id") Long id) {
         return success(routeService.getRouteRespVO(id));
     }
 
     @GetMapping("/page")
     @Operation(summary = "获得工艺路线分页")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-route:schedule-config:query', 'mes:pro-route:batch-record-config:query')")
     public CommonResult<PageResult<MesProRouteRespVO>> getRoutePage(@Valid MesProRoutePageReqVO pageReqVO) {
         return success(routeService.getRoutePageRespVO(pageReqVO));
     }

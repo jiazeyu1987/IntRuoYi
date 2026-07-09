@@ -30,7 +30,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED;
 
 @Service
 @Validated
@@ -54,7 +54,7 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(reqVO.getRouteVersionId());
         MesProRouteProcessDO routeProcess = routeProcessMapper.selectById(reqVO.getRouteProcessId());
         if (routeVersion == null || routeProcess == null || !routeVersion.getRouteId().equals(routeProcess.getRouteId())) {
-            throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
+            throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
         }
         validateCapacity(reqVO);
 
@@ -79,7 +79,7 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
     public List<MesProRouteScheduleConfigDO> getConfigListByRouteVersionId(Long routeVersionId) {
         MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(routeVersionId);
         if (routeVersion == null) {
-            throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
+            throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
         }
         return routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId);
     }
@@ -88,7 +88,7 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
     public List<MesProRouteScheduleConfigRespVO> getConfigRespListByRouteVersionId(Long routeVersionId) {
         MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(routeVersionId);
         if (routeVersion == null) {
-            throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
+            throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
         }
         List<MesProRouteScheduleConfigDO> configs = routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId);
         Map<Long, BigDecimal> shiftHoursMap = loadShiftHoursMap(routeVersion.getRouteId());
@@ -106,7 +106,7 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
     private void validateCapacity(MesProRouteScheduleConfigSaveReqVO reqVO) {
         if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(reqVO.getCapacityMode())) {
             if (!positive(reqVO.getHourlyCapacity())) {
-                throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
+                throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
             }
             return;
         }
@@ -114,11 +114,11 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
             if (!positive(reqVO.getInfiniteDurationQuantityFactor())
                     || reqVO.getInfiniteDurationBaseMinutes() == null
                     || reqVO.getInfiniteDurationBaseMinutes().compareTo(BigDecimal.ZERO) < 0) {
-                throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
+                throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
             }
             return;
         }
-        throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
+        throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
     }
 
     private void normalizeConfig(MesProRouteScheduleConfigDO config, MesProRouteScheduleConfigDO existing) {

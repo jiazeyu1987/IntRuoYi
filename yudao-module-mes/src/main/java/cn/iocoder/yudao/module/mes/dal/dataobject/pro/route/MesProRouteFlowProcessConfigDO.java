@@ -14,22 +14,22 @@ import lombok.ToString;
 import java.math.BigDecimal;
 
 /**
- * MES 工艺路线工序用途配置 DO
+ * MES 工艺路线工序流程配置 DO
  */
-@TableName("mes_pro_route_use_process_config")
-@KeySequence("mes_pro_route_use_process_config_seq")
+@TableName("mes_pro_route_flow_process_config")
+@KeySequence("mes_pro_route_flow_process_config_seq")
 @Data
 @EqualsAndHashCode(callSuper = true)
 @ToString(callSuper = true)
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class MesProRouteUseProcessConfigDO extends BaseDO {
+public class MesProRouteFlowProcessConfigDO extends BaseDO {
 
     @TableId
     private Long id;
 
-    private Long routeUseConfigId;
+    private Long routeFlowConfigId;
 
     private Long routeId;
 

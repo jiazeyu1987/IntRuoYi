@@ -9,19 +9,19 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants;
-import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchService;
@@ -61,11 +61,11 @@ class MesProRouteServiceImplTest {
     @Mock
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Mock
-    private MesProRouteUseConfigMapper routeUseConfigMapper;
+    private MesProRouteFlowConfigMapper routeFlowConfigMapper;
     @Mock
-    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Mock
-    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
+    private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Mock
     private MesProRouteProcessService routeProcessService;
     @Mock
@@ -157,9 +157,9 @@ class MesProRouteServiceImplTest {
 
         when(routeMapper.selectById(routeId)).thenReturn(route);
         when(routeProcessMapper.selectById(routeProcessId)).thenReturn(routeProcess);
-        when(routeUseConfigMapper.selectByRouteIdAndUseType(routeId, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
                 .thenReturn(null);
-        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(routeProcessId, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+        when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(routeProcessId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
                 .thenReturn(null);
         when(routeVersionMapper.selectActiveByRouteId(routeId)).thenReturn(routeVersion);
         when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(routeVersion.getId(), routeProcessId))
@@ -169,10 +169,10 @@ class MesProRouteServiceImplTest {
                 .id(7001L)
                 .build());
         org.mockito.Mockito.doAnswer(invocation -> {
-            MesProRouteUseConfigDO data = invocation.getArgument(0);
+            MesProRouteFlowConfigDO data = invocation.getArgument(0);
             data.setId(6001L);
             return 1;
-        }).when(routeUseConfigMapper).insert(any(MesProRouteUseConfigDO.class));
+        }).when(routeFlowConfigMapper).insert(any(MesProRouteFlowConfigDO.class));
 
         TenantContextHolder.setTenantId(1L);
         try {
@@ -181,22 +181,22 @@ class MesProRouteServiceImplTest {
             TenantContextHolder.clear();
         }
 
-        ArgumentCaptor<MesProRouteUseConfigDO> useConfigCaptor = ArgumentCaptor.forClass(MesProRouteUseConfigDO.class);
-        verify(routeUseConfigMapper).insert(useConfigCaptor.capture());
-        MesProRouteUseConfigDO useConfig = useConfigCaptor.getValue();
+        ArgumentCaptor<MesProRouteFlowConfigDO> useConfigCaptor = ArgumentCaptor.forClass(MesProRouteFlowConfigDO.class);
+        verify(routeFlowConfigMapper).insert(useConfigCaptor.capture());
+        MesProRouteFlowConfigDO useConfig = useConfigCaptor.getValue();
         assertEquals(routeId, useConfig.getRouteId());
-        assertEquals(MesProRouteUseTypeEnum.SCHEDULE.getType(), useConfig.getUseType());
+        assertEquals(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType(), useConfig.getUseType());
         assertEquals("AUTO-SCHEDULE", useConfig.getConfigVersion());
         assertEquals("[AUTO_DEFAULT_SCHEDULE_USE]", useConfig.getRemark());
 
-        ArgumentCaptor<MesProRouteUseProcessConfigDO> processConfigCaptor =
-                ArgumentCaptor.forClass(MesProRouteUseProcessConfigDO.class);
-        verify(routeUseProcessConfigMapper).insert(processConfigCaptor.capture());
-        MesProRouteUseProcessConfigDO processConfig = processConfigCaptor.getValue();
-        assertEquals(6001L, processConfig.getRouteUseConfigId());
+        ArgumentCaptor<MesProRouteFlowProcessConfigDO> processConfigCaptor =
+                ArgumentCaptor.forClass(MesProRouteFlowProcessConfigDO.class);
+        verify(routeFlowProcessConfigMapper).insert(processConfigCaptor.capture());
+        MesProRouteFlowProcessConfigDO processConfig = processConfigCaptor.getValue();
+        assertEquals(6001L, processConfig.getRouteFlowConfigId());
         assertEquals(routeId, processConfig.getRouteId());
         assertEquals(routeProcessId, processConfig.getRouteProcessId());
-        assertEquals(MesProRouteUseTypeEnum.SCHEDULE.getType(), processConfig.getUseType());
+        assertEquals(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType(), processConfig.getUseType());
         assertEquals(Boolean.TRUE, processConfig.getEnabled());
         assertEquals("SEQUENTIAL", processConfig.getExecutionMode());
         assertEquals("[AUTO_DEFAULT_SCHEDULE_USE]", processConfig.getRemark());

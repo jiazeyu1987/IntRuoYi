@@ -7,13 +7,14 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBa
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionApprovalEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionMigrationItemDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -24,8 +25,9 @@ class MesProBatchRecordVersionPhaseOneSchemaTest {
 
     private static final String TEST_SCHEMA_FILE =
             "yudao-module-mes/src/test/resources/sql/create_tables.sql";
-    private static final String RUNTIME_SCHEMA_FILE =
-            "sql/mysql/20260708_mes_batch_record_version_phase_one.sql";
+    private static final List<String> RUNTIME_SCHEMA_FILES = List.of(
+            "sql/mysql/20260708_mes_batch_record_version_phase_one.sql",
+            "sql/mysql/20260709_mes_route_flow_config_unification.sql");
 
     @Test
     void dataObjectsDeclarePhaseOneVersionContracts() {
@@ -40,7 +42,7 @@ class MesProBatchRecordVersionPhaseOneSchemaTest {
         assertHasFields(MesProBatchRecordVersionApprovalEventDO.class,
                 "definitionId", "versionId", "approvalInstanceId", "approvalEventId",
                 "approvalResult", "processedResult");
-        assertHasFields(MesProRouteUseProcessBatchRecordDO.class,
+        assertHasFields(MesProRouteFlowProcessBatchRecordDO.class,
                 "batchRecordDefinitionId", "batchRecordVersionId");
         assertHasFields(MesProBatchRecordExecutionDO.class,
                 "batchRecordDefinitionId", "batchRecordVersionId", "routeId");
@@ -53,7 +55,7 @@ class MesProBatchRecordVersionPhaseOneSchemaTest {
     @Test
     void runtimeAndTestSchemasDeclarePhaseOneContracts() throws Exception {
         Path projectDir = findProjectDir();
-        String runtimeSchema = Files.readString(projectDir.resolve(RUNTIME_SCHEMA_FILE), StandardCharsets.UTF_8);
+        String runtimeSchema = readRuntimeSchema(projectDir);
         String testSchema = Files.readString(projectDir.resolve(TEST_SCHEMA_FILE), StandardCharsets.UTF_8);
 
         assertSchemaIsNonDestructive(runtimeSchema);
@@ -78,7 +80,7 @@ class MesProBatchRecordVersionPhaseOneSchemaTest {
                 "approval_instance_id", "approval_event_id", "approval_result", "processed_result");
 
         for (String tableName : new String[] {
-                "mes_pro_route_use_process_batch_record",
+                "mes_pro_route_flow_process_batch_record",
                 "mes_pro_batch_record_execution",
                 "mes_pro_edhr_batch_execution_task",
                 "mes_pro_edhr_process_form_permission_rule"
@@ -131,6 +133,16 @@ class MesProBatchRecordVersionPhaseOneSchemaTest {
 
     private static boolean schemaContainsToken(String schema, String token) {
         return Pattern.compile(Pattern.quote(token), Pattern.CASE_INSENSITIVE).matcher(schema).find();
+    }
+
+    private static String readRuntimeSchema(Path projectDir) throws Exception {
+        StringBuilder builder = new StringBuilder();
+        for (String schemaFile : RUNTIME_SCHEMA_FILES) {
+            Path path = projectDir.resolve(schemaFile);
+            assertTrue(Files.exists(path), "Runtime schema file must exist: " + schemaFile);
+            builder.append(Files.readString(path, StandardCharsets.UTF_8)).append('\n');
+        }
+        return builder.toString();
     }
 
     private static Path findProjectDir() {

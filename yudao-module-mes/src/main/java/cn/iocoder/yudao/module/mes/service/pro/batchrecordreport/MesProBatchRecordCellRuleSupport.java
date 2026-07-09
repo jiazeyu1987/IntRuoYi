@@ -322,6 +322,10 @@ public final class MesProBatchRecordCellRuleSupport {
             return baseSuggestion(rowIndex, columnIndex, "STRING", defaultComponentFlag("STRING", existingComponent),
                     label, null, 0.35, false);
         }
+        if (compactLabel.contains("□其他") || compactLabel.contains("☑其他")) {
+            return baseSuggestion(rowIndex, columnIndex, "STRING", defaultComponentFlag("STRING", existingComponent),
+                    label, null, 0.88, false);
+        }
         if (containsAny(compactLabel, "□", "☑", "☐", "是否", "确认", "合格")) {
             return baseSuggestion(rowIndex, columnIndex, "BOOLEAN", "checkbox", label, null, 0.86, false);
         }

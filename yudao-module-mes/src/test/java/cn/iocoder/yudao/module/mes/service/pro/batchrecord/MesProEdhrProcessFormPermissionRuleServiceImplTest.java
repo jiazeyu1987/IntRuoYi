@@ -11,11 +11,11 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
@@ -51,7 +51,7 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     @Resource
     private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
     @Resource
-    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
+    private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Resource
     private MesProEdhrPermissionScopeMapper permissionScopeMapper;
     @Resource
@@ -73,17 +73,17 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         TenantContextHolder.setTenantId(122L);
         JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
         jdbcTemplate.execute(
-                "ALTER TABLE mes_pro_route_use_process_batch_record ADD COLUMN IF NOT EXISTS form_slot_type VARCHAR(32)");
+                "ALTER TABLE mes_pro_route_flow_process_batch_record ADD COLUMN IF NOT EXISTS form_slot_type VARCHAR(32)");
         jdbcTemplate.execute(
-                "ALTER TABLE mes_pro_route_use_process_batch_record ADD COLUMN IF NOT EXISTS required_policy VARCHAR(32)");
+                "ALTER TABLE mes_pro_route_flow_process_batch_record ADD COLUMN IF NOT EXISTS required_policy VARCHAR(32)");
         jdbcTemplate.execute(
-                "ALTER TABLE mes_pro_route_use_process_batch_record ADD COLUMN IF NOT EXISTS required_condition_json CLOB");
+                "ALTER TABLE mes_pro_route_flow_process_batch_record ADD COLUMN IF NOT EXISTS required_condition_json CLOB");
         jdbcTemplate.execute(
-                "ALTER TABLE mes_pro_route_use_process_batch_record ADD COLUMN IF NOT EXISTS owner_role_key VARCHAR(64)");
+                "ALTER TABLE mes_pro_route_flow_process_batch_record ADD COLUMN IF NOT EXISTS owner_role_key VARCHAR(64)");
         jdbcTemplate.execute(
-                "ALTER TABLE mes_pro_route_use_process_batch_record ADD COLUMN IF NOT EXISTS archive_visibility VARCHAR(32)");
+                "ALTER TABLE mes_pro_route_flow_process_batch_record ADD COLUMN IF NOT EXISTS archive_visibility VARCHAR(32)");
         jdbcTemplate.execute(
-                "ALTER TABLE mes_pro_route_use_process_batch_record ADD COLUMN IF NOT EXISTS slot_config_snapshot_hash VARCHAR(128)");
+                "ALTER TABLE mes_pro_route_flow_process_batch_record ADD COLUMN IF NOT EXISTS slot_config_snapshot_hash VARCHAR(128)");
         when(operationAuditService.record(any(MesProEdhrOperationAuditCommand.class)))
                 .thenReturn(new MesProEdhrOperationAuditRespVO().setId(9001L));
     }
@@ -164,7 +164,7 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         }
 
         assertNotNull(saved.getPermissionScopeId());
-        MesProRouteUseProcessBatchRecordDO bound = routeUseProcessBatchRecordMapper.selectById(8802L);
+        MesProRouteFlowProcessBatchRecordDO bound = routeFlowProcessBatchRecordMapper.selectById(8802L);
         assertEquals(saved.getPermissionScopeId(), bound.getPermissionScopeId());
         MesProEdhrPermissionScopeDO scope = permissionScopeMapper.selectById(saved.getPermissionScopeId());
         assertEquals("ROUTE_PROCESS_BATCH_RECORD", scope.getObjectType());
@@ -347,9 +347,9 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     }
 
     private void insertRouteBatchRecord(Long id, Long routeProcessId, String reportId, Long permissionScopeId) {
-        routeUseProcessBatchRecordMapper.insert(MesProRouteUseProcessBatchRecordDO.builder()
+        routeFlowProcessBatchRecordMapper.insert(MesProRouteFlowProcessBatchRecordDO.builder()
                 .id(id)
-                .routeUseProcessConfigId(8701L)
+                .routeFlowProcessConfigId(8701L)
                 .routeId(10L)
                 .routeProcessId(routeProcessId)
                 .useType("BATCH")

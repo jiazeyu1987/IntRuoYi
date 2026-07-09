@@ -1056,6 +1056,77 @@ CREATE TABLE IF NOT EXISTS `mes_pro_route_process` (
   KEY `idx_mes_pro_route_process_tenant_id` (`tenant_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MesProRouteProcessDO';
 
+CREATE TABLE IF NOT EXISTS `mes_pro_route_flow_config` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `route_id` bigint NOT NULL COMMENT '工艺路线ID',
+  `use_type` varchar(16) NOT NULL COMMENT '配置类型：SCHEDULE/BATCH',
+  `enabled` bit(1) NOT NULL DEFAULT b'0' COMMENT '配置启用状态',
+  `config_version` varchar(64) DEFAULT NULL COMMENT '配置版本',
+  `remark` varchar(500) DEFAULT NULL COMMENT '备注',
+  `creator` varchar(64) NOT NULL DEFAULT '',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updater` varchar(64) DEFAULT '',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `deleted` bit(1) NOT NULL DEFAULT b'0',
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_mes_pro_route_flow_config` (`tenant_id`,`route_id`,`use_type`,`deleted`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MES 工艺流程配置';
+
+CREATE TABLE IF NOT EXISTS `mes_pro_route_flow_process_config` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `route_flow_config_id` bigint NOT NULL COMMENT '工艺流程配置ID',
+  `route_id` bigint NOT NULL COMMENT '工艺路线ID',
+  `route_process_id` bigint NOT NULL COMMENT '工艺路线工序ID',
+  `use_type` varchar(16) NOT NULL COMMENT '配置类型：SCHEDULE/BATCH',
+  `enabled` bit(1) NOT NULL DEFAULT b'1' COMMENT '当前配置下是否启用',
+  `execution_mode` varchar(16) NOT NULL DEFAULT 'SEQUENTIAL' COMMENT '批记录执行模式：SEQUENTIAL/PARALLEL',
+  `production_quantity_factor` decimal(18,6) NOT NULL DEFAULT 1.000000 COMMENT '生产数量系数，工序计划数量=成品数量*生产数量系数',
+  `batch_record_report_id` varchar(64) DEFAULT NULL COMMENT '历史字段：批记录报表ID迁移来源',
+  `remark` varchar(500) DEFAULT NULL COMMENT '备注',
+  `creator` varchar(64) NOT NULL DEFAULT '',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updater` varchar(64) DEFAULT '',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `deleted` bit(1) NOT NULL DEFAULT b'0',
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_mes_pro_route_flow_process_config` (`tenant_id`,`route_process_id`,`use_type`,`deleted`),
+  KEY `idx_mes_pro_route_flow_process_config_flow` (`tenant_id`,`route_flow_config_id`,`deleted`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MES 工艺流程工序配置';
+
+CREATE TABLE IF NOT EXISTS `mes_pro_route_flow_process_batch_record` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `route_flow_process_config_id` bigint NOT NULL COMMENT '工艺流程工序配置ID',
+  `route_id` bigint NOT NULL COMMENT '工艺路线ID',
+  `route_process_id` bigint NOT NULL COMMENT '路线工序ID',
+  `use_type` varchar(32) NOT NULL COMMENT '配置类型',
+  `batch_record_report_id` varchar(64) NOT NULL COMMENT '批记录报表ID',
+  `batch_record_definition_id` bigint DEFAULT NULL COMMENT '批记录定义ID',
+  `batch_record_version_id` bigint DEFAULT NULL COMMENT '批记录版本ID',
+  `form_slot_type` varchar(32) NOT NULL DEFAULT 'MAIN' COMMENT '表单槽位类型',
+  `record_category` varchar(32) NOT NULL DEFAULT 'BATCH_RECORD' COMMENT '记录类型',
+  `validation_profile` varchar(32) NOT NULL DEFAULT 'CONTROLLED_BATCH' COMMENT '校验策略',
+  `permission_scope_id` bigint DEFAULT NULL COMMENT '对象级权限范围ID',
+  `record_category_snapshot_hash` varchar(128) DEFAULT NULL COMMENT '记录类型快照哈希',
+  `required_policy` varchar(32) DEFAULT NULL COMMENT '必填策略',
+  `required_condition_json` text DEFAULT NULL COMMENT '条件必填表达式 JSON',
+  `owner_role_key` varchar(32) DEFAULT NULL COMMENT '责任角色',
+  `archive_visibility` varchar(32) DEFAULT NULL COMMENT '归档可见性',
+  `slot_config_snapshot_hash` varchar(128) DEFAULT NULL COMMENT '槽位配置快照 Hash',
+  `report_sort` int NOT NULL COMMENT '同工序批记录顺序',
+  `remark` varchar(500) DEFAULT NULL COMMENT '备注',
+  `creator` varchar(64) DEFAULT '',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updater` varchar(64) DEFAULT '',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `deleted` bit(1) NOT NULL DEFAULT b'0',
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_mes_pro_route_flow_process_batch_record` (`tenant_id`,`route_flow_process_config_id`,`batch_record_report_id`,`form_slot_type`,`record_category`,`deleted`),
+  KEY `idx_mes_pro_route_flow_process_batch_record_config` (`tenant_id`, `route_flow_process_config_id`, `deleted`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MES 工艺流程工序批记录配置';
+
 CREATE TABLE IF NOT EXISTS `mes_pro_route_product` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `route_id` bigint DEFAULT NULL,

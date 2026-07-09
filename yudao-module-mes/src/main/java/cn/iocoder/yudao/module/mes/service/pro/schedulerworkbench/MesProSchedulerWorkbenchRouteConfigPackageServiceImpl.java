@@ -11,9 +11,9 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesPro
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourceSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigSaveReqVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseConfigSaveReqVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseProcessConfigRespVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseProcessConfigSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowConfigSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowProcessConfigRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowProcessConfigSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchRouteConfigImportRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
@@ -31,7 +31,7 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationWorker
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteResourceService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
-import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteUseConfigService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowConfigService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
@@ -64,7 +64,7 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
     @Resource
     private MesProRouteService routeService;
     @Resource
-    private MesProRouteUseConfigService routeUseConfigService;
+    private MesProRouteFlowConfigService routeFlowConfigService;
     @Resource
     private MesProRouteScheduleConfigService routeScheduleConfigService;
     @Resource
@@ -104,7 +104,7 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
             routePayload.setRouteName(route.getName());
             routePayload.setRouteVersionId(route.getActiveRouteVersionId());
             routePayload.setUseProcessConfigs(
-                    routeUseConfigService.getRouteUseProcessConfigList(route.getId(), SCHEDULE_USE_TYPE));
+                    routeFlowConfigService.getRouteFlowProcessConfigList(route.getId(), SCHEDULE_USE_TYPE));
             routePayload.setScheduleConfigs(
                     routeScheduleConfigService.getConfigRespListByRouteVersionId(route.getActiveRouteVersionId()));
             routePayload.setResources(loadAllResources(route.getId()));
@@ -127,14 +127,14 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
             throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "排产路线配置包 routes 不能为空");
         }
 
-        int useConfigProcessCount = 0;
+        int flowConfigProcessCount = 0;
         int scheduleConfigCount = 0;
         int resourceCount = 0;
         for (RouteConfigRoutePayload route : payload.getRoutes()) {
             validateRoutePayload(route);
             ResolvedRouteContext resolvedContext = resolveRouteContext(route);
-            routeUseConfigService.saveRouteUseConfigForConfigPackageImport(buildUseConfigSaveReq(route, resolvedContext));
-            useConfigProcessCount += route.getUseProcessConfigs().size();
+            routeFlowConfigService.saveRouteFlowConfigForConfigPackageImport(buildUseConfigSaveReq(route, resolvedContext));
+            flowConfigProcessCount += route.getUseProcessConfigs().size();
 
             for (MesProRouteScheduleConfigRespVO scheduleConfig : route.getScheduleConfigs()) {
                 routeScheduleConfigService.saveConfig(buildScheduleConfigSaveReq(scheduleConfig, resolvedContext));
@@ -153,7 +153,7 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         MesProSchedulerWorkbenchRouteConfigImportRespVO respVO =
                 new MesProSchedulerWorkbenchRouteConfigImportRespVO();
         respVO.setRouteCount(payload.getRoutes().size());
-        respVO.setUseConfigProcessCount(useConfigProcessCount);
+        respVO.setFlowConfigProcessCount(flowConfigProcessCount);
         respVO.setScheduleConfigCount(scheduleConfigCount);
         respVO.setResourceCount(resourceCount);
         return respVO;
@@ -219,7 +219,7 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         }
         if (route.getUseProcessConfigs() == null) {
             throw exception(CONFIG_PACKAGE_CONTENT_INVALID,
-                    "排产路线配置包缺少 useProcessConfigs，routeCode=" + route.getRouteCode());
+                    "排产路线配置包缺少 flowProcessConfigs，routeCode=" + route.getRouteCode());
         }
         if (route.getScheduleConfigs() == null) {
             throw exception(CONFIG_PACKAGE_CONTENT_INVALID,
@@ -231,9 +231,9 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         }
     }
 
-    private MesProRouteUseConfigSaveReqVO buildUseConfigSaveReq(RouteConfigRoutePayload route,
+    private MesProRouteFlowConfigSaveReqVO buildUseConfigSaveReq(RouteConfigRoutePayload route,
                                                                 ResolvedRouteContext resolvedContext) {
-        MesProRouteUseConfigSaveReqVO reqVO = new MesProRouteUseConfigSaveReqVO();
+        MesProRouteFlowConfigSaveReqVO reqVO = new MesProRouteFlowConfigSaveReqVO();
         reqVO.setRouteId(resolvedContext.routeId());
         reqVO.setUseType(SCHEDULE_USE_TYPE);
         reqVO.setConfigVersion(PACKAGE_VERSION);
@@ -244,9 +244,9 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         return reqVO;
     }
 
-    private MesProRouteUseProcessConfigSaveReqVO buildUseProcessConfigSaveReq(
-            MesProRouteUseProcessConfigRespVO processConfig, ResolvedRouteContext resolvedContext) {
-        MesProRouteUseProcessConfigSaveReqVO reqVO = new MesProRouteUseProcessConfigSaveReqVO();
+    private MesProRouteFlowProcessConfigSaveReqVO buildUseProcessConfigSaveReq(
+            MesProRouteFlowProcessConfigRespVO processConfig, ResolvedRouteContext resolvedContext) {
+        MesProRouteFlowProcessConfigSaveReqVO reqVO = new MesProRouteFlowProcessConfigSaveReqVO();
         reqVO.setRouteProcessId(resolvedContext.resolveRouteProcessId(processConfig.getRouteProcessId(),
                 processConfig.getProcessCode(), processConfig.getSort()));
         reqVO.setEnabled(processConfig.getEnabled());
@@ -328,7 +328,7 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
 
     private Map<Long, ProcessMatchKey> collectSourceProcessKeys(RouteConfigRoutePayload route) {
         Map<Long, ProcessMatchKey> result = new HashMap<>();
-        for (MesProRouteUseProcessConfigRespVO item : route.getUseProcessConfigs()) {
+        for (MesProRouteFlowProcessConfigRespVO item : route.getUseProcessConfigs()) {
             if (item.getRouteProcessId() != null) {
                 result.put(item.getRouteProcessId(), new ProcessMatchKey(item.getProcessCode(), item.getSort()));
             }
@@ -548,7 +548,7 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         private String routeCode;
         private String routeName;
         private Long routeVersionId;
-        private List<MesProRouteUseProcessConfigRespVO> useProcessConfigs;
+        private List<MesProRouteFlowProcessConfigRespVO> flowProcessConfigs;
         private List<MesProRouteScheduleConfigRespVO> scheduleConfigs;
         private List<MesProRouteResourceRespVO> resources;
 
@@ -584,12 +584,12 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
             this.routeVersionId = routeVersionId;
         }
 
-        public List<MesProRouteUseProcessConfigRespVO> getUseProcessConfigs() {
-            return useProcessConfigs;
+        public List<MesProRouteFlowProcessConfigRespVO> getUseProcessConfigs() {
+            return flowProcessConfigs;
         }
 
-        public void setUseProcessConfigs(List<MesProRouteUseProcessConfigRespVO> useProcessConfigs) {
-            this.useProcessConfigs = useProcessConfigs;
+        public void setUseProcessConfigs(List<MesProRouteFlowProcessConfigRespVO> flowProcessConfigs) {
+            this.flowProcessConfigs = flowProcessConfigs;
         }
 
         public List<MesProRouteScheduleConfigRespVO> getScheduleConfigs() {

@@ -18,12 +18,12 @@ class MesProScheduleOrderBusinessOptimizationContractTest {
             "src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/schedule/vo/MesProAutoSchedulePreviewReqVO.java");
 
     @Test
-    void scheduleOrderSnapshot_shouldApplyScheduleRouteUseEnabledStateAndExplainDisabledProcesses() throws Exception {
+    void scheduleOrderSnapshot_shouldApplyScheduleRouteFlowEnabledStateAndExplainDisabledProcesses() throws Exception {
         String source = Files.readString(SCHEDULE_ORDER_SERVICE, StandardCharsets.UTF_8);
 
-        assertTrue(source.contains("MesProRouteUseTypeEnum.SCHEDULE.getType()"),
+        assertTrue(source.contains("MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()"),
                 "排产工单快照必须读取 SCHEDULE 用途工序配置，不能只按工艺路线工序默认全部启用");
-        assertTrue(source.contains("resolveScheduleRouteUseConfigMap"),
+        assertTrue(source.contains("resolveScheduleRouteFlowConfigMap"),
                 "排产工单快照必须集中解析 SCHEDULE 用途配置，便于追溯启停口径");
         assertTrue(source.contains("resolveScheduleProcessEnabled"),
                 "工序快照 enabled 必须由 SCHEDULE 用途启停状态决定");

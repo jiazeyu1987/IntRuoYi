@@ -4,7 +4,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRec
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrUnifiedChangeRequestDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -15,6 +15,7 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -39,8 +40,9 @@ class MesProBatchRecordVersionPhaseThreeGovernanceContractTest {
     private static final String GOVERNANCE_ROLLBACK_REQ =
             "cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordVersionGovernanceRollbackReqVO";
 
-    private static final String RUNTIME_SCHEMA_FILE =
-            "sql/mysql/20260708_mes_batch_record_version_phase_one.sql";
+    private static final List<String> RUNTIME_SCHEMA_FILES = List.of(
+            "sql/mysql/20260708_mes_batch_record_version_phase_one.sql",
+            "sql/mysql/20260709_mes_route_flow_config_unification.sql");
     private static final String TEST_SCHEMA_FILE =
             "yudao-module-mes/src/test/resources/sql/create_tables.sql";
 
@@ -91,7 +93,7 @@ class MesProBatchRecordVersionPhaseThreeGovernanceContractTest {
 
     @Test
     void slotVersioningContractUsesExistingBusinessBindings() {
-        assertHasFields(MesProRouteUseProcessBatchRecordDO.class,
+        assertHasFields(MesProRouteFlowProcessBatchRecordDO.class,
                 "batchRecordDefinitionId", "batchRecordVersionId", "formSlotType",
                 "ownerRoleKey", "slotConfigSnapshotHash");
         assertHasFields(MesProBatchRecordExecutionDO.class,
@@ -120,11 +122,11 @@ class MesProBatchRecordVersionPhaseThreeGovernanceContractTest {
     @Test
     void schemasRetainPhaseThreeGovernanceColumns() throws Exception {
         Path projectDir = findProjectDir();
-        String runtimeSchema = Files.readString(projectDir.resolve(RUNTIME_SCHEMA_FILE), StandardCharsets.UTF_8);
+        String runtimeSchema = readRuntimeSchema(projectDir);
         String testSchema = Files.readString(projectDir.resolve(TEST_SCHEMA_FILE), StandardCharsets.UTF_8);
 
         for (String schema : new String[] { runtimeSchema, testSchema }) {
-            assertSchemaContainsColumns(schema, "mes_pro_route_use_process_batch_record",
+            assertSchemaContainsColumns(schema, "mes_pro_route_flow_process_batch_record",
                     "batch_record_version_id", "form_slot_type", "owner_role_key", "slot_config_snapshot_hash");
             assertSchemaContainsColumns(schema, "mes_pro_batch_record_execution",
                     "batch_record_version_id", "form_slot_type", "permission_scope_id", "slot_config_snapshot_hash");
@@ -193,6 +195,16 @@ class MesProBatchRecordVersionPhaseThreeGovernanceContractTest {
 
     private static boolean schemaContainsToken(String schema, String token) {
         return Pattern.compile(Pattern.quote(token), Pattern.CASE_INSENSITIVE).matcher(schema).find();
+    }
+
+    private static String readRuntimeSchema(Path projectDir) throws Exception {
+        StringBuilder builder = new StringBuilder();
+        for (String schemaFile : RUNTIME_SCHEMA_FILES) {
+            Path path = projectDir.resolve(schemaFile);
+            assertTrue(Files.exists(path), "Runtime schema file must exist: " + schemaFile);
+            builder.append(Files.readString(path, StandardCharsets.UTF_8)).append('\n');
+        }
+        return builder.toString();
     }
 
     private static String controllerSource() {

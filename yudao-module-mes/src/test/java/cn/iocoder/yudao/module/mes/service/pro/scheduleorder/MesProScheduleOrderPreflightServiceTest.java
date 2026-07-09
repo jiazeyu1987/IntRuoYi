@@ -19,7 +19,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
@@ -70,7 +70,7 @@ class MesProScheduleOrderPreflightServiceTest {
     @Mock
     private MesMdWorkstationMapper workstationMapper;
     @Mock
-    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     private MesMdWorkstationMachineMapper workstationMachineMapper;
     @Mock
     private MesMdWorkstationWorkerMapper workstationWorkerMapper;
@@ -138,7 +138,8 @@ class MesProScheduleOrderPreflightServiceTest {
         assertTrue(result.getIssues().stream()
                 .anyMatch(issue -> "BLOCKED_MISSING_ROUTE".equals(issue.getReasonCode())
                         && "维护路线".equals(issue.getAction().getActionLabel())
-                        && "MesProScheduleRoute".equals(issue.getAction().getTargetRouteName())));
+                        && "MesProRoute".equals(issue.getAction().getTargetRouteName())
+                        && "mes:pro-route:update".equals(issue.getAction().getRequiredPermission())));
         assertTrue(result.getIssues().stream()
                 .anyMatch(issue -> "WARN_ERP_SYNC_RECORD_MISSING".equals(issue.getReasonCode())
                         && "WARN".equals(issue.getSeverity())));
@@ -285,7 +286,12 @@ class MesProScheduleOrderPreflightServiceTest {
         assertTrue(result.getIssues().stream()
                 .anyMatch(issue -> "WARN_DEFAULT_ROUTE_SCHEDULE_CONFIG".equals(issue.getReasonCode())
                         && "WARN".equals(issue.getSeverity())
-                        && "维护排产策略".equals(issue.getAction().getActionLabel())));
+                        && "维护排产策略".equals(issue.getAction().getActionLabel())
+                        && "MesProRouteEdit".equals(issue.getAction().getTargetRouteName())
+                        && "schedule-config".equals(issue.getAction().getTargetQuery().get("tab"))
+                        && Long.valueOf(403L).equals(issue.getAction().getTargetQuery().get("routeId"))
+                        && Long.valueOf(5301L).equals(issue.getAction().getTargetQuery().get("routeProcessId"))
+                        && "mes:pro-route:schedule-config:update".equals(issue.getAction().getRequiredPermission())));
     }
 
 }

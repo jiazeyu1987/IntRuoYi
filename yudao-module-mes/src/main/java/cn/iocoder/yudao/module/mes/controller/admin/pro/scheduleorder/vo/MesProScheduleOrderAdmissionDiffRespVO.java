@@ -56,7 +56,7 @@ public class MesProScheduleOrderAdmissionDiffRespVO {
     @Schema(description = "严重度", example = "BLOCKED")
     private String severity;
 
-    @Schema(description = "提示信息", example = "产品未绑定启用工艺排产路线")
+    @Schema(description = "提示信息", example = "产品未绑定启用工艺流程排产配置")
     private String message;
 
     @Schema(description = "处理角色", example = "工艺维护")

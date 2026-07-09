@@ -17,7 +17,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordDefinitionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionMigrationItemDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
@@ -25,7 +25,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrUnifiedCh
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordDefinitionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionMigrationItemMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordImportResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportService;
 import jakarta.annotation.Resource;
@@ -76,7 +76,7 @@ public class MesProBatchRecordVersionGovernanceServiceImpl implements MesProBatc
     @Resource
     private MesProEdhrBatchExecutionTaskMapper taskMapper;
     @Resource
-    private MesProRouteUseProcessBatchRecordMapper routeBindingMapper;
+    private MesProRouteFlowProcessBatchRecordMapper routeBindingMapper;
     @Resource
     private MesProEdhrProcessFormPermissionRuleMapper permissionRuleMapper;
     @Resource
@@ -111,7 +111,7 @@ public class MesProBatchRecordVersionGovernanceServiceImpl implements MesProBatc
     @Override
     public MesProBatchRecordVersionGovernanceImpactRespVO getImpact(Long versionId) {
         requireVersion(versionId);
-        List<MesProRouteUseProcessBatchRecordDO> routeBindings = routeBindingMapper.selectListByBatchRecordVersionId(versionId);
+        List<MesProRouteFlowProcessBatchRecordDO> routeBindings = routeBindingMapper.selectListByBatchRecordVersionId(versionId);
         List<MesProEdhrBatchExecutionTaskDO> tasks = taskMapper.selectListByBatchRecordVersionId(versionId);
         List<MesProBatchRecordExecutionDO> executions = executionMapper.selectListByBatchRecordVersionId(versionId);
         Long blockerCount = migrationItemMapper.countByVersionIdAndRiskLevel(versionId, "BLOCKER");
@@ -340,12 +340,12 @@ public class MesProBatchRecordVersionGovernanceServiceImpl implements MesProBatc
                 .setIdempotencyKey(idempotencyKey);
     }
 
-    private List<String> uniqueNonBlankHashes(List<MesProRouteUseProcessBatchRecordDO> routeBindings,
+    private List<String> uniqueNonBlankHashes(List<MesProRouteFlowProcessBatchRecordDO> routeBindings,
                                               List<MesProEdhrBatchExecutionTaskDO> tasks,
                                               List<MesProBatchRecordExecutionDO> executions) {
         LinkedHashSet<String> hashes = new LinkedHashSet<>();
         routeBindings.stream()
-                .map(MesProRouteUseProcessBatchRecordDO::getSlotConfigSnapshotHash)
+                .map(MesProRouteFlowProcessBatchRecordDO::getSlotConfigSnapshotHash)
                 .filter(StrUtil::isNotBlank)
                 .forEach(hashes::add);
         tasks.stream()
@@ -359,11 +359,11 @@ public class MesProBatchRecordVersionGovernanceServiceImpl implements MesProBatc
         return hashes.stream().sorted(Comparator.naturalOrder()).toList();
     }
 
-    private List<String> uniqueOwnerRoleKeys(List<MesProRouteUseProcessBatchRecordDO> routeBindings,
+    private List<String> uniqueOwnerRoleKeys(List<MesProRouteFlowProcessBatchRecordDO> routeBindings,
                                              List<MesProEdhrBatchExecutionTaskDO> tasks) {
         LinkedHashSet<String> ownerRoleKeys = new LinkedHashSet<>();
         routeBindings.stream()
-                .map(MesProRouteUseProcessBatchRecordDO::getOwnerRoleKey)
+                .map(MesProRouteFlowProcessBatchRecordDO::getOwnerRoleKey)
                 .filter(StrUtil::isNotBlank)
                 .forEach(ownerRoleKeys::add);
         tasks.stream()

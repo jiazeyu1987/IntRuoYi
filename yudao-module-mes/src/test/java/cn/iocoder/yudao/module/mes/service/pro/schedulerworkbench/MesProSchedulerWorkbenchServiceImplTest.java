@@ -138,9 +138,9 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals("排产工单池", summary.getSteps().get(1).getName());
         assertEquals("待排产工单", summary.getSteps().get(1).getPrimaryMetricName());
         assertEquals("工艺路线与资源", summary.getSteps().get(2).getName());
-        assertEquals("/mes/pro/schedule-route", summary.getSteps().get(2).getPrimaryPath());
+        assertEquals("/mes/pro/route?tab=schedule-config", summary.getSteps().get(2).getPrimaryPath());
         assertEquals("今日资源调整", summary.getSteps().get(3).getName());
-        assertEquals("/mes/pro/schedule-route", summary.getSteps().get(3).getPrimaryPath());
+        assertEquals("/mes/pro/route?tab=schedule-config", summary.getSteps().get(3).getPrimaryPath());
         assertEquals("生产报工", summary.getSteps().get(6).getName());
         assertEquals("/mes/pro/feedback", summary.getSteps().get(6).getPrimaryPath());
         assertEquals("偏差复盘", summary.getSteps().get(7).getName());

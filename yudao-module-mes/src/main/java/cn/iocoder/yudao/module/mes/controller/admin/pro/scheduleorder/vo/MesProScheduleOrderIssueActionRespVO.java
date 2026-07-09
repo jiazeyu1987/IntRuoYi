@@ -12,13 +12,13 @@ public class MesProScheduleOrderIssueActionRespVO {
     @Schema(description = "动作名称", example = "维护路线")
     private String actionLabel;
 
-    @Schema(description = "目标前端路由名称", example = "MesProScheduleRoute")
+    @Schema(description = "目标前端路由名称", example = "MesProRouteEdit")
     private String targetRouteName;
 
     @Schema(description = "目标前端路由参数")
     private Map<String, Object> targetQuery;
 
-    @Schema(description = "执行动作所需权限", example = "mes:pro-schedule-route:update")
+    @Schema(description = "执行动作所需权限", example = "mes:pro-route:schedule-config:update")
     private String requiredPermission;
 
 }

@@ -10,8 +10,8 @@ public class MesProSchedulerWorkbenchRouteConfigImportRespVO {
     @Schema(description = "导入路线数", example = "12")
     private Integer routeCount;
 
-    @Schema(description = "导入用途配置工序数", example = "120")
-    private Integer useConfigProcessCount;
+    @Schema(description = "导入流程配置工序数", example = "120")
+    private Integer flowConfigProcessCount;
 
     @Schema(description = "导入排产配置数", example = "120")
     private Integer scheduleConfigCount;

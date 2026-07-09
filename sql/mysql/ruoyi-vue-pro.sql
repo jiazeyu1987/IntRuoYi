@@ -5446,4 +5446,87 @@ CREATE TABLE `mes_pro_batch_record_execution_signature`  (
   INDEX `idx_mes_pro_batch_record_execution_signature_execution_id`(`execution_id` ASC) USING BTREE
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES 执行电子签名记录';
 
+-- ----------------------------
+-- Table structure for mes_pro_route_flow_config
+-- ----------------------------
+DROP TABLE IF EXISTS `mes_pro_route_flow_config`;
+CREATE TABLE `mes_pro_route_flow_config` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `route_id` bigint NOT NULL COMMENT '工艺路线ID',
+  `use_type` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '配置类型：SCHEDULE/BATCH',
+  `enabled` bit(1) NOT NULL DEFAULT b'0' COMMENT '配置启用状态',
+  `config_version` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '配置版本',
+  `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '备注',
+  `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updater` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `deleted` bit(1) NOT NULL DEFAULT b'0',
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_mes_pro_route_flow_config`(`tenant_id` ASC, `route_id` ASC, `use_type` ASC, `deleted` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES 工艺流程配置';
+
+-- ----------------------------
+-- Table structure for mes_pro_route_flow_process_config
+-- ----------------------------
+DROP TABLE IF EXISTS `mes_pro_route_flow_process_config`;
+CREATE TABLE `mes_pro_route_flow_process_config` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `route_flow_config_id` bigint NOT NULL COMMENT '工艺流程配置ID',
+  `route_id` bigint NOT NULL COMMENT '工艺路线ID',
+  `route_process_id` bigint NOT NULL COMMENT '工艺路线工序ID',
+  `use_type` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '配置类型：SCHEDULE/BATCH',
+  `enabled` bit(1) NOT NULL DEFAULT b'1' COMMENT '当前配置下是否启用',
+  `execution_mode` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'SEQUENTIAL' COMMENT '批记录执行模式：SEQUENTIAL/PARALLEL',
+  `production_quantity_factor` decimal(18,6) NOT NULL DEFAULT 1.000000 COMMENT '生产数量系数，工序计划数量=成品数量*生产数量系数',
+  `batch_record_report_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '历史字段：批记录报表ID迁移来源',
+  `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '备注',
+  `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updater` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `deleted` bit(1) NOT NULL DEFAULT b'0',
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_mes_pro_route_flow_process_config`(`tenant_id` ASC, `route_process_id` ASC, `use_type` ASC, `deleted` ASC) USING BTREE,
+  INDEX `idx_mes_pro_route_flow_process_config_flow`(`tenant_id` ASC, `route_flow_config_id` ASC, `deleted` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES 工艺流程工序配置';
+
+-- ----------------------------
+-- Table structure for mes_pro_route_flow_process_batch_record
+-- ----------------------------
+DROP TABLE IF EXISTS `mes_pro_route_flow_process_batch_record`;
+CREATE TABLE `mes_pro_route_flow_process_batch_record` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `route_flow_process_config_id` bigint NOT NULL COMMENT '工艺流程工序配置ID',
+  `route_id` bigint NOT NULL COMMENT '工艺路线ID',
+  `route_process_id` bigint NOT NULL COMMENT '路线工序ID',
+  `use_type` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '配置类型',
+  `batch_record_report_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '批记录报表ID',
+  `batch_record_definition_id` bigint NULL DEFAULT NULL COMMENT '批记录定义ID',
+  `batch_record_version_id` bigint NULL DEFAULT NULL COMMENT '批记录版本ID',
+  `form_slot_type` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'MAIN' COMMENT '表单槽位类型',
+  `record_category` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'BATCH_RECORD' COMMENT '记录类型',
+  `validation_profile` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'CONTROLLED_BATCH' COMMENT '校验策略',
+  `permission_scope_id` bigint NULL DEFAULT NULL COMMENT '对象级权限范围ID',
+  `record_category_snapshot_hash` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '记录类型快照哈希',
+  `required_policy` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '必填策略',
+  `required_condition_json` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT '条件必填表达式 JSON',
+  `owner_role_key` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '责任角色',
+  `archive_visibility` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '归档可见性',
+  `slot_config_snapshot_hash` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '槽位配置快照 Hash',
+  `report_sort` int NOT NULL COMMENT '同工序批记录顺序',
+  `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '备注',
+  `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updater` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `deleted` bit(1) NOT NULL DEFAULT b'0',
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_mes_pro_route_flow_process_batch_record`(`tenant_id` ASC, `route_flow_process_config_id` ASC, `batch_record_report_id` ASC, `form_slot_type` ASC, `record_category` ASC, `deleted` ASC) USING BTREE,
+  INDEX `idx_mes_pro_route_flow_process_batch_record_config`(`tenant_id` ASC, `route_flow_process_config_id` ASC, `deleted` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES 工艺流程工序批记录配置';
+
 SET FOREIGN_KEY_CHECKS = 1;

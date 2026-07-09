@@ -4,7 +4,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRec
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
@@ -22,13 +22,14 @@ class MesProEdhrTailGoalsSchemaTest {
 
     private static final List<String> RUNTIME_SCHEMA_FILES = List.of(
             "sql/mysql/20260615_mes_edhr_tail_four_goals.sql",
-            "sql/mysql/20260707_mes_route_use_config_enabled.sql");
+            "sql/mysql/20260707_mes_route_use_config_enabled.sql",
+            "sql/mysql/20260709_mes_route_flow_config_unification.sql");
     private static final String TEST_SCHEMA_FILE =
             "yudao-module-mes/src/test/resources/sql/create_tables.sql";
 
     @Test
     void routeBindingAndExecutionSnapshotsDeclareInternalRecordMetadata() {
-        assertHasFields(MesProRouteUseProcessBatchRecordDO.class,
+        assertHasFields(MesProRouteFlowProcessBatchRecordDO.class,
                 "formSlotType",
                 "recordCategory",
                 "validationProfile",
@@ -101,14 +102,14 @@ class MesProEdhrTailGoalsSchemaTest {
         assertSchemaIsNonDestructive(runtimeSchema, "runtime");
         assertSchemaIsNonDestructive(testSchema, "test");
 
-        assertSchemaContainsColumns(runtimeSchema, "mes_pro_route_use_config", "enabled");
-        assertSchemaContainsColumns(testSchema, "mes_pro_route_use_config", "enabled");
+        assertSchemaContainsColumns(runtimeSchema, "mes_pro_route_flow_config", "enabled");
+        assertSchemaContainsColumns(testSchema, "mes_pro_route_flow_config", "enabled");
 
-        assertSchemaContainsColumns(runtimeSchema, "mes_pro_route_use_process_batch_record",
+        assertSchemaContainsColumns(runtimeSchema, "mes_pro_route_flow_process_batch_record",
                 "form_slot_type", "record_category", "validation_profile", "permission_scope_id",
                 "record_category_snapshot_hash", "required_policy", "required_condition_json",
                 "owner_role_key", "archive_visibility", "slot_config_snapshot_hash");
-        assertSchemaContainsColumns(testSchema, "mes_pro_route_use_process_batch_record",
+        assertSchemaContainsColumns(testSchema, "mes_pro_route_flow_process_batch_record",
                 "form_slot_type", "record_category", "validation_profile", "permission_scope_id",
                 "record_category_snapshot_hash", "required_policy", "required_condition_json",
                 "owner_role_key", "archive_visibility", "slot_config_snapshot_hash");

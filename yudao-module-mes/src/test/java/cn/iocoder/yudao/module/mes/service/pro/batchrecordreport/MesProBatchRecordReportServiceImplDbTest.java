@@ -22,10 +22,11 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRe
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionMigrationItemMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
-import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import cn.hutool.core.util.StrUtil;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -72,6 +73,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBa
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_CURRENT_CHANGED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_MIGRATION_BLOCKED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -125,9 +127,9 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
     @BeforeEach
     void setUp() {
-        jdbcTemplate().execute("DELETE FROM mes_pro_route_use_process_batch_record");
-        jdbcTemplate().execute("DELETE FROM mes_pro_route_use_process_config");
-        jdbcTemplate().execute("DELETE FROM mes_pro_route_use_config");
+        jdbcTemplate().execute("DELETE FROM mes_pro_route_flow_process_batch_record");
+        jdbcTemplate().execute("DELETE FROM mes_pro_route_flow_process_config");
+        jdbcTemplate().execute("DELETE FROM mes_pro_route_flow_config");
         jdbcTemplate().execute("DELETE FROM mes_pro_route_product");
         jdbcTemplate().execute("DELETE FROM mes_pro_route_process");
         jdbcTemplate().execute("DELETE FROM mes_pro_route");
@@ -301,12 +303,17 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "extra form slot upload must not create a Jimu report with the stale same-hash code");
         assertTrue(saveReqRef.get().reportCode().matches("EBR_TN1_LOSS_REPORT_DOC_[0-9a-f]{8}_T01"));
         MesProBatchRecordParsedTable parsedTable = saveReqRef.get().parsedTable();
-        assertEquals(19, parsedTable.getRows().size());
+        assertEquals(12, parsedTable.getRows().size());
+        assertEquals("损耗描述：", parsedTable.getRows().get(1).get(0).getText());
+        assertEquals(List.of("不合格日期", "工序名称", "不合格数量", "不合格原因", "处置方式", "生产人员/日期", "检验人员\n确认/日期"),
+                parsedTable.getRows().get(2).stream().map(MesProBatchRecordParsedCell::getText).toList());
+        assertEquals("□报废   □其他：______________", parsedTable.getRows().get(3).get(4).getText());
+        assertEquals(8, parsedTable.getRows().get(3).get(5).getRowSpan());
         long fillableCount = parsedTable.getRows().stream()
                 .flatMap(List::stream)
                 .filter(MesProBatchRecordParsedCell::isFillable)
                 .count();
-        assertEquals(29, fillableCount);
+        assertEquals(47, fillableCount);
         assertEquals(2L, reportMapper.selectCount());
         MesProBatchRecordReportDO saved = reportMapper.selectByReportId("fresh-loss-report");
         assertNotNull(saved);
@@ -558,20 +565,70 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 """, result.routeId(), "产品信息"));
         assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_process WHERE name = ?", "粗洗工序"));
         assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_process WHERE name = ?", "精洗工序"));
-        String useType = MesProRouteUseTypeEnum.BATCH.getType();
-        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_config WHERE route_id = ? AND use_type = ?",
+        String useType = MesProRouteFlowConfigTypeEnum.BATCH.getType();
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route_flow_config WHERE route_id = ? AND use_type = ?",
                 result.routeId(), useType));
         assertEquals(2, rawCount("""
-                SELECT COUNT(*) FROM mes_pro_route_use_process_config
+                SELECT COUNT(*) FROM mes_pro_route_flow_process_config
                 WHERE route_id = ? AND use_type = ? AND enabled = TRUE AND execution_mode = ?
                   AND batch_record_report_id IS NULL
                 """, result.routeId(), useType, "SEQUENTIAL"));
         assertEquals(2, rawCount("""
-                SELECT COUNT(*) FROM mes_pro_route_use_process_batch_record
+                SELECT COUNT(*) FROM mes_pro_route_flow_process_batch_record
                 WHERE route_id = ? AND use_type = ? AND record_category = ? AND validation_profile = ?
                   AND required_policy = ? AND owner_role_key = ? AND archive_visibility = ? AND report_sort = 1
                 """, result.routeId(), useType, "BATCH_RECORD", "CONTROLLED_BATCH",
                 "REQUIRED", "PRODUCTION", "FINAL_DHR"));
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenProcessNameAlreadyExists_reusesExistingProcessWithoutCreatingDuplicate() {
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_process
+                (id, code, name, product_name, status, remark, creator, updater, deleted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                910001L, "LEGACY-ROUGH-WASH", "粗洗工序", null,
+                CommonStatusEnum.DISABLE.getStatus(), "历史工序", "tester", "tester", false);
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "粗洗工序生产记录"),
+                TestBatchRecordFixtures.parsedTable(3, "精洗工序"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        AtomicInteger counter = new AtomicInteger();
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            int index = counter.incrementAndGet();
+            return TestBatchRecordFixtures.generatedReport(
+                    "reuse-existing-process-report-" + index,
+                    saveReq.reportCode(),
+                    saveReq.reportName());
+        });
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "route-source.doc", "application/msword",
+                "uploaded-word-route-bytes".getBytes(StandardCharsets.UTF_8));
+        seedWorkOrderProduct("球囊扩张压力泵", "BRP-001");
+
+        MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
+                file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false, List.of("球囊扩张压力泵"));
+
+        assertEquals(2, result.routeProcessCount());
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_process WHERE name = ?", "粗洗工序"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_process WHERE name = ?", "粗洗工序生产记录"));
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_process WHERE name = ?", "精洗工序"));
+        assertEquals(1, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_route_process
+                WHERE route_id = ? AND process_id = ?
+                """, result.routeId(), 910001L));
+        assertEquals(0, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_process
+                WHERE name = ? AND code LIKE ?
+                """, "粗洗工序", "EBR\\_%"));
+        assertEquals(0, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_process
+                WHERE id = ? AND status = ?
+                """, 910001L, CommonStatusEnum.ENABLE.getStatus()));
     }
 
     @Test
@@ -733,7 +790,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 WHERE batch_record_definition_id = ? AND batch_record_version_id = ?
                 """, definition.getId(), pendingVersion.getId()));
         assertEquals(result.batchRecordRouteBindingCount(), rawCount("""
-                SELECT COUNT(*) FROM mes_pro_route_use_process_batch_record
+                SELECT COUNT(*) FROM mes_pro_route_flow_process_batch_record
                 WHERE batch_record_definition_id = ? AND batch_record_version_id = ?
                 """, definition.getId(), pendingVersion.getId()));
         ArgumentCaptor<MesProBatchRecordJimuReportSaveReq> saveCaptor =
@@ -1326,7 +1383,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
-    void deleteExtraFormSlot_whenBoundByRouteUseProcessBatchRecord_failsFast() {
+    void deleteExtraFormSlot_whenBoundByRouteFlowProcessBatchRecord_failsFast() {
         MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
                 12L, "sample-extra-bind", 1, "loss-report-1", "EBR_LOSS_T01", "生产过程损耗报告单", "loss.doc");
         report.setBatchRecordName("球囊扩张压力泵方案");
@@ -1334,12 +1391,12 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         report.setRouteKey(MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
         reportMapper.insert(report);
         jdbcTemplate().update("""
-                INSERT INTO mes_pro_route_use_process_batch_record
+                INSERT INTO mes_pro_route_flow_process_batch_record
                 (id, route_use_process_config_id, route_id, route_process_id, use_type, batch_record_report_id,
                  form_slot_type, record_category, validation_profile, report_sort, creator, updater, deleted, tenant_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                920001L, 920002L, 920003L, 920004L, MesProRouteUseTypeEnum.BATCH.getType(), "loss-report-1",
+                920001L, 920002L, 920003L, 920004L, MesProRouteFlowConfigTypeEnum.BATCH.getType(), "loss-report-1",
                 MesProBatchRecordFormSlotType.LOSS_REPORT.getType(), "BATCH_RECORD", "CONTROLLED_BATCH",
                 1, "tester", "tester", false, 1L);
 
@@ -1488,15 +1545,15 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         MesProBatchRecordReportDO routeProcessBoundReport = TestBatchRecordFixtures.metadataReport(
                 821L, "batch-force-delete", 1, "batch-force-delete-report-1", "EBR_FD_T01", "强制解绑表1", PILOT_FILE_NAME);
         routeProcessBoundReport.setBatchRecordName("强制解绑批记录");
-        MesProBatchRecordReportDO routeUseBoundReport = TestBatchRecordFixtures.metadataReport(
+        MesProBatchRecordReportDO routeFlowBoundReport = TestBatchRecordFixtures.metadataReport(
                 822L, "batch-force-delete", 2, "batch-force-delete-report-2", "EBR_FD_T02", "强制解绑表2", PILOT_FILE_NAME);
-        routeUseBoundReport.setBatchRecordName("强制解绑批记录");
-        MesProBatchRecordReportDO routeUseConfigBoundReport = TestBatchRecordFixtures.metadataReport(
+        routeFlowBoundReport.setBatchRecordName("强制解绑批记录");
+        MesProBatchRecordReportDO routeFlowConfigBoundReport = TestBatchRecordFixtures.metadataReport(
                 823L, "batch-force-delete", 3, "batch-force-delete-report-3", "EBR_FD_T03", "强制解绑表3", PILOT_FILE_NAME);
-        routeUseConfigBoundReport.setBatchRecordName("强制解绑批记录");
+        routeFlowConfigBoundReport.setBatchRecordName("强制解绑批记录");
         reportMapper.insert(routeProcessBoundReport);
-        reportMapper.insert(routeUseBoundReport);
-        reportMapper.insert(routeUseConfigBoundReport);
+        reportMapper.insert(routeFlowBoundReport);
+        reportMapper.insert(routeFlowConfigBoundReport);
         jdbcTemplate().update("""
                 INSERT INTO mes_pro_route_process
                 (id, route_id, process_id, sort, next_process_id, link_type, prepare_time, wait_time, color_code,
@@ -1507,21 +1564,21 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 false, false, "force-unbind-route-process", "batch-force-delete-report-1", "tester", "tester",
                 false, 1L);
         jdbcTemplate().update("""
-                INSERT INTO mes_pro_route_use_process_batch_record
+                INSERT INTO mes_pro_route_flow_process_batch_record
                 (id, route_use_process_config_id, route_id, route_process_id, use_type, batch_record_report_id,
                  form_slot_type, record_category, validation_profile, report_sort, creator, updater, deleted, tenant_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                99021L, 99022L, 99012L, 99011L, MesProRouteUseTypeEnum.BATCH.getType(),
+                99021L, 99022L, 99012L, 99011L, MesProRouteFlowConfigTypeEnum.BATCH.getType(),
                 "batch-force-delete-report-2", MesProBatchRecordFormSlotType.MAIN.getType(), "BATCH_RECORD",
                 "CONTROLLED_BATCH", 1, "tester", "tester", false, 1L);
         jdbcTemplate().update("""
-                INSERT INTO mes_pro_route_use_process_config
+                INSERT INTO mes_pro_route_flow_process_config
                 (id, route_use_config_id, route_id, route_process_id, use_type, enabled, execution_mode,
                  batch_record_report_id, creator, updater, deleted, tenant_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                99031L, 99032L, 99012L, 99011L, MesProRouteUseTypeEnum.BATCH.getType(), true, "SEQUENTIAL",
+                99031L, 99032L, 99012L, 99011L, MesProRouteFlowConfigTypeEnum.BATCH.getType(), true, "SEQUENTIAL",
                 "batch-force-delete-report-3", "tester", "tester", false, 1L);
 
         BatchRecordReportDeleteAllRespVO result =
@@ -1531,14 +1588,14 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals(3, result.getDeletedMetadataCount());
         assertEquals(0, result.getSkippedBoundReportCount());
         assertEquals(1, result.getUnboundRouteProcessCount());
-        assertEquals(1, result.getDeletedRouteUseBindingCount());
-        assertEquals(1, result.getUnboundRouteUseProcessConfigCount());
+        assertEquals(1, result.getDeletedRouteFlowBindingCount());
+        assertEquals(1, result.getUnboundRouteFlowProcessConfigCount());
         assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_report WHERE batch_record_name = ?", "强制解绑批记录"));
         assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_process WHERE batch_record_report_id IN (?, ?, ?)",
                 "batch-force-delete-report-1", "batch-force-delete-report-2", "batch-force-delete-report-3"));
-        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_process_batch_record WHERE batch_record_report_id IN (?, ?, ?)",
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_flow_process_batch_record WHERE batch_record_report_id IN (?, ?, ?)",
                 "batch-force-delete-report-1", "batch-force-delete-report-2", "batch-force-delete-report-3"));
-        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_process_config WHERE batch_record_report_id IN (?, ?, ?)",
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_flow_process_config WHERE batch_record_report_id IN (?, ?, ?)",
                 "batch-force-delete-report-1", "batch-force-delete-report-2", "batch-force-delete-report-3"));
         verify(jimuReportGateway).deleteReport("batch-force-delete-report-1");
         verify(jimuReportGateway).deleteReport("batch-force-delete-report-2");
@@ -1811,17 +1868,97 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
         BatchRecordReportCellRulesRespVO cellRules = reportService.getCellRules("legacy-loss-report-1");
 
-        assertEquals(29, cellRules.getSuggestions().size());
+        assertEquals(47, cellRules.getSuggestions().size());
         JSONObject layout = JSONObject.parseObject(cellRules.getSheetLayoutJson());
-        assertEquals(20, layout.getJSONObject("rows").keySet().stream()
+        assertEquals(13, layout.getJSONObject("rows").keySet().stream()
                 .filter(StrUtil::isNumeric)
                 .count());
+        assertEquals("损耗描述：", layout.getJSONObject("rows")
+                .getJSONObject("1").getJSONObject("cells").getJSONObject("0").getString("text"));
+        assertEquals(List.of(0, 7), layout.getJSONObject("rows")
+                .getJSONObject("1").getJSONObject("cells").getJSONObject("0").getJSONArray("merge"));
         assertEquals("不合格日期", layout.getJSONObject("rows")
                 .getJSONObject("2").getJSONObject("cells").getJSONObject("0").getString("text"));
+        assertEquals("处置方式", layout.getJSONObject("rows")
+                .getJSONObject("2").getJSONObject("cells").getJSONObject("4").getString("text"));
+        assertEquals(List.of(0, 1), layout.getJSONObject("rows")
+                .getJSONObject("2").getJSONObject("cells").getJSONObject("4").getJSONArray("merge"));
+        assertEquals("生产人员/日期", layout.getJSONObject("rows")
+                .getJSONObject("2").getJSONObject("cells").getJSONObject("6").getString("text"));
         assertTrue(layout.getJSONObject("rows")
-                .getJSONObject("2").getJSONObject("cells").getJSONObject("3").containsKey("fillForm"));
+                .getJSONObject("2").getJSONObject("cells").getJSONObject("7").getString("text").contains("检验人员"));
         assertTrue(layout.getJSONObject("rows")
-                .getJSONObject("10").getJSONObject("cells").getJSONObject("1").containsKey("fillForm"));
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("0").containsKey("fillForm"));
+        assertEquals("□报废   □其他：", layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("4").getString("text"));
+        assertFalse(layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("4").containsKey("fillForm"));
+        assertTrue(layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("5").containsKey("fillForm"));
+        assertEquals(List.of(7, 0), layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("6").getJSONArray("merge"));
+        assertEquals(List.of(7, 0), layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("7").getJSONArray("merge"));
+        assertFalse(layout.getJSONObject("rows")
+                .getJSONObject("4").getJSONObject("cells").containsKey("6"));
+        assertFalse(layout.getJSONObject("rows")
+                .getJSONObject("4").getJSONObject("cells").containsKey("7"));
+        assertTrue(layout.getJSONObject("rows")
+                .getJSONObject("10").getJSONObject("cells").getJSONObject("5").containsKey("fillForm"));
+        assertTrue(layout.getJSONObject("rows")
+                .getJSONObject("11").getJSONObject("cells").getJSONObject("2").containsKey("fillForm"));
+        verify(jimuReportGateway).saveOrUpdateReport(any());
+    }
+
+    @Test
+    void getCellRules_whenLegacyLossReportJsonHasVerticalBody_upgradesHorizontalDetailLayout() {
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                49L, "sample-legacy-vertical-loss-report", 1, "legacy-loss-report-vertical-1",
+                "EBR_LOSS_LEGACY_VERTICAL_T01", "损耗单", PILOT_FILE_NAME);
+        report.setFormSlotType(MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
+        reportMapper.insert(report);
+        MesProBatchRecordReportJsonBuilder jsonBuilder = new MesProBatchRecordReportJsonBuilder();
+        AtomicReference<String> reportJson = new AtomicReference<>(sampleLegacyLossReportVerticalBodyJson());
+        when(jimuReportGateway.getReportJson("legacy-loss-report-vertical-1")).thenAnswer(invocation -> reportJson.get());
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            reportJson.set(jsonBuilder.build(saveReq.parsedTable(), saveReq.reportCode()));
+            return TestBatchRecordFixtures.generatedReport(
+                    "legacy-loss-report-vertical-1", saveReq.reportCode(), saveReq.reportName());
+        });
+
+        BatchRecordReportCellRulesRespVO cellRules = reportService.getCellRules("legacy-loss-report-vertical-1");
+
+        assertEquals(47, cellRules.getSuggestions().size());
+        JSONObject layout = JSONObject.parseObject(cellRules.getSheetLayoutJson());
+        assertEquals("损耗描述：", layout.getJSONObject("rows")
+                .getJSONObject("1").getJSONObject("cells").getJSONObject("0").getString("text"));
+        assertEquals(List.of(0, 7), layout.getJSONObject("rows")
+                .getJSONObject("1").getJSONObject("cells").getJSONObject("0").getJSONArray("merge"));
+        assertEquals("不合格日期", layout.getJSONObject("rows")
+                .getJSONObject("2").getJSONObject("cells").getJSONObject("0").getString("text"));
+        assertEquals("处置方式", layout.getJSONObject("rows")
+                .getJSONObject("2").getJSONObject("cells").getJSONObject("4").getString("text"));
+        assertEquals(List.of(0, 1), layout.getJSONObject("rows")
+                .getJSONObject("2").getJSONObject("cells").getJSONObject("4").getJSONArray("merge"));
+        assertEquals("生产人员/日期", layout.getJSONObject("rows")
+                .getJSONObject("2").getJSONObject("cells").getJSONObject("6").getString("text"));
+        assertTrue(layout.getJSONObject("rows")
+                .getJSONObject("2").getJSONObject("cells").getJSONObject("7").getString("text").contains("检验人员"));
+        assertEquals("□报废   □其他：", layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("4").getString("text"));
+        assertFalse(layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("4").containsKey("fillForm"));
+        assertTrue(layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("5").containsKey("fillForm"));
+        assertEquals(List.of(7, 0), layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("6").getJSONArray("merge"));
+        assertEquals(List.of(7, 0), layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("7").getJSONArray("merge"));
+        assertFalse(layout.getJSONObject("rows")
+                .getJSONObject("4").getJSONObject("cells").containsKey("6"));
+        assertFalse(layout.getJSONObject("rows")
+                .getJSONObject("4").getJSONObject("cells").containsKey("7"));
         verify(jimuReportGateway).saveOrUpdateReport(any());
     }
 
@@ -2005,9 +2142,9 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     private void assertNoGeneratedRouteData() {
-        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_process_batch_record"));
-        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_process_config"));
-        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_config"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_flow_process_batch_record"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_flow_process_config"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_flow_config"));
         assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_product"));
         assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_process"));
         assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route"));
@@ -2217,5 +2354,64 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                       "4":{"text":"批号"},
                       "5":{"text":"","fillForm":{"field":"ebr_loss_r1_c5","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},
                       "6":{"text":"生产数量"},
-                      "7":{"text":"","fillForm":{"field":"ebr_loss_r1_c7","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}
+                      "7":{"text":"","fillForm":{"field":"ebr_loss_r1_c7","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}
+                    },"height":36},
+                    "2":{"cells":{"0":{"text":"损耗描述：\\n不合格日期\\n工序名称\\n不合格数量\\n不合格原因\\n处置方式\\n生产人员/日期\\n检验人员\\n确认/日期\\n\\n□报废  □其他：________________\\n□报废  □其他：________________\\n□报废  □其他：________________\\n□报废  □其他：________________\\n□报废  □其他：________________\\n□报废  □其他：________________\\n□报废  □其他：________________\\n□报废  □其他：________________","merge":[0,7]}},"height":300},
+                    "3":{"cells":{"0":{"text":"批准人/日期：","merge":[0,7]}},"height":54},
+                    "4":{"cells":{"0":{"text":"生效日期：2025年9月30日","merge":[0,7]}},"height":24}
+                  },
+                  "cols":{"0":{"width":120},"1":{"width":120},"2":{"width":120},"3":{"width":120},"4":{"width":120},"5":{"width":120},"6":{"width":120},"7":{"width":120},"len":8},
+                  "merges":["A1:H1","A3:H3","A4:H4","A5:H5"],
+                  "fillFormInfo":{"layout":{"direction":"horizontal","width":160,"height":32}},
+                  "printConfig":{"paper":"A4"},
+                  "dataRectWidth":960
+                }
+                """;
+    }
+
+    private String sampleLegacyLossReportVerticalBodyJson() {
+        return """
+                {
+                  "name":"legacy-loss-report-vertical-demo",
+                  "rows":{
+                    "0":{"cells":{"0":{"text":"上海瑛泰医疗器械股份有限公司","merge":[0,7]}},"height":28},
+                    "1":{"cells":{
+                      "0":{"text":"产品名称"},
+                      "1":{"text":"","fillForm":{"field":"ebr_loss_r1_c1","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},
+                      "2":{"text":"型号规格"},
+                      "3":{"text":"","fillForm":{"field":"ebr_loss_r1_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},
+                      "4":{"text":"批号"},
+                      "5":{"text":"","fillForm":{"field":"ebr_loss_r1_c5","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},
+                      "6":{"text":"生产数量"},
+                      "7":{"text":"","fillForm":{"field":"ebr_loss_r1_c7","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}
+                    },"height":36},
+                    "2":{"cells":{"0":{"text":"损耗描述","merge":[0,7]}},"height":28},
+                    "3":{"cells":{"0":{"text":"不合格日期","merge":[0,2]},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r3_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}},"height":28},
+                    "4":{"cells":{"0":{"text":"工序名称","merge":[0,2]},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r4_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}},"height":28},
+                    "5":{"cells":{"0":{"text":"不合格数量","merge":[0,2]},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r5_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}},"height":28},
+                    "6":{"cells":{"0":{"text":"不合格原因","merge":[0,2]},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r6_c3","component":"Input","componentFlag":"input-textarea","required":false,"label":"","labelText":""}}},"height":44},
+                    "7":{"cells":{"0":{"text":"处置方式","merge":[0,2]},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r7_c3","component":"Input","componentFlag":"input-textarea","required":false,"label":"","labelText":""}}},"height":44},
+                    "8":{"cells":{"0":{"text":"生产人员/日期","merge":[0,2]},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r8_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}},"height":28},
+                    "9":{"cells":{"0":{"text":"检验人员","merge":[0,2]},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r9_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}},"height":28},
+                    "10":{"cells":{"0":{"text":"确认/日期","merge":[0,2]},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r10_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}},"height":28},
+                    "11":{"cells":{"0":{"text":"□报废"},"1":{"text":"","fillForm":{"field":"ebr_loss_r11_c1","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},"2":{"text":"□其他："},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r11_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}},"height":28},
+                    "12":{"cells":{"0":{"text":"□报废"},"1":{"text":"","fillForm":{"field":"ebr_loss_r12_c1","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},"2":{"text":"□其他："},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r12_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}},"height":28},
+                    "13":{"cells":{"0":{"text":"□报废"},"1":{"text":"","fillForm":{"field":"ebr_loss_r13_c1","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},"2":{"text":"□其他："},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r13_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}},"height":28},
+                    "14":{"cells":{"0":{"text":"□报废"},"1":{"text":"","fillForm":{"field":"ebr_loss_r14_c1","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},"2":{"text":"□其他："},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r14_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}},"height":28},
+                    "15":{"cells":{"0":{"text":"□报废"},"1":{"text":"","fillForm":{"field":"ebr_loss_r15_c1","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},"2":{"text":"□其他："},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r15_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}},"height":28},
+                    "16":{"cells":{"0":{"text":"□报废"},"1":{"text":"","fillForm":{"field":"ebr_loss_r16_c1","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},"2":{"text":"□其他："},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r16_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}},"height":28},
+                    "17":{"cells":{"0":{"text":"□报废"},"1":{"text":"","fillForm":{"field":"ebr_loss_r17_c1","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},"2":{"text":"□其他："},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r17_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}},"height":28},
+                    "18":{"cells":{"0":{"text":"□报废"},"1":{"text":"","fillForm":{"field":"ebr_loss_r18_c1","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},"2":{"text":"□其他："},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r18_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}},"height":28},
+                    "19":{"cells":{"0":{"text":"批准人/日期","merge":[0,2]},"3":{"text":"","merge":[0,4],"fillForm":{"field":"ebr_loss_r19_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}},"height":54},
+                    "20":{"cells":{"0":{"text":"生效日期：2025年9月30日","merge":[0,7]}},"height":24}
+                  },
+                  "cols":{"0":{"width":120},"1":{"width":120},"2":{"width":120},"3":{"width":120},"4":{"width":120},"5":{"width":120},"6":{"width":120},"7":{"width":120},"len":8},
+                  "merges":["A1:H1","A3:H3","A21:H21"],
+                  "fillFormInfo":{"layout":{"direction":"horizontal","width":160,"height":32}},
+                  "printConfig":{"paper":"A4"},
+                  "dataRectWidth":960
+                }
+                """;
+    }
+
 }

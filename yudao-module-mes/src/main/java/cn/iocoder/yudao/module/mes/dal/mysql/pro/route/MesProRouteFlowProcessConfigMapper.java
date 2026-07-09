@@ -1,0 +1,50 @@
+package cn.iocoder.yudao.module.mes.dal.mysql.pro.route;
+
+import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Update;
+
+import java.util.Collection;
+import java.util.List;
+
+@Mapper
+public interface MesProRouteFlowProcessConfigMapper extends BaseMapperX<MesProRouteFlowProcessConfigDO> {
+
+    default List<MesProRouteFlowProcessConfigDO> selectListByRouteIdAndUseType(Long routeId, String useType) {
+        return selectList(new LambdaQueryWrapperX<MesProRouteFlowProcessConfigDO>()
+                .eq(MesProRouteFlowProcessConfigDO::getRouteId, routeId)
+                .eq(MesProRouteFlowProcessConfigDO::getUseType, useType)
+                .orderByAsc(MesProRouteFlowProcessConfigDO::getRouteProcessId));
+    }
+
+    default MesProRouteFlowProcessConfigDO selectByRouteProcessIdAndUseType(Long routeProcessId, String useType) {
+        return selectOne(MesProRouteFlowProcessConfigDO::getRouteProcessId, routeProcessId,
+                MesProRouteFlowProcessConfigDO::getUseType, useType);
+    }
+
+    default List<MesProRouteFlowProcessConfigDO> selectListByRouteProcessIdsAndUseType(
+            Collection<Long> routeProcessIds, String useType) {
+        return selectList(new LambdaQueryWrapperX<MesProRouteFlowProcessConfigDO>()
+                .in(MesProRouteFlowProcessConfigDO::getRouteProcessId, routeProcessIds)
+                .eq(MesProRouteFlowProcessConfigDO::getUseType, useType)
+                .orderByAsc(MesProRouteFlowProcessConfigDO::getRouteProcessId));
+    }
+
+    default Long countByBatchRecordReportId(String batchRecordReportId) {
+        return selectCount(MesProRouteFlowProcessConfigDO::getBatchRecordReportId, batchRecordReportId);
+    }
+
+    @Update({
+            "<script>",
+            "UPDATE mes_pro_route_flow_process_config ",
+            "SET batch_record_report_id = NULL, update_time = NOW() ",
+            "WHERE deleted = FALSE AND batch_record_report_id IN ",
+            "<foreach collection='batchRecordReportIds' item='reportId' open='(' separator=',' close=')'>#{reportId}</foreach>",
+            "</script>"
+    })
+    int unbindBatchRecordReportIds(@Param("batchRecordReportIds") Collection<String> batchRecordReportIds);
+
+}

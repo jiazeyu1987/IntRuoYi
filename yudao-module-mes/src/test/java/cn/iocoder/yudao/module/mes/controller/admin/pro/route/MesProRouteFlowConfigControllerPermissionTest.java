@@ -56,13 +56,13 @@ class MesProRouteFlowConfigControllerPermissionTest {
     }
 
     @Test
-    void updateEnabled_allowsUsersWhoCanSeeMatchingRouteFlowPage() throws Exception {
+    void updateEnabled_requiresMatchingRouteFlowUpdatePermission() throws Exception {
         Method method = MesProRouteFlowConfigController.class.getDeclaredMethod(
                 "updateRouteFlowConfigEnabled", Long.class, String.class, Boolean.class);
 
         assertEquals(
-                "(#p1 == 'SCHEDULE' and @ss.hasPermission('mes:pro-route:schedule-config:query'))"
-                        + " or (#p1 == 'BATCH' and @ss.hasPermission('mes:pro-route:batch-record-config:query'))",
+                "(#p1 == 'SCHEDULE' and @ss.hasPermission('mes:pro-route:schedule-config:update'))"
+                        + " or (#p1 == 'BATCH' and @ss.hasPermission('mes:pro-route:batch-record-config:update'))",
                 method.getAnnotation(PreAuthorize.class).value());
     }
 }

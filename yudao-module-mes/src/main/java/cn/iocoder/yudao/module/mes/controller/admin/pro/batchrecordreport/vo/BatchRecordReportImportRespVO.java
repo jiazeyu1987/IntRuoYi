@@ -45,7 +45,7 @@ public class BatchRecordReportImportRespVO {
     @Schema(description = "本次自动生成的路线工序数", example = "14")
     private Integer routeProcessCount;
 
-    @Schema(description = "本次自动生成的工艺批记录路线绑定数", example = "14")
+    @Schema(description = "本次自动生成的工艺流程批记录配置绑定数", example = "14")
     private Integer batchRecordRouteBindingCount;
 
     @Schema(description = "本次绑定到工艺路线的产品名称数", example = "2")

@@ -1,34 +1,29 @@
-package cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig;
+package cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import lombok.Data;
+import lombok.experimental.Accessors;
 
-@Schema(description = "管理后台 - MES 工艺路线用途批记录 Response VO")
+@Schema(description = "管理后台 - MES 工艺流程批记录保存 Request VO")
 @Data
-public class MesProRouteUseBatchRecordRespVO {
+@Accessors(chain = true)
+public class MesProRouteFlowBatchRecordSaveReqVO {
 
-    @Schema(description = "批记录报表ID", example = "report-001")
+    @Schema(description = "批记录报表ID", requiredMode = Schema.RequiredMode.REQUIRED, example = "report-001")
+    @NotBlank(message = "批记录报表不能为空")
     private String batchRecordReportId;
-
-    @Schema(description = "批记录报表编码", example = "BR-001")
-    private String batchRecordReportCode;
-
-    @Schema(description = "批记录报表名称", example = "电子批记录-表1")
-    private String batchRecordReportName;
-
-    @Schema(description = "批记录定义 ID", example = "10")
-    private Long batchRecordDefinitionId;
-
-    @Schema(description = "批记录版本 ID", example = "20")
-    private Long batchRecordVersionId;
 
     @Schema(description = "表单槽位类型：MAIN/LOSS_REPORT/PROCESS_INSPECTION/PARAMETER_RECORD", example = "MAIN")
     private String formSlotType;
 
-    @Schema(description = "记录类型：BATCH_RECORD/INTERNAL_RECORD", example = "INTERNAL_RECORD")
+    @Schema(description = "记录类型：BATCH_RECORD/INTERNAL_RECORD", requiredMode = Schema.RequiredMode.REQUIRED, example = "INTERNAL_RECORD")
+    @NotBlank(message = "记录类型不能为空")
     private String recordCategory;
 
-    @Schema(description = "校验策略：CONTROLLED_BATCH/INTERNAL_TRACE", example = "INTERNAL_TRACE")
+    @Schema(description = "校验策略：CONTROLLED_BATCH/INTERNAL_TRACE", requiredMode = Schema.RequiredMode.REQUIRED, example = "INTERNAL_TRACE")
+    @NotBlank(message = "校验策略不能为空")
     private String validationProfile;
 
     @Schema(description = "对象级权限范围ID", example = "5001")
@@ -46,10 +41,11 @@ public class MesProRouteUseBatchRecordRespVO {
     @Schema(description = "归档可见性：FINAL_DHR/INTERNAL_REVIEW/AUDIT_ONLY/ATTACHMENT_REFERENCE", example = "FINAL_DHR")
     private String archiveVisibility;
 
-    @Schema(description = "槽位配置快照 Hash", example = "sha256")
+    @Schema(description = "槽位配置快照 Hash，由后端保存时生成", example = "sha256")
     private String slotConfigSnapshotHash;
 
-    @Schema(description = "批记录执行顺序", example = "1")
+    @Schema(description = "批记录执行顺序", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
+    @NotNull(message = "批记录执行顺序不能为空")
     private Integer reportSort;
 
     @Schema(description = "备注")

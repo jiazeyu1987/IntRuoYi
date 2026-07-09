@@ -33,7 +33,7 @@ public class MesProRouteScheduleConfigController {
 
     @PostMapping("/save")
     @Operation(summary = "保存路线排产配置")
-    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-route:update')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:schedule-config:update')")
     public CommonResult<Long> saveConfig(@Valid @RequestBody MesProRouteScheduleConfigSaveReqVO reqVO) {
         return success(routeScheduleConfigService.saveConfig(reqVO));
     }
@@ -41,7 +41,7 @@ public class MesProRouteScheduleConfigController {
     @GetMapping("/list-by-route-version")
     @Operation(summary = "按路线版本查询排产配置")
     @Parameter(name = "routeVersionId", description = "路线版本编号", required = true)
-    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-route:query')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:schedule-config:query')")
     public CommonResult<List<MesProRouteScheduleConfigRespVO>> getConfigListByRouteVersion(
             @RequestParam("routeVersionId") Long routeVersionId) {
         return success(routeScheduleConfigService.getConfigRespListByRouteVersionId(routeVersionId));

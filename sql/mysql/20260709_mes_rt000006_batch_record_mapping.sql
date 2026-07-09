@@ -1,5 +1,5 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260706_mes_edhr_process_form_permission_rule,20260612_mes_edhr_multi_batch_route; type=data; riskLevel=medium
--- RT000006 / 球囊扩张压力泵 / route_id=922067：按“工序名称 == 批记录表单名称”补齐工艺批记录路线工序对应关系。
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260709_mes_route_flow_config_unification; type=data; riskLevel=medium
+-- RT000006 / 球囊扩张压力泵 / route_id=922067：按“工序名称 == 批记录表单名称”补齐工艺流程批记录配置。
 
 SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 
@@ -83,7 +83,7 @@ BEGIN
   IF EXISTS (
     SELECT 1
       FROM `mes_pro_route_process` route_process
-      JOIN `mes_pro_route_use_process_batch_record` existing_record
+      JOIN `mes_pro_route_flow_process_batch_record` existing_record
         ON existing_record.`tenant_id` = route_process.`tenant_id`
        AND existing_record.`route_process_id` = route_process.`id`
        AND existing_record.`use_type` = 'BATCH'
@@ -105,15 +105,15 @@ BEGIN
       SET MESSAGE_TEXT = 'RT000006 batch record sort conflict';
   END IF;
 
-  INSERT INTO `mes_pro_route_use_config`
-    (`route_id`, `use_type`, `config_version`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`)
-  SELECT DISTINCT route_process.`route_id`, 'BATCH', 'rt000006-pressure-pump-batch-record-mapping',
-         'RT000006 球囊扩张压力泵批记录路线映射', 'rt000006-batch-record-mapping', NOW(),
+  INSERT INTO `mes_pro_route_flow_config`
+    (`route_id`, `use_type`, `enabled`, `config_version`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`)
+  SELECT DISTINCT route_process.`route_id`, 'BATCH', b'1', 'rt000006-pressure-pump-batch-record-mapping',
+         'RT000006 球囊扩张压力泵批记录配置映射', 'rt000006-batch-record-mapping', NOW(),
          'rt000006-batch-record-mapping', NOW(), b'0', route_process.`tenant_id`
     FROM `mes_pro_route_process` route_process
    WHERE NOT EXISTS (
        SELECT 1
-         FROM `mes_pro_route_use_config` existing_config
+          FROM `mes_pro_route_flow_config` existing_config
         WHERE existing_config.`tenant_id` = route_process.`tenant_id`
           AND existing_config.`route_id` = route_process.`route_id`
           AND existing_config.`use_type` = 'BATCH'
@@ -122,19 +122,19 @@ BEGIN
      AND route_process.`route_id` = @target_route_id
      AND route_process.`deleted` = b'0';
 
-  INSERT INTO `mes_pro_route_use_process_config`
-    (`route_use_config_id`, `route_id`, `route_process_id`, `use_type`, `enabled`, `execution_mode`,
+  INSERT INTO `mes_pro_route_flow_process_config`
+    (`route_flow_config_id`, `route_id`, `route_process_id`, `use_type`, `enabled`, `execution_mode`,
      `batch_record_report_id`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`)
-  SELECT route_use_config.`id`, route_process.`route_id`, route_process.`id`, 'BATCH', b'1', 'SEQUENTIAL',
-         report.`report_id`, 'RT000006 球囊扩张压力泵批记录工序映射',
+  SELECT route_flow_config.`id`, route_process.`route_id`, route_process.`id`, 'BATCH', b'1', 'SEQUENTIAL',
+         report.`report_id`, 'RT000006 球囊扩张压力泵批记录工序配置映射',
          'rt000006-batch-record-mapping', NOW(), 'rt000006-batch-record-mapping', NOW(), b'0',
          route_process.`tenant_id`
     FROM `mes_pro_route_process` route_process
-    JOIN `mes_pro_route_use_config` route_use_config
-      ON route_use_config.`tenant_id` = route_process.`tenant_id`
-     AND route_use_config.`route_id` = route_process.`route_id`
-     AND route_use_config.`use_type` = 'BATCH'
-     AND route_use_config.`deleted` = b'0'
+    JOIN `mes_pro_route_flow_config` route_flow_config
+      ON route_flow_config.`tenant_id` = route_process.`tenant_id`
+     AND route_flow_config.`route_id` = route_process.`route_id`
+     AND route_flow_config.`use_type` = 'BATCH'
+     AND route_flow_config.`deleted` = b'0'
     JOIN `mes_pro_process` process
       ON process.`id` = route_process.`process_id`
      AND process.`tenant_id` = route_process.`tenant_id`
@@ -143,19 +143,19 @@ BEGIN
       ON process.`name` COLLATE utf8mb4_unicode_ci = report.`report_name` COLLATE utf8mb4_unicode_ci
      AND report.`tenant_id` = route_process.`tenant_id`
      AND report.`deleted` = b'0'
-    LEFT JOIN `mes_pro_route_use_process_config` route_use_process_config
-      ON route_use_process_config.`tenant_id` = route_process.`tenant_id`
-     AND route_use_process_config.`route_process_id` = route_process.`id`
-     AND route_use_process_config.`use_type` = 'BATCH'
-     AND route_use_process_config.`deleted` = b'0'
+    LEFT JOIN `mes_pro_route_flow_process_config` route_flow_process_config
+      ON route_flow_process_config.`tenant_id` = route_process.`tenant_id`
+     AND route_flow_process_config.`route_process_id` = route_process.`id`
+     AND route_flow_process_config.`use_type` = 'BATCH'
+     AND route_flow_process_config.`deleted` = b'0'
    WHERE route_process.`route_id` = @target_route_id
      AND route_process.`deleted` = b'0'
-     AND route_use_process_config.`id` IS NULL;
+     AND route_flow_process_config.`id` IS NULL;
 
-  UPDATE `mes_pro_route_use_process_config` route_use_process_config
+  UPDATE `mes_pro_route_flow_process_config` route_flow_process_config
     JOIN `mes_pro_route_process` route_process
-      ON route_process.`id` = route_use_process_config.`route_process_id`
-     AND route_process.`tenant_id` = route_use_process_config.`tenant_id`
+      ON route_process.`id` = route_flow_process_config.`route_process_id`
+     AND route_process.`tenant_id` = route_flow_process_config.`tenant_id`
      AND route_process.`deleted` = b'0'
     JOIN `mes_pro_process` process
       ON process.`id` = route_process.`process_id`
@@ -165,27 +165,27 @@ BEGIN
       ON process.`name` COLLATE utf8mb4_unicode_ci = report.`report_name` COLLATE utf8mb4_unicode_ci
      AND report.`tenant_id` = route_process.`tenant_id`
      AND report.`deleted` = b'0'
-     SET route_use_process_config.`enabled` = b'1',
-         route_use_process_config.`batch_record_report_id` = report.`report_id`,
-         route_use_process_config.`updater` = 'rt000006-batch-record-mapping',
-         route_use_process_config.`update_time` = NOW()
+     SET route_flow_process_config.`enabled` = b'1',
+         route_flow_process_config.`batch_record_report_id` = report.`report_id`,
+         route_flow_process_config.`updater` = 'rt000006-batch-record-mapping',
+         route_flow_process_config.`update_time` = NOW()
    WHERE route_process.`route_id` = @target_route_id
-     AND route_use_process_config.`use_type` = 'BATCH'
-     AND route_use_process_config.`deleted` = b'0';
+     AND route_flow_process_config.`use_type` = 'BATCH'
+     AND route_flow_process_config.`deleted` = b'0';
 
-  INSERT INTO `mes_pro_route_use_process_batch_record`
-    (`route_use_process_config_id`, `route_id`, `route_process_id`, `use_type`, `batch_record_report_id`,
+  INSERT INTO `mes_pro_route_flow_process_batch_record`
+    (`route_flow_process_config_id`, `route_id`, `route_process_id`, `use_type`, `batch_record_report_id`,
      `form_slot_type`, `report_sort`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`)
-  SELECT route_use_process_config.`id`, route_process.`route_id`, route_process.`id`, 'BATCH',
-         report.`report_id`, 'MAIN', route_process.`sort`, 'RT000006 球囊扩张压力泵批记录表单映射',
+  SELECT route_flow_process_config.`id`, route_process.`route_id`, route_process.`id`, 'BATCH',
+         report.`report_id`, 'MAIN', route_process.`sort`, 'RT000006 球囊扩张压力泵批记录表单配置映射',
          'rt000006-batch-record-mapping', NOW(), 'rt000006-batch-record-mapping', NOW(), b'0',
          route_process.`tenant_id`
     FROM `mes_pro_route_process` route_process
-    JOIN `mes_pro_route_use_process_config` route_use_process_config
-      ON route_use_process_config.`tenant_id` = route_process.`tenant_id`
-     AND route_use_process_config.`route_process_id` = route_process.`id`
-     AND route_use_process_config.`use_type` = 'BATCH'
-     AND route_use_process_config.`deleted` = b'0'
+    JOIN `mes_pro_route_flow_process_config` route_flow_process_config
+      ON route_flow_process_config.`tenant_id` = route_process.`tenant_id`
+     AND route_flow_process_config.`route_process_id` = route_process.`id`
+     AND route_flow_process_config.`use_type` = 'BATCH'
+     AND route_flow_process_config.`deleted` = b'0'
     JOIN `mes_pro_process` process
       ON process.`id` = route_process.`process_id`
      AND process.`tenant_id` = route_process.`tenant_id`
@@ -194,7 +194,7 @@ BEGIN
       ON process.`name` COLLATE utf8mb4_unicode_ci = report.`report_name` COLLATE utf8mb4_unicode_ci
      AND report.`tenant_id` = route_process.`tenant_id`
      AND report.`deleted` = b'0'
-    LEFT JOIN `mes_pro_route_use_process_batch_record` batch_record
+    LEFT JOIN `mes_pro_route_flow_process_batch_record` batch_record
       ON batch_record.`tenant_id` = route_process.`tenant_id`
      AND batch_record.`route_process_id` = route_process.`id`
      AND batch_record.`use_type` = 'BATCH'
@@ -280,7 +280,7 @@ BEGIN
         ON process.`name` COLLATE utf8mb4_unicode_ci = report.`report_name` COLLATE utf8mb4_unicode_ci
        AND report.`tenant_id` = route_process.`tenant_id`
        AND report.`deleted` = b'0'
-      LEFT JOIN `mes_pro_route_use_process_batch_record` batch_record
+      LEFT JOIN `mes_pro_route_flow_process_batch_record` batch_record
         ON batch_record.`tenant_id` = route_process.`tenant_id`
        AND batch_record.`route_process_id` = route_process.`id`
        AND batch_record.`use_type` = 'BATCH'

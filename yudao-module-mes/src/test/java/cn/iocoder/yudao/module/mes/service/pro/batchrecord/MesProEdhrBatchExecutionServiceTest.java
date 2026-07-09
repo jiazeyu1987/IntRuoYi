@@ -41,9 +41,9 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBa
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
@@ -67,9 +67,9 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRe
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
@@ -165,11 +165,11 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
-    private MesProRouteUseConfigMapper routeUseConfigMapper;
+    private MesProRouteFlowConfigMapper routeFlowConfigMapper;
     @Resource
-    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Resource
-    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
+    private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Resource
     private MesProRouteProductMapper routeProductMapper;
     @Resource
@@ -288,7 +288,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .build());
         MesProRouteDO anotherRoute = MesProRouteDO.builder()
                 .code("ROUTE-" + randomLongId())
-                .name("\u53e6\u4e00\u6761\u8def\u7ebf")
+                .name("另一条路线")
                 .status(0)
                 .build();
         routeMapper.insert(anotherRoute);
@@ -1045,13 +1045,13 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         Fixture fixture = insertRouteFixture(false, false);
         MesProRouteProcessDO routeProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
         String reportId = insertReport("RPT-VERSIONED-TASK", "版本化批记录表");
-        MesProRouteUseProcessBatchRecordDO binding = insertBatchUseConfig(
+        MesProRouteFlowProcessBatchRecordDO binding = insertBatchUseConfig(
                 fixture.routeId(), routeProcess.getId(), "SEQUENTIAL", reportId,
                 "BATCH_RECORD", "CONTROLLED_BATCH", null,
                 "3333333333333333333333333333333333333333333333333333333333333333");
         binding.setBatchRecordDefinitionId(71001L);
         binding.setBatchRecordVersionId(71002L);
-        routeUseProcessBatchRecordMapper.updateById(binding);
+        routeFlowProcessBatchRecordMapper.updateById(binding);
 
         EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
                 .setWorkOrderId(fixture.workOrderId())
@@ -1071,7 +1071,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         Fixture fixture = insertRouteFixture(false, false);
         MesProRouteProcessDO routeProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
         String reportId = insertReport("RPT-INTERNAL-TRACE", "内部追溯表");
-        MesProRouteUseProcessBatchRecordDO binding = insertBatchUseConfig(
+        MesProRouteFlowProcessBatchRecordDO binding = insertBatchUseConfig(
                 fixture.routeId(), routeProcess.getId(), "SEQUENTIAL", reportId,
                 "INTERNAL_RECORD", "INTERNAL_TRACE", 5001L,
                 "1111111111111111111111111111111111111111111111111111111111111111");
@@ -2206,7 +2206,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void create_missingBatchUseConfigMustExplainRouteUseDefaultRecordConfiguration() {
+    void create_missingBatchUseConfigMustExplainRouteFlowDefaultRecordConfiguration() {
         Fixture fixture = insertRouteFixture(false, false);
         MesProRouteProcessDO routeProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
         String legacyRouteProcessReportId = insertReport("RPT-LEGACY-ROUTE-PROCESS", "旧路线工序默认批记录");
@@ -2221,7 +2221,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                         .setRouteId(fixture.routeId())));
 
         assertEquals(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED.getCode(), exception.getCode());
-        assertTrue(exception.getMessage().contains("工艺批记录路线用途配置"));
+        assertTrue(exception.getMessage().contains("工艺流程批记录配置"));
         assertTrue(exception.getMessage().contains("默认批记录"));
     }
 
@@ -2534,27 +2534,27 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     private void insertBatchUseConfig(Long routeId, Long routeProcessId, String executionMode, String... reportIds) {
-        MesProRouteUseConfigDO useConfig = routeUseConfigMapper.selectByRouteIdAndUseType(routeId, "BATCH");
+        MesProRouteFlowConfigDO useConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(routeId, "BATCH");
         if (useConfig == null) {
-            useConfig = MesProRouteUseConfigDO.builder()
+            useConfig = MesProRouteFlowConfigDO.builder()
                     .routeId(routeId)
                     .useType("BATCH")
                     .configVersion("TEST-BATCH")
                     .build();
-            routeUseConfigMapper.insert(useConfig);
+            routeFlowConfigMapper.insert(useConfig);
         }
-        MesProRouteUseProcessConfigDO processConfig = MesProRouteUseProcessConfigDO.builder()
-                .routeUseConfigId(useConfig.getId())
+        MesProRouteFlowProcessConfigDO processConfig = MesProRouteFlowProcessConfigDO.builder()
+                .routeFlowConfigId(useConfig.getId())
                 .routeId(routeId)
                 .routeProcessId(routeProcessId)
                 .useType("BATCH")
                 .enabled(Boolean.TRUE)
                 .executionMode(executionMode)
                 .build();
-        routeUseProcessConfigMapper.insert(processConfig);
+        routeFlowProcessConfigMapper.insert(processConfig);
         for (int index = 0; index < reportIds.length; index++) {
-            routeUseProcessBatchRecordMapper.insert(MesProRouteUseProcessBatchRecordDO.builder()
-                    .routeUseProcessConfigId(processConfig.getId())
+            routeFlowProcessBatchRecordMapper.insert(MesProRouteFlowProcessBatchRecordDO.builder()
+                    .routeFlowProcessConfigId(processConfig.getId())
                     .routeId(routeId)
                     .routeProcessId(routeProcessId)
                     .useType("BATCH")
@@ -2566,31 +2566,31 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         }
     }
 
-    private MesProRouteUseProcessBatchRecordDO insertBatchUseConfig(Long routeId, Long routeProcessId,
+    private MesProRouteFlowProcessBatchRecordDO insertBatchUseConfig(Long routeId, Long routeProcessId,
                                                                      String executionMode, String reportId,
                                                                      String recordCategory, String validationProfile,
                                                                      Long permissionScopeId,
                                                                      String recordCategorySnapshotHash) {
-        MesProRouteUseConfigDO useConfig = routeUseConfigMapper.selectByRouteIdAndUseType(routeId, "BATCH");
+        MesProRouteFlowConfigDO useConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(routeId, "BATCH");
         if (useConfig == null) {
-            useConfig = MesProRouteUseConfigDO.builder()
+            useConfig = MesProRouteFlowConfigDO.builder()
                     .routeId(routeId)
                     .useType("BATCH")
                     .configVersion("TEST-BATCH")
                     .build();
-            routeUseConfigMapper.insert(useConfig);
+            routeFlowConfigMapper.insert(useConfig);
         }
-        MesProRouteUseProcessConfigDO processConfig = MesProRouteUseProcessConfigDO.builder()
-                .routeUseConfigId(useConfig.getId())
+        MesProRouteFlowProcessConfigDO processConfig = MesProRouteFlowProcessConfigDO.builder()
+                .routeFlowConfigId(useConfig.getId())
                 .routeId(routeId)
                 .routeProcessId(routeProcessId)
                 .useType("BATCH")
                 .enabled(Boolean.TRUE)
                 .executionMode(executionMode)
                 .build();
-        routeUseProcessConfigMapper.insert(processConfig);
-        MesProRouteUseProcessBatchRecordDO record = MesProRouteUseProcessBatchRecordDO.builder()
-                .routeUseProcessConfigId(processConfig.getId())
+        routeFlowProcessConfigMapper.insert(processConfig);
+        MesProRouteFlowProcessBatchRecordDO record = MesProRouteFlowProcessBatchRecordDO.builder()
+                .routeFlowProcessConfigId(processConfig.getId())
                 .routeId(routeId)
                 .routeProcessId(routeProcessId)
                 .useType("BATCH")
@@ -2601,7 +2601,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .recordCategorySnapshotHash(recordCategorySnapshotHash)
                 .reportSort(1)
                 .build();
-        routeUseProcessBatchRecordMapper.insert(record);
+        routeFlowProcessBatchRecordMapper.insert(record);
         return record;
     }
 

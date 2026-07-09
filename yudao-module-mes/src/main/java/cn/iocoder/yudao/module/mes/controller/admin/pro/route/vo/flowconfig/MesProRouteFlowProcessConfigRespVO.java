@@ -1,4 +1,4 @@
-package cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig;
+package cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
@@ -6,9 +6,9 @@ import lombok.Data;
 import java.math.BigDecimal;
 import java.util.List;
 
-@Schema(description = "管理后台 - MES 工艺路线工序用途配置 Response VO")
+@Schema(description = "管理后台 - MES 工艺路线工序流程配置 Response VO")
 @Data
-public class MesProRouteUseProcessConfigRespVO {
+public class MesProRouteFlowProcessConfigRespVO {
 
     @Schema(description = "工艺路线工序ID", example = "100")
     private Long routeProcessId;
@@ -28,6 +28,9 @@ public class MesProRouteUseProcessConfigRespVO {
     @Schema(description = "当前用途是否启用", example = "true")
     private Boolean enabled;
 
+    @Schema(description = "当前工艺流程用途配置是否启用", example = "true")
+    private Boolean routeConfigEnabled;
+
     @Schema(description = "批记录执行模式：SEQUENTIAL/PARALLEL", example = "SEQUENTIAL")
     private String executionMode;
 
@@ -35,7 +38,7 @@ public class MesProRouteUseProcessConfigRespVO {
     private BigDecimal productionQuantityFactor;
 
     @Schema(description = "用途内批记录报表列表")
-    private List<MesProRouteUseBatchRecordRespVO> batchRecordReports;
+    private List<MesProRouteFlowBatchRecordRespVO> batchRecordReports;
 
     @Schema(description = "基础工序默认批记录报表ID", example = "report-base-001")
     private String baseBatchRecordReportId;

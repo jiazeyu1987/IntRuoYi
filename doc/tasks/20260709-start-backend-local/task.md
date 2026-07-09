@@ -23,5 +23,5 @@
 - 是否存在临时补丁或绕过：否。
 
 ## Current Status
-completed: 后端进程存在，端口 48081 正在监听，/actuator/health 返回 UP；当前监听进程 66416。
+completed: 后端已运行，端口 48081 正在监听，/actuator/health 返回 UP；当前监听进程 66416。
 

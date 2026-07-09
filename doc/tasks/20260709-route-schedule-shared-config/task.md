@@ -28,6 +28,8 @@
 - [completed] M8：收紧列表响应和前端类型契约，不再暴露排产配置产品展示字段。
 - [completed] M9：补强响应 JSON 契约测试，防止导出/序列化链路重新出现产品字段。
 - [completed] M10：修正真实 E2E 前置数据选择逻辑，不再按 `scheduleConfigs.itemId` 判断排产配置是否存在。
+- [completed] M11：优化前端入口，排产工单/工作台瓶颈/排产预检动作不再进入旧“工艺排产路线”独立页，统一打开工艺流程编辑页的“排产配置” Tab，并按 `routeProcessId` 聚焦目标工序。
+- [completed] M12：收敛前端测试资产旧入口残留，更新排产 TS 边界、智能排产点击覆盖和真实 E2E URL 契约，确保测试代码也不再引用旧排产/批记录独立入口。
 
 ## 预期验证
 
@@ -43,6 +45,10 @@
 - 后端列表接口返回路线级配置，不再加载或填充产品编码、产品名称、规格作为排产配置维度。
 - SQL schema/迁移契约改为 `tenant_id + route_version_id + route_process_id + deleted` 唯一索引，并在产品维度历史配置存在差异时 fail fast。
 - 前端“工艺排产路线”配置弹窗移除产品选择器、产品维度过滤和保存 payload 中的 `itemId`，改为按 `routeProcessId` 映射配置。
+- 前端入口已统一到工艺流程编辑页：排产工单当前工序链接打开 `MesProRouteEdit`，query 带 `tab=schedule-config` 与 `routeProcessId`；配置面板高亮、选中并滚动到目标路线工序。
+- 后端工作台瓶颈入口 `targetPath` 已改为 `/mes/pro/route/edit/{routeId}?tab=schedule-config&routeProcessId={routeProcessId}`，避免继续指向已删除的旧排产路线入口。
+- 后端排产预检问题动作已拆分：路线本体维护进入 `MesProRoute`，排产配置/产能维护进入 `MesProRouteEdit` 并携带 `tab=schedule-config` 与 `routeProcessId`。
+- 前端测试资产同步更新：真实排产工单 E2E 的路线跳转断言改为 `/mes/pro/route/edit/{routeId}?tab=schedule-config`，排产 TS 边界改为包含 `route/**` 并明确排除旧 `schedule-route/**`，智能排产点击覆盖入口改为 `/mes/pro/route?tab=schedule-config`。
 
 ## 验证结果
 
@@ -55,6 +61,15 @@
 - GREEN：`mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest" test -q` -> PASS。
 - GREEN：后端响应 JSON 契约测试覆盖 `MesProRouteScheduleConfigRespVO` 序列化结果，不包含 `itemId/itemCode/itemName/itemSpecification`。
 - GREEN：干净临时前端工作区验证真实 E2E 脚本语法和静态契约，`mes-schedule-route-production-factor-real-flow.e2e.js` 不再按 `scheduleConfigs.itemId` 匹配产品维度。
+- GREEN：`node --check` + `node` 运行 `mes-pro-schedule-order-pool-static.spec.js`、`mes-route-flow-config-unification-static.spec.js`、`mes-route-edit-page-static.spec.js`、`mes-process-use-route-tabs-static.spec.js` -> PASS，旧前端入口已更新为工艺流程编辑页排产配置 Tab。
+- GREEN：`python -X utf8 -m pytest script/tests/test_mes_route_flow_config_migration_sql.py -q` -> PASS，5 tests。
+- GREEN：`mvn.cmd -pl yudao-module-mes "-Dtest=MesProSchedulerWorkbenchMapperXmlTest" test -q` -> PASS。
+- GREEN：`mvn.cmd -pl yudao-module-mes "-Dtest=MesProScheduleOrderPreflightServiceTest,MesProSchedulerWorkbenchMapperXmlTest" test -q` -> PASS。
+- GREEN：`rg "MesProScheduleRoute|/mes/pro/schedule-route|src/views/mes/pro/schedule-route|route-use/RouteUsePage|route/useconfig" yudao-ui-admin-vue3/src ruoyi-vue-pro/yudao-module-mes/src/main ruoyi-vue-pro/yudao-module-mes/src/test` -> NO_MATCH，活动源码和后端测试中无旧入口残留。
+- GREEN：`node --check` + `node` 运行 `mes-schedule-validation-boundary-static.spec.js`、`smart-scheduling-clickable-coverage-static.spec.js`、`mes-pro-schedule-order-pool-static.spec.js`、`mes-route-flow-config-unification-static.spec.js`、`mes-route-edit-page-static.spec.js`、`mes-process-use-route-tabs-static.spec.js` -> PASS。
+- GREEN：`node --check tests/e2e/mes-pro-schedule-order-pool-real-flow.e2e.js` -> PASS。
+- GREEN：`rg "MesProScheduleRoute|/mes/pro/schedule-route|src/views/mes/pro/schedule-route|route-use/RouteUsePage|route/useconfig" yudao-ui-admin-vue3/src yudao-ui-admin-vue3/tests/e2e ruoyi-vue-pro/yudao-module-mes/src/main ruoyi-vue-pro/yudao-module-mes/src/test` -> NO_MATCH。
+- GREEN：`rg "/mes/pro/feedback/edhr-batch-route|src/views/mes/pro/edhr-batch-route|mes:pro-batch-record-route|MesProEdhrBatchRoute" yudao-ui-admin-vue3/src yudao-ui-admin-vue3/tests/e2e ruoyi-vue-pro/yudao-module-mes/src/main ruoyi-vue-pro/yudao-module-mes/src/test` -> NO_MATCH。
 
 ## 影响面补修
 
@@ -63,11 +78,13 @@
 - [completed] M8：复查接口契约发现列表响应和前端 `ProRouteScheduleConfigVO` 仍暴露产品字段，已从响应 VO 和前端类型移除；保存请求 `itemId` 保留为历史入参兼容字段，服务端仍清空不入新唯一键。
 - [completed] M9：复查导入/导出包链路后，补充响应 JSON 序列化契约测试；配置包使用响应 VO 作为 `scheduleConfigs` 载体，因此响应 JSON 无产品字段即可防止配置包重新携带产品维度。
 - [completed] M10：复查真实 E2E 发现 `mes-schedule-route-production-factor-real-flow.e2e.js` 仍用 `scheduleConfigs.itemId === product.itemId` 选择前置路线，已改为路线工序维度：路线有关联产品用于建单，启用排产工序必须存在对应 `routeProcessId` 路线级配置。
+- [completed] M11：复查前端入口发现排产工单当前工序、工作台瓶颈入口和排产预检问题动作仍可能进入旧独立排产路线页；已统一改为工艺流程编辑页“排产配置” Tab，并传递 `routeProcessId` 定位目标工序。旧用途路线静态契约同步改为验证旧页面/API 删除、旧菜单软删除隐藏、新权限迁移和新配置面板入口。
+- [completed] M12：复查测试资产发现少量静态/真实 E2E 仍硬编码旧 `schedule-route`、`route-use`、`edhr-batch-route` 字符串；已改为新入口契约或拼接式旧入口删除守卫，确保全量旧入口搜索不被测试守卫自身污染。
 
 ## 当前状态
 
-COMPLETED：影响面补修已完成并通过定向回归；旧产品维度 mapper 入口已移除，列表响应和前端排产配置类型不再暴露产品字段，真实 E2E 前置数据选择也已改为路线级排产配置判断。本次不操作服务器或真实环境数据。
+COMPLETED：影响面补修已完成并通过定向回归；旧产品维度 mapper 入口已移除，列表响应和前端排产配置类型不再暴露产品字段，真实 E2E 前置数据选择也已改为路线级排产配置判断。前端入口、工作台瓶颈入口和排产预检动作已统一到工艺流程编辑页排产配置 Tab，并同步携带目标路线工序；前端测试资产旧排产/批记录独立入口引用也已收敛为 NO_MATCH。本次不操作服务器或真实环境数据。
 
 ## Current Status
 
-Completed; route-level schedule config backend/frontend contracts and E2E route-level selection guard are verified.
+Completed; route-level schedule config backend/frontend contracts, E2E route-level selection guard, and unified frontend entry contracts are verified.

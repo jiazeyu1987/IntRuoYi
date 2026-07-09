@@ -12,17 +12,17 @@ import lombok.NoArgsConstructor;
 import lombok.ToString;
 
 /**
- * MES 工艺路线用途配置 DO
+ * MES 工艺流程配置 DO
  */
-@TableName("mes_pro_route_use_config")
-@KeySequence("mes_pro_route_use_config_seq")
+@TableName("mes_pro_route_flow_config")
+@KeySequence("mes_pro_route_flow_config_seq")
 @Data
 @EqualsAndHashCode(callSuper = true)
 @ToString(callSuper = true)
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class MesProRouteUseConfigDO extends BaseDO {
+public class MesProRouteFlowConfigDO extends BaseDO {
 
     @TableId
     private Long id;

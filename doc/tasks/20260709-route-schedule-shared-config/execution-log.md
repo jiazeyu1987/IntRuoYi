@@ -22,6 +22,54 @@ GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTes
 
 GREEN: `node tests/e2e/mes-schedule-route-shared-config-static.spec.js` -> PASS。
 
+BDD: 工艺排产路线前端入口统一 -> Given 用户从排产工单当前工序或工作台瓶颈入口查看路线排产配置 / When 页面跳转到路线配置 / Then 系统打开工艺流程编辑页的“排产配置” Tab，并按 `routeProcessId` 高亮、选中和滚动到目标路线工序，不再进入旧“工艺排产路线”独立页。
+
+RED: `node tests/e2e/mes-pro-schedule-order-pool-static.spec.js`、`node tests/e2e/mes-process-use-route-tabs-static.spec.js` -> FAIL，旧静态契约仍读取已删除的 `route-use/RouteUsePage.vue`，并要求旧 `schedule-route` / `edhr-batch-route` 独立入口存在。
+
+GREEN: frontend-unified-entry -> PASS，排产工单当前工序入口改为 `MesProRouteEdit`，query 携带 `tab=schedule-config` 与 `routeProcessId`；`RouteEditPage` / `RouteFormContent` / `RouteFlowConfigPanel` 支持目标工序透传、高亮、选中与滚动。
+
+GREEN: workbench-bottleneck-route-entry -> PASS，`MesProSchedulerWorkbenchMapper.xml` 的瓶颈 `targetPath` 改为 `/mes/pro/route/edit/{routeId}?tab=schedule-config&routeProcessId={routeProcessId}`，Mapper XML 契约测试同步覆盖。
+
+GREEN: preflight-issue-action-route-entry -> PASS，排产预检动作中路线本体维护改为 `MesProRoute` + `mes:pro-route:update`，排产配置/产能维护改为 `MesProRouteEdit` + `tab=schedule-config` + `routeProcessId` + `mes:pro-route:schedule-config:update`；前端 `openIssueAction` 对 `MesProRouteEdit` 将 `routeId` 转成 `params.id`，避免 query 路线编号无法匹配隐藏编辑路由。
+
+GREEN: `node --check tests/e2e/mes-pro-schedule-order-pool-static.spec.js` + `node tests/e2e/mes-pro-schedule-order-pool-static.spec.js` -> PASS。
+
+GREEN: `node --check tests/e2e/mes-route-flow-config-unification-static.spec.js` + `node tests/e2e/mes-route-flow-config-unification-static.spec.js` -> PASS。
+
+GREEN: `node --check tests/e2e/mes-route-edit-page-static.spec.js` + `node tests/e2e/mes-route-edit-page-static.spec.js` -> PASS。
+
+GREEN: `node --check tests/e2e/mes-process-use-route-tabs-static.spec.js` + `node tests/e2e/mes-process-use-route-tabs-static.spec.js` -> PASS。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_mes_route_flow_config_migration_sql.py -q` -> PASS，5 tests。
+
+GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProSchedulerWorkbenchMapperXmlTest" test -q` -> PASS。
+
+GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProScheduleOrderPreflightServiceTest,MesProSchedulerWorkbenchMapperXmlTest" test -q` -> PASS。
+
+GREEN: old-entry-source-guard -> PASS，`rg "MesProScheduleRoute|/mes/pro/schedule-route|src/views/mes/pro/schedule-route|route-use/RouteUsePage|route/useconfig" yudao-ui-admin-vue3/src ruoyi-vue-pro/yudao-module-mes/src/main ruoyi-vue-pro/yudao-module-mes/src/test -g "*.vue" -g "*.ts" -g "*.java"` -> NO_MATCH。
+
+GREEN: frontend-test-assets-route-entry-cleanup -> PASS，更新 `mes-pro-schedule-order-pool-real-flow.e2e.js`、`mes-schedule-validation-boundary-static.spec.js`、`smart-scheduling-clickable-coverage-static.spec.js`，真实 E2E/静态覆盖均指向工艺流程编辑页或 `route/**` 边界，不再硬编码旧 `schedule-route` 入口。
+
+GREEN: `node --check tests/e2e/mes-schedule-validation-boundary-static.spec.js` + `node tests/e2e/mes-schedule-validation-boundary-static.spec.js` -> PASS。
+
+GREEN: `node --check tests/e2e/smart-scheduling-clickable-coverage-static.spec.js` + `node tests/e2e/smart-scheduling-clickable-coverage-static.spec.js` -> PASS。
+
+GREEN: `node --check tests/e2e/mes-pro-schedule-order-pool-static.spec.js` + `node tests/e2e/mes-pro-schedule-order-pool-static.spec.js` -> PASS。
+
+GREEN: `node --check tests/e2e/mes-route-flow-config-unification-static.spec.js` + `node tests/e2e/mes-route-flow-config-unification-static.spec.js` -> PASS。
+
+GREEN: `node --check tests/e2e/mes-route-edit-page-static.spec.js` + `node tests/e2e/mes-route-edit-page-static.spec.js` -> PASS。
+
+GREEN: `node --check tests/e2e/mes-process-use-route-tabs-static.spec.js` + `node tests/e2e/mes-process-use-route-tabs-static.spec.js` -> PASS。
+
+GREEN: `node --check tests/e2e/mes-pro-schedule-order-pool-real-flow.e2e.js` -> PASS。
+
+GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProScheduleOrderPreflightServiceTest,MesProSchedulerWorkbenchMapperXmlTest" test -q` -> PASS。
+
+GREEN: old-entry-source-and-test-guard -> PASS，旧排产入口搜索 `MesProScheduleRoute|/mes/pro/schedule-route|src/views/mes/pro/schedule-route|route-use/RouteUsePage|route/useconfig` 在前端 `src`、前端 `tests/e2e`、后端 `src/main`、后端 `src/test` 范围内 NO_MATCH。
+
+GREEN: old-batch-route-source-and-test-guard -> PASS，旧批记录入口搜索 `/mes/pro/feedback/edhr-batch-route|src/views/mes/pro/edhr-batch-route|mes:pro-batch-record-route|MesProEdhrBatchRoute` 在前端 `src`、前端 `tests/e2e`、后端 `src/main`、后端 `src/test` 范围内 NO_MATCH。
+
 RED: route-schedule-impact-clean-check -> FAIL，干净工作区复查发现 `MesProScheduleOrderServiceImplTest` 仍 stub 旧的 `selectByRouteVersionIdAndItemIdAndRouteProcessId`，`MesProRouteVersionMapperTest` 仍反射要求旧 mapper 方法，旧产品维度入口仍可能被后续代码误用。
 
 GREEN: remove-legacy-item-schedule-config-mapper -> PASS，删除 `MesProRouteScheduleConfigMapper.selectByRouteVersionIdAndItemIdAndRouteProcessId`，将残留单测和 mapper 契约测试同步改为 `selectByRouteVersionIdAndRouteProcessId`。

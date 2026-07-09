@@ -18,8 +18,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBa
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.repair.MesDvRepairMapper;
@@ -27,8 +27,8 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFo
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.enums.dv.MesDvRepairStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordFormSlotType;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
@@ -81,9 +81,9 @@ public class MesProProcessServiceImpl implements MesProProcessService {
     @Resource
     private MesProRouteMapper routeMapper;
     @Resource
-    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Resource
-    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
+    private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Resource
     private MesProBatchRecordReportMapper batchRecordReportMapper;
     @Resource
@@ -106,7 +106,7 @@ public class MesProProcessServiceImpl implements MesProProcessService {
     private static final String CAPACITY_SOURCE_UNCONFIGURED = "UNCONFIGURED";
     private static final String AVAILABILITY_NORMAL = "NORMAL";
     private static final String AVAILABILITY_REPAIR = "REPAIR";
-    private static final String ROUTE_USE_TYPE_BATCH = "BATCH";
+    private static final String ROUTE_FLOW_TYPE_BATCH = "BATCH";
     private static final String RULE_TYPE_PRODUCTION_FILL = "FILL";
     private static final String RULE_TYPE_QUALITY_FILL = "QUALITY_FILL";
     private static final String RULE_TYPE_EQUIPMENT_FILL = "EQUIPMENT_FILL";
@@ -366,8 +366,8 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                         (a, b) -> a, LinkedHashMap::new));
         Map<Long, MesProRouteDO> routeMap = buildRouteMap(routeProcesses);
         Set<Long> routeProcessIds = processIdByRouteProcessId.keySet();
-        List<MesProRouteUseProcessConfigDO> configs =
-                routeUseProcessConfigMapper.selectListByRouteProcessIdsAndUseType(routeProcessIds, ROUTE_USE_TYPE_BATCH);
+        List<MesProRouteFlowProcessConfigDO> configs =
+                routeFlowProcessConfigMapper.selectListByRouteProcessIdsAndUseType(routeProcessIds, ROUTE_FLOW_TYPE_BATCH);
         if (CollUtil.isEmpty(configs)) {
             return Collections.emptyMap();
         }
@@ -375,21 +375,21 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                 .filter(item -> Boolean.TRUE.equals(item.getEnabled()))
                 .filter(item -> processIdByRouteProcessId.containsKey(item.getRouteProcessId()))
                 .filter(item -> routeId == null || routeId.equals(item.getRouteId()))
-                .map(MesProRouteUseProcessConfigDO::getRouteProcessId)
+                .map(MesProRouteFlowProcessConfigDO::getRouteProcessId)
                 .filter(ObjUtil::isNotNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         if (CollUtil.isEmpty(enabledRouteProcessIds)) {
             return Collections.emptyMap();
         }
 
-        List<MesProRouteUseProcessBatchRecordDO> batchRecords =
-                routeUseProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(
-                        enabledRouteProcessIds, ROUTE_USE_TYPE_BATCH);
+        List<MesProRouteFlowProcessBatchRecordDO> batchRecords =
+                routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(
+                        enabledRouteProcessIds, ROUTE_FLOW_TYPE_BATCH);
         if (CollUtil.isEmpty(batchRecords)) {
             return Collections.emptyMap();
         }
         Set<String> reportIds = batchRecords.stream()
-                .map(MesProRouteUseProcessBatchRecordDO::getBatchRecordReportId)
+                .map(MesProRouteFlowProcessBatchRecordDO::getBatchRecordReportId)
                 .filter(StrUtil::isNotBlank)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         Map<String, MesProBatchRecordReportDO> reportMap = CollUtil.isEmpty(reportIds) ? Collections.emptyMap()
@@ -398,15 +398,15 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                         (a, b) -> a, LinkedHashMap::new));
 
         Map<Long, MutableBatchRecordSummary> result = new LinkedHashMap<>();
-        List<MesProRouteUseProcessBatchRecordDO> sortedBatchRecords = batchRecords.stream()
+        List<MesProRouteFlowProcessBatchRecordDO> sortedBatchRecords = batchRecords.stream()
                 .sorted(Comparator
-                        .comparingInt((MesProRouteUseProcessBatchRecordDO batchRecord) ->
+                        .comparingInt((MesProRouteFlowProcessBatchRecordDO batchRecord) ->
                                 routeDisplayPriority(routeMap.get(routeIdByRouteProcessId.get(batchRecord.getRouteProcessId()))))
                         .thenComparing(batchRecord -> routeSortKey(routeIdByRouteProcessId.get(batchRecord.getRouteProcessId())))
                         .thenComparing(batchRecord -> reportSortKey(batchRecord.getReportSort()))
                         .thenComparing(batchRecord -> idSortKey(batchRecord.getId())))
                 .toList();
-        for (MesProRouteUseProcessBatchRecordDO batchRecord : sortedBatchRecords) {
+        for (MesProRouteFlowProcessBatchRecordDO batchRecord : sortedBatchRecords) {
             Long processId = processIdByRouteProcessId.get(batchRecord.getRouteProcessId());
             if (processId == null) {
                 continue;
@@ -453,7 +453,7 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                 .collect(Collectors.toMap(MesProRouteDO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
     }
 
-    private boolean isMainBatchRecord(MesProRouteUseProcessBatchRecordDO batchRecord, MesProBatchRecordReportDO report) {
+    private boolean isMainBatchRecord(MesProRouteFlowProcessBatchRecordDO batchRecord, MesProBatchRecordReportDO report) {
         String rawFormSlotType = StrUtil.trim(batchRecord.getFormSlotType());
         String formSlotType = StrUtil.isBlank(rawFormSlotType)
                 ? MesProBatchRecordFormSlotType.normalize(report.getFormSlotType())
