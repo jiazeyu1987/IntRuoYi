@@ -139,6 +139,14 @@ public interface MesProWorkOrderService {
     void updateProducedQuantity(Long id, BigDecimal incrQuantityProduced);
 
     /**
+     * 工单批次为空时写入批次号。
+     *
+     * @param id 工单编号
+     * @param batchCode 批次号
+     */
+    void updateBatchCodeIfBlank(Long id, String batchCode);
+
+    /**
      * 根据供应商 ID 统计工单数量
      *
      * @param vendorId 供应商 ID

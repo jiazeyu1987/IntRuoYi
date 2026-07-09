@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.*;
 
+import java.math.BigDecimal;
+
 /**
  * MES 生产工序 DO
  *
@@ -27,6 +29,10 @@ public class MesProProcessDO extends BaseDO {
     @TableId
     private Long id;
     /**
+     * 产品名称
+     */
+    private String productName;
+    /**
      * 工序编码
      */
     private String code;
@@ -44,6 +50,10 @@ public class MesProProcessDO extends BaseDO {
      * 枚举 {@link cn.iocoder.yudao.framework.common.enums.CommonStatusEnum}
      */
     private Integer status;
+    /**
+     * 人工班次产能
+     */
+    private BigDecimal manualShiftCapacity;
     /**
      * 备注
      */

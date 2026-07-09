@@ -90,7 +90,15 @@ class MesProRouteProcessControllerWorkstationViewTest {
                 .id(1L).routeId(10L).processId(101L).sort(1).build();
         when(routeProcessService.getRouteProcessListByRouteId(10L)).thenReturn(List.of(routeProcess));
         when(processService.getProcessList(any()))
-                .thenReturn(List.of(MesProProcessDO.builder().id(101L).code("P101").name("吹球囊成型").build()));
+                .thenReturn(List.of(MesProProcessDO.builder()
+                        .id(101L)
+                        .productName("球囊扩张导管")
+                        .code("P101")
+                        .name("吹球囊成型")
+                        .attention("更新后的工艺要求")
+                        .status(1)
+                        .manualShiftCapacity(new BigDecimal("740"))
+                        .build()));
         when(workstationService.getWorkstationListByProcessIds(any()))
                 .thenReturn(List.of(MesMdWorkstationDO.builder().id(201L).processId(101L)
                         .code("WS-P101").name("吹球囊成型-工位").build()));
@@ -102,6 +110,12 @@ class MesProRouteProcessControllerWorkstationViewTest {
         assertEquals(201L, vo.getWorkstationId());
         assertEquals("WS-P101", vo.getWorkstationCode());
         assertEquals("吹球囊成型-工位", vo.getWorkstationName());
+        assertEquals("P101", vo.getProcessCode());
+        assertEquals("吹球囊成型", vo.getProcessName());
+        assertEquals("球囊扩张导管", vo.getProcessProductName());
+        assertEquals("更新后的工艺要求", vo.getProcessAttention());
+        assertEquals(1, vo.getProcessStatus());
+        assertEquals(0, vo.getProcessManualShiftCapacity().compareTo(new BigDecimal("740")));
         assertEquals(0, vo.getMachineryQuantityTotal());
         assertTrue(vo.getMachineryList().isEmpty());
     }
@@ -331,6 +345,12 @@ class MesProRouteProcessControllerWorkstationViewTest {
                         .singleStandardHourlyCapacity(new BigDecimal("15"))
                         .shiftHours(new BigDecimal("8")).build()));
         when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(List.of());
+        when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(any()))
+                .thenReturn(List.of(MesMdWorkstationWorkerDO.builder()
+                        .id(442L)
+                        .workstationId(242L)
+                        .quantity(5)
+                        .build()));
         when(routeVersionMapper.selectActiveByRouteId(22L)).thenReturn(MesProRouteVersionDO.builder()
                 .id(922L).routeId(22L).active(Boolean.TRUE).build());
         when(routeScheduleConfigMapper.selectListByRouteVersionId(922L)).thenReturn(List.of(

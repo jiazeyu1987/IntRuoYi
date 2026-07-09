@@ -425,6 +425,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .stream()
                 .map(this::toVisibleReportView)
                 .filter(Objects::nonNull)
+                .filter(report -> filterByReportId(report, pageReqVO.getReportId()))
                 .filter(report -> filterByRouteKey(report, pageReqVO.getRouteKey()))
                 .filter(report -> filterByBatchRecordName(report, pageReqVO.getBatchRecordName()))
                 .filter(report -> filterByFormSlotType(report, pageReqVO.getFormSlotType()))
@@ -1023,6 +1024,13 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         return report.batchRecordName().toLowerCase(Locale.ROOT).contains(normalized)
                 || report.reportName().toLowerCase(Locale.ROOT).contains(normalized)
                 || report.reportCode().toLowerCase(Locale.ROOT).contains(normalized);
+    }
+
+    private boolean filterByReportId(MesProBatchRecordReportView report, String reportId) {
+        if (StrUtil.isBlank(reportId)) {
+            return true;
+        }
+        return Objects.equals(report.reportId(), reportId.trim());
     }
 
     private boolean filterByBatchRecordName(MesProBatchRecordReportView report, String batchRecordName) {

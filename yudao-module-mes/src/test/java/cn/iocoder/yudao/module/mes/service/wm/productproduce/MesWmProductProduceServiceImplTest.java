@@ -2,7 +2,7 @@ package cn.iocoder.yudao.module.mes.service.wm.productproduce;
 
 import cn.hutool.core.collection.ListUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
-import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.productproduce.MesWmProductProduceDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.productproduce.MesWmProductProduceDetailDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.productproduce.MesWmProductProduceLineDO;
@@ -18,16 +18,16 @@ import cn.iocoder.yudao.module.mes.service.wm.transaction.MesWmTransactionServic
 import cn.iocoder.yudao.module.mes.service.wm.warehouse.MesWmWarehouseAreaService;
 import cn.iocoder.yudao.module.mes.service.wm.warehouse.MesWmWarehouseLocationService;
 import cn.iocoder.yudao.module.mes.service.wm.warehouse.MesWmWarehouseService;
-import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.context.annotation.Import;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.math.BigDecimal;
 
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
-import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomPojo;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -37,31 +37,100 @@ import static org.mockito.Mockito.*;
  *
  * @author 瑛泰源码
  */
-@Import(MesWmProductProduceServiceImpl.class)
-public class MesWmProductProduceServiceImplTest extends BaseDbUnitTest {
+@ExtendWith(MockitoExtension.class)
+public class MesWmProductProduceServiceImplTest {
 
-    @Resource
+    @InjectMocks
     private MesWmProductProduceServiceImpl productProduceService;
 
-    @Resource
+    @Mock
     private MesWmProductProduceMapper productProduceMapper;
 
-    @MockitoBean
+    @Mock
     private MesWmProductProduceLineService productProduceLineService;
-    @MockitoBean
+    @Mock
     private MesWmProductProduceDetailService productProduceDetailService;
-    @MockitoBean
+    @Mock
     private MesProWorkOrderService workOrderService;
-    @MockitoBean
+    @Mock
     private MesWmBatchService batchService;
-    @MockitoBean
+    @Mock
     private MesWmTransactionService wmTransactionService;
-    @MockitoBean
+    @Mock
     private MesWmWarehouseService warehouseService;
-    @MockitoBean
+    @Mock
     private MesWmWarehouseLocationService locationService;
-    @MockitoBean
+    @Mock
     private MesWmWarehouseAreaService areaService;
+
+    @Test
+    public void testFinishProductProduce_backfillsWorkOrderBatchCodeFromSingleProduceBatch() {
+        Long workOrderId = randomLongId();
+        Long produceId = randomLongId();
+        MesWmProductProduceDO produce = MesWmProductProduceDO.builder()
+                .id(produceId)
+                .workOrderId(workOrderId)
+                .status(MesWmProductProduceStatusEnum.PREPARE.getStatus())
+                .build();
+        when(productProduceMapper.selectById(produceId)).thenReturn(produce);
+        MesWmProductProduceLineDO line = MesWmProductProduceLineDO.builder()
+                .id(100L)
+                .produceId(produceId)
+                .quantity(BigDecimal.TEN)
+                .batchCode("MES-BATCH-001")
+                .build();
+        when(productProduceLineService.getProductProduceLineListByProduceId(produceId)).thenReturn(ListUtil.of(line));
+        when(productProduceLineService.getDistinctBatchCodesByWorkOrderId(workOrderId)).thenReturn(ListUtil.of("MES-BATCH-001"));
+        when(productProduceDetailService.getProductProduceDetailListByLineId(100L)).thenReturn(ListUtil.of(
+                MesWmProductProduceDetailDO.builder()
+                        .lineId(100L)
+                        .itemId(randomLongId())
+                        .quantity(BigDecimal.TEN)
+                        .batchCode("MES-BATCH-001")
+                        .build()));
+        when(workOrderService.getWorkOrder(workOrderId)).thenReturn(MesProWorkOrderDO.builder()
+                .id(workOrderId)
+                .batchCode(null)
+                .build());
+
+        productProduceService.finishProductProduce(produceId);
+
+        verify(workOrderService).updateBatchCodeIfBlank(workOrderId, "MES-BATCH-001");
+        assertProduceFinishedUpdated(produceId);
+    }
+
+    @Test
+    public void testFinishProductProduce_blocksBackfillWhenProduceBatchesAreAmbiguous() {
+        Long workOrderId = randomLongId();
+        Long produceId = randomLongId();
+        MesWmProductProduceDO produce = MesWmProductProduceDO.builder()
+                .id(produceId)
+                .workOrderId(workOrderId)
+                .status(MesWmProductProduceStatusEnum.PREPARE.getStatus())
+                .build();
+        when(productProduceMapper.selectById(produceId)).thenReturn(produce);
+        MesWmProductProduceLineDO line = MesWmProductProduceLineDO.builder()
+                .id(100L)
+                .produceId(produceId)
+                .quantity(BigDecimal.TEN)
+                .batchCode("MES-BATCH-001")
+                .build();
+        when(productProduceLineService.getProductProduceLineListByProduceId(produceId)).thenReturn(ListUtil.of(line));
+        when(productProduceLineService.getDistinctBatchCodesByWorkOrderId(workOrderId))
+                .thenReturn(ListUtil.of("MES-BATCH-001", "MES-BATCH-002"));
+        when(productProduceDetailService.getProductProduceDetailListByLineId(100L)).thenReturn(ListUtil.of(
+                MesWmProductProduceDetailDO.builder()
+                        .lineId(100L)
+                        .itemId(randomLongId())
+                        .quantity(BigDecimal.TEN)
+                        .batchCode("MES-BATCH-001")
+                        .build()));
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> productProduceService.finishProductProduce(produceId));
+
+        assertEquals(WM_PRODUCT_PRODUCE_BATCH_AMBIGUOUS.getCode(), ex.getCode());
+        verify(workOrderService, never()).updateBatchCodeIfBlank(any(), any());
+    }
 
     @Test
     public void testSplitPendingAndFinishProduce_withUnqualified() {
@@ -72,11 +141,14 @@ public class MesWmProductProduceServiceImplTest extends BaseDbUnitTest {
         Long batchId = randomLongId();
         String batchCode = "BATCH-001";
 
-        MesWmProductProduceDO produce = randomPojo(MesWmProductProduceDO.class, o -> {
-            o.setFeedbackId(feedbackId);
-            o.setStatus(MesWmProductProduceStatusEnum.PREPARE.getStatus());
-        });
-        productProduceMapper.insert(produce);
+        MesWmProductProduceDO produce = MesWmProductProduceDO.builder()
+                .id(randomLongId())
+                .feedbackId(feedbackId)
+                .workOrderId(null)
+                .status(MesWmProductProduceStatusEnum.PREPARE.getStatus())
+                .build();
+        when(productProduceMapper.selectByFeedbackId(feedbackId)).thenReturn(produce);
+        when(productProduceMapper.selectById(produce.getId())).thenReturn(produce);
 
         // mock: 虚拟线边库
         Long whId = randomLongId(), locId = randomLongId(), areaId = randomLongId();
@@ -144,8 +216,7 @@ public class MesWmProductProduceServiceImplTest extends BaseDbUnitTest {
         verify(productProduceDetailService, times(2)).createProductProduceDetail(any());
 
         // 断言 4：产出单状态更新为已完成
-        MesWmProductProduceDO updatedProduce = productProduceMapper.selectById(produce.getId());
-        assertEquals(MesWmProductProduceStatusEnum.FINISHED.getStatus(), updatedProduce.getStatus());
+        assertProduceFinishedUpdated(produce.getId());
 
         // 断言 5：创建了库存事务
         verify(wmTransactionService, times(2)).createTransaction(any());
@@ -158,11 +229,14 @@ public class MesWmProductProduceServiceImplTest extends BaseDbUnitTest {
         Long sourceLineId = 200L;
         Long itemId = randomLongId();
 
-        MesWmProductProduceDO produce = randomPojo(MesWmProductProduceDO.class, o -> {
-            o.setFeedbackId(feedbackId);
-            o.setStatus(MesWmProductProduceStatusEnum.PREPARE.getStatus());
-        });
-        productProduceMapper.insert(produce);
+        MesWmProductProduceDO produce = MesWmProductProduceDO.builder()
+                .id(randomLongId())
+                .feedbackId(feedbackId)
+                .workOrderId(null)
+                .status(MesWmProductProduceStatusEnum.PREPARE.getStatus())
+                .build();
+        when(productProduceMapper.selectByFeedbackId(feedbackId)).thenReturn(produce);
+        when(productProduceMapper.selectById(produce.getId())).thenReturn(produce);
 
         // mock: 虚拟线边库
         Long whId = randomLongId(), locId = randomLongId(), areaId = randomLongId();
@@ -211,8 +285,7 @@ public class MesWmProductProduceServiceImplTest extends BaseDbUnitTest {
         verify(productProduceDetailService, times(1)).createProductProduceDetail(any());
 
         // 断言 4：产出单状态更新为已完成
-        MesWmProductProduceDO updatedProduce = productProduceMapper.selectById(produce.getId());
-        assertEquals(MesWmProductProduceStatusEnum.FINISHED.getStatus(), updatedProduce.getStatus());
+        assertProduceFinishedUpdated(produce.getId());
     }
 
     @Test
@@ -231,11 +304,13 @@ public class MesWmProductProduceServiceImplTest extends BaseDbUnitTest {
         // 准备数据：产出单存在，但 sourceLineId 对应的行不存在
         Long feedbackId = randomLongId();
         Long sourceLineId = randomLongId();
-        MesWmProductProduceDO produce = randomPojo(MesWmProductProduceDO.class, o -> {
-            o.setFeedbackId(feedbackId);
-            o.setStatus(MesWmProductProduceStatusEnum.PREPARE.getStatus());
-        });
-        productProduceMapper.insert(produce);
+        MesWmProductProduceDO produce = MesWmProductProduceDO.builder()
+                .id(randomLongId())
+                .feedbackId(feedbackId)
+                .workOrderId(null)
+                .status(MesWmProductProduceStatusEnum.PREPARE.getStatus())
+                .build();
+        when(productProduceMapper.selectByFeedbackId(feedbackId)).thenReturn(produce);
 
         // mock: 虚拟线边库
         MesWmWarehouseDO wh = new MesWmWarehouseDO(); wh.setId(1L);
@@ -254,6 +329,14 @@ public class MesWmProductProduceServiceImplTest extends BaseDbUnitTest {
                 productProduceService.splitPendingAndFinishProduce(feedbackId, sourceLineId,
                         BigDecimal.TEN, BigDecimal.ZERO));
         assertEquals(WM_PRODUCT_PRODUCE_LINE_NOT_EXISTS.getCode(), ex.getCode());
+    }
+
+    private void assertProduceFinishedUpdated(Long produceId) {
+        ArgumentCaptor<MesWmProductProduceDO> updateCaptor = ArgumentCaptor.forClass(MesWmProductProduceDO.class);
+        verify(productProduceMapper).updateById(updateCaptor.capture());
+        MesWmProductProduceDO update = updateCaptor.getValue();
+        assertEquals(produceId, update.getId());
+        assertEquals(MesWmProductProduceStatusEnum.FINISHED.getStatus(), update.getStatus());
     }
 
 }

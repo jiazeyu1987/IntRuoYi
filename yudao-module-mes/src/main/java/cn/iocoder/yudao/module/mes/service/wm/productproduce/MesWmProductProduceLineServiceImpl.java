@@ -53,6 +53,11 @@ public class MesWmProductProduceLineServiceImpl implements MesWmProductProduceLi
     }
 
     @Override
+    public List<String> getDistinctBatchCodesByWorkOrderId(Long workOrderId) {
+        return productProduceLineMapper.selectDistinctBatchCodesByWorkOrderId(workOrderId);
+    }
+
+    @Override
     public PageResult<MesWmProductProduceLineDO> getProductProduceLinePage(MesWmProductProduceLinePageReqVO pageReqVO) {
         return productProduceLineMapper.selectPage(pageReqVO);
     }

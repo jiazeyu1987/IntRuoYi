@@ -5,12 +5,17 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
+import java.math.BigDecimal;
+
 @Schema(description = "管理后台 - MES 生产工序新增/修改 Request VO")
 @Data
 public class MesProProcessSaveReqVO {
 
     @Schema(description = "编号", example = "1")
     private Long id;
+
+    @Schema(description = "产品名称", example = "球囊扩张导管")
+    private String productName;
 
     @Schema(description = "工序编码", requiredMode = Schema.RequiredMode.REQUIRED, example = "PROCESS001")
     @NotBlank(message = "工序编码不能为空")
@@ -26,6 +31,9 @@ public class MesProProcessSaveReqVO {
     @Schema(description = "状态", requiredMode = Schema.RequiredMode.REQUIRED, example = "0")
     @NotNull(message = "状态不能为空")
     private Integer status;
+
+    @Schema(description = "人工班次产能", example = "740")
+    private BigDecimal manualShiftCapacity;
 
     @Schema(description = "备注", example = "金属板材下料")
     private String remark;

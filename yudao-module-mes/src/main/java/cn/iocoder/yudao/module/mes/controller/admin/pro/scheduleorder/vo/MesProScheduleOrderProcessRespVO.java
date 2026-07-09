@@ -50,6 +50,12 @@ public class MesProScheduleOrderProcessRespVO {
     @Schema(description = "快照班次总产能", example = "441.00")
     private BigDecimal shiftCapacityTotal;
 
+    @Schema(description = "是否夜班", example = "false")
+    private Boolean nightShiftEnabled;
+
+    @Schema(description = "生产系数", example = "3.000000")
+    private BigDecimal productionQuantityFactor;
+
     @Schema(description = "工序资源快照 JSON")
     private String resourceSnapshotJson;
 

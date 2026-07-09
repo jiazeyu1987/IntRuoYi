@@ -50,6 +50,14 @@ public interface MesWmProductProduceLineService {
     List<MesWmProductProduceLineDO> getProductProduceLineListByFeedbackId(Long feedbackId);
 
     /**
+     * 根据生产工单 ID 获取已生成的唯一非空批次号列表。
+     *
+     * @param workOrderId 生产工单 ID
+     * @return 批次号列表
+     */
+    List<String> getDistinctBatchCodesByWorkOrderId(Long workOrderId);
+
+    /**
      * 获得生产入库单行分页
      *
      * @param pageReqVO 分页查询参数

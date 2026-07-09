@@ -1227,6 +1227,31 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void getGeneratedReportPage_filtersExactlyByReportId() {
+        MesProBatchRecordReportDO first = TestBatchRecordFixtures.metadataReport(
+                61L, "sample-report-id-a", 1, "target-report-1", "EBR_TARGET_T01", "目标表1", PILOT_FILE_NAME);
+        MesProBatchRecordReportDO second = TestBatchRecordFixtures.metadataReport(
+                62L, "sample-report-id-b", 2, "target-report-2", "EBR_TARGET_T02", "目标表2", PILOT_FILE_NAME);
+        reportMapper.insert(first);
+        reportMapper.insert(second);
+        when(jimuReportGateway.getReportInfo("target-report-1")).thenReturn(
+                TestBatchRecordFixtures.reportInfo("target-report-1", "EBR_TARGET_T01", "目标表1", LocalDateTime.now()));
+        when(jimuReportGateway.getReportInfo("target-report-2")).thenReturn(
+                TestBatchRecordFixtures.reportInfo("target-report-2", "EBR_TARGET_T02", "目标表2", LocalDateTime.now()));
+
+        BatchRecordReportPageReqVO reqVO = new BatchRecordReportPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setReportId("target-report-2");
+
+        PageResult<MesProBatchRecordReportView> result = reportService.getGeneratedReportPage(reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals("target-report-2", result.getList().get(0).reportId());
+        assertEquals("目标表2", result.getList().get(0).reportName());
+    }
+
+    @Test
     void deleteGeneratedReport_whenBoundByRouteProcess_failsFast() {
         MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
                 11L, "sample-bind", 1, "bound-report-1", "EBR_A_T11", "绑定报表", "pilot.doc");

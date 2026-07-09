@@ -19,25 +19,50 @@ import java.util.List;
 public interface MesProProcessMapper extends BaseMapperX<MesProProcessDO> {
 
     default PageResult<MesProProcessDO> selectPage(MesProProcessPageReqVO reqVO) {
-        return selectPage(reqVO, new LambdaQueryWrapperX<MesProProcessDO>()
+        LambdaQueryWrapperX<MesProProcessDO> wrapper = new LambdaQueryWrapperX<MesProProcessDO>()
                 .likeIfPresent(MesProProcessDO::getCode, reqVO.getCode())
+                .likeIfPresent(MesProProcessDO::getProductName, reqVO.getProductName())
                 .likeIfPresent(MesProProcessDO::getName, reqVO.getName())
                 .eqIfPresent(MesProProcessDO::getStatus, reqVO.getStatus())
                 .betweenIfPresent(MesProProcessDO::getCreateTime, reqVO.getCreateTime())
-                .orderByDesc(MesProProcessDO::getId));
+                .orderByDesc(MesProProcessDO::getId);
+        if (reqVO.getRouteId() != null) {
+            wrapper.inSql(MesProProcessDO::getId,
+                    "SELECT process_id FROM mes_pro_route_process WHERE deleted = 0 AND route_id = "
+                            + reqVO.getRouteId());
+        }
+        return selectPage(reqVO, wrapper);
     }
 
     default List<MesProProcessDO> selectList(MesProProcessPageReqVO reqVO) {
-        return selectList(new LambdaQueryWrapperX<MesProProcessDO>()
+        LambdaQueryWrapperX<MesProProcessDO> wrapper = new LambdaQueryWrapperX<MesProProcessDO>()
                 .likeIfPresent(MesProProcessDO::getCode, reqVO.getCode())
+                .likeIfPresent(MesProProcessDO::getProductName, reqVO.getProductName())
                 .likeIfPresent(MesProProcessDO::getName, reqVO.getName())
                 .eqIfPresent(MesProProcessDO::getStatus, reqVO.getStatus())
                 .betweenIfPresent(MesProProcessDO::getCreateTime, reqVO.getCreateTime())
-                .orderByDesc(MesProProcessDO::getId));
+                .orderByDesc(MesProProcessDO::getId);
+        if (reqVO.getRouteId() != null) {
+            wrapper.inSql(MesProProcessDO::getId,
+                    "SELECT process_id FROM mes_pro_route_process WHERE deleted = 0 AND route_id = "
+                            + reqVO.getRouteId());
+        }
+        return selectList(wrapper);
     }
 
     default MesProProcessDO selectByCode(String code) {
         return selectOne(MesProProcessDO::getCode, code);
+    }
+
+    default MesProProcessDO selectByProductNameAndCode(String productName, String code) {
+        LambdaQueryWrapperX<MesProProcessDO> wrapper = new LambdaQueryWrapperX<MesProProcessDO>()
+                .eq(MesProProcessDO::getCode, code);
+        if (productName == null) {
+            wrapper.isNull(MesProProcessDO::getProductName);
+        } else {
+            wrapper.eq(MesProProcessDO::getProductName, productName);
+        }
+        return selectOne(wrapper);
     }
 
     default List<MesProProcessDO> selectListByCodes(Collection<String> codes) {
@@ -60,6 +85,17 @@ public interface MesProProcessMapper extends BaseMapperX<MesProProcessDO> {
 
     default MesProProcessDO selectByName(String name) {
         return selectOne(MesProProcessDO::getName, name);
+    }
+
+    default MesProProcessDO selectByProductNameAndName(String productName, String name) {
+        LambdaQueryWrapperX<MesProProcessDO> wrapper = new LambdaQueryWrapperX<MesProProcessDO>()
+                .eq(MesProProcessDO::getName, name);
+        if (productName == null) {
+            wrapper.isNull(MesProProcessDO::getProductName);
+        } else {
+            wrapper.eq(MesProProcessDO::getProductName, productName);
+        }
+        return selectOne(wrapper);
     }
 
     default List<MesProProcessDO> selectListByCodePrefix(String codePrefix) {

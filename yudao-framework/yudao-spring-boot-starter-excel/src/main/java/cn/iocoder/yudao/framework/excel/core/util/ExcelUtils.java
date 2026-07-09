@@ -11,6 +11,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Excel 工具类
@@ -40,6 +41,22 @@ public class ExcelUtils {
                 .registerConverter(new LongStringConverter()) // 避免 Long 类型丢失精度
                 .sheet(sheetName).doWrite(data);
         // 设置 header 和 contentType。写在最后的原因是，避免报错时，响应 contentType 已经被修改了
+        response.addHeader("Content-Disposition", "attachment;filename=" + HttpUtils.encodeUtf8(filename));
+        response.setContentType("application/vnd.ms-excel;charset=UTF-8");
+    }
+
+    /**
+     * 将列表以 Excel 响应给前端，并只输出指定列下标。
+     */
+    public static <T> void write(HttpServletResponse response, String filename, String sheetName,
+                                 Class<T> head, List<T> data, Set<Integer> includeColumnIndexes) throws IOException {
+        FastExcelFactory.write(response.getOutputStream(), head)
+                .autoCloseStream(false)
+                .includeColumnIndexes(includeColumnIndexes)
+                .registerWriteHandler(new ColumnWidthMatchStyleStrategy())
+                .registerWriteHandler(new SelectSheetWriteHandler(head))
+                .registerConverter(new LongStringConverter())
+                .sheet(sheetName).doWrite(data);
         response.addHeader("Content-Disposition", "attachment;filename=" + HttpUtils.encodeUtf8(filename));
         response.setContentType("application/vnd.ms-excel;charset=UTF-8");
     }

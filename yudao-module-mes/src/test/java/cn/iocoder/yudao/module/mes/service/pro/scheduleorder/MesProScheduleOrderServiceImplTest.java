@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderActionReqVO;
@@ -16,6 +17,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProS
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessWipRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessWipSettingsReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
@@ -32,6 +34,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
@@ -50,6 +53,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderD
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderOperationLogMapper;
@@ -79,6 +83,8 @@ import java.util.Set;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_BATCH_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PRIORITY_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROCESS_WIP_CALENDAR_RULE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROCESS_WIP_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_REQUIRED;
@@ -128,6 +134,8 @@ class MesProScheduleOrderServiceImplTest {
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Mock
     private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    @Mock
+    private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
     @Mock
     private MesMdWorkstationMapper workstationMapper;
     @Mock
@@ -286,6 +294,357 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
+    void getProcessWipStatistics_shouldExposeNightShiftAndPlannedStartDateMixedState() {
+        MesProScheduleOrderDO firstOrder = MesProScheduleOrderDO.builder()
+                .id(900601L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderDO secondOrder = MesProScheduleOrderDO.builder()
+                .id(900602L)
+                .status(MesProScheduleOrderStatusEnum.SCHEDULED.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO firstProcess = MesProScheduleOrderProcessDO.builder()
+                .id(800601L)
+                .scheduleOrderId(900601L)
+                .processId(700601L)
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("25"))
+                .remainingQuantity(new BigDecimal("40.000000"))
+                .shiftCapacityTotal(new BigDecimal("20.000000"))
+                .nightShiftEnabled(Boolean.TRUE)
+                .plannedStartTime(LocalDateTime.of(2026, 7, 9, 0, 0))
+                .build();
+        MesProScheduleOrderProcessDO secondProcess = MesProScheduleOrderProcessDO.builder()
+                .id(800602L)
+                .scheduleOrderId(900602L)
+                .processId(700601L)
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("15"))
+                .remainingQuantity(new BigDecimal("30.000000"))
+                .shiftCapacityTotal(new BigDecimal("20.000000"))
+                .nightShiftEnabled(Boolean.FALSE)
+                .plannedStartTime(LocalDateTime.of(2026, 7, 10, 0, 0))
+                .build();
+        MesProProcessDO processDefinition = MesProProcessDO.builder()
+                .id(700601L)
+                .code("P-601")
+                .name("混合工序")
+                .build();
+
+        when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(firstOrder, secondOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900601L, 900602L)))
+                .thenReturn(List.of(firstProcess, secondProcess));
+        when(processMapper.selectListByIds(Set.of(700601L))).thenReturn(List.of(processDefinition));
+        when(feedbackMapper.selectFinishedListByScheduleOrderProcessIdsToday(Set.of(800601L, 800602L), LocalDate.now()))
+                .thenReturn(List.of());
+
+        List<MesProScheduleOrderProcessWipRespVO> result = scheduleOrderService.getProcessWipStatistics();
+
+        assertEquals(1, result.size());
+        MesProScheduleOrderProcessWipRespVO row = result.get(0);
+        assertEquals(700601L, row.getProcessId());
+        assertNull(row.getNightShiftEnabled());
+        assertEquals(Boolean.TRUE, row.getNightShiftMixed());
+        assertNull(row.getPlannedStartDate());
+        assertEquals(Boolean.TRUE, row.getPlannedStartDateMixed());
+        assertEquals("夜班", row.getShiftStatus());
+        assertEquals(new BigDecimal("70.000000"), row.getUnfinishedDemandQuantity());
+    }
+
+    @Test
+    void saveProcessWipSettings_shouldUpdateCurrentWipProcessesAndWriteLogs() {
+        MesProScheduleOrderDO firstOrder = MesProScheduleOrderDO.builder()
+                .id(900701L)
+                .code("SCH-701")
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderDO secondOrder = MesProScheduleOrderDO.builder()
+                .id(900702L)
+                .code("SCH-702")
+                .status(MesProScheduleOrderStatusEnum.SCHEDULED.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO firstProcess = MesProScheduleOrderProcessDO.builder()
+                .id(800701L)
+                .scheduleOrderId(900701L)
+                .processId(700701L)
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("30"))
+                .calendarRuleId(1001L)
+                .nightShiftEnabled(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO secondProcess = MesProScheduleOrderProcessDO.builder()
+                .id(800702L)
+                .scheduleOrderId(900702L)
+                .processId(700701L)
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("50"))
+                .calendarRuleId(1002L)
+                .nightShiftEnabled(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessWipSettingsReqVO reqVO = new MesProScheduleOrderProcessWipSettingsReqVO();
+        reqVO.setProcessId(700701L);
+        reqVO.setNightShiftEnabled(Boolean.TRUE);
+        reqVO.setPlannedStartDate(LocalDate.of(2026, 7, 15));
+        reqVO.setReason("工作台设置夜班和开排日期");
+        when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(firstOrder, secondOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900701L, 900702L)))
+                .thenReturn(List.of(firstProcess, secondProcess));
+
+        scheduleOrderService.saveProcessWipSettings(reqVO);
+
+        ArgumentCaptor<MesProScheduleOrderProcessDO> processCaptor =
+                ArgumentCaptor.forClass(MesProScheduleOrderProcessDO.class);
+        verify(scheduleOrderProcessMapper, times(2)).updateById(processCaptor.capture());
+        assertEquals(Set.of(800701L, 800702L), Set.of(
+                processCaptor.getAllValues().get(0).getId(),
+                processCaptor.getAllValues().get(1).getId()));
+        assertTrue(processCaptor.getAllValues().stream().allMatch(MesProScheduleOrderProcessDO::getNightShiftEnabled));
+        assertTrue(processCaptor.getAllValues().stream().allMatch(process ->
+                LocalDateTime.of(2026, 7, 15, 0, 0).equals(process.getPlannedStartTime())));
+
+        ArgumentCaptor<MesProScheduleOrderOperationLogDO> logCaptor =
+                ArgumentCaptor.forClass(MesProScheduleOrderOperationLogDO.class);
+        verify(scheduleOrderOperationLogMapper, times(2)).insert(logCaptor.capture());
+        assertTrue(logCaptor.getAllValues().stream()
+                .allMatch(log -> "PROCESS_WIP_SETTINGS".equals(log.getOperationType())));
+        assertTrue(logCaptor.getAllValues().stream()
+                .allMatch(log -> "工作台设置夜班和开排日期".equals(log.getReason())));
+        assertTrue(logCaptor.getAllValues().stream()
+                .allMatch(log -> log.getAfterSnapshotJson().contains("\"plannedStartDate\"")));
+        assertTrue(logCaptor.getAllValues().stream()
+                .allMatch(log -> log.getAfterSnapshotJson().contains("2026")));
+        assertTrue(logCaptor.getAllValues().stream()
+                .allMatch(log -> log.getAfterSnapshotJson().contains("7")));
+        assertTrue(logCaptor.getAllValues().stream()
+                .allMatch(log -> log.getAfterSnapshotJson().contains("15")));
+    }
+
+    @Test
+    void saveProcessWipSettings_shouldBackfillCalendarRuleFromRouteScheduleConfigWhenEnablingNightShift() {
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(900711L)
+                .code("SCH-711")
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO process = MesProScheduleOrderProcessDO.builder()
+                .id(800711L)
+                .scheduleOrderId(900711L)
+                .processId(700711L)
+                .routeScheduleConfigId(600711L)
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("20"))
+                .calendarRuleId(null)
+                .nightShiftEnabled(Boolean.FALSE)
+                .build();
+        MesProRouteScheduleConfigDO routeScheduleConfig = MesProRouteScheduleConfigDO.builder()
+                .id(600711L)
+                .calendarRuleId(300711L)
+                .build();
+        MesProScheduleOrderProcessWipSettingsReqVO reqVO = new MesProScheduleOrderProcessWipSettingsReqVO();
+        reqVO.setProcessId(700711L);
+        reqVO.setNightShiftEnabled(Boolean.TRUE);
+        reqVO.setPlannedStartDate(LocalDate.of(2026, 7, 18));
+        reqVO.setReason("工作台设置夜班");
+        when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(scheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900711L)))
+                .thenReturn(List.of(process));
+        when(routeScheduleConfigMapper.selectById(600711L)).thenReturn(routeScheduleConfig);
+
+        scheduleOrderService.saveProcessWipSettings(reqVO);
+
+        ArgumentCaptor<MesProScheduleOrderProcessDO> processCaptor =
+                ArgumentCaptor.forClass(MesProScheduleOrderProcessDO.class);
+        verify(scheduleOrderProcessMapper).updateById(processCaptor.capture());
+        MesProScheduleOrderProcessDO updateObj = processCaptor.getValue();
+        assertEquals(800711L, updateObj.getId());
+        assertEquals(Boolean.TRUE, updateObj.getNightShiftEnabled());
+        assertEquals(300711L, updateObj.getCalendarRuleId());
+        assertEquals(LocalDateTime.of(2026, 7, 18, 0, 0), updateObj.getPlannedStartTime());
+        verify(scheduleOrderOperationLogMapper).insert(any(MesProScheduleOrderOperationLogDO.class));
+    }
+
+    @Test
+    void saveProcessWipSettings_shouldRefreshStaleSnapshotAndBackfillCalendarRuleWhenEnablingNightShift() {
+        MesProScheduleOrderDO firstOrder = MesProScheduleOrderDO.builder()
+                .id(9003941L)
+                .code(new String(new char[]{'S','C','H','-','3','9','4','-','1'}))
+                .routeId(920394L)
+                .routeVersionId(910394L)
+                .productId(930394L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderDO secondOrder = MesProScheduleOrderDO.builder()
+                .id(9003942L)
+                .code(new String(new char[]{'S','C','H','-','3','9','4','-','2'}))
+                .routeId(920394L)
+                .routeVersionId(910394L)
+                .productId(930394L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO staleProcess = MesProScheduleOrderProcessDO.builder()
+                .id(8003941L)
+                .scheduleOrderId(9003941L)
+                .routeProcessId(922483L)
+                .routeScheduleConfigId(447L)
+                .processId(900394L)
+                .enabled(Boolean.TRUE)
+                .progressPercent(BigDecimal.valueOf(15L))
+                .calendarRuleId(null)
+                .nightShiftEnabled(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO freshProcess = MesProScheduleOrderProcessDO.builder()
+                .id(8003942L)
+                .scheduleOrderId(9003942L)
+                .routeProcessId(922483L)
+                .routeScheduleConfigId(473L)
+                .processId(900394L)
+                .enabled(Boolean.TRUE)
+                .progressPercent(BigDecimal.valueOf(25L))
+                .calendarRuleId(1L)
+                .nightShiftEnabled(Boolean.TRUE)
+                .build();
+        MesProRouteVersionDO activeVersion = MesProRouteVersionDO.builder()
+                .id(910394L)
+                .routeId(920394L)
+                .versionNo(new String(new char[]{'V','1'}))
+                .active(Boolean.TRUE)
+                .build();
+        MesProRouteScheduleConfigDO staleConfig = MesProRouteScheduleConfigDO.builder()
+                .id(447L)
+                .routeVersionId(910394L)
+                .itemId(930394L)
+                .routeProcessId(922483L)
+                .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                .hourlyCapacity(BigDecimal.valueOf(47_619_048L, 6))
+                .nightShiftEnabled(Boolean.FALSE)
+                .calendarRuleId(null)
+                .build();
+        MesProRouteScheduleConfigDO freshConfig = MesProRouteScheduleConfigDO.builder()
+                .id(473L)
+                .routeVersionId(910394L)
+                .itemId(930394L)
+                .routeProcessId(922483L)
+                .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                .hourlyCapacity(BigDecimal.valueOf(48_000_000L, 6))
+                .nightShiftEnabled(Boolean.TRUE)
+                .calendarRuleId(1L)
+                .build();
+        MesProScheduleCalendarRuleDO tenantRule = MesProScheduleCalendarRuleDO.builder()
+                .id(1L)
+                .build();
+        MesProScheduleOrderProcessWipSettingsReqVO reqVO = new MesProScheduleOrderProcessWipSettingsReqVO();
+        reqVO.setProcessId(900394L);
+        reqVO.setNightShiftEnabled(Boolean.TRUE);
+        reqVO.setPlannedStartDate(LocalDate.of(2026, 7, 8));
+        reqVO.setReason(new String(new char[]{'工','作','台','设','置','夜','班'}));
+
+        when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(firstOrder, secondOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(9003941L, 9003942L)))
+                .thenReturn(List.of(staleProcess, freshProcess));
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndItemIdAndRouteProcessId(910394L, 930394L, 922483L))
+                .thenReturn(staleConfig, freshConfig);
+
+        try (MockedStatic<TenantContextHolder> mockedTenantContext = org.mockito.Mockito.mockStatic(TenantContextHolder.class)) {
+            mockedTenantContext.when(TenantContextHolder::getRequiredTenantId).thenReturn(1L);
+
+            scheduleOrderService.saveProcessWipSettings(reqVO);
+        }
+
+        ArgumentCaptor<MesProRouteScheduleConfigDO> routeConfigCaptor =
+                ArgumentCaptor.forClass(MesProRouteScheduleConfigDO.class);
+        verify(routeScheduleConfigMapper, times(2)).updateById(routeConfigCaptor.capture());
+        List<MesProRouteScheduleConfigDO> routeConfigUpdates = routeConfigCaptor.getAllValues();
+        assertEquals(447L, routeConfigUpdates.get(0).getId());
+        assertEquals(Boolean.TRUE, routeConfigUpdates.get(0).getNightShiftEnabled());
+        assertEquals(1L, routeConfigUpdates.get(0).getCalendarRuleId());
+        assertEquals(473L, routeConfigUpdates.get(1).getId());
+        assertEquals(Boolean.TRUE, routeConfigUpdates.get(1).getNightShiftEnabled());
+        assertEquals(1L, routeConfigUpdates.get(1).getCalendarRuleId());
+
+        ArgumentCaptor<MesProScheduleOrderProcessDO> processCaptor =
+                ArgumentCaptor.forClass(MesProScheduleOrderProcessDO.class);
+        verify(scheduleOrderProcessMapper, times(2)).updateById(processCaptor.capture());
+        List<MesProScheduleOrderProcessDO> processUpdates = processCaptor.getAllValues();
+        assertEquals(8003941L, processUpdates.get(0).getId());
+        assertEquals(Boolean.TRUE, processUpdates.get(0).getNightShiftEnabled());
+        assertEquals(1L, processUpdates.get(0).getCalendarRuleId());
+        assertEquals(LocalDateTime.of(2026, 7, 8, 0, 0), processUpdates.get(0).getPlannedStartTime());
+        assertEquals(8003942L, processUpdates.get(1).getId());
+        assertEquals(Boolean.TRUE, processUpdates.get(1).getNightShiftEnabled());
+        assertEquals(1L, processUpdates.get(1).getCalendarRuleId());
+        assertEquals(LocalDateTime.of(2026, 7, 8, 0, 0), processUpdates.get(1).getPlannedStartTime());
+        verify(scheduleOrderOperationLogMapper, times(2)).insert(any(MesProScheduleOrderOperationLogDO.class));
+    }
+
+    @Test
+    void saveProcessWipSettings_shouldRejectMissingWipProcess() {
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(900801L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessWipSettingsReqVO reqVO = new MesProScheduleOrderProcessWipSettingsReqVO();
+        reqVO.setProcessId(700801L);
+        reqVO.setNightShiftEnabled(Boolean.FALSE);
+        reqVO.setPlannedStartDate(LocalDate.of(2026, 7, 16));
+        reqVO.setReason("工作台设置");
+        when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(scheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900801L))).thenReturn(List.of(
+                MesProScheduleOrderProcessDO.builder()
+                        .id(800801L)
+                        .scheduleOrderId(900801L)
+                        .processId(700802L)
+                        .enabled(Boolean.TRUE)
+                        .progressPercent(new BigDecimal("20"))
+                        .build()));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.saveProcessWipSettings(reqVO));
+
+        assertEquals(PRO_SCHEDULE_ORDER_PROCESS_WIP_NOT_EXISTS.getCode(), exception.getCode());
+        verify(scheduleOrderProcessMapper, never()).updateById(any(MesProScheduleOrderProcessDO.class));
+        verify(scheduleOrderOperationLogMapper, never()).insert(any(MesProScheduleOrderOperationLogDO.class));
+    }
+
+    @Test
+    void saveProcessWipSettings_shouldRejectNightShiftWithoutCalendarRule() {
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(900901L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessWipSettingsReqVO reqVO = new MesProScheduleOrderProcessWipSettingsReqVO();
+        reqVO.setProcessId(700901L);
+        reqVO.setNightShiftEnabled(Boolean.TRUE);
+        reqVO.setPlannedStartDate(LocalDate.of(2026, 7, 17));
+        reqVO.setReason("工作台设置夜班");
+        when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(scheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900901L))).thenReturn(List.of(
+                MesProScheduleOrderProcessDO.builder()
+                        .id(800901L)
+                        .scheduleOrderId(900901L)
+                        .processId(700901L)
+                        .enabled(Boolean.TRUE)
+                        .progressPercent(new BigDecimal("20"))
+                        .calendarRuleId(null)
+                        .build()));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.saveProcessWipSettings(reqVO));
+
+        assertEquals(PRO_SCHEDULE_ORDER_PROCESS_WIP_CALENDAR_RULE_REQUIRED.getCode(), exception.getCode());
+        verify(scheduleOrderProcessMapper, never()).updateById(any(MesProScheduleOrderProcessDO.class));
+        verify(scheduleOrderOperationLogMapper, never()).insert(any(MesProScheduleOrderOperationLogDO.class));
+    }
+
+    @Test
     void getAdmissionDiff_shouldFilterComputedAdmissionStatusBeforePagination() {
         MesProWorkOrderDO alreadyAdmitted = workOrder(100L, "MO-100", 20L);
         MesProWorkOrderDO missingRoute = workOrder(101L, "MO-101", 21L);
@@ -304,9 +663,9 @@ class MesProScheduleOrderServiceImplTest {
         });
         when(scheduleOrderMapper.selectListByWorkOrderIds(any()))
                 .thenReturn(List.of(MesProScheduleOrderDO.builder().id(900L).workOrderId(100L).build()));
-        when(routeProductMapper.selectByItemId(21L)).thenReturn(null);
-        when(routeProductMapper.selectByItemId(22L))
-                .thenReturn(MesProRouteProductDO.builder().routeId(30L).itemId(22L).build());
+        when(routeProductMapper.selectListByItemId(21L)).thenReturn(List.of());
+        when(routeProductMapper.selectListByItemId(22L))
+                .thenReturn(List.of(MesProRouteProductDO.builder().routeId(30L).itemId(22L).build()));
         when(routeMapper.selectById(30L))
                 .thenReturn(MesProRouteDO.builder().id(30L).status(CommonStatusEnum.ENABLE.getStatus()).build());
         when(routeVersionMapper.selectActiveByRouteId(30L))
@@ -393,8 +752,6 @@ class MesProScheduleOrderServiceImplTest {
         reqVO.setScheduleOrderIds(List.of(900L));
 
         when(scheduleOrderMapper.selectListByIds(List.of(900L))).thenReturn(List.of(scheduleOrder));
-        when(workOrderMapper.selectListByIds(List.of(100L)))
-                .thenReturn(List.of(MesProWorkOrderDO.builder().id(100L).code("MO-100").build()));
         when(itemMapper.selectListByIds(List.of(20L)))
                 .thenReturn(List.of(MesMdItemDO.builder().id(20L).code("ITEM-BD-001").name("球囊导管").build()));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(900L))).thenReturn(List.of());
@@ -756,7 +1113,6 @@ class MesProScheduleOrderServiceImplTest {
         reqVO.setScheduleOrderIds(List.of(scheduleOrderId));
 
         when(scheduleOrderMapper.selectListByIds(List.of(scheduleOrderId))).thenReturn(List.of(scheduleOrder));
-        when(workOrderMapper.selectListByIds(List.of(100L))).thenReturn(List.of(workOrder));
         when(itemMapper.selectListByIds(List.of(20L))).thenReturn(List.of(product));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(scheduleOrderId))).thenReturn(List.of());
         when(syncRecordMapper.selectByWorkOrderId(100L)).thenReturn(MesKingdeeProductionOrderSyncRecordDO.builder()

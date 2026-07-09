@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProS
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessWipSettingsReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessWipRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdateReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
@@ -133,6 +134,11 @@ public interface MesProScheduleOrderService {
      * 按当前工序聚合未完成排产工单在制订单数。
      */
     List<MesProScheduleOrderProcessWipRespVO> getProcessWipStatistics();
+
+    /**
+     * 保存当前工序在制夜班与开排日期设置。
+     */
+    void saveProcessWipSettings(@Valid MesProScheduleOrderProcessWipSettingsReqVO reqVO);
 
     /**
      * 获得排产工单操作追溯。

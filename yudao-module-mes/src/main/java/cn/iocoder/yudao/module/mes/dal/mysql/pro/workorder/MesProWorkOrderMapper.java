@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.mybatis.core.query.QuickFilterUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.hutool.core.collection.CollUtil;
@@ -13,6 +14,7 @@ import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * MES 生产工单 Mapper
@@ -28,7 +30,7 @@ public interface MesProWorkOrderMapper extends BaseMapperX<MesProWorkOrderDO> {
 
     default PageResult<MesProWorkOrderDO> selectPageByProductIds(MesProWorkOrderPageReqVO reqVO,
                                                                  Collection<Long> productIds) {
-        return selectPage(reqVO, new LambdaQueryWrapperX<MesProWorkOrderDO>()
+        LambdaQueryWrapperX<MesProWorkOrderDO> queryWrapper = new LambdaQueryWrapperX<MesProWorkOrderDO>()
                 .likeIfPresent(MesProWorkOrderDO::getCode, reqVO.getCode())
                 .likeIfPresent(MesProWorkOrderDO::getName, reqVO.getName())
                 .eqIfPresent(MesProWorkOrderDO::getType, reqVO.getType())
@@ -39,7 +41,13 @@ public interface MesProWorkOrderMapper extends BaseMapperX<MesProWorkOrderDO> {
                 .eqIfPresent(MesProWorkOrderDO::getClientId, reqVO.getClientId())
                 .eqIfPresent(MesProWorkOrderDO::getStatus, reqVO.getStatus())
                 .eqIfPresent(MesProWorkOrderDO::getTemporaryFrozen, reqVO.getTemporaryFrozen())
-                .betweenIfPresent(MesProWorkOrderDO::getRequestDate, reqVO.getRequestDate())
+                .betweenIfPresent(MesProWorkOrderDO::getRequestDate, reqVO.getRequestDate());
+        QuickFilterUtils.filter(queryWrapper, reqVO.getQuickFilter(), Map.of(
+                "code", QuickFilterUtils.QuickFilterField.text(MesProWorkOrderDO::getCode),
+                "requestDate", QuickFilterUtils.QuickFilterField.localDateTimeRange(MesProWorkOrderDO::getRequestDate),
+                "status", QuickFilterUtils.QuickFilterField.integerSelect(MesProWorkOrderDO::getStatus)
+        ));
+        return selectPage(reqVO, queryWrapper
                 .orderByAsc(MesProWorkOrderDO::getTemporaryFrozen)
                 .orderByDesc(MesProWorkOrderDO::getId));
     }
@@ -109,6 +117,15 @@ public interface MesProWorkOrderMapper extends BaseMapperX<MesProWorkOrderDO> {
         update(null, new LambdaUpdateWrapper<MesProWorkOrderDO>()
                 .eq(MesProWorkOrderDO::getId, id)
                 .setSql("quantity_produced = IFNULL(quantity_produced, 0) + " + incrQuantityProduced));
+    }
+
+    default void updateBatchCodeIfBlank(Long id, String batchCode) {
+        update(null, new LambdaUpdateWrapper<MesProWorkOrderDO>()
+                .eq(MesProWorkOrderDO::getId, id)
+                .and(wrapper -> wrapper.isNull(MesProWorkOrderDO::getBatchCode)
+                        .or()
+                        .eq(MesProWorkOrderDO::getBatchCode, ""))
+                .set(MesProWorkOrderDO::getBatchCode, batchCode));
     }
 
     default void updateQuantityScheduled(Long id, BigDecimal quantityScheduled) {

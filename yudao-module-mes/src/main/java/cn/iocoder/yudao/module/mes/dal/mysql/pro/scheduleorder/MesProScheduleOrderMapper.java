@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.mybatis.core.query.QuickFilterUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderCompletionFilterEnum;
@@ -15,6 +16,9 @@ import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+
+import cn.hutool.core.collection.CollUtil;
 
 /**
  * MES 排产工单 Mapper
@@ -23,11 +27,18 @@ import java.util.List;
 public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrderDO> {
 
     default PageResult<MesProScheduleOrderDO> selectPage(MesProScheduleOrderPageReqVO reqVO) {
+        return selectPageByProductIds(reqVO, null);
+    }
+
+    default PageResult<MesProScheduleOrderDO> selectPageByProductIds(MesProScheduleOrderPageReqVO reqVO,
+                                                                     Collection<Long> productIds) {
         LambdaQueryWrapperX<MesProScheduleOrderDO> queryWrapper = new LambdaQueryWrapperX<MesProScheduleOrderDO>()
                 .likeIfPresent(MesProScheduleOrderDO::getCode, reqVO.getCode())
                 .likeIfPresent(MesProScheduleOrderDO::getErpWorkOrderCode, reqVO.getErpWorkOrderCode())
                 .eqIfPresent(MesProScheduleOrderDO::getWorkOrderId, reqVO.getWorkOrderId())
-                .eqIfPresent(MesProScheduleOrderDO::getProductId, reqVO.getProductId())
+                .eqIfPresent(MesProScheduleOrderDO::getProductId,
+                        CollUtil.isEmpty(productIds) ? reqVO.getProductId() : null)
+                .inIfPresent(MesProScheduleOrderDO::getProductId, productIds)
                 .eqIfPresent(MesProScheduleOrderDO::getDiffStatus, reqVO.getDiffStatus())
                 .betweenIfPresent(MesProScheduleOrderDO::getPromiseDate, reqVO.getPromiseDate());
         if (MesProScheduleOrderCompletionFilterEnum.INCOMPLETE.getValue().equals(reqVO.getCompletionFilter())) {
@@ -40,6 +51,12 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
         } else if (reqVO.getCompletionFilter() == null) {
             queryWrapper.eqIfPresent(MesProScheduleOrderDO::getStatus, reqVO.getStatus());
         }
+        QuickFilterUtils.filter(queryWrapper, reqVO.getQuickFilter(), Map.of(
+                "code", QuickFilterUtils.QuickFilterField.text(MesProScheduleOrderDO::getCode),
+                "erpWorkOrderCode", QuickFilterUtils.QuickFilterField.text(MesProScheduleOrderDO::getErpWorkOrderCode),
+                "promiseDate", QuickFilterUtils.QuickFilterField.localDateRange(MesProScheduleOrderDO::getPromiseDate),
+                "status", QuickFilterUtils.QuickFilterField.integerSelect(MesProScheduleOrderDO::getStatus)
+        ));
         return selectPage(reqVO, queryWrapper
                 .orderByAsc(MesProScheduleOrderDO::getPromiseDate)
                 .orderByAsc(MesProScheduleOrderDO::getPriorityNo)

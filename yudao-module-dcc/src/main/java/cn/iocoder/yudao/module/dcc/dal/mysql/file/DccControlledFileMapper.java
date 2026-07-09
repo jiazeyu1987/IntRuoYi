@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.dcc.dal.mysql.file;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.mybatis.core.query.QuickFilterUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
@@ -12,6 +13,7 @@ import org.apache.ibatis.annotations.Select;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 /**
  * DCC controlled file mapper.
@@ -173,6 +175,13 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
                     .or()
                     .like(DccControlledFileDO::getFileNumber, keyword));
         }
+        QuickFilterUtils.filter(query, reqVO.getQuickFilter(), Map.of(
+                "keyword", QuickFilterUtils.QuickFilterField.text(DccControlledFileDO::getFileName),
+                "fileName", QuickFilterUtils.QuickFilterField.text(DccControlledFileDO::getFileName),
+                "fileNumber", QuickFilterUtils.QuickFilterField.text(DccControlledFileDO::getFileNumber),
+                "status", QuickFilterUtils.QuickFilterField.select(DccControlledFileDO::getStatus),
+                "categoryId", QuickFilterUtils.QuickFilterField.longSelect(DccControlledFileDO::getCategoryId)
+        ));
         return query
                 .orderByDesc(DccControlledFileDO::getCreateTime)
                 .orderByDesc(DccControlledFileDO::getId);

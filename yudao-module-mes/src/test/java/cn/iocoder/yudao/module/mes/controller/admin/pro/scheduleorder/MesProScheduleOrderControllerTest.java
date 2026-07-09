@@ -1,7 +1,9 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder;
 
 import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
@@ -41,6 +43,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -53,6 +56,7 @@ import static cn.iocoder.yudao.framework.apilog.core.enums.OperateTypeEnum.EXPOR
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -487,7 +491,6 @@ class MesProScheduleOrderControllerTest {
     void createFromWorkOrders_delegatesBatchRequestAndUsesCreatePermission() throws NoSuchMethodException {
         MesProScheduleOrderCreateFromWorkOrdersReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrdersReqVO();
         reqVO.setWorkOrderIds(List.of(100L, 101L));
-        reqVO.setPromiseDate(LocalDate.of(2026, 7, 10));
         when(scheduleOrderService.createFromWorkOrders(reqVO)).thenReturn(List.of(900L, 901L));
 
         CommonResult<List<Long>> response = controller.createFromWorkOrders(reqVO);
@@ -591,5 +594,82 @@ class MesProScheduleOrderControllerTest {
                 .getAnnotation(PreAuthorize.class);
         assertNotNull(preAuthorize);
         assertEquals("@ss.hasPermission('mes:pro-schedule-order:revoke-complete')", preAuthorize.value());
+    }
+
+    @Test
+    void exportScheduleOrderExcel_usesSelectedColumnsAllRowsAndExportPermission() throws Exception {
+        MesProScheduleOrderPageReqVO reqVO = new MesProScheduleOrderPageReqVO();
+        reqVO.setCode("SCH-EXPORT");
+        reqVO.setExportColumns(List.of("erpWorkOrderCode", "productCode", "quantityProgress"));
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(10L)
+                .code("SCH-EXPORT-001")
+                .workOrderId(20L)
+                .erpWorkOrderCode("WO-EXPORT-001")
+                .productId(30L)
+                .quantity(new BigDecimal("10.000000"))
+                .promiseDate(LocalDate.of(2026, 7, 8))
+                .build();
+        when(scheduleOrderService.getScheduleOrderPage(reqVO))
+                .thenReturn(new PageResult<>(List.of(scheduleOrder), 1L));
+        when(itemService.getItemMap(Set.of(30L)))
+                .thenReturn(Map.of(30L, MesMdItemDO.builder()
+                        .id(30L).code("ITEM-EXPORT").name("导出产品").specification("S1").build()));
+        when(routeService.getRouteMap(Set.of())).thenReturn(Map.of());
+        when(productionMaterialListMapper.selectListByWorkOrderIds(Set.of(20L))).thenReturn(List.of());
+        when(scheduleOrderService.getScheduleOrderProcessListByScheduleOrderIds(Set.of(10L))).thenReturn(List.of());
+        when(scheduleOrderService.calculateProcessAverageProgressSummary(new BigDecimal("10.000000"), List.of()))
+                .thenReturn(new MesProScheduleOrderService.ProgressSummary(
+                        new BigDecimal("10.000000"),
+                        BigDecimal.ZERO.setScale(6),
+                        new BigDecimal("10.000000"),
+                        BigDecimal.ZERO.setScale(6)));
+        when(processService.getProcessMap(Set.of())).thenReturn(Map.of());
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        controller.exportScheduleOrderExcel(reqVO, response);
+
+        assertEquals(PageParam.PAGE_SIZE_NONE, reqVO.getPageSize());
+        assertEquals("application/vnd.ms-excel;charset=UTF-8", response.getContentType());
+        assertNotNull(response.getHeader("Content-Disposition"));
+        verify(scheduleOrderService).getScheduleOrderPage(reqVO);
+        PreAuthorize preAuthorize = MesProScheduleOrderController.class
+                .getMethod("exportScheduleOrderExcel", MesProScheduleOrderPageReqVO.class, jakarta.servlet.http.HttpServletResponse.class)
+                .getAnnotation(PreAuthorize.class);
+        assertNotNull(preAuthorize);
+        assertEquals("@ss.hasPermission('mes:pro-schedule-order:export')", preAuthorize.value());
+    }
+
+    @Test
+    void exportScheduleOrderExcel_rejectsUnsupportedColumn() {
+        MesProScheduleOrderPageReqVO reqVO = new MesProScheduleOrderPageReqVO();
+        reqVO.setExportColumns(List.of("erpWorkOrderCode", "notAllowed"));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> controller.exportScheduleOrderExcel(reqVO, new MockHttpServletResponse()));
+
+        assertEquals("排产工单导出列不支持: notAllowed", exception.getMessage());
+    }
+
+    @Test
+    void exportScheduleOrderExcel_rejectsEmptyColumnList() {
+        MesProScheduleOrderPageReqVO reqVO = new MesProScheduleOrderPageReqVO();
+        reqVO.setExportColumns(List.of());
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> controller.exportScheduleOrderExcel(reqVO, new MockHttpServletResponse()));
+
+        assertEquals("请至少选择一个导出列", exception.getMessage());
+    }
+
+    @Test
+    void exportScheduleOrderExcel_rejectsBlankColumn() {
+        MesProScheduleOrderPageReqVO reqVO = new MesProScheduleOrderPageReqVO();
+        reqVO.setExportColumns(List.of("erpWorkOrderCode", " "));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> controller.exportScheduleOrderExcel(reqVO, new MockHttpServletResponse()));
+
+        assertEquals("排产工单导出列不能为空", exception.getMessage());
     }
 }

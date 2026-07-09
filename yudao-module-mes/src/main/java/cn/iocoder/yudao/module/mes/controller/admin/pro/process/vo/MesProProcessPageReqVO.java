@@ -20,6 +20,12 @@ public class MesProProcessPageReqVO extends PageParam {
     @Schema(description = "工序编码", example = "PROCESS001")
     private String code;
 
+    @Schema(description = "产品名称", example = "球囊扩张导管")
+    private String productName;
+
+    @Schema(description = "工艺路线编号", example = "101")
+    private Long routeId;
+
     @Schema(description = "工序名称", example = "下料工序")
     private String name;
 

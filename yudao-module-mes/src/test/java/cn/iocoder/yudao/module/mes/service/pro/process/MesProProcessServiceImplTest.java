@@ -1,0 +1,294 @@
+package cn.iocoder.yudao.module.mes.service.pro.process;
+
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.dv.repair.MesDvRepairMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
+import cn.iocoder.yudao.module.system.api.permission.RoleApi;
+import cn.iocoder.yudao.module.system.api.permission.dto.RoleRespDTO;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_CODE_EXISTS;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class MesProProcessServiceImplTest {
+
+    @Mock
+    private MesProProcessMapper processMapper;
+    @Mock
+    private MesDvMachineryProcessMapper machineryProcessMapper;
+    @Mock
+    private MesDvMachineryMapper machineryMapper;
+    @Mock
+    private MesDvRepairMapper repairMapper;
+    @Mock
+    private MesProRouteMapper routeMapper;
+    @Mock
+    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    @Mock
+    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
+    @Mock
+    private MesProBatchRecordReportMapper batchRecordReportMapper;
+    @Mock
+    private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
+    @Mock
+    private RoleApi roleApi;
+    @Mock
+    private AdminUserApi adminUserApi;
+    @Mock
+    private DeptApi deptApi;
+    @Mock
+    private MesProProcessContentService processContentService;
+    @Mock
+    private MesProRouteProcessService routeProcessService;
+    @InjectMocks
+    private MesProProcessServiceImpl processService;
+
+    @Test
+    void createProcess_shouldAllowDuplicateNameWhenCodeIsUnique() {
+        MesProProcessSaveReqVO reqVO = baseReq("Balloon", "PROC-CLEAN-002", "清洗");
+        when(processMapper.selectByProductNameAndCode("Balloon", "PROC-CLEAN-002")).thenReturn(null);
+
+        assertDoesNotThrow(() -> processService.createProcess(reqVO));
+
+        ArgumentCaptor<MesProProcessDO> processCaptor = ArgumentCaptor.forClass(MesProProcessDO.class);
+        verify(processMapper).insert(processCaptor.capture());
+        assertEquals("PROC-CLEAN-002", processCaptor.getValue().getCode());
+        assertEquals("清洗", processCaptor.getValue().getName());
+        verify(processMapper, never()).selectByProductNameAndName("Balloon", "清洗");
+    }
+
+    @Test
+    void createProcess_shouldRejectDuplicateCodeEvenWhenNameDiffers() {
+        MesProProcessSaveReqVO reqVO = baseReq("Balloon", "PROC-CLEAN-001", "终检");
+        when(processMapper.selectByProductNameAndCode("Balloon", "PROC-CLEAN-001"))
+                .thenReturn(MesProProcessDO.builder()
+                        .id(1L)
+                        .productName("Balloon")
+                        .code("PROC-CLEAN-001")
+                        .name("清洗")
+                        .build());
+
+        ServiceException exception = assertThrows(ServiceException.class, () -> processService.createProcess(reqVO));
+
+        assertEquals(PRO_PROCESS_CODE_EXISTS.getCode(), exception.getCode());
+        verify(processMapper, never()).insert(org.mockito.ArgumentMatchers.any(MesProProcessDO.class));
+    }
+
+    @Test
+    void getProcessPageWithCapacity_shouldAttachAllRouteNamesForPageProcesses() {
+        MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
+        MesProProcessDO processWithRoutes = MesProProcessDO.builder()
+                .id(10L)
+                .code("PROC-PRESS-001")
+                .name("压力泵装配")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        MesProProcessDO processWithoutRoutes = MesProProcessDO.builder()
+                .id(20L)
+                .code("PROC-FREE-001")
+                .name("独立工序")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        when(processMapper.selectPage(reqVO)).thenReturn(new PageResult<>(List.of(processWithRoutes, processWithoutRoutes), 2L));
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(1001L).routeId(101L).processId(10L).sort(1).build(),
+                MesProRouteProcessDO.builder().id(1002L).routeId(102L).processId(10L).sort(2).build()
+        ));
+        when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                MesProRouteDO.builder().id(101L).code("ROUTE-PUMP").name("压力泵").build(),
+                MesProRouteDO.builder().id(102L).code("ROUTE-TEST").name("测试路线").build()
+        ));
+
+        PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
+
+        assertEquals(2L, result.getTotal());
+        assertEquals(2, result.getList().get(0).getRouteList().size());
+        assertEquals(101L, result.getList().get(0).getRouteList().get(0).getId());
+        assertEquals("ROUTE-PUMP", result.getList().get(0).getRouteList().get(0).getCode());
+        assertEquals("压力泵", result.getList().get(0).getRouteList().get(0).getName());
+        assertEquals("测试路线", result.getList().get(0).getRouteList().get(1).getName());
+        assertEquals(List.of(), result.getList().get(1).getRouteList());
+    }
+
+    @Test
+    void getProcessPageWithCapacity_shouldPassRouteIdToMapperForRouteFilter() {
+        MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
+        reqVO.setRouteId(101L);
+        when(processMapper.selectPage(reqVO)).thenReturn(new PageResult<>(List.of(), 0L));
+
+        PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
+
+        assertEquals(0L, result.getTotal());
+        verify(processMapper).selectPage(reqVO);
+        assertNull(reqVO.getCode());
+    }
+
+    @Test
+    void getProcessPageWithCapacity_shouldAttachStructuredBatchRecordFormsAndFillers() {
+        MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
+        MesProProcessDO process = MesProProcessDO.builder()
+                .id(30L)
+                .code("PROC-RT000006-001")
+                .name("组装Ⅰ工序生产记录")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        when(processMapper.selectPage(reqVO)).thenReturn(new PageResult<>(List.of(process), 1L));
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(922665L).routeId(922067L).processId(30L).sort(5).build()
+        ));
+        when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                MesProRouteDO.builder().id(922067L).code("RT000006").name("球囊扩张压力泵").build()
+        ));
+        when(routeUseProcessConfigMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
+                .thenReturn(List.of(MesProRouteUseProcessConfigDO.builder()
+                        .id(9001L)
+                        .routeId(922067L)
+                        .routeProcessId(922665L)
+                        .useType("BATCH")
+                        .enabled(true)
+                        .build()));
+        when(routeUseProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
+                .thenReturn(List.of(MesProRouteUseProcessBatchRecordDO.builder()
+                        .routeUseProcessConfigId(9001L)
+                        .routeId(922067L)
+                        .routeProcessId(922665L)
+                        .useType("BATCH")
+                        .batchRecordReportId("report-assembly-1")
+                        .reportSort(1)
+                        .build()));
+        when(batchRecordReportMapper.selectListByReportIds(anyCollection())).thenReturn(List.of(
+                report("report-assembly-1", "组装Ⅰ工序生产记录")
+        ));
+        when(processFormPermissionRuleMapper.selectEnabledFillRules(922665L, "report-assembly-1")).thenReturn(List.of(
+                new MesProEdhrProcessFormPermissionRuleDO()
+                        .setRuleType("FILL")
+                        .setCandidateSourceType("ROLE")
+                        .setCandidateSourceIds("910297")
+                        .setEnabled(true),
+                new MesProEdhrProcessFormPermissionRuleDO()
+                        .setRuleType("QUALITY_FILL")
+                        .setCandidateSourceType("DEPT")
+                        .setCandidateSourceIds("1001")
+                        .setEnabled(true),
+                new MesProEdhrProcessFormPermissionRuleDO()
+                        .setRuleType("EQUIPMENT_FILL")
+                        .setCandidateSourceType("USER")
+                        .setCandidateSourceIds("2001")
+                        .setEnabled(true)
+        ));
+        when(roleApi.getRoleMap(anyCollection())).thenReturn(Map.of(
+                910297L, role(910297L, "压力泵生产填写员")
+        ));
+        when(deptApi.getDeptMap(anyCollection())).thenReturn(Map.of(
+                1001L, dept(1001L, "压力泵质量部")
+        ));
+        when(adminUserApi.getUserMap(anyCollection())).thenReturn(Map.of(
+                2001L, user(2001L, "压力泵设备员")
+        ));
+
+        PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
+
+        MesProProcessRespVO row = result.getList().get(0);
+        assertEquals("组装Ⅰ工序生产记录", row.getBatchRecordFormNames());
+        assertEquals("压力泵生产填写员", row.getProductionFillerNames());
+        assertEquals("压力泵质量部", row.getQualityFillerNames());
+        assertEquals("压力泵设备员", row.getEquipmentFillerNames());
+        assertEquals("report-assembly-1", row.getBatchRecordForms().get(0).getReportId());
+        assertEquals("组装Ⅰ工序生产记录", row.getBatchRecordForms().get(0).getReportName());
+        assertEquals("ROLE", row.getProductionFillers().get(0).getSourceType());
+        assertEquals(910297L, row.getProductionFillers().get(0).getSourceId());
+        assertEquals("压力泵生产填写员", row.getProductionFillers().get(0).getSourceName());
+        assertEquals("DEPT", row.getQualityFillers().get(0).getSourceType());
+        assertEquals(1001L, row.getQualityFillers().get(0).getSourceId());
+        assertEquals("压力泵质量部", row.getQualityFillers().get(0).getSourceName());
+        assertEquals("USER", row.getEquipmentFillers().get(0).getSourceType());
+        assertEquals(2001L, row.getEquipmentFillers().get(0).getSourceId());
+        assertEquals("压力泵设备员", row.getEquipmentFillers().get(0).getSourceName());
+    }
+
+    private MesProProcessSaveReqVO baseReq(String productName, String code, String name) {
+        MesProProcessSaveReqVO reqVO = new MesProProcessSaveReqVO();
+        reqVO.setProductName(productName);
+        reqVO.setCode(code);
+        reqVO.setName(name);
+        reqVO.setAttention("按最新工艺要求执行");
+        reqVO.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        reqVO.setManualShiftCapacity(new BigDecimal("740"));
+        reqVO.setRemark("同名工序测试");
+        return reqVO;
+    }
+
+    private RoleRespDTO role(Long id, String name) {
+        RoleRespDTO role = new RoleRespDTO();
+        role.setId(id);
+        role.setName(name);
+        role.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        return role;
+    }
+
+    private DeptRespDTO dept(Long id, String name) {
+        DeptRespDTO dept = new DeptRespDTO();
+        dept.setId(id);
+        dept.setName(name);
+        dept.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        return dept;
+    }
+
+    private AdminUserRespDTO user(Long id, String nickname) {
+        AdminUserRespDTO user = new AdminUserRespDTO();
+        user.setId(id);
+        user.setNickname(nickname);
+        user.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        return user;
+    }
+
+    private MesProBatchRecordReportDO report(String reportId, String reportName) {
+        MesProBatchRecordReportDO report = new MesProBatchRecordReportDO();
+        report.setReportId(reportId);
+        report.setReportName(reportName);
+        return report;
+    }
+}

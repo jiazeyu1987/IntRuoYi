@@ -25,6 +25,14 @@ public interface MesProRouteUseProcessConfigMapper extends BaseMapperX<MesProRou
                 MesProRouteUseProcessConfigDO::getUseType, useType);
     }
 
+    default List<MesProRouteUseProcessConfigDO> selectListByRouteProcessIdsAndUseType(
+            Collection<Long> routeProcessIds, String useType) {
+        return selectList(new LambdaQueryWrapperX<MesProRouteUseProcessConfigDO>()
+                .in(MesProRouteUseProcessConfigDO::getRouteProcessId, routeProcessIds)
+                .eq(MesProRouteUseProcessConfigDO::getUseType, useType)
+                .orderByAsc(MesProRouteUseProcessConfigDO::getRouteProcessId));
+    }
+
     default Long countByBatchRecordReportId(String batchRecordReportId) {
         return selectCount(MesProRouteUseProcessConfigDO::getBatchRecordReportId, batchRecordReportId);
     }

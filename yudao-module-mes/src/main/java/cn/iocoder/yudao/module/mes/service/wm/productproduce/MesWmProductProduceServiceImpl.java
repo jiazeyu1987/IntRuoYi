@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.wm.productproduce;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.collection.CollectionUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.wm.batch.vo.MesWmBatchGenerateReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
@@ -70,7 +71,7 @@ public class MesWmProductProduceServiceImpl implements MesWmProductProduceServic
     @Transactional(rollbackFor = Exception.class)
     public void finishProductProduce(Long id) {
         // 1.1 校验存在 + 草稿状态
-        validateProductProduceExistsAndPrepare(id);
+        MesWmProductProduceDO produce = validateProductProduceExistsAndPrepare(id);
         // 1.2 校验至少有一条行
         List<MesWmProductProduceLineDO> lines = productProduceLineService.getProductProduceLineListByProduceId(id);
         if (CollUtil.isEmpty(lines)) {
@@ -83,6 +84,34 @@ public class MesWmProductProduceServiceImpl implements MesWmProductProduceServic
         // 3. 更新入库单状态
         productProduceMapper.updateById(new MesWmProductProduceDO()
                 .setId(id).setStatus(MesWmProductProduceStatusEnum.FINISHED.getStatus()));
+
+        // 4. 以生产入库单批次回填工单批次号
+        backfillWorkOrderBatchCode(produce);
+    }
+
+    private void backfillWorkOrderBatchCode(MesWmProductProduceDO produce) {
+        if (produce.getWorkOrderId() == null) {
+            return;
+        }
+        List<String> batchCodes = productProduceLineService.getDistinctBatchCodesByWorkOrderId(produce.getWorkOrderId()).stream()
+                .map(StrUtil::trimToNull)
+                .filter(StrUtil::isNotBlank)
+                .distinct()
+                .toList();
+        if (CollUtil.isEmpty(batchCodes)) {
+            return;
+        }
+        if (batchCodes.size() > 1) {
+            throw exception(WM_PRODUCT_PRODUCE_BATCH_AMBIGUOUS);
+        }
+        MesProWorkOrderDO workOrder = workOrderService.getWorkOrder(produce.getWorkOrderId());
+        if (workOrder == null) {
+            throw exception(PRO_WORK_ORDER_NOT_EXISTS);
+        }
+        if (StrUtil.isNotBlank(workOrder.getBatchCode())) {
+            return;
+        }
+        workOrderService.updateBatchCodeIfBlank(produce.getWorkOrderId(), batchCodes.get(0));
     }
 
     private void createTransactionList(Long produceId, List<MesWmProductProduceLineDO> lines) {

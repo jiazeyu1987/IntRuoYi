@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.mes.service.pro.process;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessMachineryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 
@@ -65,6 +67,22 @@ public interface MesProProcessService {
      * @return 生产工序分页
      */
     PageResult<MesProProcessDO> getProcessPage(MesProProcessPageReqVO pageReqVO);
+
+    /**
+     * 获得生产工序分页，包含设备数量和当前可用产能。
+     *
+     * @param pageReqVO 分页查询
+     * @return 生产工序分页
+     */
+    PageResult<MesProProcessRespVO> getProcessPageWithCapacity(MesProProcessPageReqVO pageReqVO);
+
+    /**
+     * 获得生产工序关联设备明细。
+     *
+     * @param processId 工序编号
+     * @return 设备明细
+     */
+    List<MesProProcessMachineryRespVO> getProcessMachineryList(Long processId);
 
     /**
      * 获得指定状态的生产工序列表

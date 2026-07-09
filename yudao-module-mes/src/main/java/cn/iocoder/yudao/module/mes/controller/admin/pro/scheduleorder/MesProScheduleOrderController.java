@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
+import cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -15,12 +16,14 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProS
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrdersReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderDailyCompareRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderExportExcelVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderOperationLogRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessWipRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessWipSettingsReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdatePriorityReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdateReqVO;
@@ -62,6 +65,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -84,6 +88,23 @@ import static cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleDailyCompareSt
 @RequestMapping("/mes/pro/schedule-order")
 @Validated
 public class MesProScheduleOrderController {
+
+    static final List<String> DEFAULT_EXPORT_COLUMNS = List.of(
+            "erpWorkOrderCode",
+            "productCode",
+            "productName",
+            "productSpecification",
+            "quantityProgress",
+            "promiseDate",
+            "latestStartTime",
+            "plannedStartTime",
+            "plannedEndTime",
+            "priorityNo",
+            "productionMaterialListSummary",
+            "currentProcessName",
+            "createTime");
+
+    static final Map<String, Integer> EXPORT_COLUMN_INDEX_MAP = buildExportColumnIndexMap();
 
     @Resource
     private MesProScheduleOrderService scheduleOrderService;
@@ -206,10 +227,14 @@ public class MesProScheduleOrderController {
     @ApiAccessLog(operateType = EXPORT)
     public void exportScheduleOrderExcel(@Valid MesProScheduleOrderPageReqVO pageReqVO,
                                          HttpServletResponse response) throws IOException {
+        Set<Integer> includeColumnIndexes = resolveExportColumnIndexes(pageReqVO.getExportColumns());
         pageReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
         PageResult<MesProScheduleOrderDO> pageResult = scheduleOrderService.getScheduleOrderPage(pageReqVO);
-        ExcelUtils.write(response, "排产工单.xls", "数据", MesProScheduleOrderRespVO.class,
-                buildScheduleOrderRespVOList(pageResult.getList()));
+        List<MesProScheduleOrderExportExcelVO> rows = buildScheduleOrderRespVOList(pageResult.getList()).stream()
+                .map(MesProScheduleOrderExportExcelVO::from)
+                .toList();
+        ExcelUtils.write(response, "排产工单.xls", "排产工单",
+                MesProScheduleOrderExportExcelVO.class, rows, includeColumnIndexes);
     }
 
     @GetMapping("/admission-diff")
@@ -299,6 +324,15 @@ public class MesProScheduleOrderController {
     @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:query')")
     public CommonResult<List<MesProScheduleOrderProcessWipRespVO>> getProcessWipStatistics() {
         return success(scheduleOrderService.getProcessWipStatistics());
+    }
+
+    @PutMapping("/process-wip-settings")
+    @Operation(summary = "保存当前工序在制夜班与开排日期")
+    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:update')")
+    public CommonResult<Boolean> saveProcessWipSettings(
+            @Valid @RequestBody MesProScheduleOrderProcessWipSettingsReqVO reqVO) {
+        scheduleOrderService.saveProcessWipSettings(reqVO);
+        return success(true);
     }
 
     @PostMapping("/sync-progress")
@@ -405,6 +439,40 @@ public class MesProScheduleOrderController {
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         vo.setProductionMaterialListCount(billNos.size());
         vo.setProductionMaterialListSummary(billNos.isEmpty() ? null : String.join("、", billNos));
+    }
+
+    private static Map<String, Integer> buildExportColumnIndexMap() {
+        Map<String, Integer> result = new LinkedHashMap<>();
+        for (int i = 0; i < DEFAULT_EXPORT_COLUMNS.size(); i++) {
+            result.put(DEFAULT_EXPORT_COLUMNS.get(i), i);
+        }
+        return result;
+    }
+
+    static Set<Integer> resolveExportColumnIndexes(List<String> exportColumns) {
+        List<String> requestedColumns = exportColumns == null ? DEFAULT_EXPORT_COLUMNS : exportColumns;
+        if (CollUtil.isEmpty(requestedColumns)) {
+            throw ServiceExceptionUtil.invalidParamException("请至少选择一个导出列");
+        }
+        Set<String> duplicated = new HashSet<>();
+        Set<Integer> includeColumnIndexes = new LinkedHashSet<>();
+        for (String column : requestedColumns) {
+            if (column == null || column.isBlank()) {
+                throw ServiceExceptionUtil.invalidParamException("排产工单导出列不能为空");
+            }
+            Integer index = EXPORT_COLUMN_INDEX_MAP.get(column);
+            if (index == null) {
+                throw ServiceExceptionUtil.invalidParamException("排产工单导出列不支持: {}", column);
+            }
+            if (!duplicated.add(column)) {
+                throw ServiceExceptionUtil.invalidParamException("排产工单导出列重复: {}", column);
+            }
+            includeColumnIndexes.add(index);
+        }
+        if (includeColumnIndexes.isEmpty()) {
+            throw ServiceExceptionUtil.invalidParamException("请至少选择一个导出列");
+        }
+        return includeColumnIndexes;
     }
 
     private void enrichAdmissionDiffProducts(List<MesProScheduleOrderAdmissionDiffRespVO> rows) {

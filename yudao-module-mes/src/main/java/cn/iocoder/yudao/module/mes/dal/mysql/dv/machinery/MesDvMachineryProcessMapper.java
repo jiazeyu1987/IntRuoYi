@@ -21,6 +21,26 @@ public interface MesDvMachineryProcessMapper extends BaseMapperX<MesDvMachineryP
                 .orderByAsc(MesDvMachineryProcessDO::getId));
     }
 
+    default List<MesDvMachineryProcessDO> selectListByProcessIds(Collection<Long> processIds) {
+        if (processIds == null || processIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesDvMachineryProcessDO>()
+                .in(MesDvMachineryProcessDO::getProcessId, processIds)
+                .orderByAsc(MesDvMachineryProcessDO::getSourceRowNo)
+                .orderByAsc(MesDvMachineryProcessDO::getId));
+    }
+
+    default List<MesDvMachineryProcessDO> selectListByProcessId(Long processId) {
+        if (processId == null) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesDvMachineryProcessDO>()
+                .eq(MesDvMachineryProcessDO::getProcessId, processId)
+                .orderByAsc(MesDvMachineryProcessDO::getSourceRowNo)
+                .orderByAsc(MesDvMachineryProcessDO::getId));
+    }
+
     default void deleteByMachineryIds(Collection<Long> machineryIds) {
         if (machineryIds == null || machineryIds.isEmpty()) {
             return;

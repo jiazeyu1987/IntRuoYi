@@ -520,6 +520,36 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
     }
 
     @Test
+    void syncWorkOrders_preservesExistingBatchCodeWhenErpBatchNumberBlank() {
+        ErpKingdeeProductionOrder order = buildOrder();
+        order.setBatchNumber(" ");
+        MesProWorkOrderDO existing = MesProWorkOrderDO.builder()
+                .id(501L)
+                .code("881MO091049")
+                .name("Material A")
+                .type(MesProWorkOrderTypeEnum.SELF.getType())
+                .orderSourceType(MesProWorkOrderSourceTypeEnum.STORE.getType())
+                .productId(20L)
+                .quantity(new BigDecimal("12"))
+                .batchCode("MES-PRODUCE-BATCH-001")
+                .plannedStartTime(LocalDateTime.of(2026, 3, 25, 0, 0))
+                .plannedEndTime(LocalDateTime.of(2026, 3, 25, 0, 0))
+                .requestDate(LocalDateTime.of(2026, 3, 25, 0, 0))
+                .remark("Kingdee K3Cloud production order: 881MO091049")
+                .build();
+        when(productionOrderClient.fetchUnfinishedProductionOrders(any(), any(), any())).thenReturn(List.of(order));
+        when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
+        when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
+        when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
+
+        MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
+
+        assertEquals(1, result.getUpdatedCount());
+        verify(workOrderMapper, never()).updateById(any(MesProWorkOrderDO.class));
+        verify(scheduleOrderDiffMapper, never()).insert(any(MesProScheduleOrderDiffDO.class));
+    }
+
+    @Test
     void syncWorkOrders_insertsSyncRecordWhenSameSourceExistsInAnotherTenant() {
         ErpKingdeeProductionOrder order = buildOrder();
         MesProWorkOrderDO existing = MesProWorkOrderDO.builder()

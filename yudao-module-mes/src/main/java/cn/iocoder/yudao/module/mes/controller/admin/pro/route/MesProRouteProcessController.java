@@ -254,7 +254,12 @@ public class MesProRouteProcessController {
         Map<Long, List<MesMdWorkstationWorkerDO>> workerBindingMap = buildWorkerBindingMap(workstations);
         return BeanUtils.toBean(list, MesProRouteProcessRespVO.class, vo -> {
             MapUtils.findAndThen(processMap, vo.getProcessId(),
-                    process -> vo.setProcessCode(process.getCode()).setProcessName(process.getName()));
+                    process -> vo.setProcessCode(process.getCode())
+                            .setProcessName(process.getName())
+                            .setProcessProductName(process.getProductName())
+                            .setProcessAttention(process.getAttention())
+                            .setProcessStatus(process.getStatus())
+                            .setProcessManualShiftCapacity(process.getManualShiftCapacity()));
             MapUtils.findAndThen(processMap, vo.getNextProcessId(),
                     nextProcess -> vo.setNextProcessName(nextProcess.getName()));
             MapUtils.findAndThen(workstationMap, vo.getProcessId(),

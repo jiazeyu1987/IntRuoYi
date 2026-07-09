@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 
 import java.util.List;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Schema(description = "管理后台 - MES 排产工单当前工序在制订单统计 Response VO")
@@ -34,6 +35,18 @@ public class MesProScheduleOrderProcessWipRespVO {
 
     @Schema(description = "班次状态", example = "白班")
     private String shiftStatus;
+
+    @Schema(description = "夜班是否启用；混合状态时为空")
+    private Boolean nightShiftEnabled;
+
+    @Schema(description = "当前工序在制快照夜班状态是否混合", example = "false")
+    private Boolean nightShiftMixed;
+
+    @Schema(description = "开排日期；混合状态时为空")
+    private LocalDate plannedStartDate;
+
+    @Schema(description = "当前工序在制快照开排日期是否混合", example = "false")
+    private Boolean plannedStartDateMixed;
 
     @Schema(description = "未完成订单需求", example = "1500")
     private BigDecimal unfinishedDemandQuantity;

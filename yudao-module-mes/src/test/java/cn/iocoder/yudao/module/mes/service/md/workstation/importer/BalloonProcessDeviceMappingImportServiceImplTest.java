@@ -144,7 +144,7 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
         assertEquals(2, machineryProcessMapper.selectList().size());
 
         MesMdWorkstationDO reused = workstationMapper.selectByCode("WS-P001");
-        assertNull(reused.getSingleStandardHourlyCapacity());
+        assertEquals(0, reused.getSingleStandardHourlyCapacity().compareTo(new BigDecimal("12.50")));
         assertEquals(0, workstationWorkerMapper.selectListByWorkstationId(reused.getId()).size());
         MesMdWorkstationDO manual = workstationMapper.selectByCode("WS-P003");
         assertEquals(0, manual.getSingleStandardHourlyCapacity().compareTo(new BigDecimal("70.48")));

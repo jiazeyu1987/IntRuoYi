@@ -26,6 +26,18 @@ public class MesProRouteProcessRespVO {
     @Schema(description = "工序名称")
     private String processName;
 
+    @Schema(description = "工序所属产品名称")
+    private String processProductName;
+
+    @Schema(description = "工艺要求")
+    private String processAttention;
+
+    @Schema(description = "工序状态")
+    private Integer processStatus;
+
+    @Schema(description = "工序人工班次产能")
+    private BigDecimal processManualShiftCapacity;
+
     @Schema(description = "序号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private Integer sort;
 

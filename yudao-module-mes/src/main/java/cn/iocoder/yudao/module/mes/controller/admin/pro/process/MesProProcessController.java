@@ -8,6 +8,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessMachineryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
@@ -75,8 +76,15 @@ public class MesProProcessController {
     @Operation(summary = "获得生产工序分页")
     @PreAuthorize("@ss.hasPermission('mes:pro-process:query')")
     public CommonResult<PageResult<MesProProcessRespVO>> getProcessPage(@Valid MesProProcessPageReqVO pageReqVO) {
-        PageResult<MesProProcessDO> pageResult = processService.getProcessPage(pageReqVO);
-        return success(BeanUtils.toBean(pageResult, MesProProcessRespVO.class));
+        return success(processService.getProcessPageWithCapacity(pageReqVO));
+    }
+
+    @GetMapping("/machinery-list")
+    @Operation(summary = "获得生产工序关联设备产能明细")
+    @Parameter(name = "processId", description = "工序编号", required = true)
+    @PreAuthorize("@ss.hasPermission('mes:pro-process:query')")
+    public CommonResult<List<MesProProcessMachineryRespVO>> getProcessMachineryList(@RequestParam("processId") Long processId) {
+        return success(processService.getProcessMachineryList(processId));
     }
 
     @GetMapping("/simple-list")

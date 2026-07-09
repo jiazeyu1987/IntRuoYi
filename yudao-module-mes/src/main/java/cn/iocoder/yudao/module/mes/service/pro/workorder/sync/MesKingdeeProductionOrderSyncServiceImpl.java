@@ -281,7 +281,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                 .setOrderSourceCode(resolveOrderSourceCode(productionOrder, workOrderCode))
                 .setProductId(productId)
                 .setQuantity(productionOrder.getQuantity())
-                .setBatchCode(StrUtil.trimToNull(productionOrder.getBatchNumber()))
+                .setBatchCode(resolveBatchCode(existingWorkOrder, productionOrder))
                 .setWorkshopName(StrUtil.trimToNull(productionOrder.getWorkshopName()))
                 .setBomVersion(StrUtil.trimToNull(productionOrder.getBomVersion()))
                 .setPickMode(StrUtil.trimToNull(productionOrder.getPickMode()))
@@ -293,6 +293,11 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                 .setPlannedEndTime(productionOrder.getPlannedEndDate())
                 .setRequestDate(resolveRequestDate(productionOrder))
                 .setRemark("Kingdee K3Cloud production order: " + productionOrder.getBillNo());
+    }
+
+    private String resolveBatchCode(MesProWorkOrderDO existingWorkOrder, ErpKingdeeProductionOrder productionOrder) {
+        String erpBatchCode = StrUtil.trimToNull(productionOrder.getBatchNumber());
+        return erpBatchCode != null ? erpBatchCode : StrUtil.trimToNull(existingWorkOrder.getBatchCode());
     }
 
     private MesProWorkOrderDO buildErpSnapshotUpdate(Long workOrderId,

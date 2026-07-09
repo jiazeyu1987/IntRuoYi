@@ -6,8 +6,10 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.pojo.QuickFilter;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderActionReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
@@ -20,6 +22,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProS
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightScopeRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightSummaryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessWipSettingsReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessWipRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
@@ -46,6 +49,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDailyCompareDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
@@ -62,6 +66,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderOperationLogMapper;
@@ -112,6 +117,8 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_MANUAL_FINISH_NOT_ACTIVE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_MANUAL_FINISH_STATUS_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROCESS_WIP_CALENDAR_RULE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROCESS_WIP_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PRIORITY_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_REASON_REQUIRED;
@@ -182,6 +189,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     @Resource
     private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
     @Resource
+    private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
+    @Resource
     private MesMdWorkstationMapper workstationMapper;
     @Resource
     private MesMdWorkstationMachineMapper workstationMachineMapper;
@@ -197,6 +206,13 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long createFromWorkOrder(MesProScheduleOrderCreateFromWorkOrderReqVO reqVO) {
+        return createFromWorkOrder(reqVO, true);
+    }
+
+    private Long createFromWorkOrder(MesProScheduleOrderCreateFromWorkOrderReqVO reqVO, boolean requirePromiseDate) {
+        if (requirePromiseDate && reqVO.getPromiseDate() == null) {
+            throw exception(PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED);
+        }
         MesProWorkOrderDO workOrder = workOrderMapper.selectById(reqVO.getWorkOrderId());
         if (workOrder == null) {
             throw exception(PRO_WORK_ORDER_NOT_EXISTS);
@@ -260,7 +276,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             MesProScheduleOrderCreateFromWorkOrderReqVO singleReqVO = new MesProScheduleOrderCreateFromWorkOrderReqVO();
             singleReqVO.setWorkOrderId(workOrderId);
             singleReqVO.setPromiseDate(reqVO.getPromiseDate());
-            scheduleOrderIds.add(createFromWorkOrder(singleReqVO));
+            scheduleOrderIds.add(createFromWorkOrder(singleReqVO, false));
         }
         return scheduleOrderIds;
     }
@@ -481,12 +497,53 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         if (pageReqVO.getCurrentProcessId() != null) {
             pageReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
         }
-        PageResult<MesProScheduleOrderDO> pageResult = scheduleOrderMapper.selectPage(pageReqVO);
+        List<Long> productIds = resolveScheduleQuickFilterProductIds(pageReqVO.getQuickFilter());
+        QuickFilter originalQuickFilter = pageReqVO.getQuickFilter();
+        if (isScheduleProductQuickFilter(originalQuickFilter)) {
+            pageReqVO.setQuickFilter(null);
+        }
+        PageResult<MesProScheduleOrderDO> pageResult;
+        try {
+            pageResult = scheduleOrderMapper.selectPageByProductIds(pageReqVO, productIds);
+        } finally {
+            pageReqVO.setQuickFilter(originalQuickFilter);
+        }
         if (pageReqVO.getCurrentProcessId() == null || CollUtil.isEmpty(pageResult.getList())) {
             return pageResult;
         }
         List<MesProScheduleOrderDO> filteredList = filterByCurrentProcess(pageResult.getList(), pageReqVO.getCurrentProcessId());
         return new PageResult<>(filteredList, (long) filteredList.size());
+    }
+
+    private List<Long> resolveScheduleQuickFilterProductIds(QuickFilter quickFilter) {
+        if (quickFilter == null || quickFilter.getValue() == null || quickFilter.getValue().trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        String value = quickFilter.getValue().trim();
+        return switch (StrUtil.blankToDefault(quickFilter.getFieldKey(), "")) {
+            case "productName" -> toProductIds(itemMapper.selectListByNameLike(value));
+            case "productSpecification" -> toProductIds(itemMapper.selectListBySpecificationLike(value));
+            default -> Collections.emptyList();
+        };
+    }
+
+    private boolean isScheduleProductQuickFilter(QuickFilter quickFilter) {
+        if (quickFilter == null) {
+            return false;
+        }
+        return switch (StrUtil.blankToDefault(quickFilter.getFieldKey(), "")) {
+            case "productName", "productSpecification" -> true;
+            default -> false;
+        };
+    }
+
+    private List<Long> toProductIds(List<MesMdItemDO> matchedProducts) {
+        if (CollUtil.isEmpty(matchedProducts)) {
+            return List.of(-1L);
+        }
+        return matchedProducts.stream()
+                .map(MesMdItemDO::getId)
+                .toList();
     }
 
     private List<MesProScheduleOrderDO> filterByCurrentProcess(List<MesProScheduleOrderDO> scheduleOrders,
@@ -1273,6 +1330,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                             .wipOrderCount((long) entry.getValue().size())
                             .shiftCapacityTotal(shiftCapacityTotal)
                             .shiftStatus(resolveProcessShiftStatus(processRows))
+                            .nightShiftEnabled(resolveProcessNightShiftEnabled(processRows))
+                            .nightShiftMixed(resolveProcessNightShiftMixed(processRows))
+                            .plannedStartDate(resolveProcessPlannedStartDate(processRows))
+                            .plannedStartDateMixed(resolveProcessPlannedStartDateMixed(processRows))
                             .unfinishedDemandQuantity(unfinishedDemandQuantity)
                             .estimatedCompletionTime(estimateCompletionTime(unfinishedDemandQuantity, shiftCapacityTotal))
                             .todayFeedbackQuantity(todayFeedbackQuantityByProcessId
@@ -1284,6 +1345,187 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                         .thenComparing(MesProScheduleOrderProcessWipRespVO::getProcessName,
                                 Comparator.nullsLast(String::compareTo)))
                 .toList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void saveProcessWipSettings(MesProScheduleOrderProcessWipSettingsReqVO reqVO) {
+        validateOperationReason(reqVO.getReason());
+        List<MesProScheduleOrderDO> scheduleOrders = scheduleOrderMapper.selectListForProcessWip().stream()
+                .filter(order -> !Boolean.TRUE.equals(order.getFrozen()))
+                .filter(order -> !Boolean.TRUE.equals(order.getManualFinished()))
+                .toList();
+        if (CollUtil.isEmpty(scheduleOrders)) {
+            throw exception(PRO_SCHEDULE_ORDER_PROCESS_WIP_NOT_EXISTS, reqVO.getProcessId());
+        }
+        Map<Long, MesProScheduleOrderDO> scheduleOrderMap = scheduleOrders.stream()
+                .collect(Collectors.toMap(MesProScheduleOrderDO::getId, item -> item, (left, right) -> left,
+                        LinkedHashMap::new));
+        List<MesProScheduleOrderProcessDO> targetProcesses = scheduleOrderProcessMapper
+                .selectListByScheduleOrderIds(scheduleOrderMap.keySet()).stream()
+                .filter(this::isProcessWip)
+                .filter(process -> Objects.equals(process.getProcessId(), reqVO.getProcessId()))
+                .collect(Collectors.toCollection(ArrayList::new));
+        if (CollUtil.isEmpty(targetProcesses)) {
+            throw exception(PRO_SCHEDULE_ORDER_PROCESS_WIP_NOT_EXISTS, reqVO.getProcessId());
+        }
+        Map<Long, MesProRouteScheduleConfigDO> currentRouteConfigByProcessSnapshotId =
+                refreshProcessWipSnapshotsFromRouteConfig(targetProcesses, scheduleOrderMap);
+        Map<Long, Long> calendarRuleIdByProcessId = resolveProcessWipCalendarRuleIds(reqVO, targetProcesses,
+                currentRouteConfigByProcessSnapshotId);
+        syncProcessWipRouteScheduleConfigs(reqVO, targetProcesses, currentRouteConfigByProcessSnapshotId,
+                calendarRuleIdByProcessId);
+        LocalDateTime plannedStartTime = reqVO.getPlannedStartDate() == null
+                ? null : reqVO.getPlannedStartDate().atStartOfDay();
+        for (MesProScheduleOrderProcessDO process : targetProcesses) {
+            MesProScheduleOrderProcessDO updateObj = new MesProScheduleOrderProcessDO();
+            updateObj.setId(process.getId());
+            updateObj.setNightShiftEnabled(Boolean.TRUE.equals(reqVO.getNightShiftEnabled()));
+            if (calendarRuleIdByProcessId.containsKey(process.getId())) {
+                updateObj.setCalendarRuleId(calendarRuleIdByProcessId.get(process.getId()));
+            }
+            updateObj.setPlannedStartTime(plannedStartTime);
+            scheduleOrderProcessMapper.updateById(updateObj);
+
+            MesProScheduleOrderDO scheduleOrder = scheduleOrderMap.get(process.getScheduleOrderId());
+            if (scheduleOrder != null) {
+                insertOperationLog(scheduleOrder, buildProcessWipSettingsLogSnapshot(process, reqVO),
+                        "PROCESS_WIP_SETTINGS", reqVO.getReason());
+            }
+        }
+    }
+
+    private Map<Long, Long> resolveProcessWipCalendarRuleIds(MesProScheduleOrderProcessWipSettingsReqVO reqVO,
+                                                              List<MesProScheduleOrderProcessDO> targetProcesses,
+                                                              Map<Long, MesProRouteScheduleConfigDO> currentRouteConfigByProcessSnapshotId) {
+        Map<Long, Long> result = new LinkedHashMap<>();
+        if (!Boolean.TRUE.equals(reqVO.getNightShiftEnabled())) {
+            return result;
+        }
+        Long sharedCalendarRuleId = resolveSharedProcessWipCalendarRuleId(targetProcesses,
+                currentRouteConfigByProcessSnapshotId);
+        for (MesProScheduleOrderProcessDO process : targetProcesses) {
+            Long calendarRuleId = resolveProcessWipCalendarRuleId(process,
+                    currentRouteConfigByProcessSnapshotId.get(process.getId()), sharedCalendarRuleId);
+            if (calendarRuleId == null) {
+                throw exception(PRO_SCHEDULE_ORDER_PROCESS_WIP_CALENDAR_RULE_REQUIRED, reqVO.getProcessId());
+            }
+            result.put(process.getId(), calendarRuleId);
+        }
+        return result;
+    }
+
+    private Long resolveSharedProcessWipCalendarRuleId(List<MesProScheduleOrderProcessDO> targetProcesses,
+                                                       Map<Long, MesProRouteScheduleConfigDO> currentRouteConfigByProcessSnapshotId) {
+        for (MesProScheduleOrderProcessDO process : targetProcesses) {
+            if (process != null && process.getCalendarRuleId() != null) {
+                return process.getCalendarRuleId();
+            }
+            MesProRouteScheduleConfigDO currentConfig = process == null
+                    ? null : currentRouteConfigByProcessSnapshotId.get(process.getId());
+            if (currentConfig != null && currentConfig.getCalendarRuleId() != null) {
+                return currentConfig.getCalendarRuleId();
+            }
+        }
+        return null;
+    }
+
+    private Map<Long, MesProRouteScheduleConfigDO> refreshProcessWipSnapshotsFromRouteConfig(
+            List<MesProScheduleOrderProcessDO> targetProcesses,
+            Map<Long, MesProScheduleOrderDO> scheduleOrderMap) {
+        Map<Long, MesProRouteScheduleConfigDO> result = new LinkedHashMap<>();
+        for (MesProScheduleOrderProcessDO process : targetProcesses) {
+            MesProScheduleOrderDO scheduleOrder = scheduleOrderMap.get(process.getScheduleOrderId());
+            MesProRouteScheduleConfigDO currentConfig = resolveCurrentRouteScheduleConfig(scheduleOrder, process);
+            if (currentConfig == null) {
+                continue;
+            }
+            applyCurrentRouteScheduleConfig(process, currentConfig);
+            result.put(process.getId(), currentConfig);
+        }
+        return result;
+    }
+
+    private MesProRouteScheduleConfigDO resolveCurrentRouteScheduleConfig(MesProScheduleOrderDO scheduleOrder,
+                                                                          MesProScheduleOrderProcessDO process) {
+        if (scheduleOrder == null || process == null || process.getRouteProcessId() == null) {
+            return null;
+        }
+        Long routeVersionId = scheduleOrder.getRouteVersionId();
+        if (routeVersionId == null && scheduleOrder.getRouteId() != null) {
+            MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(scheduleOrder.getRouteId());
+            routeVersionId = activeRouteVersion == null ? null : activeRouteVersion.getId();
+        }
+        if (routeVersionId == null || scheduleOrder.getProductId() == null) {
+            return null;
+        }
+        return routeScheduleConfigMapper.selectByRouteVersionIdAndItemIdAndRouteProcessId(routeVersionId,
+                scheduleOrder.getProductId(), process.getRouteProcessId());
+    }
+
+    private void applyCurrentRouteScheduleConfig(MesProScheduleOrderProcessDO process,
+                                                 MesProRouteScheduleConfigDO currentConfig) {
+        if (process == null || currentConfig == null) {
+            return;
+        }
+        process.setRouteScheduleConfigId(currentConfig.getId());
+        process.setCapacityMode(currentConfig.getCapacityMode());
+        process.setHourlyCapacityTotal(currentConfig.getHourlyCapacity());
+        process.setInfiniteDurationQuantityFactor(currentConfig.getInfiniteDurationQuantityFactor());
+        process.setInfiniteDurationBaseMinutes(currentConfig.getInfiniteDurationBaseMinutes());
+        process.setNightShiftEnabled(Boolean.TRUE.equals(currentConfig.getNightShiftEnabled()));
+        process.setCalendarRuleId(currentConfig.getCalendarRuleId());
+    }
+
+    private Long resolveProcessWipCalendarRuleId(MesProScheduleOrderProcessDO process,
+                                                 MesProRouteScheduleConfigDO currentRouteScheduleConfig,
+                                                 Long sharedCalendarRuleId) {
+        if (process != null && process.getCalendarRuleId() != null) {
+            return process.getCalendarRuleId();
+        }
+        if (currentRouteScheduleConfig != null && currentRouteScheduleConfig.getCalendarRuleId() != null) {
+            return currentRouteScheduleConfig.getCalendarRuleId();
+        }
+        if (process != null && process.getRouteScheduleConfigId() != null) {
+            MesProRouteScheduleConfigDO snapshotConfig = routeScheduleConfigMapper.selectById(process.getRouteScheduleConfigId());
+            if (snapshotConfig != null && snapshotConfig.getCalendarRuleId() != null) {
+                return snapshotConfig.getCalendarRuleId();
+            }
+        }
+        if (sharedCalendarRuleId != null) {
+            return sharedCalendarRuleId;
+        }
+        if (currentRouteScheduleConfig == null) {
+            return null;
+        }
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        MesProScheduleCalendarRuleDO tenantRule = scheduleCalendarRuleMapper.selectByTenantId(tenantId);
+        return tenantRule == null ? null : tenantRule.getId();
+    }
+
+    private void syncProcessWipRouteScheduleConfigs(MesProScheduleOrderProcessWipSettingsReqVO reqVO,
+                                                    List<MesProScheduleOrderProcessDO> targetProcesses,
+                                                    Map<Long, MesProRouteScheduleConfigDO> currentRouteConfigByProcessSnapshotId,
+                                                    Map<Long, Long> calendarRuleIdByProcessId) {
+        if (reqVO.getNightShiftEnabled() == null) {
+            return;
+        }
+        Set<Long> updatedConfigIds = new LinkedHashSet<>();
+        for (MesProScheduleOrderProcessDO process : targetProcesses) {
+            MesProRouteScheduleConfigDO currentConfig = currentRouteConfigByProcessSnapshotId.get(process.getId());
+            if (currentConfig == null || currentConfig.getId() == null || !updatedConfigIds.add(currentConfig.getId())) {
+                continue;
+            }
+            MesProRouteScheduleConfigDO updateConfig = new MesProRouteScheduleConfigDO();
+            updateConfig.setId(currentConfig.getId());
+            updateConfig.setNightShiftEnabled(Boolean.TRUE.equals(reqVO.getNightShiftEnabled()));
+            if (Boolean.TRUE.equals(reqVO.getNightShiftEnabled())) {
+                updateConfig.setCalendarRuleId(calendarRuleIdByProcessId.get(process.getId()));
+            } else {
+                updateConfig.setCalendarRuleId(null);
+            }
+            routeScheduleConfigMapper.updateById(updateConfig);
+        }
     }
 
     private Map<Long, BigDecimal> sumTodayFinishedFeedbackByProcessId(List<MesProScheduleOrderProcessDO> wipProcesses) {
@@ -1329,6 +1571,50 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private String resolveProcessShiftStatus(List<MesProScheduleOrderProcessDO> processes) {
         return processes.stream().anyMatch(process -> Boolean.TRUE.equals(process.getNightShiftEnabled()))
                 ? "夜班" : "白班";
+    }
+
+    private Boolean resolveProcessNightShiftEnabled(List<MesProScheduleOrderProcessDO> processes) {
+        if (resolveProcessNightShiftMixed(processes)) {
+            return null;
+        }
+        return processes.stream().anyMatch(process -> Boolean.TRUE.equals(process.getNightShiftEnabled()));
+    }
+
+    private boolean resolveProcessNightShiftMixed(List<MesProScheduleOrderProcessDO> processes) {
+        return processes.stream()
+                .map(process -> Boolean.TRUE.equals(process.getNightShiftEnabled()))
+                .distinct()
+                .count() > 1;
+    }
+
+    private LocalDate resolveProcessPlannedStartDate(List<MesProScheduleOrderProcessDO> processes) {
+        if (resolveProcessPlannedStartDateMixed(processes)) {
+            return null;
+        }
+        return processes.stream()
+                .map(MesProScheduleOrderProcessDO::getPlannedStartTime)
+                .filter(Objects::nonNull)
+                .map(LocalDateTime::toLocalDate)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private boolean resolveProcessPlannedStartDateMixed(List<MesProScheduleOrderProcessDO> processes) {
+        return processes.stream()
+                .map(MesProScheduleOrderProcessDO::getPlannedStartTime)
+                .map(time -> time == null ? null : time.toLocalDate())
+                .distinct()
+                .count() > 1;
+    }
+
+    private Map<String, Object> buildProcessWipSettingsLogSnapshot(MesProScheduleOrderProcessDO process,
+                                                                   MesProScheduleOrderProcessWipSettingsReqVO reqVO) {
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("scheduleOrderProcessId", process.getId());
+        snapshot.put("processId", process.getProcessId());
+        snapshot.put("nightShiftEnabled", Boolean.TRUE.equals(reqVO.getNightShiftEnabled()));
+        snapshot.put("plannedStartDate", reqVO.getPlannedStartDate());
+        return snapshot;
     }
 
     private LocalDateTime estimateCompletionTime(BigDecimal unfinishedDemandQuantity, BigDecimal shiftCapacityTotal) {

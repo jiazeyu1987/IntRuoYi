@@ -221,6 +221,14 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
     }
 
     @Override
+    public List<MesProRouteProcessDO> getRouteProcessListByProcessIds(Collection<Long> processIds) {
+        if (CollUtil.isEmpty(processIds)) {
+            return Collections.emptyList();
+        }
+        return routeProcessMapper.selectListByProcessIds(processIds);
+    }
+
+    @Override
     public void deleteRouteProcessByRouteId(Long routeId) {
         routeProcessMapper.deleteByRouteId(routeId);
     }

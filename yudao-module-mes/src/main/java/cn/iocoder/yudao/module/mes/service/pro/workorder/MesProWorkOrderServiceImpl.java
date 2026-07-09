@@ -2,8 +2,10 @@ package cn.iocoder.yudao.module.mes.service.pro.workorder;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.pojo.QuickFilter;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
@@ -180,7 +182,16 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
 
     @Override
     public PageResult<MesProWorkOrderDO> getWorkOrderPage(MesProWorkOrderPageReqVO pageReqVO) {
-        return workOrderMapper.selectPageByProductIds(pageReqVO, resolveProductSearchIds(pageReqVO));
+        List<Long> productIds = resolveProductSearchIds(pageReqVO);
+        QuickFilter originalQuickFilter = pageReqVO.getQuickFilter();
+        if (isProductQuickFilter(originalQuickFilter)) {
+            pageReqVO.setQuickFilter(null);
+        }
+        try {
+            return workOrderMapper.selectPageByProductIds(pageReqVO, productIds);
+        } finally {
+            pageReqVO.setQuickFilter(originalQuickFilter);
+        }
     }
 
     @Override
@@ -250,14 +261,43 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
     private List<Long> resolveKeywordProductIds(MesProWorkOrderPageReqVO pageReqVO) {
         List<Long> productNameIds = resolveNameKeywordProductIds(pageReqVO.getProductNameKeyword());
         List<Long> productCodeIds = resolveCodeKeywordProductIds(pageReqVO.getProductCodeKeyword());
-        if (productNameIds.isEmpty()) {
-            return productCodeIds;
+        List<Long> quickFilterProductIds = resolveQuickFilterProductIds(pageReqVO.getQuickFilter());
+        List<Long> productIds = intersectProductIds(productNameIds, productCodeIds);
+        return intersectProductIds(productIds, quickFilterProductIds);
+    }
+
+    private List<Long> intersectProductIds(List<Long> left, List<Long> right) {
+        if (left.isEmpty()) {
+            return right;
         }
-        if (productCodeIds.isEmpty()) {
-            return productNameIds;
+        if (right.isEmpty()) {
+            return left;
         }
-        productNameIds.retainAll(productCodeIds);
-        return productNameIds.isEmpty() ? List.of(-1L) : productNameIds;
+        left.retainAll(right);
+        return left.isEmpty() ? List.of(-1L) : left;
+    }
+
+    private List<Long> resolveQuickFilterProductIds(QuickFilter quickFilter) {
+        if (quickFilter == null || quickFilter.getValue() == null || quickFilter.getValue().trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        String value = quickFilter.getValue().trim();
+        return switch (StrUtil.blankToDefault(quickFilter.getFieldKey(), "")) {
+            case "productName" -> toProductIds(itemMapper.selectListByNameLike(value));
+            case "productCode" -> toProductIds(itemMapper.selectListByCodeLike(value));
+            case "productSpecification" -> toProductIds(itemMapper.selectListBySpecificationLike(value));
+            default -> Collections.emptyList();
+        };
+    }
+
+    private boolean isProductQuickFilter(QuickFilter quickFilter) {
+        if (quickFilter == null) {
+            return false;
+        }
+        return switch (StrUtil.blankToDefault(quickFilter.getFieldKey(), "")) {
+            case "productName", "productCode", "productSpecification" -> true;
+            default -> false;
+        };
     }
 
     private List<Long> resolveNameKeywordProductIds(String keyword) {
@@ -389,6 +429,16 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
         validateWorkOrderExists(id);
         // 更新数量
         workOrderMapper.updateProducedQuantity(id, incrQuantityProduced);
+    }
+
+    @Override
+    public void updateBatchCodeIfBlank(Long id, String batchCode) {
+        String trimmedBatchCode = StrUtil.trimToNull(batchCode);
+        if (trimmedBatchCode == null) {
+            throw exception(WM_PRODUCT_PRODUCE_BATCH_REQUIRED);
+        }
+        validateWorkOrderExists(id);
+        workOrderMapper.updateBatchCodeIfBlank(id, trimmedBatchCode);
     }
 
     @Override

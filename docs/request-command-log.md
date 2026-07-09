@@ -257,6 +257,44 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 读取 `docs/powershell-memory.md`、`docs/experience-index.md`、`docs/server-access.md`、`docs/release-backup-restore.md`、`bug-regression-fix-loop` 技能与证据契约 -> PASS。
 - 创建 `doc/tasks/20260708-dcc-recognition-post-release-data-too-long/`，记录 BDD、经验门禁、设计约束与测试服后验审计目标 -> PASS。
 
+# 2026-07-08 球囊/棘突球囊工艺路线工序导入
+
+## 用户需求
+
+- 基于桌面 `球囊扩张导管工序(1)(2).xlsx`，把 `球囊扩张导管` 和 `棘突球囊扩张导管` 两条工艺流程的工序加进 MES 工艺路线。
+
+## 执行命令
+
+- 读取 `docs/powershell-memory.md`、`docs/experience-index.md`、`database-schema-delivery`、`bdd-tdd-acceptance-planner`、`task-closeout-cleanup` 及对应引用契约 -> PASS。
+- 创建 `doc/tasks/20260708-balloon-route-process-import/`，记录 BDD、设计约束、数据库证据与执行日志 -> PASS。
+- `python -X utf8 -m pytest script/tests/test_mes_balloon_process_device_capacity_sql.py -q` -> RED FAIL，当前迁移缺少两条路线与 `mes_pro_route_process` 挂载契约。
+- 更新 `sql/mysql/20260708_mes_balloon_process_device_capacity.sql`，新增两条路线 seed、23/26 道路线工序 seed、`process_id/next_process_id` 挂载和缺失/冲突 fail-fast 校验。
+- 同步 SQL 契约测试、H2 测试 schema 的 `product_name/manual_shift_capacity/process_code` 字段，并修正复用工位产能断言为保留既有 `12.50`。
+- `python -X utf8 -m pytest script/tests/test_mes_balloon_process_device_capacity_sql.py -q` -> GREEN PASS，6 tests。
+- `python C:\Users\BJB110\.codex\skills\database-schema-delivery\scripts\validate_database_schema.py --evidence doc/tasks/20260708-balloon-route-process-import/database-schema-evidence.md` -> PASS。
+- `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteProcessControllerTest,MesProRouteServiceImplTest,BalloonProcessDeviceMappingImportServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，10 tests。
+- `task_closeout.py --task-id 20260708-balloon-route-process-import --mode preview` -> PASS，delete/blocked/warnings 均为 `<none>`。
+- Git commit -> BLOCKED，相关 SQL 与 SQL 契约测试在本任务开始前已是未跟踪文件，整文件提交会夹带前序未提交内容。
+
+# 2026-07-09 工序列表展示并筛选所属工艺路线
+
+## 用户需求
+
+- 工序设置列表里增加一列“属于哪些工艺路线”，一个工序可以属于多个工艺路线，并且可以通过工艺路线筛选，例如选择属于“压力泵”的所有工序。
+
+## 执行命令
+
+- 读取 `docs/powershell-memory.md`、`docs/experience-index.md`、`D:\ProjectPackage\Int\IntPP\FRONTEND_STYLE.md`、frontend/backend 交付技能与 closeout 规则 -> PASS。
+- 创建 `doc/tasks/20260709-process-route-filter-column/`，记录 BDD、设计约束检查、经验门禁和执行日志 -> PASS。
+- RED: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProProcessServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> FAIL，缺少 `routeId`、`routeList` 和批量路线工序查询接口。
+- RED: `node tests/e2e/mes-pro-process-route-filter-static.spec.js` -> FAIL，前端缺少路线 VO、筛选项和“所属工艺路线”列。
+- 实现结果：`/mes/pro/process/page` 支持 `routeId` 筛选并返回 `routeList`；工序设置列表新增“所属工艺路线”列和“工艺路线”快速筛选。
+- GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProProcessServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，4 tests。
+- GREEN: `node tests/e2e/mes-pro-process-route-filter-static.spec.js`、`node tests/e2e/mes-pro-process-unified-list-template-static.spec.js` -> PASS。
+- GREEN: `NODE_OPTIONS=--max-old-space-size=8192 pnpm ts:check` -> PASS。
+- GREEN: 后端/前端 evidence 校验与 closeout preview -> PASS。
+- Git commit -> BLOCKED，目标文件存在本轮前置未提交改动且本任务依赖这些改动，无法安全单独提交本任务 hunk。
+
 # 2026-07-09 工艺路线工序对应工序设置主数据
 
 ## 用户需求
@@ -274,3 +312,40 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - GREEN: 本机执行 SQL -> PASS，更新 18 条路线工序关系；复查后待归一 0 条。
 - GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProProcessServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，5 tests。
 - GREEN: 数据库 evidence 校验与 closeout preview -> PASS。
+
+# 2026-07-09 工序设置红框内容可点击跳转
+
+## 用户需求
+
+- 工序设置列表红框内“批记录表单 / 生产填写人 / 质量填写人 / 设备填写人”均可点击。
+- 批记录表单跳转到电子批记录模板查看页并按 `reportId` 精确过滤。
+- 填写人按真实来源类型与 ID 跳转到权限角色、部门管理或用户管理，并在目标页过滤。
+
+## 执行命令
+
+- 创建 `doc/tasks/20260709-process-redbox-click-through/`，记录 BDD、经验门禁、设计约束和执行日志 -> PASS。
+- RED: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProProcessServiceImplTest,MesProBatchRecordReportServiceImplDbTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> FAIL，缺少 `reportId` 请求字段与工序分页结构化链接字段。
+- 实现结果：`/mes/pro/process/page` 新增 `batchRecordForms` 与三类 `Fillers` 结构化字段；批记录分页支持 `reportId` 精确过滤；缺失表单/角色/部门/用户主数据 fail fast。
+- GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProProcessServiceImplTest#getProcessPageWithCapacity_shouldAttachStructuredBatchRecordFormsAndFillers,MesProBatchRecordReportServiceImplDbTest#getGeneratedReportPage_filtersExactlyByReportId" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，2 tests。
+- PARTIAL: 完整 `MesProBatchRecordReportServiceImplDbTest` 类仍有旧用例 `recognizeUploadedRoute_whenSameHashApprovedVersionIsReimported_canApproveAsNextVersion` 失败，期望 `PRECHECK_PASSED`，实际 `PRECHECK_FAILED`；与本任务新增结构化字段和 `reportId` 过滤无直接关系。
+- GREEN: backend API evidence 校验与 closeout preview -> PASS。
+- Git commit -> BLOCKED，当前混合工作区存在大量既有脏改，且本任务目标文件与既有改动存在文件级重叠，无法安全单独提交本任务 hunk。
+
+# 2026-07-09 再次同步球囊扩张压力泵批记录路线数据
+
+## 用户需求
+
+- 数据没有了，再次从工艺批记录路线里的“球囊扩张压力泵”同步数据。
+
+## 执行命令
+
+- 创建 `doc/tasks/20260709-sync-pressure-pump-batch-record-route/`，记录 BDD、经验门禁、设计约束和执行日志 -> PASS。
+- GREEN: `python -X utf8 -m pytest script/tests/test_mes_rt000006_batch_record_mapping_sql.py -q` -> PASS，4 tests。
+- GREEN: 只读预检 -> PASS，RT000006 / 球囊扩张压力泵已有 `route_process=14`、`matched_reports=14`、`process_config=14`、`batch_record_bindings=14`、`permission_rules=42`，缺口为 0。
+- GREEN: 重新执行 `sql/mysql/20260709_mes_rt000006_batch_record_mapping.sql` -> PASS。
+- GREEN: 同步后回查 -> PASS，14 道工序均可联出批记录表单、生产填写人、质量填写人、设备填写人，`redbox_ready_rows=14`。
+- Git commit -> BLOCKED，当前仓库存在大量既有脏改，且本任务只执行本机数据库同步与任务记录更新，暂不提交以避免夹带无关改动。
+- 用户追加反馈：黄框里的仍为空、没有同步到数据。
+- 只读排查 -> PASS，确认 tenant=1 的 `route_id=922067 / RT000006 / 球囊扩张压力泵` 数据完整，但测试租户页面命中 tenant=122 的 `route_id=922060 / RT000006 / E2E-WORD-1783433099306`；该路线已有 14 个表单绑定但缺少 42 条填写人规则，且压力泵三类填写员角色只存在 tenant=1。
+- 修复执行 -> PASS，按 `system_role.code` 与 `system_role_category.code=batch-record` 补齐 tenant=122 的三类压力泵填写员角色，并为 `route_id=922060` 的 14 个工序补齐 `FILL / QUALITY_FILL / EQUIPMENT_FILL` 共 42 条规则。
+- 修复回查 -> PASS，tenant=122 `route_id=922060 / RT000006` 当前 `route_process_rows=14`、`batch_bindings=14`、`matched_reports=14`、`enabled_fill_rules=42`，14 道工序均可联出批记录表单与三类填写人。
