@@ -28,6 +28,12 @@ GREEN: remove-legacy-item-schedule-config-mapper -> PASS，删除 `MesProRouteSc
 
 GREEN: clean-impact-regression -> PASS，干净临时工作区中 `rg "selectByRouteVersionIdAndItemIdAndRouteProcessId\(" yudao-module-mes/src/main yudao-module-mes/src/test` 无匹配；`mvn.cmd -pl yudao-module-mes "-Dtest=MesProScheduleOrderAdmissionTest,MesProScheduleOrderAdmissionDiffServiceTest,MesProScheduleOrderServiceImplTest,MesProAutoScheduleServiceImplTest,MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest" test -q` -> PASS；SQL 契约 `python -X utf8 -m pytest script/tests/test_mes_route_schedule_config_shared_sql.py script/tests/test_mes_route_schedule_config_item_capacity_sql.py -q` -> PASS，6 tests。
 
+RED: response-product-fields-contract -> FAIL，复查发现 `MesProRouteScheduleConfigRespVO` 和前端 `ProRouteScheduleConfigVO` 仍暴露 `itemId/itemCode/itemName/itemSpecification`，容易让后续页面继续把排产配置当成产品维度数据。
+
+GREEN: response-product-fields-contract -> PASS，删除列表响应 VO 与前端排产配置类型中的产品字段，新增后端反射契约测试防止响应重新暴露产品维度；保存请求 `itemId` 仍作为历史兼容入参保留并在服务端清空。
+
+GREEN: clean-contract-regression -> PASS，干净临时后端工作区中 `MesProRouteScheduleConfigRespVO` 产品字段搜索无匹配；`mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest" test -q` -> PASS；SQL 契约 `python -X utf8 -m pytest script/tests/test_mes_route_schedule_config_shared_sql.py script/tests/test_mes_route_schedule_config_item_capacity_sql.py -q` -> PASS，6 tests；干净临时前端工作区 `node tests/e2e/mes-schedule-route-shared-config-static.spec.js` -> PASS。
+
 BLOCKER: wider-route-schedule-regression -> `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest,MesProRouteProcessControllerTest,MesProRouteProcessControllerWorkstationViewTest,MesProScheduleOrderAdmissionTest,MesProScheduleOrderAdmissionDiffServiceTest,MesProAutoScheduleServiceImplTest,MesProSchedulerWorkbenchRouteConfigPackageServiceTest" test` 当前被工作区另一组未提交 `RouteUse -> RouteFlow` 迁移改动阻断，testCompile 报 `MesProRouteUseConfigDO`、`MesProRouteUseProcessConfigDO`、`MesProRouteUseProcessBatchRecordDO`、`MesProRouteUseTypeEnum` 等旧类型缺失；本任务定向影响面验证已通过，未把该无关迁移纳入本次提交范围。
 
 GREEN: `node tests/e2e/mes-schedule-route-production-factor-static.spec.js` -> PASS。

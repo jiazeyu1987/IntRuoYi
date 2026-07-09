@@ -23,12 +23,16 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -227,9 +231,20 @@ class MesProRouteScheduleConfigServiceTest {
         List<MesProRouteScheduleConfigRespVO> rows = service.getConfigRespListByRouteVersionId(100L);
 
         assertEquals(1, rows.size());
-        assertNull(rows.get(0).getItemId());
         assertEquals(0, rows.get(0).getShiftHours().compareTo(new BigDecimal("10.5")));
         assertEquals(0, rows.get(0).getStandardShiftCapacity().compareTo(new BigDecimal("500.0000040")));
+    }
+
+    @Test
+    void routeScheduleConfigResponse_shouldNotExposeProductDimensionFields() {
+        Set<String> fieldNames = Arrays.stream(MesProRouteScheduleConfigRespVO.class.getDeclaredFields())
+                .map(java.lang.reflect.Field::getName)
+                .collect(Collectors.toSet());
+
+        assertFalse(fieldNames.contains("itemId"));
+        assertFalse(fieldNames.contains("itemCode"));
+        assertFalse(fieldNames.contains("itemName"));
+        assertFalse(fieldNames.contains("itemSpecification"));
     }
 
     @Test
