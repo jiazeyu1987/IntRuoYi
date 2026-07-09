@@ -98,4 +98,18 @@ public interface MesProRouteProcessMapper extends BaseMapperX<MesProRouteProcess
     })
     int unbindBatchRecordReportIds(@Param("batchRecordReportIds") Collection<String> batchRecordReportIds);
 
+    @Update({
+            "<script>",
+            "UPDATE mes_pro_route_process ",
+            "SET next_process_id = #{nextProcessId,jdbcType=BIGINT}, ",
+            "<if test='linkType != null'>link_type = #{linkType}, </if>",
+            "update_time = NOW() ",
+            "WHERE deleted = FALSE AND route_id = #{routeId} AND id = #{routeProcessId}",
+            "</script>"
+    })
+    int updateFlowNextProcess(@Param("routeId") Long routeId,
+                              @Param("routeProcessId") Long routeProcessId,
+                              @Param("nextProcessId") Long nextProcessId,
+                              @Param("linkType") Integer linkType);
+
 }

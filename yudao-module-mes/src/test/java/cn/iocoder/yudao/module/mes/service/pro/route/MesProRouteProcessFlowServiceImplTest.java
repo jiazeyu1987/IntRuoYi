@@ -31,6 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -83,20 +85,19 @@ class MesProRouteProcessFlowServiceImplTest {
     }
 
     @Test
-    void saveGraph_shouldPersistValidParallelMergeAndIncreaseGraphVersion() {
+    void saveGraph_shouldPersistLinearGraphAndSyncRouteProcessNextFields() {
         Long routeId = 9002L;
         when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
         when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
                 process(21L, routeId, 201L, 1, true),
                 process(22L, routeId, 202L, 2, false),
-                process(23L, routeId, 203L, 3, false),
-                process(24L, routeId, 204L, 4, false)
+                process(23L, routeId, 203L, 3, false)
         ));
         when(flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId)).thenReturn(3L);
 
         MesProRouteProcessFlowValidationRespVO result = flowService.saveGraph(saveReq(routeId, 3L,
-                List.of(edge(21L, 22L), edge(21L, 23L), edge(22L, 24L), edge(23L, 24L)),
-                List.of(layout(21L, 10, 20), layout(22L, 220, 20), layout(23L, 220, 140), layout(24L, 430, 80))));
+                List.of(edge(21L, 22L), edge(22L, 23L)),
+                List.of(layout(21L, 10, 20), layout(22L, 220, 20), layout(23L, 430, 80))));
 
         assertTrue(result.getValid());
         assertEquals("VALID", result.getValidationStatus());
@@ -108,9 +109,33 @@ class MesProRouteProcessFlowServiceImplTest {
                 && edge.getSourceRouteProcessId().equals(21L)
                 && edge.getTargetRouteProcessId().equals(22L)));
         verify(flowLayoutMapper).insert(argThat((MesProRouteProcessFlowLayoutDO layout) -> layout.getGraphVersion().equals(4L)
-                && layout.getRouteProcessId().equals(24L)
+                && layout.getRouteProcessId().equals(23L)
                 && layout.getX().equals(430)
                 && layout.getY().equals(80)));
+        verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(21L), eq(202L), eq(3));
+        verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(22L), eq(203L), eq(3));
+        verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(23L), isNull(), isNull());
+    }
+
+    @Test
+    void validateGraph_shouldRejectBranchAndMergeForLinearFlow() {
+        Long routeId = 9006L;
+        when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
+        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
+                process(61L, routeId, 601L, 1, true),
+                process(62L, routeId, 602L, 2, false),
+                process(63L, routeId, 603L, 3, false),
+                process(64L, routeId, 604L, 4, false)
+        ));
+
+        MesProRouteProcessFlowValidationRespVO result = flowService.validateGraph(saveReq(routeId, 0L,
+                List.of(edge(61L, 62L), edge(61L, 63L), edge(62L, 64L), edge(63L, 64L)),
+                List.of(layout(61L, 0, 0), layout(62L, 100, 0), layout(63L, 100, 100), layout(64L, 200, 0))));
+
+        assertFalse(result.getValid());
+        assertEquals("INVALID", result.getValidationStatus());
+        assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("MULTI_OUTGOING")));
+        assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("MULTI_INCOMING")));
     }
 
     @Test

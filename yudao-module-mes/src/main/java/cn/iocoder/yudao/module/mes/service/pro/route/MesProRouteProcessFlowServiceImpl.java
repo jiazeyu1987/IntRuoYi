@@ -19,6 +19,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowLayoutMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProLinkTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -156,6 +157,7 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                     .graphVersion(nextVersion)
                     .build());
         }
+        syncRouteProcessNextFields(reqVO.getRouteId(), routeProcessMapper.selectListByRouteId(reqVO.getRouteId()), edges);
         return mark(new MesProRouteProcessFlowValidationRespVO(), true, STATUS_VALID, nextVersion, List.of());
     }
 
@@ -271,6 +273,22 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
             incoming.get(target).add(source);
         }
 
+        outgoing.forEach((source, targets) -> {
+            if (targets.size() > 1) {
+                List<Long> impacted = new ArrayList<>();
+                impacted.add(source);
+                impacted.addAll(targets);
+                messages.add(message("ERROR", "MULTI_OUTGOING", "同一工序只能连接一个后续工序", impacted));
+            }
+        });
+        incoming.forEach((target, sources) -> {
+            if (sources.size() > 1) {
+                List<Long> impacted = new ArrayList<>(sources);
+                impacted.add(target);
+                messages.add(message("ERROR", "MULTI_INCOMING", "同一工序只能存在一个前置工序", impacted));
+            }
+        });
+
         List<Long> starts = routeProcessIds.stream().filter(id -> incoming.get(id).isEmpty()).toList();
         List<Long> ends = routeProcessIds.stream().filter(id -> outgoing.get(id).isEmpty()).toList();
         List<Long> isolated = routeProcessIds.stream()
@@ -304,6 +322,24 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
             }
         }
         return deduplicateMessages(messages);
+    }
+
+    private void syncRouteProcessNextFields(Long routeId, List<MesProRouteProcessDO> routeProcesses,
+                                            List<MesProRouteProcessFlowEdgeReqVO> edges) {
+        Map<Long, MesProRouteProcessDO> routeProcessMap = routeProcesses.stream()
+                .collect(Collectors.toMap(MesProRouteProcessDO::getId, item -> item, (left, right) -> right));
+        Map<Long, Long> nextProcessIdByRouteProcessId = new HashMap<>();
+        for (MesProRouteProcessFlowEdgeReqVO edge : edges) {
+            MesProRouteProcessDO target = routeProcessMap.get(edge.getTargetRouteProcessId());
+            if (target != null) {
+                nextProcessIdByRouteProcessId.put(edge.getSourceRouteProcessId(), target.getProcessId());
+            }
+        }
+        for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            Long nextProcessId = nextProcessIdByRouteProcessId.get(routeProcess.getId());
+            Integer linkType = nextProcessId == null ? null : MesProLinkTypeEnum.FINISH_START.getType();
+            routeProcessMapper.updateFlowNextProcess(routeId, routeProcess.getId(), nextProcessId, linkType);
+        }
     }
 
     private List<MesProRouteProcessFlowValidationMessageRespVO> deduplicateMessages(
