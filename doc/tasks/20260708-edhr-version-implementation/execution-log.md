@@ -155,3 +155,18 @@
 - GREEN: backend-contracts-db -> PASS，阶段二结构化迁移状态流、阶段二契约、阶段三治理契约目标测试均通过，16 tests / 0 failures / 0 errors。
 - GREEN: task-closeout-cleanup-preview -> PASS，已清理后端运行日志临时产物；保留任务文档、设计文档与执行日志。
 - BLOCKER: merge-main-dirty-overlap-pending -> worktree 分支可提交；融合 `int_main` 前必须完成主工作区脏改重叠审计。
+
+## SQL 契约门禁与后端提交 - 2026-07-09
+
+- RED: backend-commit-tdd-hook -> FAIL，提交包含 `sql/mysql/20260708_mes_batch_record_version_phase_one.sql`，仓库门禁要求同步新增 `script/tests` 契约测试。
+- GREEN: backend-sql-contract-test -> `python -X utf8 -m pytest script/tests/test_mes_batch_record_version_sql.py -q` -> PASS，6 tests / 0 failures。
+- GREEN: backend-task-commit -> `git commit -m '任务: 完成eDHR批记录三阶段升版后端'` -> PASS，commit `e952894902`。
+
+## 融合门禁审计 - 2026-07-09
+
+- GREEN: frontend-task-commit -> PASS，`codex/edhr_version` 前端提交 `0cafa8c56`，工作区干净。
+- GREEN: backend-task-commit -> PASS，`codex/edhr_version` 后端提交 `e952894902`，工作区干净。
+- BLOCKER: frontend-int-main-merge-tree -> FAIL，`git merge-tree --write-tree int_main codex/edhr_version` 退出码 `1`，`src/api/mes/pro/scheduleorder/index.ts` 内容冲突。
+- BLOCKER: frontend-main-dirty-overlap -> FAIL，主工作区前端脏改 `89` 个文件，与本任务重叠 `src/api/mes/pro/scheduleorder/index.ts`、`src/views/mes/pro/batchrecordtemplate/index.vue`。
+- BLOCKER: backend-main-dirty-overlap -> FAIL，后端 merge-tree 退出码 `0`，但主工作区后端脏改 `71` 个文件，与本任务重叠 `yudao-module-mes/src/test/resources/sql/create_tables.sql`。
+- BLOCKER: merge-cleanup -> 按 worktree 门禁，重叠归因/处理前不得融合 `int_main`，不得删除 `edhr_version` worktree。

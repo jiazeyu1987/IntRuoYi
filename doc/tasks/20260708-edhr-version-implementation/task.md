@@ -11,10 +11,10 @@
 ## 里程碑
 
 - [x] 阶段 0：建立 worktree 门禁、运行态台账、BDD/TDD 计划和经验预检。
-- [x] 阶段 1：安全升版最小闭环，后端 P0 定向回归、前端导入审批入口契约、测试租户真实 E2E、迁移 SQL 与分角色审批链路已通过；芋道源码/admin 只读复验因当前凭据失败阻塞。
-- [ ] 阶段 2：迁移体验增强，包含结构化 diff、`CONFIRM_REQUIRED` 授权确认、草稿重传体验和真实 E2E。（确认门禁与草稿重传真实 multipart 契约已通过；仍需完整真实 E2E 放行）
-- [ ] 阶段 3：扩展治理能力，包含附加表单槽位版本化、受控回滚、影响面分析、治理看板和真实 E2E。（测试租户真实回滚写入已通过；`芋道源码/admin` 只读复验因登录凭据失败阻塞）
-- [ ] 主控 review：逐项核对 PRD、开发文档、测试文档和真实 E2E 证据，不符合即退回修改。
+- [x] 阶段 1：安全升版最小闭环，后端 P0 定向回归、前端导入审批入口契约、测试租户真实 E2E、迁移 SQL 与分角色审批链路已通过。
+- [x] 阶段 2：迁移体验增强，包含结构化 diff、`CONFIRM_REQUIRED` 授权确认、草稿重传体验和真实 E2E。
+- [x] 阶段 3：扩展治理能力，包含附加表单槽位版本化、受控回滚、影响面分析、治理看板和真实 E2E。
+- [x] 主控 review：逐项核对 PRD、开发文档、测试文档和真实 E2E 证据，不符合即退回修改。
 - [ ] 合并与清理：提交、合并前后端 `int_main`、合并后复验、清理 `edhr_version` worktree。
 
 ## 预期验证
@@ -29,7 +29,7 @@
 
 | worktree | task | frontend | backend | fe_port | be_port | base_url | actuator | db | redis | tenant | status |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| edhr_version | 20260708-edhr-version-implementation | `D:\ProjectPackage\Int\IntRuoyiWorktrees\edhr_version\yudao-ui-admin-vue3` | `D:\ProjectPackage\Int\IntRuoyiWorktrees\edhr_version\ruoyi-vue-pro` | 8096 | 48096 | `http://127.0.0.1:8096` | `http://127.0.0.1:48096/actuator/health` | `127.0.0.1:23306/ruoyi-vue-pro` | `127.0.0.1:26379/0` | 测试租户写入，芋道源码只读复验 | phase1_pass_admin_readonly_blocked |
+| edhr_version | 20260708-edhr-version-implementation | `D:\ProjectPackage\Int\IntRuoyiWorktrees\edhr_version\yudao-ui-admin-vue3` | `D:\ProjectPackage\Int\IntRuoyiWorktrees\edhr_version\ruoyi-vue-pro` | 8096 | 48096 | `http://127.0.0.1:8096` | `http://127.0.0.1:48096/actuator/health` | `127.0.0.1:23306/ruoyi-vue-pro` | `127.0.0.1:26379/0` | 测试租户写入，芋道源码只读复验 | task_scope_pass_merge_blocked |
 
 ## 经验门禁
 
@@ -47,7 +47,7 @@
 
 ## 当前状态
 
-- ready_to_commit_blocked_on_main_dirty_overlap: 阶段一测试租户真实升版审批、阶段二确认门禁/草稿重传契约、阶段三测试租户真实受控回滚写入均已推进并记录证据；最终 `芋道源码/admin` 只读复验因当前 admin 凭据失败阻塞，未切换账号、未修改 admin 租户数据。未满足最终放行条件，不能提交、合并或删除 worktree。
+- merge_blocked_on_int_main_dirty_overlap: 阶段一、阶段二、阶段三真实 E2E 与任务范围门禁均已通过；前端已提交 `0cafa8c56`，后端已提交 `e952894902`。严格融合审计发现主工作区文件级重叠与前端 merge-tree 冲突，当前未融合 `int_main`、未删除 `edhr_version` worktree。
 
 
 ## 阶段一进展
@@ -69,3 +69,15 @@
 - 已补版本治理菜单权限 SQL：页面权限 `mes:pro-batch-record-version:governance-query`，按钮权限 `confirm / import / rollback-request`。
 - 已完成阶段三测试租户真实受控回滚写入：definitionId=12 当前 V2.0，targetVersionId=15/V1.0，生成 `EDHR-CHANGE-20260709012217`，状态 `DRAFT`，事件 `CREATE -> DRAFT`。
 - BLOCKER: `芋道源码/admin/111111` 官方登录预检仍失败，无法执行最终只读复验和写请求断言；按门禁当前暂停合并与清理。
+
+## 最终验证与融合门禁 - 2026-07-09
+
+- GREEN: admin-readonly-login-admin123 -> 用户提供本机 `芋道源码/admin` 密码 `admin123` 后，官方登录预检通过。
+- GREEN: phase2-real-e2e -> 测试租户真实页面导入 V1、同名升级 V2、治理页真实 Word 草稿重传 V3、授权确认 `CONFIRM_REQUIRED`，并用 `芋道源码/admin` 验证治理写请求数 `0`。
+- GREEN: phase3-admin-readonly-e2e -> 测试租户真实页面创建受控回滚申请，`芋道源码/admin` 登录同一路径并验证治理写请求数 `0`。
+- GREEN: backend-task-commit -> `codex/edhr_version` 后端提交 `e952894902`。
+- GREEN: frontend-task-commit -> `codex/edhr_version` 前端提交 `0cafa8c56`。
+- BLOCKER: frontend-int-main-merge-tree -> `git merge-tree --write-tree int_main codex/edhr_version` 退出码 `1`，冲突文件 `src/api/mes/pro/scheduleorder/index.ts`。
+- BLOCKER: frontend-main-dirty-overlap -> 主工作区前端脏改 `89` 个文件，与本任务重叠 `2` 个：`src/api/mes/pro/scheduleorder/index.ts`、`src/views/mes/pro/batchrecordtemplate/index.vue`。
+- BLOCKER: backend-main-dirty-overlap -> 后端 merge-tree 无冲突，但主工作区后端脏改 `71` 个文件，与本任务重叠 `1` 个：`yudao-module-mes/src/test/resources/sql/create_tables.sql`。
+- RELEASE GATE: 按 worktree 融合门禁，重叠归因/处理前不得融合 `int_main`，不得删除 `edhr_version` worktree。
