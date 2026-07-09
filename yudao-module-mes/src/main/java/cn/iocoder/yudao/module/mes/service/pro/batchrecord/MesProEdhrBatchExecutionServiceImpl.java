@@ -457,10 +457,19 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (productRouteIds.isEmpty()) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
         }
-        if (productRouteIds.size() > 1) {
+        List<Long> enabledProductRouteIds = routeMapper.selectList(MesProRouteDO::getId, productRouteIds).stream()
+                .filter(route -> CommonStatusEnum.isEnable(route.getStatus()))
+                .map(MesProRouteDO::getId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (enabledProductRouteIds.isEmpty()) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
+        }
+        if (enabledProductRouteIds.size() > 1) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
         }
-        return productRouteIds.get(0);
+        return enabledProductRouteIds.get(0);
     }
 
     private List<String> collectScheduleCompletionMissingItems(EdhrScheduleCompletionCreateCommand command,

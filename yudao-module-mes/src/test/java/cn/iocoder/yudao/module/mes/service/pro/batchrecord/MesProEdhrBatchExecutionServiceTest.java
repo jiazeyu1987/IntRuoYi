@@ -309,6 +309,36 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openOrCreate_ignoresDisabledProductRouteWhenResolvingRouteFallback() {
+        Fixture fixture = insertRouteFixture(true, true);
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .routeId(fixture.routeId())
+                .itemId(workOrder.getProductId())
+                .quantity(1)
+                .build());
+        MesProRouteDO disabledRoute = MesProRouteDO.builder()
+                .code("ROUTE-DISABLED-" + randomLongId())
+                .name("关闭路线")
+                .status(CommonStatusEnum.DISABLE.getStatus())
+                .build();
+        routeMapper.insert(disabledRoute);
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .routeId(disabledRoute.getId())
+                .itemId(workOrder.getProductId())
+                .quantity(1)
+                .build());
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-ENABLED-PRODUCT-ROUTE"));
+
+        assertEquals(fixture.routeId(), created.getRouteId());
+        assertEquals(6, created.getTaskTotal());
+        assertEquals(2, routeTasks(created).size());
+    }
+
+    @Test
     void getPage_includesCurrentExecutableProcessNameWithoutUsingBatchCode() {
         Fixture fixture = insertRouteFixture(true, true);
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
