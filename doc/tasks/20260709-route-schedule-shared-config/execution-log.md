@@ -34,6 +34,14 @@ GREEN: response-product-fields-contract -> PASS，删除列表响应 VO 与前�
 
 GREEN: clean-contract-regression -> PASS，干净临时后端工作区中 `MesProRouteScheduleConfigRespVO` 产品字段搜索无匹配；`mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest" test -q` -> PASS；SQL 契约 `python -X utf8 -m pytest script/tests/test_mes_route_schedule_config_shared_sql.py script/tests/test_mes_route_schedule_config_item_capacity_sql.py -q` -> PASS，6 tests；干净临时前端工作区 `node tests/e2e/mes-schedule-route-shared-config-static.spec.js` -> PASS。
 
+GREEN: response-json-contract -> PASS，补充 `routeScheduleConfigResponseJson_shouldNotSerializeProductDimensionFields`，直接验证 `MesProRouteScheduleConfigRespVO` 序列化 JSON 只保留路线级字段，不包含 `itemId/itemCode/itemName/itemSpecification`；该 VO 同时是配置包 `scheduleConfigs` 的载体。
+
+GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest" test -q` -> PASS。
+
+GREEN: route-schedule-source-guard -> PASS，`rg "selectByRouteVersionIdAndItemIdAndRouteProcessId|routeVersionIdAndItemId" yudao-module-mes/src/main/java yudao-module-mes/src/test/java` 无匹配；`MesProRouteScheduleConfigRespVO` 中 `itemId/itemCode/itemName/itemSpecification` 无匹配，仅测试断言中保留禁止序列化校验。
+
+GREEN: frontend-real-e2e-route-level-contract -> PASS，`mes-schedule-route-production-factor-real-flow.e2e.js` 前置路线选择从 `scheduleConfigs.itemId === product.itemId` 改为启用排产工序存在对应 `routeProcessId` 路线级配置；干净临时前端工作区 `node --check tests/e2e/mes-schedule-route-production-factor-real-flow.e2e.js`、`node tests/e2e/mes-schedule-route-shared-config-static.spec.js`、`node tests/e2e/mes-schedule-route-production-factor-static.spec.js` 均 PASS，旧产品维度判断搜索无匹配。
+
 BLOCKER: wider-route-schedule-regression -> `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest,MesProRouteProcessControllerTest,MesProRouteProcessControllerWorkstationViewTest,MesProScheduleOrderAdmissionTest,MesProScheduleOrderAdmissionDiffServiceTest,MesProAutoScheduleServiceImplTest,MesProSchedulerWorkbenchRouteConfigPackageServiceTest" test` 当前被工作区另一组未提交 `RouteUse -> RouteFlow` 迁移改动阻断，testCompile 报 `MesProRouteUseConfigDO`、`MesProRouteUseProcessConfigDO`、`MesProRouteUseProcessBatchRecordDO`、`MesProRouteUseTypeEnum` 等旧类型缺失；本任务定向影响面验证已通过，未把该无关迁移纳入本次提交范围。
 
 GREEN: `node tests/e2e/mes-schedule-route-production-factor-static.spec.js` -> PASS。

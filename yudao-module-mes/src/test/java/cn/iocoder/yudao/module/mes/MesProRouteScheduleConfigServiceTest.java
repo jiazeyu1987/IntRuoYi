@@ -15,6 +15,8 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigServiceImpl;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -245,6 +247,24 @@ class MesProRouteScheduleConfigServiceTest {
         assertFalse(fieldNames.contains("itemCode"));
         assertFalse(fieldNames.contains("itemName"));
         assertFalse(fieldNames.contains("itemSpecification"));
+    }
+
+    @Test
+    void routeScheduleConfigResponseJson_shouldNotSerializeProductDimensionFields() {
+        MesProRouteScheduleConfigRespVO row = new MesProRouteScheduleConfigRespVO();
+        row.setId(700L);
+        row.setRouteVersionId(100L);
+        row.setRouteProcessId(200L);
+        row.setCapacityMode("FINITE_HOURLY");
+        row.setHourlyCapacity(new BigDecimal("47.619048"));
+
+        JsonNode json = new ObjectMapper().valueToTree(row);
+
+        assertEquals(200L, json.path("routeProcessId").asLong());
+        assertFalse(json.has("itemId"));
+        assertFalse(json.has("itemCode"));
+        assertFalse(json.has("itemName"));
+        assertFalse(json.has("itemSpecification"));
     }
 
     @Test

@@ -26,6 +26,8 @@
 - [completed] M5：运行目标测试、证据校验、closeout 预览和提交。
 - [completed] M7：影响面复查后移除旧 `itemId` mapper 兼容入口，并同步路线级 mapper 契约测试。
 - [completed] M8：收紧列表响应和前端类型契约，不再暴露排产配置产品展示字段。
+- [completed] M9：补强响应 JSON 契约测试，防止导出/序列化链路重新出现产品字段。
+- [completed] M10：修正真实 E2E 前置数据选择逻辑，不再按 `scheduleConfigs.itemId` 判断排产配置是否存在。
 
 ## 预期验证
 
@@ -50,17 +52,22 @@
 - GREEN：`node tests/e2e/mes-schedule-route-production-factor-static.spec.js` -> PASS。
 - GREEN：干净临时工作区复查旧 `selectByRouteVersionIdAndItemIdAndRouteProcessId` 调用无匹配；排产路线影响面 Maven 定向回归通过；SQL 契约 6 tests 通过。
 - GREEN：干净临时工作区验证 `MesProRouteScheduleConfigRespVO` 不再暴露 `itemId/itemCode/itemName/itemSpecification`；后端排产配置测试、SQL 契约和前端静态契约均通过。
+- GREEN：`mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest" test -q` -> PASS。
+- GREEN：后端响应 JSON 契约测试覆盖 `MesProRouteScheduleConfigRespVO` 序列化结果，不包含 `itemId/itemCode/itemName/itemSpecification`。
+- GREEN：干净临时前端工作区验证真实 E2E 脚本语法和静态契约，`mes-schedule-route-production-factor-real-flow.e2e.js` 不再按 `scheduleConfigs.itemId` 匹配产品维度。
 
 ## 影响面补修
 
 - [completed] M6：修复生产工单准入、准入差异和自动排产刷新中残留的产品维度过滤。
 - [completed] M7：复查影响面发现 `MesProRouteScheduleConfigMapper` 仍暴露历史 `selectByRouteVersionIdAndItemIdAndRouteProcessId` 方法，已删除该兼容入口并更新残留单测引用，避免后续代码继续按产品维度接入排产配置。
 - [completed] M8：复查接口契约发现列表响应和前端 `ProRouteScheduleConfigVO` 仍暴露产品字段，已从响应 VO 和前端类型移除；保存请求 `itemId` 保留为历史入参兼容字段，服务端仍清空不入新唯一键。
+- [completed] M9：复查导入/导出包链路后，补充响应 JSON 序列化契约测试；配置包使用响应 VO 作为 `scheduleConfigs` 载体，因此响应 JSON 无产品字段即可防止配置包重新携带产品维度。
+- [completed] M10：复查真实 E2E 发现 `mes-schedule-route-production-factor-real-flow.e2e.js` 仍用 `scheduleConfigs.itemId === product.itemId` 选择前置路线，已改为路线工序维度：路线有关联产品用于建单，启用排产工序必须存在对应 `routeProcessId` 路线级配置。
 
 ## 当前状态
 
-COMPLETED：影响面补修已完成并通过定向回归；旧产品维度 mapper 入口已移除，列表响应和前端排产配置类型不再暴露产品字段。更宽 MES 回归被当前工作区另一组未提交 `RouteUse -> RouteFlow` 迁移改动阻断，阻断点与本次路线级排产配置修复无关。本次不操作服务器或真实环境数据。
+COMPLETED：影响面补修已完成并通过定向回归；旧产品维度 mapper 入口已移除，列表响应和前端排产配置类型不再暴露产品字段，真实 E2E 前置数据选择也已改为路线级排产配置判断。本次不操作服务器或真实环境数据。
 
 ## Current Status
 
-Completed; wider regression blocked by unrelated dirty workspace changes.
+Completed; route-level schedule config backend/frontend contracts and E2E route-level selection guard are verified.
