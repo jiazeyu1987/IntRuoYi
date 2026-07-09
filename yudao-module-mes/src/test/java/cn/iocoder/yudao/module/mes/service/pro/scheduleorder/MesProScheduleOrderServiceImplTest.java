@@ -657,6 +657,67 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
+    void saveProcessWipSettings_shouldUseSnapshotConfigIdWhenRouteProcessHasDuplicateConfigs() {
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(9003931L)
+                .code("SCH-393-1")
+                .routeId(900026L)
+                .routeVersionId(4L)
+                .productId(930393L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO process = MesProScheduleOrderProcessDO.builder()
+                .id(8003931L)
+                .scheduleOrderId(9003931L)
+                .routeProcessId(922499L)
+                .routeScheduleConfigId(463L)
+                .processId(900393L)
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("10.600000"))
+                .calendarRuleId(null)
+                .nightShiftEnabled(Boolean.FALSE)
+                .build();
+        MesProRouteScheduleConfigDO routeScheduleConfig = MesProRouteScheduleConfigDO.builder()
+                .id(463L)
+                .routeVersionId(4L)
+                .itemId(930393L)
+                .routeProcessId(922499L)
+                .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                .hourlyCapacity(new BigDecimal("4799.999998"))
+                .nightShiftEnabled(Boolean.FALSE)
+                .calendarRuleId(1L)
+                .build();
+        MesProScheduleOrderProcessWipSettingsReqVO reqVO = new MesProScheduleOrderProcessWipSettingsReqVO();
+        reqVO.setProcessId(900393L);
+        reqVO.setNightShiftEnabled(Boolean.TRUE);
+        reqVO.setReason("排产员工作台工序在制列表维护");
+
+        when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(scheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(9003931L)))
+                .thenReturn(List.of(process));
+        when(routeScheduleConfigMapper.selectById(463L)).thenReturn(routeScheduleConfig);
+
+        scheduleOrderService.saveProcessWipSettings(reqVO);
+
+        ArgumentCaptor<MesProRouteScheduleConfigDO> routeConfigCaptor =
+                ArgumentCaptor.forClass(MesProRouteScheduleConfigDO.class);
+        verify(routeScheduleConfigMapper).updateById(routeConfigCaptor.capture());
+        assertEquals(463L, routeConfigCaptor.getValue().getId());
+        assertEquals(Boolean.TRUE, routeConfigCaptor.getValue().getNightShiftEnabled());
+        assertEquals(1L, routeConfigCaptor.getValue().getCalendarRuleId());
+        verify(routeScheduleConfigMapper, never())
+                .selectByRouteVersionIdAndRouteProcessId(4L, 922499L);
+
+        ArgumentCaptor<MesProScheduleOrderProcessDO> processCaptor =
+                ArgumentCaptor.forClass(MesProScheduleOrderProcessDO.class);
+        verify(scheduleOrderProcessMapper).updateById(processCaptor.capture());
+        assertEquals(8003931L, processCaptor.getValue().getId());
+        assertEquals(Boolean.TRUE, processCaptor.getValue().getNightShiftEnabled());
+        assertEquals(1L, processCaptor.getValue().getCalendarRuleId());
+    }
+
+    @Test
     void saveProcessWipSettings_shouldRejectMissingWipProcess() {
         MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
                 .id(900801L)

@@ -457,3 +457,18 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - REGRESSION：5 个 WIP 相关测试 -> PASS。
 - Evidence：`validate_bug_regression.py` 与 `validate_backend_api.py` -> PASS。
 - Closeout preview：`task_closeout.py --task-id 20260709-scheduler-workbench-all-wip-processes --mode preview` -> PASS。
+
+## 2026-07-10 排产员工作台夜班切换系统异常
+- 用户需求：点击夜班的时候提示系统异常。
+- 执行记录：创建任务目录 `doc/tasks/20260710-scheduler-workbench-night-shift-toggle-error/`，开始按 BDD + TDD 定位并修复。
+
+## 2026-07-10 排产员工作台夜班切换系统异常 - 修复验证
+- 日志定位：`PUT /admin-api/mes/pro/schedule-order/process-wip-settings` 抛出 `TooManyResultsException`，根因是 `selectByRouteVersionIdAndRouteProcessId` 对重复路线排产配置执行 `selectOne`。
+- 只读 SQL：`route_version_id=4 AND route_process_id=922499` 存在 8 条配置，排产工序快照已有 `route_schedule_config_id`。
+- 修复：`resolveCurrentRouteScheduleConfig` 优先使用快照 `routeScheduleConfigId` 查询唯一配置。
+- 验证：标准 Maven 测试被非本任务脏改 `MesProEdhrBatchExecutionServiceImpl.java` 编译错误阻断；手动编译目标类后定向 surefire 测试 PASS。
+
+## 2026-07-10 00:26:06 - 20260710-scheduler-workbench-night-shift-toggle-error
+- 用户请求：点击夜班时提示系统异常。
+- 执行：定位运行日志 TooManyResultsException；修复夜班设置保存时优先使用 routeScheduleConfigId；添加定向回归测试；标准 Maven 被无关编译错误阻塞后执行 scoped javac + surefire；热补丁重启本地后端。
+- 验证：定向回归 PASS；后端 PID 31604 健康检查 UP；运行态 class hash 匹配；日志无新增 process-wip-settings TooManyResultsException。

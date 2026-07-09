@@ -1443,9 +1443,16 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private MesProRouteScheduleConfigDO resolveCurrentRouteScheduleConfig(MesProScheduleOrderDO scheduleOrder,
-                                                                          MesProScheduleOrderProcessDO process) {
+                                                                           MesProScheduleOrderProcessDO process) {
         if (scheduleOrder == null || process == null || process.getRouteProcessId() == null) {
             return null;
+        }
+        if (process.getRouteScheduleConfigId() != null) {
+            MesProRouteScheduleConfigDO snapshotConfig = routeScheduleConfigMapper.selectById(
+                    process.getRouteScheduleConfigId());
+            if (snapshotConfig != null) {
+                return snapshotConfig;
+            }
         }
         Long routeVersionId = scheduleOrder.getRouteVersionId();
         if (routeVersionId == null && scheduleOrder.getRouteId() != null) {
