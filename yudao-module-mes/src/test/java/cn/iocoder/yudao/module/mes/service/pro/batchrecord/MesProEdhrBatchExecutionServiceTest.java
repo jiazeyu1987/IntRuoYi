@@ -44,6 +44,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
@@ -68,6 +69,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
@@ -166,6 +168,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     @Resource
     private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
     @Resource
+    private MesProRouteProductMapper routeProductMapper;
+    @Resource
     private MesProProcessMapper processMapper;
     @Resource
     private MesProBatchRecordReportMapper reportMapper;
@@ -247,6 +251,25 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .toList();
         assertEquals(fixture.reportId1(), persistedRouteTasks.get(0).getBatchRecordReportId());
         assertEquals(fixture.reportId2(), persistedRouteTasks.get(1).getBatchRecordReportId());
+    }
+
+    @Test
+    void openOrCreate_resolvesRouteFromWorkOrderProductWhenNoProductionTaskExists() {
+        Fixture fixture = insertRouteFixture(true, true);
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .routeId(fixture.routeId())
+                .itemId(workOrder.getProductId())
+                .quantity(1)
+                .build());
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-ROUTE-PRODUCT-001"));
+
+        assertEquals(fixture.routeId(), created.getRouteId());
+        assertEquals(6, created.getTaskTotal());
+        assertEquals(2, routeTasks(created).size());
     }
 
     @Test

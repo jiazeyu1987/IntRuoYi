@@ -47,6 +47,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
@@ -73,6 +74,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProEdhrDossierConstants;
@@ -242,6 +244,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Resource
     private MesProRouteMapper routeMapper;
     @Resource
+    private MesProRouteProductMapper routeProductMapper;
+    @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
     private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
@@ -333,7 +337,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 || Boolean.TRUE.equals(workOrder.getTemporaryFrozen())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID);
         }
-        Long routeId = resolveRouteId(reqVO.getRouteId(), workOrder.getId());
+        Long routeId = resolveRouteId(reqVO.getRouteId(), workOrder);
         MesProRouteDO route = routeMapper.selectById(routeId);
         if (route == null) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
@@ -418,23 +422,37 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setRemark(StrUtil.blankToDefault(command.getRemark(), "排产完成自动创建")));
     }
 
-    private Long resolveRouteId(Long explicitRouteId, Long workOrderId) {
+    private Long resolveRouteId(Long explicitRouteId, MesProWorkOrderDO workOrder) {
         if (explicitRouteId != null) {
             return explicitRouteId;
         }
-        List<Long> routeIds = taskMapper.selectListByWorkOrderId(workOrderId).stream()
+        List<Long> routeIds = taskMapper.selectListByWorkOrderId(workOrder.getId()).stream()
                 .filter(task -> task.getRouteId() != null)
                 .filter(task -> !MesProTaskStatusEnum.isEndStatus(task.getStatus()))
                 .map(MesProTaskDO::getRouteId)
                 .distinct()
                 .toList();
-        if (routeIds.isEmpty()) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
-        }
         if (routeIds.size() > 1) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
         }
-        return routeIds.get(0);
+        if (routeIds.size() == 1) {
+            return routeIds.get(0);
+        }
+        if (workOrder.getProductId() == null) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
+        }
+        List<Long> productRouteIds = routeProductMapper.selectListByItemId(workOrder.getProductId()).stream()
+                .map(MesProRouteProductDO::getRouteId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (productRouteIds.isEmpty()) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
+        }
+        if (productRouteIds.size() > 1) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+        }
+        return productRouteIds.get(0);
     }
 
     private List<String> collectScheduleCompletionMissingItems(EdhrScheduleCompletionCreateCommand command,
