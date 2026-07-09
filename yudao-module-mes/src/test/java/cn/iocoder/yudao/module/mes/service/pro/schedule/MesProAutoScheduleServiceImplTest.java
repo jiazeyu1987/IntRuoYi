@@ -1886,6 +1886,54 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void replanPreview_shouldUseRemainingSnapshotProcessWhenRouteProcessChangedProcessId() {
+        workOrder.setQuantity(new BigDecimal("2"));
+        MesProRouteProcessDO changedRouteProcess = MesProRouteProcessDO.builder()
+                .id(3L)
+                .routeId(20L)
+                .processId(301L)
+                .sort(1)
+                .prepareTime(0)
+                .waitTime(0)
+                .build();
+        scheduleOrderProcess.setRouteProcessId(3L);
+        scheduleOrderProcess.setProcessId(300L);
+        scheduleOrderProcess.setProcessName("吹球囊成型");
+        scheduleOrderProcess.setEnabled(Boolean.TRUE);
+        scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
+        scheduleOrderProcess.setShiftHours(new BigDecimal("0.01"));
+        scheduleOrderProcess.setPlannedQuantity(new BigDecimal("2"));
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("2"));
+        scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
+        when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(changedRouteProcess));
+        when(processService.getProcessMap(any())).thenReturn(Map.of(
+                300L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder()
+                        .id(300L).name("吹球囊成型").build(),
+                301L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder()
+                        .id(301L).name("吹球囊成型-新主数据").build()));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(workstationCapacityService.getCapacityMetrics(any(), any()))
+                .thenReturn(Map.of(30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE)));
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
+        var generatedTask = preview.getTasks().stream()
+                .filter(task -> readRequiredStringField(task, "id").contains("_preview_"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("WS-1", readRequiredField(generatedTask, "workstation", String.class));
+        assertEquals("吹球囊成型", readRequiredField(generatedTask, "process", String.class));
+    }
+
+    @Test
     void replanPreview_shouldKeepChronologicalOrderWhenNightShiftEnabled() {
         workOrder.setQuantity(new BigDecimal("13"));
         shift.setSort(1);

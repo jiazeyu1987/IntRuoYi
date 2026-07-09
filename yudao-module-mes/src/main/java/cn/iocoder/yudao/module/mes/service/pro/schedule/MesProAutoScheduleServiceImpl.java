@@ -881,20 +881,17 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         List<MesProRouteProcessDO> merged = new ArrayList<>(routeProcesses);
         for (MesProScheduleOrderProcessDO snapshotProcess : snapshotProcesses) {
+            if (replaceRouteProcessWithSnapshotIfChanged(routeId, merged, snapshotProcess,
+                    routeProcessByProcessId, routeProcessIds, routeSorts)) {
+                continue;
+            }
             if (!shouldMergeSnapshotProcess(snapshotProcess, routeProcessByProcessId, routeProcessIds, routeSorts)) {
                 continue;
             }
-            merged.add(MesProRouteProcessDO.builder()
-                    .id(snapshotProcess.getRouteProcessId())
-                    .routeId(routeId)
-                    .processId(snapshotProcess.getProcessId())
-                    .sort(snapshotProcess.getSort())
-                    .prepareTime(0)
-                    .waitTime(0)
-                    .keyFlag(Boolean.TRUE.equals(snapshotProcess.getKeyProcessFlag()))
-                    .build());
+            MesProRouteProcessDO snapshotRouteProcess = buildRouteProcessFromSnapshot(routeId, snapshotProcess);
+            merged.add(snapshotRouteProcess);
             if (snapshotProcess.getProcessId() != null) {
-                routeProcessByProcessId.put(snapshotProcess.getProcessId(), merged.get(merged.size() - 1));
+                routeProcessByProcessId.put(snapshotProcess.getProcessId(), snapshotRouteProcess);
             }
             if (snapshotProcess.getRouteProcessId() != null) {
                 routeProcessIds.add(snapshotProcess.getRouteProcessId());
@@ -907,6 +904,63 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .sorted(Comparator.comparing(MesProRouteProcessDO::getSort, Comparator.nullsLast(Integer::compareTo))
                         .thenComparing(MesProRouteProcessDO::getId, Comparator.nullsLast(Long::compareTo)))
                 .toList();
+    }
+
+    private boolean replaceRouteProcessWithSnapshotIfChanged(Long routeId,
+                                                             List<MesProRouteProcessDO> merged,
+                                                             MesProScheduleOrderProcessDO snapshotProcess,
+                                                             Map<Long, MesProRouteProcessDO> routeProcessByProcessId,
+                                                             Set<Long> routeProcessIds,
+                                                             Set<Integer> routeSorts) {
+        if (snapshotProcess == null
+                || !Boolean.TRUE.equals(snapshotProcess.getEnabled())
+                || !hasRemainingQuantity(snapshotProcess)
+                || snapshotProcess.getProcessId() == null) {
+            return false;
+        }
+        for (int i = 0; i < merged.size(); i++) {
+            MesProRouteProcessDO routeProcess = merged.get(i);
+            boolean sameRouteProcessId = snapshotProcess.getRouteProcessId() != null
+                    && ObjUtil.equal(routeProcess.getId(), snapshotProcess.getRouteProcessId());
+            boolean sameSortChangedProcess = !sameRouteProcessId
+                    && snapshotProcess.getSort() != null
+                    && ObjUtil.equal(routeProcess.getSort(), snapshotProcess.getSort())
+                    && !ObjUtil.equal(routeProcess.getProcessId(), snapshotProcess.getProcessId())
+                    && !routeProcessByProcessId.containsKey(snapshotProcess.getProcessId());
+            if (!sameRouteProcessId && !sameSortChangedProcess) {
+                continue;
+            }
+            if (ObjUtil.equal(routeProcess.getProcessId(), snapshotProcess.getProcessId())) {
+                return true;
+            }
+            MesProRouteProcessDO snapshotRouteProcess = buildRouteProcessFromSnapshot(routeId, snapshotProcess);
+            merged.set(i, snapshotRouteProcess);
+            if (routeProcess.getProcessId() != null) {
+                routeProcessByProcessId.remove(routeProcess.getProcessId());
+            }
+            routeProcessByProcessId.put(snapshotProcess.getProcessId(), snapshotRouteProcess);
+            if (snapshotProcess.getRouteProcessId() != null) {
+                routeProcessIds.add(snapshotProcess.getRouteProcessId());
+            }
+            if (snapshotProcess.getSort() != null) {
+                routeSorts.add(snapshotProcess.getSort());
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private MesProRouteProcessDO buildRouteProcessFromSnapshot(Long routeId,
+                                                               MesProScheduleOrderProcessDO snapshotProcess) {
+        return MesProRouteProcessDO.builder()
+                .id(snapshotProcess.getRouteProcessId())
+                .routeId(routeId)
+                .processId(snapshotProcess.getProcessId())
+                .sort(snapshotProcess.getSort())
+                .prepareTime(0)
+                .waitTime(0)
+                .keyFlag(Boolean.TRUE.equals(snapshotProcess.getKeyProcessFlag()))
+                .build();
     }
 
     private boolean shouldMergeSnapshotProcess(MesProScheduleOrderProcessDO snapshotProcess,
