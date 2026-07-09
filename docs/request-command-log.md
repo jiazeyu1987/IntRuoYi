@@ -446,3 +446,14 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProScheduleOrderServiceImplTest#getProcessWipStatistics_shouldUseCurrentProcessSnapshotForWorkbenchWip,MesProScheduleOrderServiceImplTest#getProcessWipStatistics_shouldAggregateCurrentUnfinishedEnabledProcessPerOrder,MesProScheduleOrderServiceImplTest#getProcessWipStatistics_shouldExposeListMetricsForWorkbenchTable,MesProScheduleOrderServiceImplTest#getProcessWipStatistics_shouldExposeNightShiftAndPlannedStartDateMixedState" test` -> PASS，4 tests PASS。
 - GREEN: bug-regression evidence validation 与 backend-api evidence validation -> PASS。
 - GREEN: `task_closeout.py --task-id 20260709-scheduler-workbench-current-process-wip --mode preview` -> PASS。
+
+## 2026-07-09 排产员工作台显示全部在排工序
+- 用户需求：这个列表要显示所有的在排工序，不是某一天的。
+- 执行记录：创建任务目录 `doc/tasks/20260709-scheduler-workbench-all-wip-processes/`，准备按 BDD + TDD 修复后端 WIP 统计逻辑。
+
+## 2026-07-09 排产员工作台显示全部在排工序 - 验证收尾
+- RED：`mvn.cmd -pl yudao-module-mes "-Dtest=MesProScheduleOrderServiceImplTest#getProcessWipStatistics_shouldAggregateAllUnfinishedEnabledProcesses,MesProScheduleOrderServiceImplTest#getProcessWipStatistics_shouldUseProcessSnapshotForAllWorkbenchWip" test` -> FAIL，旧逻辑只返回当前工序。
+- GREEN：同一命令 -> PASS，2 个回归测试通过。
+- REGRESSION：5 个 WIP 相关测试 -> PASS。
+- Evidence：`validate_bug_regression.py` 与 `validate_backend_api.py` -> PASS。
+- Closeout preview：`task_closeout.py --task-id 20260709-scheduler-workbench-all-wip-processes --mode preview` -> PASS。

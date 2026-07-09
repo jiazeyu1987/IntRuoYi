@@ -170,7 +170,7 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
-    void getProcessWipStatistics_shouldAggregateCurrentUnfinishedEnabledProcessPerOrder() {
+    void getProcessWipStatistics_shouldAggregateAllUnfinishedEnabledProcesses() {
         MesProScheduleOrderDO firstOrder = MesProScheduleOrderDO.builder()
                 .id(900401L)
                 .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
@@ -229,8 +229,8 @@ class MesProScheduleOrderServiceImplTest {
         assertEquals(700402L, assemblyWip.getProcessId());
         assertEquals("A020", assemblyWip.getProcessCode());
         assertEquals("组装", assemblyWip.getProcessName());
-        assertEquals(1L, assemblyWip.getWipOrderCount());
-        assertEquals(List.of(900402L), assemblyWip.getScheduleOrderIds());
+        assertEquals(2L, assemblyWip.getWipOrderCount());
+        assertEquals(List.of(900401L, 900402L), assemblyWip.getScheduleOrderIds());
         MesProScheduleOrderProcessWipRespVO blowWip = result.stream()
                 .filter(row -> row.getProcessId().equals(700401L))
                 .findFirst()
@@ -243,7 +243,7 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
-    void getProcessWipStatistics_shouldUseCurrentProcessSnapshotForWorkbenchWip() {
+    void getProcessWipStatistics_shouldUseProcessSnapshotForAllWorkbenchWip() {
         MesProScheduleOrderDO firstOrder = MesProScheduleOrderDO.builder()
                 .id(900451L)
                 .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
@@ -297,8 +297,11 @@ class MesProScheduleOrderServiceImplTest {
 
         List<MesProScheduleOrderProcessWipRespVO> result = scheduleOrderService.getProcessWipStatistics();
 
-        assertEquals(1, result.size());
-        MesProScheduleOrderProcessWipRespVO currentWip = result.get(0);
+        assertEquals(2, result.size());
+        MesProScheduleOrderProcessWipRespVO currentWip = result.stream()
+                .filter(row -> row.getProcessId().equals(700451L))
+                .findFirst()
+                .orElseThrow();
         assertEquals(700451L, currentWip.getProcessId());
         assertEquals("CUR-451", currentWip.getProcessCode());
         assertEquals("当前吹球囊", currentWip.getProcessName());
@@ -306,6 +309,16 @@ class MesProScheduleOrderServiceImplTest {
         assertEquals(new BigDecimal("85.000000"), currentWip.getShiftCapacityTotal());
         assertEquals(new BigDecimal("170.000000"), currentWip.getUnfinishedDemandQuantity());
         assertEquals(List.of(900451L, 900452L), currentWip.getScheduleOrderIds());
+        MesProScheduleOrderProcessWipRespVO nextWip = result.stream()
+                .filter(row -> row.getProcessId().equals(700452L))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("NEXT-452", nextWip.getProcessCode());
+        assertEquals("后续组装", nextWip.getProcessName());
+        assertEquals(1L, nextWip.getWipOrderCount());
+        assertEquals(new BigDecimal("50.000000"), nextWip.getShiftCapacityTotal());
+        assertEquals(new BigDecimal("100.000000"), nextWip.getUnfinishedDemandQuantity());
+        assertEquals(List.of(900451L), nextWip.getScheduleOrderIds());
     }
 
     @Test

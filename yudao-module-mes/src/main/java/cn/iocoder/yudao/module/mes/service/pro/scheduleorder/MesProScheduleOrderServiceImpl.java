@@ -1299,14 +1299,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         List<MesProScheduleOrderProcessDO> allProcesses = scheduleOrderProcessMapper.selectListByScheduleOrderIds(
                 scheduleOrders.stream().map(MesProScheduleOrderDO::getId).collect(Collectors.toSet()));
-        Map<Long, List<MesProScheduleOrderProcessDO>> processesByScheduleOrderId = allProcesses.stream()
-                .collect(Collectors.groupingBy(MesProScheduleOrderProcessDO::getScheduleOrderId, LinkedHashMap::new,
-                        Collectors.toList()));
         Map<Long, List<Long>> scheduleOrderIdsByProcessId = new LinkedHashMap<>();
-        List<MesProScheduleOrderProcessDO> wipProcesses = scheduleOrders.stream()
-                .map(order -> resolveCurrentProcess(processesByScheduleOrderId.getOrDefault(order.getId(),
-                        Collections.emptyList())).orElse(null))
-                .filter(Objects::nonNull)
+        List<MesProScheduleOrderProcessDO> wipProcesses = allProcesses.stream()
+                .filter(this::isProcessWip)
                 .toList();
         wipProcesses.forEach(process -> scheduleOrderIdsByProcessId
                         .computeIfAbsent(process.getProcessId(), key -> new ArrayList<>())
