@@ -397,6 +397,10 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 || DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_UNRECOGNIZED_PROJECT_NAME.equals(status);
     }
 
+    private boolean isReusableSuccessfulRecognitionStatus(String status) {
+        return DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_SUCCESS.equals(status);
+    }
+
     private boolean acquireBatchFileClaim(DccControlledFileBatchRecognitionTaskDO task, DccControlledFileDO file) {
         if (recognitionClaimMapper.tryClaimBasicInfo(
                 file.getTenantId(),
@@ -581,7 +585,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             return false;
         }
         if (EXISTING_RECORD_POLICY_RETRY_FAILED.equals(policy)) {
-            return resolveExistingRecognitionOutcome(existingRecord) == ProgressOutcome.SUCCESS;
+            return isReusableSuccessfulRecognitionStatus(existingRecord.getStatus());
         }
         return true;
     }

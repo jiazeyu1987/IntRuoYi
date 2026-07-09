@@ -401,9 +401,9 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     @Test
     void processWaitingTasksRetriesFailedAndUnrecognizedFilesWhenPolicyRetryFailed() {
         DccControlledFileBatchRecognitionTaskDO task = task(308L);
-        task.setCandidateIdsJson("[916,917,918]");
-        task.setTotalCount(3L);
-        task.setRemainingCount(3L);
+        task.setCandidateIdsJson("[916,917,918,919,920,921]");
+        task.setTotalCount(6L);
+        task.setRemainingCount(6L);
         task.setOverwriteExisting(false);
         task.setExistingRecordPolicy(DccControlledFileBatchRecognitionServiceImpl.EXISTING_RECORD_POLICY_RETRY_FAILED);
         final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
@@ -425,6 +425,12 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
                 .id(917L).tenantId(0L).build());
         when(controlledFileMapper.selectById(918L)).thenReturn(DccControlledFileDO.builder()
                 .id(918L).tenantId(0L).build());
+        when(controlledFileMapper.selectById(919L)).thenReturn(DccControlledFileDO.builder()
+                .id(919L).tenantId(0L).build());
+        when(controlledFileMapper.selectById(920L)).thenReturn(DccControlledFileDO.builder()
+                .id(920L).tenantId(0L).build());
+        when(controlledFileMapper.selectById(921L)).thenReturn(DccControlledFileDO.builder()
+                .id(921L).tenantId(0L).build());
         when(recognitionRecordMapper.selectLatestByFileAndVersion(916L, "BASIC_INFO", "project-code-v1"))
                 .thenReturn(DccControlledFileRecognitionRecordDO.builder()
                         .controlledFileId(916L)
@@ -442,22 +448,52 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
                         .build());
         when(recognitionRecordMapper.selectLatestByFileAndVersion(918L, "BASIC_INFO", "project-code-v1"))
                 .thenReturn(null);
+        when(recognitionRecordMapper.selectLatestByFileAndVersion(919L, "BASIC_INFO", "project-code-v1"))
+                .thenReturn(DccControlledFileRecognitionRecordDO.builder()
+                        .controlledFileId(919L)
+                        .recognitionScope("BASIC_INFO")
+                        .recognitionVersion("project-code-v1")
+                        .status(DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_NO_MATCH)
+                        .build());
+        when(recognitionRecordMapper.selectLatestByFileAndVersion(920L, "BASIC_INFO", "project-code-v1"))
+                .thenReturn(DccControlledFileRecognitionRecordDO.builder()
+                        .controlledFileId(920L)
+                        .recognitionScope("BASIC_INFO")
+                        .recognitionVersion("project-code-v1")
+                        .status(DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_UNKNOWN_DCC_BASIC_DATA)
+                        .build());
+        when(recognitionRecordMapper.selectLatestByFileAndVersion(921L, "BASIC_INFO", "project-code-v1"))
+                .thenReturn(DccControlledFileRecognitionRecordDO.builder()
+                        .controlledFileId(921L)
+                        .recognitionScope("BASIC_INFO")
+                        .recognitionVersion("project-code-v1")
+                        .status(DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_UNRECOGNIZED_PROJECT_NAME)
+                        .build());
         when(recognitionClaimMapper.tryClaimBasicInfo(any(), any(), any(), any(), any(), any())).thenReturn(1);
         when(projectCodeRecognitionService.recognizeProjectCode(99L, 917L, 308L))
                 .thenReturn(successRecognitionResp());
         when(projectCodeRecognitionService.recognizeProjectCode(99L, 918L, 308L))
                 .thenReturn(successRecognitionResp());
+        when(projectCodeRecognitionService.recognizeProjectCode(99L, 919L, 308L))
+                .thenReturn(successRecognitionResp());
+        when(projectCodeRecognitionService.recognizeProjectCode(99L, 920L, 308L))
+                .thenReturn(successRecognitionResp());
+        when(projectCodeRecognitionService.recognizeProjectCode(99L, 921L, 308L))
+                .thenReturn(successRecognitionResp());
 
         service.processWaitingTasks();
 
         assertEquals("COMPLETED", holder[0].getStatus());
-        assertEquals(3L, holder[0].getProcessedCount());
-        assertEquals(3L, holder[0].getSuccessCount());
+        assertEquals(6L, holder[0].getProcessedCount());
+        assertEquals(6L, holder[0].getSuccessCount());
         assertEquals(0L, holder[0].getFailedCount());
         assertEquals(0L, holder[0].getSkippedExistingCount());
         verify(projectCodeRecognitionService, never()).recognizeProjectCode(99L, 916L, 308L);
         verify(projectCodeRecognitionService).recognizeProjectCode(99L, 917L, 308L);
         verify(projectCodeRecognitionService).recognizeProjectCode(99L, 918L, 308L);
+        verify(projectCodeRecognitionService).recognizeProjectCode(99L, 919L, 308L);
+        verify(projectCodeRecognitionService).recognizeProjectCode(99L, 920L, 308L);
+        verify(projectCodeRecognitionService).recognizeProjectCode(99L, 921L, 308L);
     }
 
     @Test
