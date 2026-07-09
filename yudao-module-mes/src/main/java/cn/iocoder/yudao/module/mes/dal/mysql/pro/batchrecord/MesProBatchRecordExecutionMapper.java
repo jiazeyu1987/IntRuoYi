@@ -126,4 +126,20 @@ public interface MesProBatchRecordExecutionMapper extends BaseMapperX<MesProBatc
         return selectList(new LambdaQueryWrapperX<MesProBatchRecordExecutionDO>()
                 .in(MesProBatchRecordExecutionDO::getTaskId, taskIds));
     }
+
+    default Long countByBatchRecordVersionId(Long batchRecordVersionId) {
+        return selectCount(MesProBatchRecordExecutionDO::getBatchRecordVersionId, batchRecordVersionId);
+    }
+
+    default Long countByBatchRecordDefinitionIdAndNotVersionId(Long batchRecordDefinitionId, Long batchRecordVersionId) {
+        return selectCount(new LambdaQueryWrapperX<MesProBatchRecordExecutionDO>()
+                .eq(MesProBatchRecordExecutionDO::getBatchRecordDefinitionId, batchRecordDefinitionId)
+                .ne(MesProBatchRecordExecutionDO::getBatchRecordVersionId, batchRecordVersionId));
+    }
+
+    default List<MesProBatchRecordExecutionDO> selectListByBatchRecordVersionId(Long batchRecordVersionId) {
+        return selectList(new LambdaQueryWrapperX<MesProBatchRecordExecutionDO>()
+                .eq(MesProBatchRecordExecutionDO::getBatchRecordVersionId, batchRecordVersionId)
+                .orderByDesc(MesProBatchRecordExecutionDO::getId));
+    }
 }

@@ -15,11 +15,17 @@ public class MesProBatchRecordExecutionOpenOrCreateByContextRespVO {
 
     private Long routeProcessId;
 
+    private Long routeId;
+
     private Long taskId;
 
     private Long workstationId;
 
     private String batchRecordReportId;
+
+    private Long batchRecordDefinitionId;
+
+    private Long batchRecordVersionId;
 
     private String formSlotType;
 

@@ -16,6 +16,12 @@ public class MesProRouteUseBatchRecordRespVO {
     @Schema(description = "批记录报表名称", example = "电子批记录-表1")
     private String batchRecordReportName;
 
+    @Schema(description = "批记录定义 ID", example = "10")
+    private Long batchRecordDefinitionId;
+
+    @Schema(description = "批记录版本 ID", example = "20")
+    private Long batchRecordVersionId;
+
     @Schema(description = "表单槽位类型：MAIN/LOSS_REPORT/PROCESS_INSPECTION/PARAMETER_RECORD", example = "MAIN")
     private String formSlotType;
 

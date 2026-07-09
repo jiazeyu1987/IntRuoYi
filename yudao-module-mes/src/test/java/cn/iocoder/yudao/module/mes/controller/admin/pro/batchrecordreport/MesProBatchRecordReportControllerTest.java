@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordImportResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportView;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordVersionApprovalResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -66,6 +67,8 @@ class MesProBatchRecordReportControllerTest {
                 .skippedProductNames(List.of("无编码产品"))
                 .reports(List.of(MesProBatchRecordReportView.builder()
                         .batchRecordName("测试批记录")
+                        .batchRecordDefinitionId(10L)
+                        .batchRecordVersionId(20L)
                         .sourceTableIndex(1)
                         .reportId("report-1")
                         .reportCode("CODE-1")
@@ -82,6 +85,8 @@ class MesProBatchRecordReportControllerTest {
         when(reportService.getGeneratedReportPage(any()))
                 .thenReturn(new PageResult<>(List.of(MesProBatchRecordReportView.builder()
                         .batchRecordName("测试批记录")
+                        .batchRecordDefinitionId(10L)
+                        .batchRecordVersionId(20L)
                         .sourceTableIndex(1)
                         .reportId("report-1")
                         .reportCode("CODE-1")
@@ -140,6 +145,8 @@ class MesProBatchRecordReportControllerTest {
         assertEquals(List.of("测试批记录", "棘突球囊"), namesResult.getData());
         assertEquals(1L, pageResult.getData().getTotal());
         assertEquals("测试批记录", pageResult.getData().getList().get(0).getBatchRecordName());
+        assertEquals(10L, pageResult.getData().getList().get(0).getBatchRecordDefinitionId());
+        assertEquals(20L, pageResult.getData().getList().get(0).getBatchRecordVersionId());
         assertEquals("/jmreport/view/report-1?tenantId=1", designerPathResult.getData().getPath());
         assertEquals("/jmreport/index/report-1?tenantId=1", editPathResult.getData().getPath());
         assertTrue(renameResult.getData());
@@ -280,5 +287,69 @@ class MesProBatchRecordReportControllerTest {
         assertArrayEquals(new String[]{"/cell-rules"}, saveRules.getAnnotation(PutMapping.class).value());
         assertEquals("@ss.hasPermission('mes:pro-batch-record-template:update')",
                 saveRules.getAnnotation(PreAuthorize.class).value());
+    }
+
+    @Test
+    void contractMappings_exposeVersionApprovalEndpointsWithApprovalPermission() throws Exception {
+        Method submitApproval = MesProBatchRecordReportController.class.getDeclaredMethod(
+                "submitBatchRecordVersionApproval", Long.class);
+        assertArrayEquals(new String[]{"/version-approval/submit"},
+                submitApproval.getAnnotation(PostMapping.class).value());
+        assertEquals("versionId", submitApproval.getParameters()[0].getAnnotation(RequestParam.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-batch-record-template:version-approve')",
+                submitApproval.getAnnotation(PreAuthorize.class).value());
+
+        Method approvalCallback = MesProBatchRecordReportController.class.getDeclaredMethod(
+                "handleBatchRecordVersionApprovalCallback", String.class, String.class, String.class);
+        assertArrayEquals(new String[]{"/version-approval/callback"},
+                approvalCallback.getAnnotation(PostMapping.class).value());
+        assertEquals("approvalInstanceId",
+                approvalCallback.getParameters()[0].getAnnotation(RequestParam.class).value());
+        assertEquals("approvalEventId",
+                approvalCallback.getParameters()[1].getAnnotation(RequestParam.class).value());
+        assertEquals("approvalResult",
+                approvalCallback.getParameters()[2].getAnnotation(RequestParam.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-batch-record-template:version-approve')",
+                approvalCallback.getAnnotation(PreAuthorize.class).value());
+    }
+
+    @Test
+    void importResponseAndApprovalResponse_exposePhaseOneVersionContract() {
+        MesProBatchRecordImportResult importResult = MesProBatchRecordImportResult.builder()
+                .importedCount(1)
+                .createdCount(1)
+                .updatedCount(0)
+                .batchRecordDefinitionId(10L)
+                .batchRecordVersionId(20L)
+                .sourceBatchRecordVersionId(19L)
+                .versionNo("V2.0")
+                .versionStatus("PRECHECK_PASSED")
+                .reports(List.of())
+                .build();
+        when(reportService.recognizeUploadedRoute(any(), eq("B"), eq("测试批记录"), eq(true),
+                eq(List.of("球囊扩张压力泵")))).thenReturn(importResult);
+
+        CommonResult<BatchRecordReportImportRespVO> importResponse = controller.recognizeUploadedRoute(
+                new MockMultipartFile("file", "phase-one.doc", "application/msword", new byte[]{1}),
+                "B", "测试批记录", true, List.of("球囊扩张压力泵"));
+
+        assertTrue(importResponse.isSuccess());
+        assertEquals(10L, importResponse.getData().getBatchRecordDefinitionId());
+        assertEquals(20L, importResponse.getData().getBatchRecordVersionId());
+        assertEquals(19L, importResponse.getData().getSourceBatchRecordVersionId());
+        assertEquals("V2.0", importResponse.getData().getVersionNo());
+        assertEquals("PRECHECK_PASSED", importResponse.getData().getVersionStatus());
+
+        MesProBatchRecordVersionApprovalResult approvalResult = MesProBatchRecordVersionApprovalResult.builder()
+                .definitionId(10L)
+                .versionId(20L)
+                .versionStatus("PENDING_APPROVAL")
+                .approvalInstanceId("BRV-20-1")
+                .processedResult("SUBMITTED")
+                .build();
+        assertEquals(10L, approvalResult.definitionId());
+        assertEquals(20L, approvalResult.versionId());
+        assertEquals("PENDING_APPROVAL", approvalResult.versionStatus());
+        assertEquals("SUBMITTED", approvalResult.processedResult());
     }
 }

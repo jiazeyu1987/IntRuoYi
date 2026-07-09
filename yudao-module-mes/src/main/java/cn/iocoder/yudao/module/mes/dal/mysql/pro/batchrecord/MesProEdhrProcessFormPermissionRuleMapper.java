@@ -70,4 +70,8 @@ public interface MesProEdhrProcessFormPermissionRuleMapper
             """)
     int physicalDeleteByRouteProcessAndReport(@Param("routeProcessId") Long routeProcessId,
                                               @Param("batchRecordReportId") String batchRecordReportId);
+
+    default Long countByBatchRecordVersionId(Long batchRecordVersionId) {
+        return selectCount(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordVersionId, batchRecordVersionId);
+    }
 }

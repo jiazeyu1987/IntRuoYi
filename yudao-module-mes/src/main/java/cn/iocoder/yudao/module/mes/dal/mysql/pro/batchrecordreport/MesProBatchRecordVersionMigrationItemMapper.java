@@ -1,0 +1,53 @@
+package cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport;
+
+import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionMigrationItemDO;
+import org.apache.ibatis.annotations.Mapper;
+
+import java.util.List;
+
+@Mapper
+public interface MesProBatchRecordVersionMigrationItemMapper
+        extends BaseMapperX<MesProBatchRecordVersionMigrationItemDO> {
+
+    default List<MesProBatchRecordVersionMigrationItemDO> selectListByVersionId(Long versionId) {
+        return selectList(new LambdaQueryWrapperX<MesProBatchRecordVersionMigrationItemDO>()
+                .eq(MesProBatchRecordVersionMigrationItemDO::getVersionId, versionId)
+                .orderByAsc(MesProBatchRecordVersionMigrationItemDO::getId));
+    }
+
+    default Long countBlockingItems(Long versionId) {
+        return selectListByVersionId(versionId).stream()
+                .filter(item -> "BLOCKER".equals(item.getRiskLevel())
+                        || ("CONFIRM_REQUIRED".equals(item.getRiskLevel()) && !Boolean.TRUE.equals(item.getConfirmed())))
+                .count();
+    }
+
+    default Long countUnconfirmedConfirmRequiredItems(Long versionId) {
+        return selectListByVersionId(versionId).stream()
+                .filter(item -> "CONFIRM_REQUIRED".equals(item.getRiskLevel()))
+                .filter(item -> !Boolean.TRUE.equals(item.getConfirmed()))
+                .count();
+    }
+
+    default Long countByVersionIdAndRiskLevel(Long versionId, String riskLevel) {
+        return selectCount(new LambdaQueryWrapperX<MesProBatchRecordVersionMigrationItemDO>()
+                .eq(MesProBatchRecordVersionMigrationItemDO::getVersionId, versionId)
+                .eq(MesProBatchRecordVersionMigrationItemDO::getRiskLevel, riskLevel));
+    }
+
+    default Long countConfirmedByVersionId(Long versionId) {
+        return selectCount(new LambdaQueryWrapperX<MesProBatchRecordVersionMigrationItemDO>()
+                .eq(MesProBatchRecordVersionMigrationItemDO::getVersionId, versionId)
+                .eq(MesProBatchRecordVersionMigrationItemDO::getConfirmed, true));
+    }
+
+    default MesProBatchRecordVersionMigrationItemDO selectByVersionIdAndConfirmIdempotencyKey(
+            Long versionId, String idempotencyKey) {
+        return selectOne(new LambdaQueryWrapperX<MesProBatchRecordVersionMigrationItemDO>()
+                .eq(MesProBatchRecordVersionMigrationItemDO::getVersionId, versionId)
+                .eq(MesProBatchRecordVersionMigrationItemDO::getConfirmIdempotencyKey, idempotencyKey)
+                .last("LIMIT 1"));
+    }
+}

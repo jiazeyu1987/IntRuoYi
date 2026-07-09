@@ -50,6 +50,7 @@ public class MesProEdhrUnifiedChangeServiceImpl implements MesProEdhrUnifiedChan
     public static final String OBJECT_TYPE_FORM_TEMPLATE = "FORM_TEMPLATE";
     public static final String OBJECT_TYPE_DHR_TEMPLATE = "DHR_TEMPLATE";
     public static final String OBJECT_TYPE_RECORDBOOK_TEMPLATE = "RECORDBOOK_TEMPLATE";
+    public static final String OBJECT_TYPE_BATCH_RECORD_VERSION = "BATCH_RECORD_VERSION";
 
     public static final String STATUS_DRAFT = "DRAFT";
     public static final String STATUS_SUBMITTED = "SUBMITTED";
@@ -63,7 +64,8 @@ public class MesProEdhrUnifiedChangeServiceImpl implements MesProEdhrUnifiedChan
     public static final String EVENT_TYPE_EFFECT_REQUEST_BLOCKED = "EFFECT_REQUEST_BLOCKED";
 
     private static final Set<String> SUPPORTED_OBJECT_TYPES = Set.of(
-            OBJECT_TYPE_FORM_TEMPLATE, OBJECT_TYPE_DHR_TEMPLATE, OBJECT_TYPE_RECORDBOOK_TEMPLATE);
+            OBJECT_TYPE_FORM_TEMPLATE, OBJECT_TYPE_DHR_TEMPLATE, OBJECT_TYPE_RECORDBOOK_TEMPLATE,
+            OBJECT_TYPE_BATCH_RECORD_VERSION);
     private static final Set<String> OVERWRITE_MARKERS = Set.of("CURRENT", "OVERWRITE_CURRENT", "HISTORY_CURRENT");
 
     @Resource

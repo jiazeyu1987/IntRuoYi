@@ -179,6 +179,8 @@ class MesProRouteUseConfigServiceImplTest {
         when(routeUseProcessBatchRecordMapper.selectListByRouteIdAndUseType(10L, MesProRouteUseTypeEnum.BATCH.getType()))
                 .thenReturn(List.of(MesProRouteUseProcessBatchRecordDO.builder()
                         .routeProcessId(100L)
+                        .batchRecordDefinitionId(10L)
+                        .batchRecordVersionId(20L)
                         .batchRecordReportId("BATCH-REPORT-1")
                         .recordCategory("BATCH_RECORD")
                         .validationProfile("CONTROLLED_BATCH")
@@ -196,6 +198,8 @@ class MesProRouteUseConfigServiceImplTest {
         assertEquals("PARALLEL", result.get(0).getExecutionMode());
         assertEquals(new BigDecimal("3.000000"), result.get(0).getProductionQuantityFactor());
         assertEquals(1, result.get(0).getBatchRecordReports().size());
+        assertEquals(10L, result.get(0).getBatchRecordReports().get(0).getBatchRecordDefinitionId());
+        assertEquals(20L, result.get(0).getBatchRecordReports().get(0).getBatchRecordVersionId());
         assertEquals(101L, result.get(1).getRouteProcessId());
         assertEquals("BASE-REPORT-2", result.get(1).getBaseBatchRecordReportId());
         assertFalse(Boolean.TRUE.equals(result.get(1).getEnabled()));

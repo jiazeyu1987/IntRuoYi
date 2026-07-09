@@ -18,6 +18,21 @@ public class BatchRecordReportImportRespVO {
     @Schema(description = "覆盖更新报表数", example = "0")
     private Integer updatedCount;
 
+    @Schema(description = "批记录定义 ID", example = "1001")
+    private Long batchRecordDefinitionId;
+
+    @Schema(description = "本次导入生成或复用的批记录版本 ID", example = "2001")
+    private Long batchRecordVersionId;
+
+    @Schema(description = "来源批记录版本 ID", example = "1000")
+    private Long sourceBatchRecordVersionId;
+
+    @Schema(description = "本次导入生成或复用的批记录版本号", example = "V2.0")
+    private String versionNo;
+
+    @Schema(description = "本次导入生成或复用的批记录版本状态", example = "PRECHECK_PASSED")
+    private String versionStatus;
+
     @Schema(description = "本次自动生成的工艺路线 ID", example = "1001")
     private Long routeId;
 

@@ -30,6 +30,10 @@ public class MesProEdhrProcessFormPermissionRuleDO extends BaseDO {
 
     private String batchRecordReportId;
 
+    private Long batchRecordDefinitionId;
+
+    private Long batchRecordVersionId;
+
     private String ruleType;
 
     private String signatureCellKey;

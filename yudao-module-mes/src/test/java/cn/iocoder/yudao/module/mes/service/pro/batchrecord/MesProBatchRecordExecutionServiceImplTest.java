@@ -2593,6 +2593,40 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openOrCreateByContext_persistsBatchRecordVersionSnapshotToExecution() {
+        MesProWorkOrderDO workOrder = insertWorkOrder();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .routeId(1001L)
+                .processId(2002L)
+                .sort(1)
+                .batchRecordReportId("report-version-snapshot")
+                .remark("versioned binding")
+                .build();
+        routeProcessMapper.insert(routeProcess);
+        MesProBatchRecordReportDO report = report("report-version-snapshot");
+        report.setBatchRecordDefinitionId(70001L);
+        report.setBatchRecordVersionId(70002L);
+        reportMapper.insert(report);
+        when(jimuReportGateway.getReportJson("report-version-snapshot")).thenReturn(sampleEditableReportJson());
+
+        MesProBatchRecordExecutionOpenOrCreateByContextRespVO resp = executionService.openOrCreateByContext(
+                new MesProBatchRecordExecutionOpenOrCreateByContextReqVO()
+                        .setWorkOrderId(workOrder.getId())
+                        .setRouteId(routeProcess.getRouteId())
+                        .setRouteProcessId(routeProcess.getId())
+                        .setBatchRecordReportId("report-version-snapshot")
+                        .setBatchCode("BATCH-VERSION-SNAPSHOT"));
+
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(resp.getId());
+        assertEquals(70001L, execution.getBatchRecordDefinitionId());
+        assertEquals(70002L, execution.getBatchRecordVersionId());
+        assertEquals(routeProcess.getRouteId(), execution.getRouteId());
+        assertEquals(70001L, resp.getBatchRecordDefinitionId());
+        assertEquals(70002L, resp.getBatchRecordVersionId());
+        assertEquals(routeProcess.getRouteId(), resp.getRouteId());
+    }
+
+    @Test
     void openOrCreateByContext_freezesReviewedNumberAndDateCellRulesIntoExecutionSnapshot() throws Exception {
         MesProWorkOrderDO workOrder = insertWorkOrder();
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()

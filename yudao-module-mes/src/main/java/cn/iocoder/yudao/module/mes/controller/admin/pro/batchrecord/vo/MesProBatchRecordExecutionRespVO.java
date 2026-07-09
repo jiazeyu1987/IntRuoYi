@@ -47,6 +47,10 @@ public class MesProBatchRecordExecutionRespVO {
 
     private String batchRecordReportId;
 
+    private Long batchRecordDefinitionId;
+
+    private Long batchRecordVersionId;
+
     private String batchRecordReportCode;
 
     private String batchRecordReportName;

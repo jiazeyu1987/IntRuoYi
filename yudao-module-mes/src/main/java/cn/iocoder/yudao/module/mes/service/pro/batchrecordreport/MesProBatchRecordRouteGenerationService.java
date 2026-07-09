@@ -10,4 +10,11 @@ public interface MesProBatchRecordRouteGenerationService {
                                                                    List<MesProBatchRecordParsedTable> parsedTables,
                                                                    List<MesProBatchRecordReportView> reports,
                                                                    List<String> productNames);
+
+    MesProBatchRecordRouteGenerationResult generateForUploadedWord(String batchRecordName,
+                                                                   List<MesProBatchRecordParsedTable> parsedTables,
+                                                                   List<MesProBatchRecordReportView> reports,
+                                                                   List<String> productNames,
+                                                                   Long batchRecordDefinitionId,
+                                                                   Long batchRecordVersionId);
 }

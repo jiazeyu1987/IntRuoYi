@@ -982,6 +982,32 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openOrCreate_persistsBatchRecordVersionSnapshotFromRouteBindingToTask() {
+        Fixture fixture = insertRouteFixture(false, false);
+        MesProRouteProcessDO routeProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
+        String reportId = insertReport("RPT-VERSIONED-TASK", "版本化批记录表");
+        MesProRouteUseProcessBatchRecordDO binding = insertBatchUseConfig(
+                fixture.routeId(), routeProcess.getId(), "SEQUENTIAL", reportId,
+                "BATCH_RECORD", "CONTROLLED_BATCH", null,
+                "3333333333333333333333333333333333333333333333333333333333333333");
+        binding.setBatchRecordDefinitionId(71001L);
+        binding.setBatchRecordVersionId(71002L);
+        routeUseProcessBatchRecordMapper.updateById(binding);
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-VERSIONED-TASK")
+                .setRouteId(fixture.routeId()));
+
+        EdhrBatchExecutionTaskRespVO routeTask = routeTasks(created).get(0);
+        assertEquals(71001L, routeTask.getBatchRecordDefinitionId());
+        assertEquals(71002L, routeTask.getBatchRecordVersionId());
+        MesProEdhrBatchExecutionTaskDO persistedTask = batchTaskMapper.selectById(routeTask.getId());
+        assertEquals(71001L, persistedTask.getBatchRecordDefinitionId());
+        assertEquals(71002L, persistedTask.getBatchRecordVersionId());
+    }
+
+    @Test
     void openOrCreate_propagatesInternalRecordMetadataToTaskAndOpenContext() {
         Fixture fixture = insertRouteFixture(false, false);
         MesProRouteProcessDO routeProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);

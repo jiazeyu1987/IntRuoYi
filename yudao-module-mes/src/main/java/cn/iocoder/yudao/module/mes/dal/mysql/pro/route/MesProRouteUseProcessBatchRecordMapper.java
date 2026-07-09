@@ -41,6 +41,18 @@ public interface MesProRouteUseProcessBatchRecordMapper
         return selectCount(MesProRouteUseProcessBatchRecordDO::getBatchRecordReportId, batchRecordReportId);
     }
 
+    default Long countByBatchRecordVersionId(Long batchRecordVersionId) {
+        return selectCount(MesProRouteUseProcessBatchRecordDO::getBatchRecordVersionId, batchRecordVersionId);
+    }
+
+    default List<MesProRouteUseProcessBatchRecordDO> selectListByBatchRecordVersionId(Long batchRecordVersionId) {
+        return selectList(new LambdaQueryWrapperX<MesProRouteUseProcessBatchRecordDO>()
+                .eq(MesProRouteUseProcessBatchRecordDO::getBatchRecordVersionId, batchRecordVersionId)
+                .orderByAsc(MesProRouteUseProcessBatchRecordDO::getRouteProcessId)
+                .orderByAsc(MesProRouteUseProcessBatchRecordDO::getReportSort)
+                .orderByAsc(MesProRouteUseProcessBatchRecordDO::getId));
+    }
+
     @Delete("DELETE FROM mes_pro_route_use_process_batch_record "
             + "WHERE route_process_id = #{routeProcessId} AND use_type = #{useType}")
     int deleteByRouteProcessIdAndUseType(@Param("routeProcessId") Long routeProcessId,
