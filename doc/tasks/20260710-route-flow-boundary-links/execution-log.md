@@ -67,3 +67,11 @@ GREEN: 后端提交 `e5ddf55455` 已快进融合到 `int_main`，主工作区 HE
 GREEN: 融合结果验证 -> `MesProRouteVersionMapperTest,MesProRouteVersionAndCopyTest,MesProRouteProcessFlowServiceImplTest,MesProRouteProcessFlowBoundaryEdgeServiceTest` 共 22 tests PASS；SQL 契约 5 tests PASS。
 
 GREEN: task-closeout-cleanup preview -> PASS；保留 `task.md`、`execution-log.md`，删除 backend/database/bug evidence 和 migration policy JSON，未发现越界或受保护文件。
+
+INFO: task-closeout-cleanup apply 已按预览删除附属 evidence 和 migration policy JSON；自动收尾提交首次因未传 `TDD_TASK_DIR` 被提交门禁阻止，随后显式设置任务目录并完成收尾提交，不绕过门禁。
+
+GREEN: 隔离后端 `48094` 与前端 `8094` 已停止，端口不再监听。
+
+GREEN: 后端收尾提交已快进融合到 `int_main`；任务 worktree、任务根目录和分支 `codex/20260710-route-flow-boundary-links` 已删除。
+
+GREEN: final verification -> COMPLETED，保留正式生产代码、SQL 迁移、回归测试、`task.md` 和 `execution-log.md`。

@@ -38,7 +38,7 @@
 4. [completed] 运行定向单测、Schema 契约和 migration policy gate。
 5. [completed] 启动隔离后端并支持真实前端 E2E。
 6. [completed] 完成提交、快进融合和融合后复验。
-7. [in_progress] 清理任务附属产物、停止隔离服务并移除 worktree。
+7. [completed] 清理任务附属产物、停止隔离服务并移除 worktree。
 
 ## 预期验证
 
@@ -67,8 +67,8 @@
 
 ## 当前状态
 
-READY FOR CLOSEOUT：后端提交已快进融合到 `int_main`，融合提交上的 22 个定向测试和 5 个 SQL 契约测试通过，测试路线保持原拓扑；待清理任务附属产物和移除隔离 worktree。
+COMPLETED：后端实现与迁移已快进融合到 `int_main`；22 个定向测试、5 个 SQL 契约测试、migration policy gate、打包和真实 E2E 均通过；测试路线恢复原拓扑，隔离服务、任务产物、worktree 和任务分支均已清理。
 
 ## Current Status
 
-ready_for_closeout
+completed
