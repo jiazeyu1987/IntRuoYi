@@ -148,14 +148,11 @@ public interface PayOrderService {
     int syncOrder(LocalDateTime minCreateTime);
 
     /**
-     * 同步订单的支付状态
-     *
-     * 1. Quietly 表示，即使同步失败，也不会抛出异常
-     * 2. 什么时候回出现异常？因为是主动同步，可能和支付渠道的异步回调存在并发冲突，导致抛出异常
+     * 同步指定订单的支付状态
      *
      * @param id 订单编号
      */
-    void syncOrderQuietly(Long id);
+    void syncOrder(Long id);
 
     /**
      * 将已过期的订单，状态修改为已关闭

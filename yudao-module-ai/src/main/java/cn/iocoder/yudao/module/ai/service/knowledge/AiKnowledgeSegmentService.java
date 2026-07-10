@@ -138,6 +138,13 @@ public interface AiKnowledgeSegmentService {
     List<AiKnowledgeSegmentSearchRespBO> searchKnowledgeSegment(AiKnowledgeSegmentSearchReqBO reqBO);
 
     /**
+     * 记录知识库段落召回
+     *
+     * @param ids 段落编号
+     */
+    void recordKnowledgeSegmentRetrieval(Collection<Long> ids);
+
+    /**
      * 根据 URL 内容，切片创建多个段落
      *
      * @param url              URL 地址

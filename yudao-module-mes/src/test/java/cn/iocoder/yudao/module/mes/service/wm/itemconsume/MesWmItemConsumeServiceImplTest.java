@@ -105,7 +105,7 @@ public class MesWmItemConsumeServiceImplTest extends BaseDbUnitTest {
         virtualArea.setId(AREA_ID);
         virtualArea.setCode(MesWmWarehouseAreaDO.WIP_VIRTUAL_AREA);
 
-        when(warehouseService.getWarehouseByCode(MesWmWarehouseDO.WIP_VIRTUAL_WAREHOUSE))
+        when(warehouseService.ensureWarehouseByCode(MesWmWarehouseDO.WIP_VIRTUAL_WAREHOUSE))
                 .thenReturn(virtualWarehouse);
         when(locationService.getWarehouseLocationByCode(MesWmWarehouseLocationDO.WIP_VIRTUAL_LOCATION))
                 .thenReturn(virtualLocation);

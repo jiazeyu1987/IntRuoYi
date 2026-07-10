@@ -13,7 +13,6 @@ import cn.iocoder.yudao.module.pay.dal.dataobject.order.PayOrderDO;
 import cn.iocoder.yudao.module.pay.dal.dataobject.order.PayOrderExtensionDO;
 import cn.iocoder.yudao.module.pay.dal.dataobject.wallet.PayWalletDO;
 import cn.iocoder.yudao.module.pay.enums.PayChannelEnum;
-import cn.iocoder.yudao.module.pay.enums.order.PayOrderStatusEnum;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.wallet.WalletPayClient;
 import cn.iocoder.yudao.module.pay.service.app.PayAppService;
 import cn.iocoder.yudao.module.pay.service.order.PayOrderService;
@@ -58,21 +57,20 @@ public class PayOrderController {
 
     @GetMapping("/get")
     @Operation(summary = "获得支付订单")
-    @Parameters({
-            @Parameter(name = "id", description = "编号", required = true, example = "1024"),
-            @Parameter(name = "sync", description = "是否同步", example = "true")
-    })
+    @Parameter(name = "id", description = "编号", required = true, example = "1024")
     @PreAuthorize("@ss.hasPermission('pay:order:query')")
-    public CommonResult<PayOrderRespVO> getOrder(@RequestParam("id") Long id,
-                                                 @RequestParam(value = "sync", required = false) Boolean sync) {
+    public CommonResult<PayOrderRespVO> getOrder(@RequestParam("id") Long id) {
         PayOrderDO order = orderService.getOrder(id);
-        // sync 仅在等待支付
-        if (Boolean.TRUE.equals(sync) && PayOrderStatusEnum.isWaiting(order.getStatus())) {
-            orderService.syncOrderQuietly(order.getId());
-            // 重新查询，因为同步后，可能会有变化
-            order = orderService.getOrder(id);
-        }
         return success(BeanUtils.toBean(order, PayOrderRespVO.class));
+    }
+
+    @PostMapping("/sync")
+    @Operation(summary = "同步支付订单状态")
+    @Parameter(name = "id", description = "编号", required = true, example = "1024")
+    @PreAuthorize("@ss.hasPermission('pay:order:query')")
+    public CommonResult<PayOrderRespVO> syncOrder(@RequestParam("id") Long id) {
+        orderService.syncOrder(id);
+        return success(BeanUtils.toBean(orderService.getOrder(id), PayOrderRespVO.class));
     }
 
     @GetMapping("/get-detail")

@@ -11,7 +11,6 @@ import cn.iocoder.yudao.module.pay.controller.app.order.vo.AppPayOrderSubmitResp
 import cn.iocoder.yudao.module.pay.dal.dataobject.order.PayOrderDO;
 import cn.iocoder.yudao.module.pay.dal.dataobject.wallet.PayWalletDO;
 import cn.iocoder.yudao.module.pay.enums.PayChannelEnum;
-import cn.iocoder.yudao.module.pay.enums.order.PayOrderStatusEnum;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.wallet.WalletPayClient;
 import cn.iocoder.yudao.module.pay.service.order.PayOrderService;
 import cn.iocoder.yudao.module.pay.service.wallet.PayWalletService;
@@ -48,12 +47,31 @@ public class AppPayOrderController {
     @Operation(summary = "获得支付订单")
     @Parameters({
             @Parameter(name = "id", description = "编号", example = "1024"),
-            @Parameter(name = "no", description = "支付订单号", example = "Pxxx"),
-            @Parameter(name = "sync", description = "是否同步", example = "true")
+            @Parameter(name = "no", description = "支付订单号", example = "Pxxx")
     })
     public CommonResult<PayOrderRespVO> getOrder(@RequestParam(value = "id", required = false) Long id,
-                                                 @RequestParam(value = "no", required = false) String no,
-                                                 @RequestParam(value = "sync", required = false) Boolean sync) {
+                                                 @RequestParam(value = "no", required = false) String no) {
+        PayOrderDO order = getAccessibleOrder(id, no);
+        return success(BeanUtils.toBean(order, PayOrderRespVO.class));
+    }
+
+    @PostMapping("/sync")
+    @Operation(summary = "同步支付订单状态")
+    @Parameters({
+            @Parameter(name = "id", description = "编号", example = "1024"),
+            @Parameter(name = "no", description = "支付订单号", example = "Pxxx")
+    })
+    public CommonResult<PayOrderRespVO> syncOrder(@RequestParam(value = "id", required = false) Long id,
+                                                  @RequestParam(value = "no", required = false) String no) {
+        PayOrderDO order = getAccessibleOrder(id, no);
+        if (order == null) {
+            return success(null);
+        }
+        payOrderService.syncOrder(order.getId());
+        return success(BeanUtils.toBean(payOrderService.getOrder(order.getId()), PayOrderRespVO.class));
+    }
+
+    private PayOrderDO getAccessibleOrder(Long id, String no) {
         PayOrderDO order = null;
         if (CharSequenceUtil.isNotEmpty(no)) {
             order = payOrderService.getOrder(no);
@@ -62,21 +80,14 @@ public class AppPayOrderController {
             order = payOrderService.getOrder(id);
         }
         if (order == null) {
-            return success(null);
+            return null;
         }
         // 重要：校验订单是否是当前用户，避免越权
         if (order.getUserId() != null // 特殊：早期订单未存储 userId，所以忽略
                 && ObjUtil.notEqual(order.getUserId(), getLoginUserId())) {
-            return success(null);
+            return null;
         }
-
-        // sync 仅在等待支付
-        if (Boolean.TRUE.equals(sync) && PayOrderStatusEnum.isWaiting(order.getStatus())) {
-            payOrderService.syncOrderQuietly(order.getId());
-            // 重新查询，因为同步后，可能会有变化
-            order = payOrderService.getOrder(order.getId());
-        }
-        return success(BeanUtils.toBean(order, PayOrderRespVO.class));
+        return order;
     }
 
     @PostMapping("/submit")

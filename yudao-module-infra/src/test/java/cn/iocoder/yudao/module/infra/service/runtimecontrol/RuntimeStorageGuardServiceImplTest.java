@@ -11,11 +11,14 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RuntimeStorageGuardServiceImplTest {
@@ -48,7 +51,7 @@ class RuntimeStorageGuardServiceImplTest {
     }
 
     @Test
-    void getCapacityStatusShouldExposeDiskAndLogMetricsAndAlertWhenThresholdExceeded() throws Exception {
+    void getCapacityStatusShouldExposeDiskAndLogMetricsWithoutWriteSideEffects() throws Exception {
         Files.createDirectories(Path.of(properties.getStorageGuard().getLogDir()));
         Files.writeString(Path.of(properties.getStorageGuard().getLogDir()).resolve("app.log"),
                 "log-data-over-threshold", StandardCharsets.UTF_8);
@@ -60,9 +63,10 @@ class RuntimeStorageGuardServiceImplTest {
         assertTrue(status.getDisk().getTotalBytes() > 0);
         assertTrue(status.getLogDirectory().getSizeBytes() > 8L);
         assertTrue(status.getReasons().stream().anyMatch(reason -> reason.contains("日志目录")));
-        assertNotNull(status.getAlert());
-        assertEquals(RuntimeControlSiteMessageStatus.SENT, status.getAlert().getSiteMessageStatus());
-        assertEquals(1, siteMessageSender.callCount.get());
+        assertNull(status.getAlert());
+        assertEquals(0, siteMessageSender.callCount.get());
+        assertFalse(Files.exists(Path.of(properties.getStateDir())
+                .resolve("runtime-ops").resolve("capacity-status.json")));
     }
 
     @Test
@@ -77,13 +81,15 @@ class RuntimeStorageGuardServiceImplTest {
     }
 
     @Test
-    void getCapacityStatusShouldStillAlertWhenLogThresholdExceededAndDiskMetricIsBlocked() throws Exception {
+    void refreshCapacityStatusShouldAlertWhenLogThresholdExceededAndDiskMetricIsBlocked() throws Exception {
         Files.createDirectories(Path.of(properties.getStorageGuard().getLogDir()));
         Files.writeString(Path.of(properties.getStorageGuard().getLogDir()).resolve("app.log"),
                 "log-data-over-threshold", StandardCharsets.UTF_8);
         properties.getStorageGuard().setMonitorPath(tempDir.resolve("missing-monitor-path").toString());
 
-        RuntimeControlCapacityStatusRespVO status = storageGuardService.getCapacityStatus();
+        Method refreshMethod = RuntimeStorageGuardService.class.getMethod("refreshCapacityStatus");
+        RuntimeControlCapacityStatusRespVO status =
+                (RuntimeControlCapacityStatusRespVO) refreshMethod.invoke(storageGuardService);
 
         assertEquals(RuntimeOpsInspectionStatus.BLOCKED, status.getStatus());
         assertEquals(RuntimeOpsInspectionStatus.BLOCKED, status.getDisk().getStatus());

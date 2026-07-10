@@ -254,9 +254,6 @@ public class AiKnowledgeSegmentServiceImpl implements AiKnowledgeSegmentService 
         if (CollUtil.isEmpty(segments)) {
             return ListUtil.empty();
         }
-        // 3.2 增加召回次数
-        segmentMapper.updateRetrievalCountIncrByIds(convertList(segments, AiKnowledgeSegmentDO::getId));
-
         // 4. 构建结果
         List<AiKnowledgeSegmentSearchRespBO> result = convertList(segments, segment -> {
             Document document = CollUtil.findOne(documents, // 找到对应的文档
@@ -269,6 +266,14 @@ public class AiKnowledgeSegmentServiceImpl implements AiKnowledgeSegmentService 
         });
         result.sort((o1, o2) -> Double.compare(o2.getScore(), o1.getScore())); // 按照分数降序排序
         return result;
+    }
+
+    @Override
+    public void recordKnowledgeSegmentRetrieval(Collection<Long> ids) {
+        if (CollUtil.isEmpty(ids)) {
+            return;
+        }
+        segmentMapper.updateRetrievalCountIncrByIds(new ArrayList<>(ids));
     }
 
     /**

@@ -34,6 +34,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.util.date.LocalDateTimeUtils.*;
@@ -45,7 +47,10 @@ import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.*;
 import static cn.iocoder.yudao.module.pay.enums.ErrorCodeConstants.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -885,6 +890,26 @@ public class PayOrderServiceTest extends BaseDbAndRedisUnitTest {
         int count = orderService.syncOrder(minCreateTime);
         // 断言
         assertEquals(count, 0);
+    }
+
+    @Test
+    public void testSyncOrderById_exceptionShouldPropagate() {
+        Long orderId = randomLongId();
+        PayOrderExtensionDO orderExtension = randomPojo(PayOrderExtensionDO.class,
+                o -> o.setOrderId(orderId)
+                        .setStatus(PayOrderStatusEnum.WAITING.getStatus())
+                        .setChannelId(10L)
+                        .setCreateTime(LocalDateTime.now()));
+        orderExtensionMapper.insert(orderExtension);
+        PayClient<?> client = mock(PayClient.class);
+        when(channelService.getPayClient(eq(10L))).thenReturn(client);
+        when(client.getOrder(any())).thenThrow(new IllegalStateException("channel unavailable"));
+
+        Method syncMethod = assertDoesNotThrow(() -> PayOrderService.class.getMethod("syncOrder", Long.class));
+        InvocationTargetException exception = assertThrows(InvocationTargetException.class,
+                () -> syncMethod.invoke(orderService, orderId));
+
+        assertInstanceOf(IllegalStateException.class, exception.getCause());
     }
 
     @Test

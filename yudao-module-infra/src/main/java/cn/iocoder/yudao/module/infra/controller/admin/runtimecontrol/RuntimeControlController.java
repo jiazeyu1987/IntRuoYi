@@ -277,6 +277,13 @@ public class RuntimeControlController {
         return success(runtimeStorageGuardService.getCapacityStatus());
     }
 
+    @PostMapping("/capacity/refresh")
+    @Operation(summary = "刷新运行控制台容量状态并执行告警")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
+    public CommonResult<RuntimeControlCapacityStatusRespVO> refreshCapacityStatus() {
+        return success(runtimeStorageGuardService.refreshCapacityStatus());
+    }
+
     @GetMapping("/remote-root-disk/status")
     @Operation(summary = "获得远程根分区容量状态")
     @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")

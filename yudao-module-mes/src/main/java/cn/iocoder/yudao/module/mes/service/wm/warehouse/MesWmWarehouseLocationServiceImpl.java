@@ -184,8 +184,9 @@ public class MesWmWarehouseLocationServiceImpl implements MesWmWarehouseLocation
 
         // 2. 如果是虚拟线边库区编码，则自动初始化
         if (MesWmWarehouseLocationDO.WIP_VIRTUAL_LOCATION.equals(code)) {
-            // 2.1 先确保虚拟仓库存在（getWarehouseByCode 会级联创建仓库）
-            MesWmWarehouseDO warehouse = warehouseService.getWarehouseByCode(MesWmWarehouseDO.WIP_VIRTUAL_WAREHOUSE);
+            // 2.1 显式确保虚拟仓库存在
+            MesWmWarehouseDO warehouse = warehouseService.ensureWarehouseByCode(
+                    MesWmWarehouseDO.WIP_VIRTUAL_WAREHOUSE);
             cn.hutool.core.lang.Assert.notNull(warehouse, "虚拟仓库必须存在");
             // 2.2 自动初始化
             MesWmWarehouseLocationDO newLocation = MesWmWarehouseLocationDO.builder()

@@ -39,6 +39,7 @@ class RuntimeControlCanonicalContractTest {
             "GET /infra/runtime-control/business-health",
             "GET /infra/runtime-control/probes/latest",
             "GET /infra/runtime-control/capacity/status",
+            "POST /infra/runtime-control/capacity/refresh",
             "GET /infra/runtime-control/release-status",
             "GET /infra/runtime-control/backup-points",
             "GET /infra/runtime-control/backup-points/{backupId}",

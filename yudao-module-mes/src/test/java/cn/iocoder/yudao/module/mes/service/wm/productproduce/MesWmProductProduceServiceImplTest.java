@@ -155,7 +155,7 @@ public class MesWmProductProduceServiceImplTest {
         MesWmWarehouseDO wh = new MesWmWarehouseDO(); wh.setId(whId);
         MesWmWarehouseLocationDO loc = new MesWmWarehouseLocationDO(); loc.setId(locId);
         MesWmWarehouseAreaDO area = new MesWmWarehouseAreaDO(); area.setId(areaId);
-        when(warehouseService.getWarehouseByCode(MesWmWarehouseDO.WIP_VIRTUAL_WAREHOUSE)).thenReturn(wh);
+        when(warehouseService.ensureWarehouseByCode(MesWmWarehouseDO.WIP_VIRTUAL_WAREHOUSE)).thenReturn(wh);
         when(locationService.getWarehouseLocationByCode(MesWmWarehouseLocationDO.WIP_VIRTUAL_LOCATION)).thenReturn(loc);
         when(areaService.getWarehouseAreaByCode(MesWmWarehouseAreaDO.WIP_VIRTUAL_AREA)).thenReturn(area);
 
@@ -243,7 +243,7 @@ public class MesWmProductProduceServiceImplTest {
         MesWmWarehouseDO wh = new MesWmWarehouseDO(); wh.setId(whId);
         MesWmWarehouseLocationDO loc = new MesWmWarehouseLocationDO(); loc.setId(locId);
         MesWmWarehouseAreaDO area = new MesWmWarehouseAreaDO(); area.setId(areaId);
-        when(warehouseService.getWarehouseByCode(any())).thenReturn(wh);
+        when(warehouseService.ensureWarehouseByCode(any())).thenReturn(wh);
         when(locationService.getWarehouseLocationByCode(any())).thenReturn(loc);
         when(areaService.getWarehouseAreaByCode(any())).thenReturn(area);
 
@@ -316,7 +316,7 @@ public class MesWmProductProduceServiceImplTest {
         MesWmWarehouseDO wh = new MesWmWarehouseDO(); wh.setId(1L);
         MesWmWarehouseLocationDO loc = new MesWmWarehouseLocationDO(); loc.setId(1L);
         MesWmWarehouseAreaDO area = new MesWmWarehouseAreaDO(); area.setId(1L);
-        when(warehouseService.getWarehouseByCode(any())).thenReturn(wh);
+        when(warehouseService.ensureWarehouseByCode(any())).thenReturn(wh);
         when(locationService.getWarehouseLocationByCode(any())).thenReturn(loc);
         when(areaService.getWarehouseAreaByCode(any())).thenReturn(area);
 

@@ -83,11 +83,21 @@ public interface MesWmWarehouseService {
     }
 
     /**
-     * 按编码获得仓库（如果是虚拟线边库编码且不存在，会自动插入）
+     * 按编码获得仓库
      *
      * @param code 编码
      * @return 仓库
      */
     MesWmWarehouseDO getWarehouseByCode(String code);
+
+    /**
+     * 按编码获得或创建仓库
+     *
+     * 仅允许自动创建虚拟线边仓库，其余编码不存在时返回空。
+     *
+     * @param code 编码
+     * @return 仓库
+     */
+    MesWmWarehouseDO ensureWarehouseByCode(String code);
 
 }

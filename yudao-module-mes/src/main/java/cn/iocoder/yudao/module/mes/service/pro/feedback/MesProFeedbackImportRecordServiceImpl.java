@@ -216,9 +216,6 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
             if (modifyEligibility != null) {
                 candidates.get(0).setSelectedQuantity(externalOtherSelectedQuantity);
             }
-            importRecordMapper.updateById(new MesProFeedbackImportRecordDO()
-                    .setId(importRecordId)
-                    .setCandidateCount(candidates.size()));
             return candidates;
         }
         Map<Long, MesProScheduleOrderDO> scheduleOrderMap = toScheduleOrderMap(processList);
@@ -283,9 +280,6 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
                 .thenComparing(candidate -> StrUtil.nullToDefault(candidate.getWorkOrderCode(), ""))
                 .thenComparing(candidate -> candidate.getScheduleOrderProcessId() == null
                         ? Long.MAX_VALUE : candidate.getScheduleOrderProcessId()));
-        importRecordMapper.updateById(new MesProFeedbackImportRecordDO()
-                .setId(importRecordId)
-                .setCandidateCount(candidates.size()));
         return candidates;
     }
 
@@ -452,8 +446,7 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
                 .id(importRecord.getId())
                 .attributionStatus(ATTRIBUTION_STATUS_ATTRIBUTED)
                 .feedbackId(firstFeedbackId > 0 ? firstFeedbackId : null)
-                .attributionTargetType(finalTargetType)
-                .candidateCount(importRecord.getCandidateCount());
+                .attributionTargetType(finalTargetType);
         if (allocations.size() == 1 && firstCurrentResult != null) {
             updateBuilder.scheduleOrderId(firstCurrentResult.scheduleOrderId())
                     .scheduleOrderProcessId(firstCurrentResult.scheduleOrderProcessId());

@@ -285,7 +285,7 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
         when(workshopService.getWorkshop(900011L))
                 .thenReturn(MesMdWorkshopDO.builder().id(900011L).name("车间1").build());
         doNothing().when(processService).validateProcessExistsAndEnable(anyLong());
-        when(warehouseService.getWarehouseByCode(MesWmWarehouseDO.WIP_VIRTUAL_WAREHOUSE))
+        when(warehouseService.ensureWarehouseByCode(MesWmWarehouseDO.WIP_VIRTUAL_WAREHOUSE))
                 .thenReturn(MesWmWarehouseDO.builder().id(840001L).code(MesWmWarehouseDO.WIP_VIRTUAL_WAREHOUSE).build());
         when(locationService.getWarehouseLocationByCode(MesWmWarehouseLocationDO.WIP_VIRTUAL_LOCATION))
                 .thenReturn(MesWmWarehouseLocationDO.builder().id(840002L).warehouseId(840001L)

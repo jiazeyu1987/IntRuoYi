@@ -253,6 +253,7 @@ class MesProFeedbackImportRecordServiceImplTest {
         assertTrue(Boolean.TRUE.equals(candidates.get(2).getExternalOtherOrder()));
         assertEquals(new BigDecimal("9"), candidates.get(2).getSurplusPoolQuantity());
         assertFalse(candidates.stream().anyMatch(candidate -> Long.valueOf(22L).equals(candidate.getScheduleOrderProcessId())));
+        verify(importRecordMapper, never()).updateById(any(MesProFeedbackImportRecordDO.class));
     }
 
     @Test

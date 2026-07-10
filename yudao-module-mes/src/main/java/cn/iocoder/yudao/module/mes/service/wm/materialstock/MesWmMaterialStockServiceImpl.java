@@ -1,7 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.wm.materialstock;
 
 import cn.hutool.core.collection.CollUtil;
-import cn.hutool.core.lang.Assert;
 import cn.hutool.core.util.ObjUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.collection.SetUtils;
@@ -91,8 +90,13 @@ public class MesWmMaterialStockServiceImpl implements MesWmMaterialStockService 
                 || MesWmMaterialStockPageReqVO.VIRTUAL_FILTER_ONLY.equals(virtualFilter)) {
             MesWmWarehouseDO virtualWarehouse = warehouseService.getWarehouseByCode(
                     MesWmWarehouseDO.WIP_VIRTUAL_WAREHOUSE);
-            Assert.notNull(virtualWarehouse, "虚拟仓库（WIP_VIRTUAL_WAREHOUSE）不存在");
-            virtualWarehouseId = virtualWarehouse.getId();
+            if (virtualWarehouse == null) {
+                if (MesWmMaterialStockPageReqVO.VIRTUAL_FILTER_ONLY.equals(virtualFilter)) {
+                    return new PageResult<>(Collections.emptyList(), 0L);
+                }
+            } else {
+                virtualWarehouseId = virtualWarehouse.getId();
+            }
         }
 
         // 2. 分页查询

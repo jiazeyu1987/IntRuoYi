@@ -49,6 +49,14 @@ public class RuntimeStorageGuardServiceImpl implements RuntimeStorageGuardServic
         response.setLogDirectory(logDirectory);
         response.setReasons(reasons);
         response.setStatus(aggregate(List.of(disk.getStatus(), logDirectory.getStatus())));
+        return response;
+    }
+
+    @Override
+    public RuntimeControlCapacityStatusRespVO refreshCapacityStatus() {
+        RuntimeControlCapacityStatusRespVO response = getCapacityStatus();
+        RuntimeControlStorageMetricRespVO disk = response.getDisk();
+        RuntimeControlStorageMetricRespVO logDirectory = response.getLogDirectory();
         RuntimeOpsInspectionStatus alertSeverity = alertSeverity(disk, logDirectory);
         if (alertSeverity != null) {
             response.setAlert(alertService.createAlert(alertReq(response, alertSeverity)));

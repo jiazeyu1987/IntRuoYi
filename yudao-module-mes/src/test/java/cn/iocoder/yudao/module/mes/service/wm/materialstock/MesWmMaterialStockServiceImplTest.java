@@ -90,6 +90,34 @@ public class MesWmMaterialStockServiceImplTest extends BaseDbUnitTest {
         assertEquals(normalStock.getId(), result.getList().get(0).getId());
     }
 
+    @Test
+    public void testGetMaterialStockPage_virtualFilterOnly_withoutVirtualWarehouse() {
+        when(warehouseService.getWarehouseByCode(MesWmWarehouseDO.WIP_VIRTUAL_WAREHOUSE))
+                .thenReturn(null);
+
+        MesWmMaterialStockPageReqVO reqVO = new MesWmMaterialStockPageReqVO();
+        reqVO.setVirtualFilter(MesWmMaterialStockPageReqVO.VIRTUAL_FILTER_ONLY);
+        PageResult<MesWmMaterialStockDO> result = materialStockService.getMaterialStockPage(reqVO);
+
+        assertEquals(0, result.getTotal());
+        assertEquals(0, result.getList().size());
+    }
+
+    @Test
+    public void testGetMaterialStockPage_virtualFilterExclude_withoutVirtualWarehouse() {
+        MesWmMaterialStockDO normalStock = createMaterialStockPojo(o -> o.setWarehouseId(200L));
+        materialStockMapper.insert(normalStock);
+        when(warehouseService.getWarehouseByCode(MesWmWarehouseDO.WIP_VIRTUAL_WAREHOUSE))
+                .thenReturn(null);
+
+        MesWmMaterialStockPageReqVO reqVO = new MesWmMaterialStockPageReqVO();
+        reqVO.setVirtualFilter(MesWmMaterialStockPageReqVO.VIRTUAL_FILTER_EXCLUDE);
+        PageResult<MesWmMaterialStockDO> result = materialStockService.getMaterialStockPage(reqVO);
+
+        assertEquals(1, result.getTotal());
+        assertEquals(normalStock.getId(), result.getList().get(0).getId());
+    }
+
     private MesWmMaterialStockDO createMaterialStockPojo(Consumer<MesWmMaterialStockDO> consumer) {
         return randomPojo(MesWmMaterialStockDO.class, o -> {
             o.setQuantity(new BigDecimal("10.00"));

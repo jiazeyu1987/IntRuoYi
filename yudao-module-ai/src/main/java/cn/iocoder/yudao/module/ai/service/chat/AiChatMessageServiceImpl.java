@@ -319,6 +319,8 @@ public class AiChatMessageServiceImpl implements AiChatMessageService {
             knowledgeSegments.addAll(knowledgeSegmentService.searchKnowledgeSegment(new AiKnowledgeSegmentSearchReqBO()
                     .setKnowledgeId(knowledgeId).setContent(content)));
         }
+        knowledgeSegmentService.recordKnowledgeSegmentRetrieval(
+                convertList(knowledgeSegments, AiKnowledgeSegmentSearchRespBO::getId));
         return knowledgeSegments;
     }
 

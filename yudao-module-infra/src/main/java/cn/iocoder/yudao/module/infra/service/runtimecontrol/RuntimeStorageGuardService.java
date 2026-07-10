@@ -5,4 +5,6 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 public interface RuntimeStorageGuardService {
 
     RuntimeControlCapacityStatusRespVO getCapacityStatus();
+
+    RuntimeControlCapacityStatusRespVO refreshCapacityStatus();
 }
