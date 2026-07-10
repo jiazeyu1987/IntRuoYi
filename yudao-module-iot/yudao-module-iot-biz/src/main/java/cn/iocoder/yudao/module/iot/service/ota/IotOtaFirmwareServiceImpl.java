@@ -75,6 +75,12 @@ public class IotOtaFirmwareServiceImpl implements IotOtaFirmwareService {
     }
 
     @Override
+    public void deleteOtaFirmware(Long id) {
+        validateFirmwareExists(id);
+        otaFirmwareMapper.deleteById(id);
+    }
+
+    @Override
     public IotOtaFirmwareDO getOtaFirmware(Long id) {
         return otaFirmwareMapper.selectById(id);
     }

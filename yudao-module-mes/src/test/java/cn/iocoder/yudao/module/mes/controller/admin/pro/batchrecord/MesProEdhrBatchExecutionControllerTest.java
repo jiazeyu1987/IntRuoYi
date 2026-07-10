@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReviewTimelineRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskPreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchWorkbenchRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchWorkbenchService;
@@ -64,12 +65,18 @@ class MesProEdhrBatchExecutionControllerTest {
                 .setTaskId(11L)
                 .setExecutionId(22L);
         when(batchExecutionService.openTask(any())).thenReturn(taskOpen);
+        EdhrBatchExecutionTaskPreviewRespVO taskPreview = new EdhrBatchExecutionTaskPreviewRespVO()
+                .setBatchExecutionId(1L)
+                .setTaskId(11L)
+                .setExecutionCreated(false);
+        when(batchExecutionService.previewTask(1L, 11L)).thenReturn(taskPreview);
 
         assertSame(batch, controller.getPage(new EdhrBatchExecutionPageReqVO()).getData().getList().get(0));
         assertSame(batch, controller.get(1L).getData());
         assertSame(workbench, controller.getWorkbench(1L).getData());
         assertSame(batch, controller.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()).getData());
         assertSame(taskOpen, controller.openTask(new EdhrBatchExecutionTaskOpenReqVO()).getData());
+        assertSame(taskPreview, controller.previewTask(1L, 11L).getData());
         assertSame(batch, controller.close(new EdhrBatchExecutionCloseReqVO()).getData());
         assertEquals(1L, controller.reviewTimeline(1L).getData().getBatchExecutionId());
 
@@ -106,6 +113,16 @@ class MesProEdhrBatchExecutionControllerTest {
         assertArrayEquals(new String[]{"/task/open"}, openTask.getAnnotation(PostMapping.class).value());
         assertEquals("@ss.hasPermission('mes:pro-edhr-batch-execution:update')",
                 openTask.getAnnotation(PreAuthorize.class).value());
+
+        Method previewTask = MesProEdhrBatchExecutionController.class.getDeclaredMethod("previewTask",
+                Long.class, Long.class);
+        assertArrayEquals(new String[]{"/task/preview"}, previewTask.getAnnotation(GetMapping.class).value());
+        assertEquals("batchExecutionId",
+                previewTask.getParameters()[0].getAnnotation(RequestParam.class).value());
+        assertEquals("taskId",
+                previewTask.getParameters()[1].getAnnotation(RequestParam.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-edhr-batch-execution:query')",
+                previewTask.getAnnotation(PreAuthorize.class).value());
 
         Method close = MesProEdhrBatchExecutionController.class.getDeclaredMethod("close",
                 EdhrBatchExecutionCloseReqVO.class);

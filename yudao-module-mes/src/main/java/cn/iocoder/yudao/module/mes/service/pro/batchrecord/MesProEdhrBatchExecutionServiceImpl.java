@@ -20,6 +20,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReviewTimelineRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskPreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextRespVO;
@@ -136,6 +137,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatc
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_BLOCKED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_NOT_VISIBLE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_NOT_EXISTS;
 
@@ -243,6 +245,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
 
     @Resource
     private MesProEdhrBatchExecutionMapper batchExecutionMapper;
+    @Resource
+    private MesProEdhrBatchTaskVisibilityService batchTaskVisibilityService;
     @Resource
     private MesProEdhrBatchExecutionTaskMapper batchTaskMapper;
     @Resource
@@ -1359,6 +1363,59 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setArchiveVersions(archives.stream().map(this::toArchiveResp).toList())
                 .setDossierItems(dossierItems.stream().map(this::toTimelineDossierItem).toList())
                 .setExecutionReviews(executionReviews);
+    }
+
+    @Override
+    public EdhrBatchExecutionTaskPreviewRespVO previewTask(Long batchExecutionId, Long taskId) {
+        MesProEdhrBatchExecutionDO batch = validateBatchExists(batchExecutionId);
+        List<MesProEdhrBatchExecutionTaskDO> tasks =
+                batchTaskMapper.selectListByBatchExecutionId(batchExecutionId);
+        MesProEdhrBatchExecutionTaskDO task = tasks.stream()
+                .filter(candidate -> Objects.equals(candidate.getId(), taskId))
+                .findFirst()
+                .orElseThrow(() -> exception(PRO_EDHR_BATCH_EXECUTION_TASK_NOT_EXISTS));
+        MesProEdhrBatchTaskVisibilityService.VisibilityScope visibilityScope =
+                batchTaskVisibilityService.resolve(batch, tasks, currentUserId());
+        if (!visibilityScope.canView(taskId)) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_NOT_VISIBLE);
+        }
+        if (task.getExecutionId() != null) {
+            EdhrBatchExecutionReviewTimelineRespVO.ExecutionReview review = toExecutionReview(task);
+            if (review == null) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_NOT_EXISTS);
+            }
+            return new EdhrBatchExecutionTaskPreviewRespVO()
+                    .setBatchExecutionId(batchExecutionId)
+                    .setTaskId(taskId)
+                    .setExecutionId(task.getExecutionId())
+                    .setTaskStatus(task.getStatus())
+                    .setExecutionCreated(true)
+                    .setFormViewModel(review.getFormViewModel());
+        }
+        if (StrUtil.isBlank(task.getBatchRecordReportId())) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_SPECIAL_NODE_INVALID);
+        }
+        MesProBatchRecordReportDO report = reportMapper.selectByReportId(task.getBatchRecordReportId());
+        if (report == null) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_NOT_EXISTS);
+        }
+        String reportJson = jimuReportGateway.getReportJson(report.getReportId());
+        if (StrUtil.isBlank(reportJson)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_LINKED_REPORT_MISSING,
+                    report.getReportId());
+        }
+        String tableTitle = StrUtil.blankToDefault(report.getTableTitle(),
+                StrUtil.blankToDefault(report.getReportName(), task.getBatchRecordReportName()));
+        return new EdhrBatchExecutionTaskPreviewRespVO()
+                .setBatchExecutionId(batchExecutionId)
+                .setTaskId(taskId)
+                .setTaskStatus(task.getStatus())
+                .setExecutionCreated(false)
+                .setFormViewModel(new EdhrBatchExecutionReviewTimelineRespVO.FormViewModel()
+                        .setSheetLayoutJson(reportJson)
+                        .setMetaJson(JSON.toJSONString(Map.of("tableTitle", tableTitle)))
+                        .setCellValuesJson("[]")
+                        .setSignatureCellMarkers(extractSignatureCellMarkers(reportJson)));
     }
 
     @Override

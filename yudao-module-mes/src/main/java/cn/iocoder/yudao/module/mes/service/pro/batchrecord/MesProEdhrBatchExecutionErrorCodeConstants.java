@@ -42,6 +42,8 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_416, "排产完成创建 eDHR 批次缺少前置条件：{}");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_OWNER_INVALID =
             new ErrorCode(1_040_750_417, "仅批次负责人可关闭 eDHR 批次：{}");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_TASK_NOT_VISIBLE =
+            new ErrorCode(1_040_750_419, "当前用户无权查看该 eDHR 批次工序任务");
     ErrorCode PRO_EDHR_RELEASE_PRECHECK_REQUIRED =
             new ErrorCode(1_040_750_430, "eDHR 放行前检查未通过，禁止提交放行");
     ErrorCode PRO_EDHR_RELEASE_STATUS_INVALID =

@@ -61,6 +61,14 @@ public interface ProductCommentService {
     PageResult<ProductCommentDO> getCommentPage(ProductCommentPageReqVO pageReqVO);
 
     /**
+     * 【管理员】获得商品评价
+     *
+     * @param id 评价编号
+     * @return 商品评价
+     */
+    ProductCommentDO getComment(Long id);
+
+    /**
      * 【会员】获得商品评价分页
      *
      * @param pageVO  分页查询

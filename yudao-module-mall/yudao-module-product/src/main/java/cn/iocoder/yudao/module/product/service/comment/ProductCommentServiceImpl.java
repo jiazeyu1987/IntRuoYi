@@ -144,4 +144,9 @@ public class ProductCommentServiceImpl implements ProductCommentService {
         return productCommentMapper.selectPage(pageReqVO);
     }
 
+    @Override
+    public ProductCommentDO getComment(Long id) {
+        return productCommentMapper.selectById(id);
+    }
+
 }

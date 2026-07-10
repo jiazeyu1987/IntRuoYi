@@ -34,6 +34,13 @@ public class ProductCommentController {
         return success(BeanUtils.toBean(pageResult, ProductCommentRespVO.class));
     }
 
+    @GetMapping("/get")
+    @Operation(summary = "获得商品评价")
+    @PreAuthorize("@ss.hasPermission('product:comment:query')")
+    public CommonResult<ProductCommentRespVO> getComment(@RequestParam("id") Long id) {
+        return success(BeanUtils.toBean(productCommentService.getComment(id), ProductCommentRespVO.class));
+    }
+
     @PutMapping("/update-visible")
     @Operation(summary = "显示 / 隐藏评论")
     @PreAuthorize("@ss.hasPermission('product:comment:update')")

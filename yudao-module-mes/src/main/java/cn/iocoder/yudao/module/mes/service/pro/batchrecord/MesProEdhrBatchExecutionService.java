@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReviewTimelineRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskPreviewRespVO;
 
 import java.util.List;
 
@@ -28,6 +29,8 @@ public interface MesProEdhrBatchExecutionService {
     EdhrBatchExecutionRespVO openOrCreateFromScheduleCompletion(EdhrScheduleCompletionCreateCommand command);
 
     EdhrBatchExecutionTaskOpenRespVO openTask(EdhrBatchExecutionTaskOpenReqVO reqVO);
+
+    EdhrBatchExecutionTaskPreviewRespVO previewTask(Long batchExecutionId, Long taskId);
 
     EdhrBatchExecutionRespVO skipSpecialNode(Long taskId, String reason, String password,
                                              List<MesProEdhrSpecialNodeAttachment> attachments);
