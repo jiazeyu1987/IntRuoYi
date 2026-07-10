@@ -63,13 +63,30 @@ SELECT CASE WHEN (
     [PSCustomObject]@{
         Name = 'MES route use config enabled column'
         ProbeSql = @'
-SELECT CASE WHEN EXISTS (
-  SELECT 1
-  FROM information_schema.columns
-  WHERE table_schema = DATABASE()
-    AND table_name = 'mes_pro_route_use_config'
-    AND column_name = 'enabled'
-) THEN 1 ELSE 0 END;
+SELECT CASE WHEN
+  EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'mes_pro_route_use_config'
+      AND column_name = 'enabled'
+  )
+  OR (
+    EXISTS (
+      SELECT 1
+      FROM information_schema.columns
+      WHERE table_schema = DATABASE()
+        AND table_name = 'mes_pro_route_flow_config'
+        AND column_name = 'enabled'
+    )
+    AND EXISTS (
+      SELECT 1
+      FROM information_schema.tables
+      WHERE table_schema = DATABASE()
+        AND table_name = 'mes_pro_route_use_config_legacy_20260709'
+    )
+  )
+THEN 1 ELSE 0 END;
 '@
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260707_mes_route_use_config_enabled.sql'
     },

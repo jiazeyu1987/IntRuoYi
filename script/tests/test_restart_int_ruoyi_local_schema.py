@@ -14,6 +14,21 @@ def test_local_restart_applies_mes_route_use_config_enabled_migration() -> None:
     assert "COLUMN_NAME = 'enabled'" in text or "column_name = 'enabled'" in text
 
 
+def test_local_restart_accepts_completed_route_flow_unification() -> None:
+    script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
+    text = script_path.read_text(encoding="utf-8")
+    start = text.index("Name = 'MES route use config enabled column'")
+    end = text.index(
+        "ScriptPath = Join-Path $RepoRoot 'sql\\mysql\\20260707_mes_route_use_config_enabled.sql'",
+        start,
+    )
+    block = text[start:end]
+
+    assert "table_name = 'mes_pro_route_flow_config'" in block
+    assert "column_name = 'enabled'" in block
+    assert "table_name = 'mes_pro_route_use_config_legacy_20260709'" in block
+
+
 def test_local_restart_applies_dcc_tenant_scoped_code_index_migration() -> None:
     script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
     text = script_path.read_text(encoding="utf-8")
