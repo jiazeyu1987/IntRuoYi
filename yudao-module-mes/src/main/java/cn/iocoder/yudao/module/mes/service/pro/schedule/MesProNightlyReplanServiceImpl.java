@@ -39,7 +39,7 @@ public class MesProNightlyReplanServiceImpl implements MesProNightlyReplanServic
         reqVO.setPreserveManualLockedTasks(Boolean.TRUE);
         reqVO.setReason("夜间自动重排");
 
-        MesProAutoScheduleApplyRespVO applyRespVO = autoScheduleService.replanApply(reqVO);
+        MesProAutoScheduleApplyRespVO applyRespVO = autoScheduleService.replanApplyForNightly(reqVO);
         MesProAutoScheduleSummaryRespVO summary = applyRespVO.getSummary();
         if (summary != null) {
             result.setGeneratedTaskCount(nvl(summary.getGeneratedTaskCount()));

@@ -36,6 +36,7 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackSaveReqVO;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.MesProFeedbackService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowContextMatcher;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
 import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
 import jakarta.annotation.Resource;
@@ -788,14 +789,15 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         }
         MesProRouteFlowConfigDO routeFlowConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(
                 scheduleOrder.getRouteId(), MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
-        if (routeFlowConfig == null) {
+        if (!MesProRouteFlowContextMatcher.isEnabledFlowContext(
+                routeFlowConfig, scheduleOrder.getRouteId(), MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())) {
             return false;
         }
         MesProRouteFlowProcessConfigDO processConfig = routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(
                 scheduleOrderProcess.getRouteProcessId(), MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
-        return processConfig != null
-                && Objects.equals(processConfig.getRouteFlowConfigId(), routeFlowConfig.getId())
-                && Objects.equals(processConfig.getRouteId(), scheduleOrder.getRouteId())
+        return MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
+                routeFlowConfig, processConfig, scheduleOrder.getRouteId(),
+                scheduleOrderProcess.getRouteProcessId(), MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
                 && Boolean.TRUE.equals(processConfig.getEnabled());
     }
 

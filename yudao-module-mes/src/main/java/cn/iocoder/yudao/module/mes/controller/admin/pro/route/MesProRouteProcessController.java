@@ -8,6 +8,7 @@ import cn.iocoder.yudao.framework.common.util.collection.MapUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessBaseRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessMachineryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessRelationRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
@@ -19,12 +20,14 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProScheduleResourceAdjustmentDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.repair.MesDvRepairMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.dv.MesDvRepairStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
@@ -111,6 +114,8 @@ public class MesProRouteProcessController {
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
+    @Resource
+    private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
 
     @PostMapping("/create")
     @Operation(summary = "创建工艺路线工序")
@@ -193,18 +198,14 @@ public class MesProRouteProcessController {
             return Collections.emptyList();
         }
         Set<Long> processIds = new LinkedHashSet<>(convertSet(list, MesProRouteProcessDO::getProcessId));
-        list.forEach(item -> {
-            if (item.getNextProcessId() != null) {
-                processIds.add(item.getNextProcessId());
-            }
-        });
         Map<Long, MesProProcessDO> processMap = convertMap(
                 processService.getProcessList(new ArrayList<>(processIds)), MesProProcessDO::getId);
+        RouteProcessRelationMaps relationMaps = buildRouteProcessRelationMaps(list, processMap);
         return BeanUtils.toBean(list, MesProRouteProcessBaseRespVO.class, vo -> {
             MapUtils.findAndThen(processMap, vo.getProcessId(),
                     process -> vo.setProcessCode(process.getCode()).setProcessName(process.getName()));
-            MapUtils.findAndThen(processMap, vo.getNextProcessId(),
-                    nextProcess -> vo.setNextProcessName(nextProcess.getName()));
+            vo.setPredecessor(relationMaps.predecessors().get(vo.getId()));
+            vo.setSuccessors(relationMaps.successors().getOrDefault(vo.getId(), Collections.emptyList()));
         });
     }
 
@@ -217,13 +218,9 @@ public class MesProRouteProcessController {
         Long routeId = routeIdHint != null ? routeIdHint : list.get(0).getRouteId();
         Set<Long> routeProcessIds = convertSet(list, MesProRouteProcessDO::getProcessId);
         Set<Long> processIds = new LinkedHashSet<>(routeProcessIds);
-        list.forEach(item -> {
-            if (item.getNextProcessId() != null) {
-                processIds.add(item.getNextProcessId());
-            }
-        });
         Map<Long, MesProProcessDO> processMap = convertMap(
                 processService.getProcessList(new ArrayList<>(processIds)), MesProProcessDO::getId);
+        RouteProcessRelationMaps relationMaps = buildRouteProcessRelationMaps(list, processMap);
         List<MesMdWorkstationDO> workstations = workstationService.getWorkstationListByProcessIds(routeProcessIds);
         Map<Long, List<MesMdWorkstationDO>> workstationListMap = convertMultiMap(
                 workstations, MesMdWorkstationDO::getProcessId);
@@ -260,8 +257,8 @@ public class MesProRouteProcessController {
                             .setProcessAttention(process.getAttention())
                             .setProcessStatus(process.getStatus())
                             .setProcessManualShiftCapacity(process.getManualShiftCapacity()));
-            MapUtils.findAndThen(processMap, vo.getNextProcessId(),
-                    nextProcess -> vo.setNextProcessName(nextProcess.getName()));
+            vo.setPredecessor(relationMaps.predecessors().get(vo.getId()));
+            vo.setSuccessors(relationMaps.successors().getOrDefault(vo.getId(), Collections.emptyList()));
             MapUtils.findAndThen(workstationMap, vo.getProcessId(),
                     workstation -> vo.setWorkstationId(workstation.getId())
                             .setWorkstationCode(workstation.getCode())
@@ -282,6 +279,55 @@ public class MesProRouteProcessController {
                     report -> vo.setBatchRecordReportCode(report.getReportCode())
                             .setBatchRecordReportName(report.getReportName()));
         });
+    }
+
+    private RouteProcessRelationMaps buildRouteProcessRelationMaps(
+            List<MesProRouteProcessDO> routeProcesses,
+            Map<Long, MesProProcessDO> processMap) {
+        Map<Long, MesProRouteProcessDO> routeProcessMap = convertMap(
+                routeProcesses, MesProRouteProcessDO::getId);
+        Map<Long, MesProRouteProcessRelationRespVO> predecessors = new LinkedHashMap<>();
+        Map<Long, List<MesProRouteProcessRelationRespVO>> successors = new LinkedHashMap<>();
+        Long routeId = routeProcesses.get(0).getRouteId();
+        List<MesProRouteProcessFlowEdgeDO> edges = routeProcessFlowEdgeMapper.selectListByRouteId(routeId);
+        for (MesProRouteProcessFlowEdgeDO edge : edges) {
+            MesProRouteProcessDO source = routeProcessMap.get(edge.getSourceRouteProcessId());
+            MesProRouteProcessDO target = routeProcessMap.get(edge.getTargetRouteProcessId());
+            if (source == null || target == null) {
+                throw new IllegalStateException(String.format(Locale.ROOT,
+                        "工艺路线流转关系引用不存在的路线工序: routeId=%s, source=%s, target=%s",
+                        routeId, edge.getSourceRouteProcessId(), edge.getTargetRouteProcessId()));
+            }
+            MesProRouteProcessRelationRespVO previous = predecessors.putIfAbsent(
+                    target.getId(), toRouteProcessRelation(source, processMap));
+            if (previous != null) {
+                throw new IllegalStateException(String.format(Locale.ROOT,
+                        "工艺路线工序存在多个入口: routeId=%s, routeProcessId=%s",
+                        routeId, target.getId()));
+            }
+            successors.computeIfAbsent(source.getId(), key -> new ArrayList<>())
+                    .add(toRouteProcessRelation(target, processMap));
+        }
+        return new RouteProcessRelationMaps(predecessors, successors);
+    }
+
+    private MesProRouteProcessRelationRespVO toRouteProcessRelation(
+            MesProRouteProcessDO routeProcess,
+            Map<Long, MesProProcessDO> processMap) {
+        MesProRouteProcessRelationRespVO relation = new MesProRouteProcessRelationRespVO();
+        relation.setRouteProcessId(routeProcess.getId());
+        relation.setProcessId(routeProcess.getProcessId());
+        MesProProcessDO process = processMap.get(routeProcess.getProcessId());
+        if (process != null) {
+            relation.setProcessCode(process.getCode());
+            relation.setProcessName(process.getName());
+        }
+        return relation;
+    }
+
+    private record RouteProcessRelationMaps(
+            Map<Long, MesProRouteProcessRelationRespVO> predecessors,
+            Map<Long, List<MesProRouteProcessRelationRespVO>> successors) {
     }
 
     private Map<Long, MesProRouteScheduleConfigDO> loadRouteScheduleConfigMap(Long routeId) {

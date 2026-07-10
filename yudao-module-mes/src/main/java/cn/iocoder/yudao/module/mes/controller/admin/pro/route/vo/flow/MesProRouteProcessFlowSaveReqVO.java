@@ -21,6 +21,9 @@ public class MesProRouteProcessFlowSaveReqVO {
     private List<MesProRouteProcessFlowEdgeReqVO> edges = new ArrayList<>();
 
     @Valid
+    private List<MesProRouteProcessFlowBoundaryEdgeReqVO> boundaryEdges = new ArrayList<>();
+
+    @Valid
     private List<MesProRouteProcessFlowLayoutReqVO> layouts = new ArrayList<>();
 
     @Valid

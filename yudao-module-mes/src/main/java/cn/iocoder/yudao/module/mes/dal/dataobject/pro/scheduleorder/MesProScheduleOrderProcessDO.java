@@ -42,6 +42,10 @@ public class MesProScheduleOrderProcessDO extends BaseDO {
      */
     private Long routeProcessId;
 
+    private Long predecessorRouteProcessId;
+
+    private Boolean rootProcessFlag;
+
     private Long routeVersionId;
 
     private Long routeScheduleConfigId;

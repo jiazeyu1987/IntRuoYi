@@ -15,7 +15,6 @@ import org.springframework.validation.annotation.Validated;
 
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -62,8 +61,6 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         MesProRouteProcessDO routeProcess = BeanUtils.toBean(createReqVO, MesProRouteProcessDO.class);
         routeProcessMapper.insert(routeProcess);
 
-        // 3. 更新工序链
-        rebuildProcessChain(createReqVO.getRouteId());
         routeService.maintainRouteVersionAfterProcessChange(createReqVO.getRouteId());
         routeService.ensureDefaultScheduleArtifacts(createReqVO.getRouteId(), routeProcess.getId());
         return routeProcess.getId();
@@ -87,8 +84,6 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         MesProRouteProcessDO updateObj = BeanUtils.toBean(updateReqVO, MesProRouteProcessDO.class);
         routeProcessMapper.updateById(updateObj);
 
-        // 3. 重建工序链
-        rebuildProcessChain(updateReqVO.getRouteId());
         routeService.maintainRouteVersionAfterProcessChange(updateReqVO.getRouteId());
     }
 
@@ -104,32 +99,7 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         routeProcessMapper.deleteById(id);
         routeProcessFlowService.deleteByRouteProcessId(routeProcess.getRouteId(), id);
 
-        // 3. 重建工序链
-        rebuildProcessChain(routeProcess.getRouteId());
         routeService.maintainRouteVersionAfterProcessChange(routeProcess.getRouteId());
-    }
-
-    /**
-     * 重建工序链（更新所有工序的 nextProcessId）
-     */
-    private void rebuildProcessChain(Long routeId) {
-        List<MesProRouteProcessDO> list = routeProcessMapper.selectListByRouteId(routeId);
-        if (CollUtil.isEmpty(list)) {
-            return;
-        }
-        // 按 sort 排序
-        List<MesProRouteProcessDO> sortedList = list.stream()
-                .sorted(Comparator.comparing(MesProRouteProcessDO::getSort))
-                .toList();
-        for (int i = 0; i < sortedList.size(); i++) {
-            MesProRouteProcessDO item = sortedList.get(i);
-            if (i + 1 < sortedList.size()) {
-                item.setNextProcessId(sortedList.get(i + 1).getProcessId());
-            } else {
-                item.setNextProcessId(null);
-            }
-            routeProcessMapper.updateById(item);
-        }
     }
 
     private MesProRouteProcessDO validateRouteProcessExists(Long id) {

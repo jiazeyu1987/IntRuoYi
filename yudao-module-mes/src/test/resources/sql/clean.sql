@@ -36,6 +36,7 @@ DELETE FROM "mes_wm_outsource_receipt";
 DELETE FROM "mes_qc_iqc";
 DELETE FROM "mes_qc_ipqc";
 DELETE FROM "mes_pro_feedback";
+DELETE FROM "mes_pro_replan_explanation_snapshot";
 DELETE FROM "mes_kingdee_production_material_list";
 DELETE FROM "mes_wm_product_produce";
 DELETE FROM "mes_wm_product_produce_line";

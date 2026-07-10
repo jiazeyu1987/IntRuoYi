@@ -98,8 +98,20 @@ public class OAuth2TokenServiceImpl implements OAuth2TokenService {
             throw exception0(GlobalErrorCodeConstants.UNAUTHORIZED.getCode(), "刷新令牌已过期");
         }
 
+        // 加载刷新令牌对应的用户信息。用户已删除时，清理刷新令牌，终止失效登录态的重复刷新。
+        Map<String, String> userInfo;
+        try {
+            userInfo = buildUserInfo(refreshTokenDO.getUserId(), refreshTokenDO.getUserType(),
+                    "刷新令牌对应的用户不存在");
+        } catch (ServiceException ex) {
+            oauth2RefreshTokenMapper.deleteById(refreshTokenDO.getId());
+            log.warn("[refreshAccessToken][刷新令牌编号({})对应的用户({}/{})不存在，已清理失效登录态]",
+                    refreshTokenDO.getId(), refreshTokenDO.getUserType(), refreshTokenDO.getUserId());
+            throw ex;
+        }
+
         // 创建访问令牌
-        return createOAuth2AccessToken(refreshTokenDO, clientDO);
+        return createOAuth2AccessToken(refreshTokenDO, clientDO, userInfo);
     }
 
     @Override
@@ -184,9 +196,15 @@ public class OAuth2TokenServiceImpl implements OAuth2TokenService {
     }
 
     private OAuth2AccessTokenDO createOAuth2AccessToken(OAuth2RefreshTokenDO refreshTokenDO, OAuth2ClientDO clientDO) {
+        return createOAuth2AccessToken(refreshTokenDO, clientDO,
+                buildUserInfo(refreshTokenDO.getUserId(), refreshTokenDO.getUserType(), "用户不存在"));
+    }
+
+    private OAuth2AccessTokenDO createOAuth2AccessToken(OAuth2RefreshTokenDO refreshTokenDO, OAuth2ClientDO clientDO,
+                                                        Map<String, String> userInfo) {
         OAuth2AccessTokenDO accessTokenDO = new OAuth2AccessTokenDO().setAccessToken(generateAccessToken())
                 .setUserId(refreshTokenDO.getUserId()).setUserType(refreshTokenDO.getUserType())
-                .setUserInfo(buildUserInfo(refreshTokenDO.getUserId(), refreshTokenDO.getUserType()))
+                .setUserInfo(userInfo)
                 .setClientId(clientDO.getClientId()).setScopes(refreshTokenDO.getScopes())
                 .setRefreshToken(refreshTokenDO.getRefreshToken())
                 .setExpiresTime(LocalDateTime.now().plusSeconds(clientDO.getAccessTokenValiditySeconds()));
@@ -228,11 +246,18 @@ public class OAuth2TokenServiceImpl implements OAuth2TokenService {
      * @return 用户信息
      */
     private Map<String, String> buildUserInfo(Long userId, Integer userType) {
+        return buildUserInfo(userId, userType, "用户不存在");
+    }
+
+    private Map<String, String> buildUserInfo(Long userId, Integer userType, String userNotExistsMessage) {
         if (userId == null || userId <= 0) {
             return Collections.emptyMap();
         }
         if (userType.equals(UserTypeEnum.ADMIN.getValue())) {
             AdminUserDO user = adminUserService.getUser(userId);
+            if (user == null) {
+                throw exception0(GlobalErrorCodeConstants.UNAUTHORIZED.getCode(), userNotExistsMessage);
+            }
             return MapUtil.builder(LoginUser.INFO_KEY_NICKNAME, user.getNickname())
                     .put(LoginUser.INFO_KEY_DEPT_ID, StrUtil.toStringOrNull(user.getDeptId())).build();
         } else if (userType.equals(UserTypeEnum.MEMBER.getValue())) {

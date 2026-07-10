@@ -7,7 +7,6 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.showroom.configpackage.ShowroomHallConfigPackageService;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.hall.ShowroomHallConfigPackageImportRespVO;
-import cn.iocoder.yudao.module.showroom.content.service.ShowroomMdmProductMappingService;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
@@ -45,8 +44,6 @@ class ShowroomHallConfigPackageControllerPermissionTest extends BaseMockitoUnitT
     private ShowroomApprovalActorResolver approvalActorResolver;
     @Mock
     private ShowroomProductCommentService commentService;
-    @Mock
-    private ObjectProvider<ShowroomMdmProductMappingService> mdmProductMappingServiceProvider;
     @Mock
     private SecurityFrameworkService securityFrameworkService;
     @Mock

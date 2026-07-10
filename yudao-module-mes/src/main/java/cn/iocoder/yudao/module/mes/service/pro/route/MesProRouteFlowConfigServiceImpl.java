@@ -119,11 +119,14 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         Map<Long, MesProProcessDO> processMap = convertMap(
                 processMapper.selectBatchIds(convertSet(routeProcesses, MesProRouteProcessDO::getProcessId)),
                 MesProProcessDO::getId);
-        Map<Long, MesProRouteFlowProcessConfigDO> flowProcessConfigMap = convertMap(
-                routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(routeId, flowConfigType.getType()),
-                MesProRouteFlowProcessConfigDO::getRouteProcessId);
         MesProRouteFlowConfigDO flowConfig =
                 routeFlowConfigMapper.selectByRouteIdAndUseType(routeId, flowConfigType.getType());
+        Map<Long, MesProRouteFlowProcessConfigDO> flowProcessConfigMap = convertMap(
+                routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(routeId, flowConfigType.getType()).stream()
+                        .filter(config -> MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
+                                flowConfig, config, routeId, flowConfigType.getType()))
+                        .toList(),
+                MesProRouteFlowProcessConfigDO::getRouteProcessId);
         Boolean routeConfigEnabled = flowConfig != null && Boolean.TRUE.equals(flowConfig.getEnabled());
         List<MesProRouteFlowProcessBatchRecordDO> batchRecords =
                 flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH
@@ -304,13 +307,20 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             } else {
                 routeFlowProcessConfigMapper.updateById(MesProRouteFlowProcessConfigDO.builder()
                         .id(existingConfig.getId())
+                        .routeFlowConfigId(flowConfig.getId())
+                        .routeId(route.getId())
+                        .routeProcessId(routeProcess.getId())
+                        .useType(flowConfigType.getType())
                         .enabled(saveConfig.getEnabled())
                         .executionMode(resolveExecutionMode(flowConfigType, saveConfig.getExecutionMode()))
                         .productionQuantityFactor(productionQuantityFactor)
                         .batchRecordReportId(null)
                         .remark(saveConfig.getRemark())
                         .build());
+                existingConfig.setRouteFlowConfigId(flowConfig.getId());
                 existingConfig.setRouteId(route.getId());
+                existingConfig.setRouteProcessId(routeProcess.getId());
+                existingConfig.setUseType(flowConfigType.getType());
                 existingConfig.setExecutionMode(resolveExecutionMode(flowConfigType, saveConfig.getExecutionMode()));
                 existingConfig.setProductionQuantityFactor(productionQuantityFactor);
                 replaceBatchRecordReports(route, flowConfigType, existingConfig, saveConfig);

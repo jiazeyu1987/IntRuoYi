@@ -137,7 +137,7 @@ class MesProRouteFlowConfigServiceImplTest {
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
                 .thenReturn(List.of());
         when(routeFlowConfigMapper.selectByRouteIdAndUseType(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
-                .thenReturn(MesProRouteFlowConfigDO.builder().routeId(10L).useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .thenReturn(MesProRouteFlowConfigDO.builder().id(800L).routeId(10L).useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
                         .enabled(Boolean.TRUE).build());
         when(routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
                 .thenReturn(List.of());
@@ -167,6 +167,7 @@ class MesProRouteFlowConfigServiceImplTest {
         MesProProcessDO processB = MesProProcessDO.builder().id(1001L).code("B020").name("焊接").build();
         MesProRouteFlowProcessConfigDO existingConfig = MesProRouteFlowProcessConfigDO.builder()
                 .id(901L)
+                .routeFlowConfigId(800L)
                 .routeId(10L)
                 .routeProcessId(100L)
                 .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
@@ -177,6 +178,7 @@ class MesProRouteFlowConfigServiceImplTest {
                 .build();
         MesProRouteFlowProcessConfigDO staleConfig = MesProRouteFlowProcessConfigDO.builder()
                 .id(902L)
+                .routeFlowConfigId(999L)
                 .routeId(10L)
                 .routeProcessId(999L)
                 .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
@@ -188,6 +190,13 @@ class MesProRouteFlowConfigServiceImplTest {
         doReturn(List.of(processA, processB)).when(processMapper).selectBatchIds(anyCollection());
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
                 .thenReturn(List.of(existingConfig, staleConfig));
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder()
+                        .id(800L)
+                        .routeId(10L)
+                        .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                        .enabled(Boolean.TRUE)
+                        .build());
         when(routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
                 .thenReturn(List.of(MesProRouteFlowProcessBatchRecordDO.builder()
                         .routeFlowProcessConfigId(901L)
@@ -221,6 +230,35 @@ class MesProRouteFlowConfigServiceImplTest {
         assertEquals("SEQUENTIAL", result.get(1).getExecutionMode());
         assertEquals(new BigDecimal("1.000000"), result.get(1).getProductionQuantityFactor());
         assertEquals(List.of(), result.get(1).getBatchRecordReports());
+    }
+
+    @Test
+    void getRouteFlowProcessConfigList_shouldIgnoreConfigOwnedByDifferentFlow() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(100L).routeId(10L).processId(1000L).sort(1).build();
+        MesProProcessDO process = MesProProcessDO.builder().id(1000L).code("B010").name("吹球囊成型").build();
+        MesProRouteFlowConfigDO currentFlow = MesProRouteFlowConfigDO.builder()
+                .id(800L).routeId(10L).useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .enabled(Boolean.TRUE).build();
+        MesProRouteFlowProcessConfigDO wrongOwnerConfig = MesProRouteFlowProcessConfigDO.builder()
+                .id(901L).routeFlowConfigId(999L).routeId(10L).routeProcessId(100L)
+                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType()).enabled(Boolean.TRUE).build();
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
+        doReturn(List.of(process)).when(processMapper).selectBatchIds(anyCollection());
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
+                .thenReturn(currentFlow);
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
+                .thenReturn(List.of(wrongOwnerConfig));
+        when(routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
+                .thenReturn(List.of());
+
+        List<MesProRouteFlowProcessConfigRespVO> result =
+                service.getRouteFlowProcessConfigList(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType());
+
+        assertEquals(1, result.size());
+        assertFalse(Boolean.TRUE.equals(result.get(0).getEnabled()));
     }
 
     @Test
@@ -344,6 +382,11 @@ class MesProRouteFlowConfigServiceImplTest {
                 MesProRouteFlowConfigTypeEnum.BATCH.getType().equals(config.getUseType())));
         verify(routeFlowProcessConfigMapper, never()).updateById(argThat((MesProRouteFlowProcessConfigDO config) ->
                 Long.valueOf(901L).equals(config.getId()) || Long.valueOf(902L).equals(config.getId())));
+        verify(routeFlowProcessConfigMapper).updateById(argThat((MesProRouteFlowProcessConfigDO config) ->
+                Long.valueOf(801L).equals(config.getId())
+                        && Long.valueOf(800L).equals(config.getRouteFlowConfigId())
+                        && Long.valueOf(10L).equals(config.getRouteId())
+                        && MesProRouteFlowConfigTypeEnum.SCHEDULE.getType().equals(config.getUseType())));
     }
 
     @Test
@@ -666,6 +709,7 @@ class MesProRouteFlowConfigServiceImplTest {
         MesProProcessDO process = MesProProcessDO.builder().id(1000L).code("B010").name("吹球囊成型").build();
         MesProRouteFlowProcessConfigDO existingConfig = MesProRouteFlowProcessConfigDO.builder()
                 .id(901L)
+                .routeFlowConfigId(800L)
                 .routeId(10L)
                 .routeProcessId(100L)
                 .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
@@ -677,6 +721,10 @@ class MesProRouteFlowConfigServiceImplTest {
         doReturn(List.of(process)).when(processMapper).selectBatchIds(anyCollection());
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
                 .thenReturn(List.of(existingConfig));
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder()
+                        .id(800L).routeId(10L).useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                        .enabled(Boolean.TRUE).build());
         when(routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
                 .thenReturn(List.of(MesProRouteFlowProcessBatchRecordDO.builder()
                         .routeFlowProcessConfigId(901L)

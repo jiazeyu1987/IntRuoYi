@@ -26,6 +26,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowBoundaryEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
@@ -85,6 +86,8 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
     private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
+    @Resource
+    private MesProRouteProcessFlowBoundaryEdgeMapper routeProcessFlowBoundaryEdgeMapper;
     @Resource
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
@@ -198,7 +201,11 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             routeFlowConfigMapper.insert(targetUseConfig);
 
             List<MesProRouteFlowProcessConfigDO> sourceProcessConfigs =
-                    routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(sourceRouteId, sourceUseConfig.getUseType());
+                    routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(sourceRouteId, sourceUseConfig.getUseType())
+                            .stream()
+                            .filter(config -> MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
+                                    sourceUseConfig, config, sourceRouteId, sourceUseConfig.getUseType()))
+                            .toList();
             Map<Long, Long> copiedProcessConfigIds = new HashMap<>();
             for (MesProRouteFlowProcessConfigDO sourceProcessConfig : sourceProcessConfigs) {
                 Long targetRouteProcessId = copiedRouteProcessIds.get(sourceProcessConfig.getRouteProcessId());
@@ -222,7 +229,10 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             for (MesProRouteFlowProcessBatchRecordDO sourceBatchRecord : sourceBatchRecords) {
                 Long targetRouteProcessId = copiedRouteProcessIds.get(sourceBatchRecord.getRouteProcessId());
                 Long targetUseProcessConfigId = copiedProcessConfigIds.get(sourceBatchRecord.getRouteFlowProcessConfigId());
-                if (targetRouteProcessId == null || targetUseProcessConfigId == null) {
+                if (targetUseProcessConfigId == null) {
+                    continue;
+                }
+                if (targetRouteProcessId == null) {
                     throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
                 }
                 MesProRouteFlowProcessBatchRecordDO targetBatchRecord =
@@ -419,6 +429,17 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         MesProRouteFlowProcessConfigDO processConfig = routeFlowProcessConfigMapper
                 .selectByRouteProcessIdAndUseType(routeProcess.getId(), MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
         if (processConfig != null) {
+            if (!MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
+                    flowConfig, processConfig, route.getId(), routeProcess.getId(),
+                    MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())) {
+                routeFlowProcessConfigMapper.updateById(MesProRouteFlowProcessConfigDO.builder()
+                        .id(processConfig.getId())
+                        .routeFlowConfigId(flowConfig.getId())
+                        .routeId(route.getId())
+                        .routeProcessId(routeProcess.getId())
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                        .build());
+            }
             return;
         }
         routeFlowProcessConfigMapper.insert(MesProRouteFlowProcessConfigDO.builder()
@@ -671,6 +692,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private Map<Long, Boolean> buildFlowGraphConfiguredByRouteId(Set<Long> routeIds) {
         Set<Long> configuredRouteIds = new LinkedHashSet<>();
         configuredRouteIds.addAll(routeProcessFlowEdgeMapper.selectConfiguredRouteIdsByRouteIds(routeIds));
+        configuredRouteIds.addAll(routeProcessFlowBoundaryEdgeMapper.selectConfiguredRouteIdsByRouteIds(routeIds));
         configuredRouteIds.addAll(routeProcessMapper.selectRelationConfiguredRouteIdsByRouteIds(routeIds));
         if (CollUtil.isEmpty(configuredRouteIds)) {
             return Collections.emptyMap();

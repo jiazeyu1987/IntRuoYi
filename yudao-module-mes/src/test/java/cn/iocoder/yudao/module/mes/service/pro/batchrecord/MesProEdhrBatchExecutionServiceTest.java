@@ -32,7 +32,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchDossierItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
@@ -41,6 +40,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBa
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
@@ -56,7 +56,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchDoss
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
@@ -66,6 +65,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskS
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
@@ -152,8 +152,6 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     @Resource
     private MesProEdhrBatchExecutionTaskMapper batchTaskMapper;
     @Resource
-    private MesProEdhrPermissionScopeMapper permissionScopeMapper;
-    @Resource
     private MesProEdhrReleaseTransactionMapper releaseTransactionMapper;
     @Resource
     private MesProEdhrBatchExecutionArchiveMapper batchArchiveMapper;
@@ -165,6 +163,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     private MesProRouteMapper routeMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
     @Resource
     private MesProRouteFlowConfigMapper routeFlowConfigMapper;
     @Resource
@@ -323,6 +323,34 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setRouteId(fixture.routeId())
                 .setBatchCode("BATCH-EXPLICIT-DISABLED-FLOW")),
                 PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+    }
+
+    @Test
+    void openOrCreate_reopensExistingBatchWhenCurrentBatchFlowDisabled() {
+        Fixture fixture = insertRouteFixture(true, true);
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .routeId(fixture.routeId())
+                .itemId(workOrder.getProductId())
+                .quantity(1)
+                .build());
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(
+                new EdhrBatchExecutionOpenOrCreateReqVO()
+                        .setWorkOrderId(fixture.workOrderId())
+                        .setRouteId(fixture.routeId())
+                        .setBatchCode("BATCH-EXISTING-DISABLED-FLOW"));
+        MesProRouteFlowConfigDO disabledFlowConfig =
+                routeFlowConfigMapper.selectByRouteIdAndUseType(fixture.routeId(), "BATCH");
+        disabledFlowConfig.setEnabled(Boolean.FALSE);
+        routeFlowConfigMapper.updateById(disabledFlowConfig);
+
+        EdhrBatchExecutionRespVO reopened = batchExecutionService.openOrCreate(
+                new EdhrBatchExecutionOpenOrCreateReqVO()
+                        .setWorkOrderId(fixture.workOrderId())
+                        .setBatchCode("BATCH-EXISTING-DISABLED-FLOW"));
+
+        assertEquals(created.getId(), reopened.getId());
+        assertEquals(fixture.routeId(), reopened.getRouteId());
     }
 
     @Test
@@ -1154,7 +1182,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         String reportId = insertReport("RPT-VERSIONED-TASK", "版本化批记录表");
         MesProRouteFlowProcessBatchRecordDO binding = insertBatchUseConfig(
                 fixture.routeId(), routeProcess.getId(), "SEQUENTIAL", reportId,
-                "BATCH_RECORD", "CONTROLLED_BATCH", null,
+                "BATCH_RECORD", "CONTROLLED_BATCH", 5001L,
                 "3333333333333333333333333333333333333333333333333333333333333333");
         binding.setBatchRecordDefinitionId(71001L);
         binding.setBatchRecordVersionId(71002L);
@@ -1249,51 +1277,20 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void openTask_usesRecordTablePermissionScopeWhenRouteBindingScopeMissing() {
+    void openOrCreate_rejectsRouteBindingWithoutPermissionScope() {
         Fixture fixture = insertRouteFixture(false, false);
         MesProRouteProcessDO routeProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
         String reportId = insertReport("RPT-RECORD-SCOPE", "记录表权限");
-        Long recordScopeId = randomLongId();
-        permissionScopeMapper.insert(new MesProEdhrPermissionScopeDO()
-                .setId(recordScopeId)
-                .setScopeName("记录表权限-" + reportId)
-                .setObjectType("RECORD_TABLE")
-                .setObjectId(reportId)
-                .setStatus("ENABLED")
-                .setVersion(1));
         insertBatchUseConfig(
                 fixture.routeId(), routeProcess.getId(), "SEQUENTIAL", reportId,
                 "ROUTE_FORM", "DEFAULT", null,
                 "2222222222222222222222222222222222222222222222222222222222222222");
 
-        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
-                .setWorkOrderId(fixture.workOrderId())
-                .setBatchCode("BATCH-RECORD-SCOPE")
-                .setRouteId(fixture.routeId()));
-        skipAllSpecialNodes(created);
-        EdhrBatchExecutionTaskRespVO routeTask = routeTasks(batchExecutionService.get(created.getId())).get(0);
-        insertProductionTask(fixture.workOrderId(), fixture.routeId(), routeProcess.getProcessId(), 83001L);
-        when(singleExecutionService.openOrCreateByContext(any()))
-                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO()
-                        .setId(9301L)
-                        .setStatus(0)
-                        .setPermissionScopeId(recordScopeId));
-
-        EdhrBatchExecutionTaskOpenRespVO opened = batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
-                .setBatchExecutionId(created.getId())
-                .setTaskId(routeTask.getId()));
-
-        assertEquals(recordScopeId, opened.getPermissionScopeId());
-        ArgumentCaptor<MesProBatchRecordExecutionOpenOrCreateByContextReqVO> reqCaptor =
-                ArgumentCaptor.forClass(MesProBatchRecordExecutionOpenOrCreateByContextReqVO.class);
-        verify(singleExecutionService).openOrCreateByContext(reqCaptor.capture());
-        assertEquals(recordScopeId, reqCaptor.getValue().getPermissionScopeId());
-        verify(permissionGateService).requireAbility(argThat(command ->
-                "BATCH_EXECUTION_TASK".equals(command.getObjectType())
-                        && String.valueOf(routeTask.getId()).equals(command.getObjectId())
-                        && "FILL".equals(command.getAbility())
-                        && recordScopeId.equals(command.getScopeId())
-                        && "mes:pro-edhr-batch-execution:update".equals(command.getPermissionCode())));
+        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                        .setWorkOrderId(fixture.workOrderId())
+                        .setBatchCode("BATCH-RECORD-SCOPE")
+                        .setRouteId(fixture.routeId())),
+                PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
     }
 
     @Test
@@ -1348,6 +1345,129 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setBatchExecutionId(batch.getId())
                 .setTaskId(tasks.get(2).getId()));
         assertEquals(9103L, nextProcess.getExecutionId());
+    }
+
+    @Test
+    void openTask_requiresAllCompanionFormsBeforeNextProcess() {
+        Fixture fixture = insertRouteFixture(false, false);
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(fixture.routeId());
+        MesProRouteProcessDO firstProcess = routeProcesses.get(0);
+        MesProRouteProcessDO secondProcess = routeProcesses.get(1);
+        String mainReport = insertReport("RPT-COMP-MAIN", "主生产批记录");
+        String lossReport = insertReport("RPT-COMP-LOSS", "损耗单");
+        String inspectionReport = insertReport("RPT-COMP-IPQC", "过程检验单");
+        String parameterReport = insertReport("RPT-COMP-PARAM", "参数记录表");
+        String nextReport = insertReport("RPT-COMP-NEXT", "下一工序主表");
+        insertBatchUseConfigWithSlots(fixture.routeId(), firstProcess.getId(), "SEQUENTIAL", List.of(
+                batchSlot(mainReport, "MAIN", null, null, null, 1),
+                batchSlot(lossReport, "LOSS_REPORT", "INTERNAL_RECORD", 5011L, "PRODUCTION", 2),
+                batchSlot(inspectionReport, "PROCESS_INSPECTION", "INTERNAL_RECORD", 5012L, "QUALITY", 3),
+                batchSlot(parameterReport, "PARAMETER_RECORD", "INTERNAL_RECORD", 5013L, "EQUIPMENT", 4)
+        ));
+        insertBatchUseConfigWithSlots(fixture.routeId(), secondProcess.getId(), "SEQUENTIAL", List.of(
+                batchSlot(nextReport, "MAIN", null, null, null, 1)
+        ));
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-COMPANION-GATE")
+                .setRouteId(fixture.routeId()));
+        skipAllSpecialNodes(created);
+        List<EdhrBatchExecutionTaskRespVO> tasks = routeTasks(batchExecutionService.get(created.getId()));
+
+        assertEquals(5, tasks.size());
+        assertEquals(List.of("MAIN", "LOSS_REPORT", "PROCESS_INSPECTION", "PARAMETER_RECORD"),
+                tasks.subList(0, 4).stream().map(EdhrBatchExecutionTaskRespVO::getFormSlotType).toList());
+        assertEquals(firstProcess.getId(), tasks.get(0).getRouteProcessId());
+        assertEquals(firstProcess.getId(), tasks.get(3).getRouteProcessId());
+        assertEquals(Boolean.TRUE, tasks.get(0).getAvailable());
+        assertEquals(Boolean.FALSE, tasks.get(1).getAvailable());
+        assertEquals(Boolean.FALSE, tasks.get(4).getAvailable());
+        assertEquals("直接前置工序批记录未全部填写完成", tasks.get(4).getGateMessage());
+        insertProductionTask(fixture.workOrderId(), fixture.routeId(), firstProcess.getProcessId(), 81011L);
+        insertProductionTask(fixture.workOrderId(), fixture.routeId(), secondProcess.getProcessId(), 81012L);
+        when(singleExecutionService.openOrCreateByContext(any()))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO().setId(9111L).setStatus(0))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO().setId(9112L).setStatus(0))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO().setId(9113L).setStatus(0))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO().setId(9114L).setStatus(0))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO().setId(9115L).setStatus(0));
+
+        batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                .setBatchExecutionId(created.getId())
+                .setTaskId(tasks.get(0).getId()));
+        bindApprovedExecution(tasks.get(0).getId(), 9111L, true, true, true);
+        assertServiceException(() -> batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                        .setBatchExecutionId(created.getId())
+                        .setTaskId(tasks.get(4).getId())),
+                PRO_EDHR_BATCH_EXECUTION_TASK_BLOCKED);
+
+        batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                .setBatchExecutionId(created.getId())
+                .setTaskId(tasks.get(1).getId()));
+        bindApprovedExecution(tasks.get(1).getId(), 9112L, true, true, true);
+        batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                .setBatchExecutionId(created.getId())
+                .setTaskId(tasks.get(2).getId()));
+        bindApprovedExecution(tasks.get(2).getId(), 9113L, true, true, true);
+        batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                .setBatchExecutionId(created.getId())
+                .setTaskId(tasks.get(3).getId()));
+        bindApprovedExecution(tasks.get(3).getId(), 9114L, true, true, true);
+
+        EdhrBatchExecutionTaskOpenRespVO nextProcess = batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                .setBatchExecutionId(created.getId())
+                .setTaskId(tasks.get(4).getId()));
+        assertEquals(9115L, nextProcess.getExecutionId());
+    }
+
+    @Test
+    void openTask_allowsParallelCompanionFormsButStillBlocksNextProcess() {
+        Fixture fixture = insertRouteFixture(false, false);
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(fixture.routeId());
+        MesProRouteProcessDO firstProcess = routeProcesses.get(0);
+        MesProRouteProcessDO secondProcess = routeProcesses.get(1);
+        String mainReport = insertReport("RPT-PAR-MAIN", "并行主表");
+        String lossReport = insertReport("RPT-PAR-LOSS", "并行损耗单");
+        String nextReport = insertReport("RPT-PAR-NEXT", "并行后续表");
+        insertBatchUseConfigWithSlots(fixture.routeId(), firstProcess.getId(), "PARALLEL", List.of(
+                batchSlot(mainReport, "MAIN", null, null, null, 1),
+                batchSlot(lossReport, "LOSS_REPORT", "INTERNAL_RECORD", 5021L, "PRODUCTION", 2)
+        ));
+        insertBatchUseConfigWithSlots(fixture.routeId(), secondProcess.getId(), "SEQUENTIAL", List.of(
+                batchSlot(nextReport, "MAIN", null, null, null, 1)
+        ));
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-COMPANION-PARALLEL")
+                .setRouteId(fixture.routeId()));
+        skipAllSpecialNodes(created);
+        List<EdhrBatchExecutionTaskRespVO> tasks = routeTasks(batchExecutionService.get(created.getId()));
+
+        assertEquals(Boolean.TRUE, tasks.get(0).getAvailable());
+        assertEquals(Boolean.TRUE, tasks.get(1).getAvailable());
+        assertEquals(Boolean.FALSE, tasks.get(2).getAvailable());
+        assertEquals("直接前置工序批记录未全部填写完成", tasks.get(2).getGateMessage());
+    }
+
+    @Test
+    void openOrCreate_rejectsCompanionFormWithoutSlotMetadata() {
+        Fixture fixture = insertRouteFixture(false, false);
+        MesProRouteProcessDO firstProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
+        String mainReport = insertReport("RPT-BAD-MAIN", "配置缺失主表");
+        String lossReport = insertReport("RPT-BAD-LOSS", "缺失槽位损耗单");
+        insertBatchUseConfigWithSlots(fixture.routeId(), firstProcess.getId(), "SEQUENTIAL", List.of(
+                batchSlot(mainReport, "MAIN", null, null, null, 1),
+                new BatchSlot(lossReport, null, "INTERNAL_RECORD", "INTERNAL_TRACE", 5031L,
+                        "REQUIRED", "PRODUCTION", "FINAL_DHR", null, 2)
+        ));
+
+        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                        .setWorkOrderId(fixture.workOrderId())
+                        .setBatchCode("BATCH-COMPANION-BAD-CONFIG")
+                        .setRouteId(fixture.routeId())),
+                PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
     }
 
     @Test
@@ -1421,8 +1541,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .orElseThrow();
         assertEquals("PRODUCTION_OWNER", ownerTask.getCurrentUserRole());
         assertEquals(MesProEdhrWorkTaskService.TASK_TYPE_CLOSE, ownerTask.getActiveWorkTaskType());
-        assertEquals(List.of("CLOSE"), ownerTask.getAllowedActions());
-        assertNull(ownerTask.getDisabledReason());
+        assertEquals(List.of(), ownerTask.getAllowedActions());
+        assertEquals("请先完成全部必需工序记录", ownerTask.getDisabledReason());
 
         EdhrBatchExecutionRespVO unrelatedView;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -2605,6 +2725,14 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .batchRecordReportId(reportId2)
                 .build();
         routeProcessMapper.insert(routeProcess2);
+        routeProcessFlowEdgeMapper.insert(MesProRouteProcessFlowEdgeDO.builder()
+                .routeId(route.getId())
+                .graphVersion(1L)
+                .sourceRouteProcessId(routeProcess1.getId())
+                .targetRouteProcessId(routeProcess2.getId())
+                .relationType("NORMAL")
+                .sort(1)
+                .build());
 
         if (reportId1 != null) {
             insertBatchUseConfig(route.getId(), routeProcess1.getId(), "SEQUENTIAL", reportId1);
@@ -2744,11 +2872,72 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                     .routeProcessId(routeProcessId)
                     .useType("BATCH")
                     .batchRecordReportId(reportIds[index])
+                    .formSlotType("MAIN")
                     .recordCategory("BATCH_RECORD")
                     .validationProfile("CONTROLLED_BATCH")
+                    .permissionScopeId(5001L)
+                    .requiredPolicy("REQUIRED")
+                    .ownerRoleKey("PRODUCTION")
+                    .archiveVisibility("FINAL_DHR")
+                    .slotConfigSnapshotHash("1111111111111111111111111111111111111111111111111111111111111111")
                     .reportSort(index + 1)
                     .build());
         }
+    }
+
+    private void insertBatchUseConfigWithSlots(Long routeId, Long routeProcessId, String executionMode,
+                                               List<BatchSlot> slots) {
+        MesProRouteFlowConfigDO useConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(routeId, "BATCH");
+        if (useConfig == null) {
+            useConfig = MesProRouteFlowConfigDO.builder()
+                    .routeId(routeId)
+                    .useType("BATCH")
+                    .enabled(Boolean.TRUE)
+                    .configVersion("TEST-BATCH")
+                    .build();
+            routeFlowConfigMapper.insert(useConfig);
+        }
+        MesProRouteFlowProcessConfigDO processConfig = MesProRouteFlowProcessConfigDO.builder()
+                .routeFlowConfigId(useConfig.getId())
+                .routeId(routeId)
+                .routeProcessId(routeProcessId)
+                .useType("BATCH")
+                .enabled(Boolean.TRUE)
+                .executionMode(executionMode)
+                .build();
+        routeFlowProcessConfigMapper.insert(processConfig);
+        for (BatchSlot slot : slots) {
+            routeFlowProcessBatchRecordMapper.insert(MesProRouteFlowProcessBatchRecordDO.builder()
+                    .routeFlowProcessConfigId(processConfig.getId())
+                    .routeId(routeId)
+                    .routeProcessId(routeProcessId)
+                    .useType("BATCH")
+                    .batchRecordReportId(slot.reportId())
+                    .formSlotType(slot.formSlotType())
+                    .recordCategory(slot.recordCategory())
+                    .validationProfile(slot.validationProfile())
+                    .permissionScopeId(slot.permissionScopeId())
+                    .recordCategorySnapshotHash(slot.snapshotHash())
+                    .requiredPolicy(slot.requiredPolicy())
+                    .ownerRoleKey(slot.ownerRoleKey())
+                    .archiveVisibility(slot.archiveVisibility())
+                    .slotConfigSnapshotHash(slot.snapshotHash())
+                    .reportSort(slot.reportSort())
+                    .build());
+        }
+    }
+
+    private BatchSlot batchSlot(String reportId, String formSlotType, String recordCategory,
+                                Long permissionScopeId, String ownerRoleKey, int reportSort) {
+        return new BatchSlot(reportId, formSlotType,
+                recordCategory == null ? "BATCH_RECORD" : recordCategory,
+                recordCategory == null ? "CONTROLLED_BATCH" : "INTERNAL_TRACE",
+                permissionScopeId == null ? 5001L : permissionScopeId,
+                "REQUIRED",
+                ownerRoleKey == null ? "PRODUCTION" : ownerRoleKey,
+                "FINAL_DHR",
+                "1111111111111111111111111111111111111111111111111111111111111111",
+                reportSort);
     }
 
     private MesProRouteFlowProcessBatchRecordDO insertBatchUseConfig(Long routeId, Long routeProcessId,
@@ -2781,10 +2970,15 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .routeProcessId(routeProcessId)
                 .useType("BATCH")
                 .batchRecordReportId(reportId)
+                .formSlotType("MAIN")
                 .recordCategory(recordCategory)
                 .validationProfile(validationProfile)
                 .permissionScopeId(permissionScopeId)
                 .recordCategorySnapshotHash(recordCategorySnapshotHash)
+                .requiredPolicy("REQUIRED")
+                .ownerRoleKey("PRODUCTION")
+                .archiveVisibility("FINAL_DHR")
+                .slotConfigSnapshotHash("1111111111111111111111111111111111111111111111111111111111111111")
                 .reportSort(1)
                 .build();
         routeFlowProcessBatchRecordMapper.insert(record);
@@ -3103,5 +3297,11 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     private record Fixture(Long workOrderId, Long routeId, String reportId1, String reportId2) {
+    }
+
+    private record BatchSlot(String reportId, String formSlotType, String recordCategory,
+                             String validationProfile, Long permissionScopeId,
+                             String requiredPolicy, String ownerRoleKey, String archiveVisibility,
+                             String snapshotHash, Integer reportSort) {
     }
 }

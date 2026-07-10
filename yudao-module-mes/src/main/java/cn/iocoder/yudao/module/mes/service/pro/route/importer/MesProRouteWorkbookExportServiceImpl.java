@@ -6,11 +6,13 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
@@ -40,6 +42,8 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_EXPORT_WORKBOOK_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.BOM_HEADERS;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.BOM_SHEET;
+import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.FLOW_HEADERS;
+import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.FLOW_SHEET;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.PROCESS_HEADERS;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.PROCESS_SHEET;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.PRODUCT_HEADERS;
@@ -59,6 +63,8 @@ public class MesProRouteWorkbookExportServiceImpl implements MesProRouteWorkbook
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
+    private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
+    @Resource
     private MesProRouteProductMapper routeProductMapper;
     @Resource
     private MesProRouteProductBomMapper routeProductBomMapper;
@@ -76,6 +82,7 @@ public class MesProRouteWorkbookExportServiceImpl implements MesProRouteWorkbook
              ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
             writeRoutes(workbook, routes);
             writeProcesses(workbook, data);
+            writeFlows(workbook, data);
             writeProducts(workbook, data);
             writeBoms(workbook, data);
             workbook.write(outputStream);
@@ -88,11 +95,15 @@ public class MesProRouteWorkbookExportServiceImpl implements MesProRouteWorkbook
     private WorkbookData loadWorkbookData(List<MesProRouteDO> routes) {
         if (routes.isEmpty()) {
             return new WorkbookData(routes, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
-                    Collections.emptyMap(), Collections.emptyMap());
+                    Collections.emptyList(), Collections.emptyMap(), Collections.emptyMap());
         }
         Set<Long> routeIds = routes.stream().map(MesProRouteDO::getId).collect(Collectors.toCollection(LinkedHashSet::new));
         List<MesProRouteProcessDO> routeProcesses = new ArrayList<>(safeList(routeProcessMapper.selectListByRouteIds(routeIds)));
         routeProcesses.sort(routeProcessComparator());
+        List<MesProRouteProcessFlowEdgeDO> flowEdges = new ArrayList<>();
+        for (Long routeId : routeIds) {
+            flowEdges.addAll(safeList(routeProcessFlowEdgeMapper.selectListByRouteId(routeId)));
+        }
         List<MesProRouteProductDO> routeProducts = new ArrayList<>(safeList(routeProductMapper.selectListByRouteIds(routeIds)));
         routeProducts.sort(Comparator.comparing(MesProRouteProductDO::getId, Comparator.nullsLast(Long::compareTo)));
         List<MesProRouteProductBomDO> routeProductBoms = new ArrayList<>();
@@ -102,10 +113,7 @@ public class MesProRouteWorkbookExportServiceImpl implements MesProRouteWorkbook
         routeProductBoms.sort(Comparator.comparing(MesProRouteProductBomDO::getId, Comparator.nullsLast(Long::compareTo)));
 
         Set<Long> processIds = new LinkedHashSet<>();
-        routeProcesses.forEach(routeProcess -> {
-            addIfNotNull(processIds, routeProcess.getProcessId());
-            addIfNotNull(processIds, routeProcess.getNextProcessId());
-        });
+        routeProcesses.forEach(routeProcess -> addIfNotNull(processIds, routeProcess.getProcessId()));
         routeProductBoms.forEach(bom -> addIfNotNull(processIds, bom.getProcessId()));
         Map<Long, MesProProcessDO> processMap = processIds.isEmpty() ? Collections.emptyMap()
                 : toMap(processMapper.selectListByIds(processIds), MesProProcessDO::getId);
@@ -118,7 +126,7 @@ public class MesProRouteWorkbookExportServiceImpl implements MesProRouteWorkbook
         });
         Map<Long, MesMdItemDO> itemMap = itemIds.isEmpty() ? Collections.emptyMap()
                 : toMap(itemMapper.selectListByIds(itemIds), MesMdItemDO::getId);
-        return new WorkbookData(routes, routeProcesses, routeProducts, routeProductBoms, processMap, itemMap);
+        return new WorkbookData(routes, routeProcesses, flowEdges, routeProducts, routeProductBoms, processMap, itemMap);
     }
 
     private void writeRoutes(Workbook workbook, List<MesProRouteDO> routes) {
@@ -138,10 +146,33 @@ public class MesProRouteWorkbookExportServiceImpl implements MesProRouteWorkbook
         for (MesProRouteProcessDO routeProcess : data.routeProcesses()) {
             MesProRouteDO route = routeMap.get(routeProcess.getRouteId());
             MesProProcessDO process = data.processMap().get(routeProcess.getProcessId());
-            MesProProcessDO nextProcess = data.processMap().get(routeProcess.getNextProcessId());
             writeRow(sheet.createRow(rowIndex++), routeCode(route), routeProcess.getSort(), code(process), name(process),
-                    code(nextProcess), routeProcess.getLinkType(), routeProcess.getPrepareTime(), routeProcess.getWaitTime(),
+                    routeProcess.getPrepareTime(), routeProcess.getWaitTime(),
                     routeProcess.getColorCode(), routeProcess.getKeyFlag(), routeProcess.getCheckFlag(), routeProcess.getRemark());
+        }
+    }
+
+    private void writeFlows(Workbook workbook, WorkbookData data) {
+        Sheet sheet = createSheet(workbook, FLOW_SHEET, FLOW_HEADERS);
+        int rowIndex = 1;
+        Map<Long, MesProRouteDO> routeMap = toMap(data.routes(), MesProRouteDO::getId);
+        Map<Long, MesProRouteProcessDO> routeProcessMap = toMap(data.routeProcesses(), MesProRouteProcessDO::getId);
+        for (MesProRouteProcessFlowEdgeDO edge : data.flowEdges()) {
+            MesProRouteProcessDO sourceRouteProcess = routeProcessMap.get(edge.getSourceRouteProcessId());
+            MesProRouteProcessDO targetRouteProcess = routeProcessMap.get(edge.getTargetRouteProcessId());
+            if (sourceRouteProcess == null || targetRouteProcess == null
+                    || !sourceRouteProcess.getRouteId().equals(targetRouteProcess.getRouteId())
+                    || !sourceRouteProcess.getRouteId().equals(edge.getRouteId())) {
+                throw new IllegalStateException("流转关系引用了无效的路线工序");
+            }
+            MesProRouteDO route = routeMap.get(edge.getRouteId());
+            MesProProcessDO sourceProcess = data.processMap().get(sourceRouteProcess.getProcessId());
+            MesProProcessDO targetProcess = data.processMap().get(targetRouteProcess.getProcessId());
+            if (route == null || sourceProcess == null || targetProcess == null) {
+                throw new IllegalStateException("流转关系缺少路线或工序主数据");
+            }
+            writeRow(sheet.createRow(rowIndex++), route.getCode(), sourceProcess.getCode(),
+                    targetProcess.getCode(), edge.getRelationType());
         }
     }
 
@@ -260,6 +291,7 @@ public class MesProRouteWorkbookExportServiceImpl implements MesProRouteWorkbook
 
     private record WorkbookData(List<MesProRouteDO> routes,
                                 List<MesProRouteProcessDO> routeProcesses,
+                                List<MesProRouteProcessFlowEdgeDO> flowEdges,
                                 List<MesProRouteProductDO> routeProducts,
                                 List<MesProRouteProductBomDO> routeProductBoms,
                                 Map<Long, MesProProcessDO> processMap,

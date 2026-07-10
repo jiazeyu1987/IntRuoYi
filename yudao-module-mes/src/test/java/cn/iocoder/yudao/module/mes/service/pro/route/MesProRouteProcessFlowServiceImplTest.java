@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.test.core.util.AssertUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowBoundaryEdgeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowEdgeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowGraphRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowLayoutReqVO;
@@ -11,9 +12,11 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProR
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowBoundaryEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowLayoutDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowBoundaryEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowLayoutMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
@@ -26,14 +29,14 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -50,6 +53,8 @@ class MesProRouteProcessFlowServiceImplTest {
     private MesProRouteProcessMapper routeProcessMapper;
     @Mock
     private MesProRouteProcessFlowEdgeMapper flowEdgeMapper;
+    @Mock
+    private MesProRouteProcessFlowBoundaryEdgeMapper boundaryEdgeMapper;
     @Mock
     private MesProRouteProcessFlowLayoutMapper flowLayoutMapper;
     @Mock
@@ -70,6 +75,7 @@ class MesProRouteProcessFlowServiceImplTest {
                 processDefinition(102L, "PROC-002", "精洗工序生产记录")
         ));
         when(flowEdgeMapper.selectListByRouteId(routeId)).thenReturn(List.of());
+        when(boundaryEdgeMapper.selectListByRouteId(routeId)).thenReturn(List.of());
         when(flowLayoutMapper.selectListByRouteId(routeId)).thenReturn(List.of());
         when(flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId)).thenReturn(0L);
 
@@ -84,11 +90,12 @@ class MesProRouteProcessFlowServiceImplTest {
         assertTrue(graph.getEdges().isEmpty());
         assertEquals(0L, graph.getGraphVersion());
         verify(flowEdgeMapper, never()).insert(any(MesProRouteProcessFlowEdgeDO.class));
+        verify(boundaryEdgeMapper, never()).insert(any(MesProRouteProcessFlowBoundaryEdgeDO.class));
         verify(flowLayoutMapper, never()).insert(any(MesProRouteProcessFlowLayoutDO.class));
     }
 
     @Test
-    void saveGraph_shouldPersistLinearGraphAndSyncRouteProcessNextFields() {
+    void saveGraph_shouldPersistGraphWithoutSyncingLegacyNextProcessFields() {
         Long routeId = 9002L;
         when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
         when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
@@ -106,6 +113,7 @@ class MesProRouteProcessFlowServiceImplTest {
         assertEquals("VALID", result.getValidationStatus());
         assertEquals(4L, result.getGraphVersion());
         verify(flowEdgeMapper).deleteByRouteId(routeId);
+        verify(boundaryEdgeMapper).deleteByRouteId(routeId);
         verify(flowLayoutMapper).deleteByRouteId(routeId);
         verify(flowEdgeMapper).insert(argThat((MesProRouteProcessFlowEdgeDO edge) -> edge.getGraphVersion().equals(4L)
                 && edge.getRouteId().equals(routeId)
@@ -115,9 +123,11 @@ class MesProRouteProcessFlowServiceImplTest {
                 && layout.getRouteProcessId().equals(23L)
                 && layout.getX().equals(430)
                 && layout.getY().equals(80)));
-        verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(21L), eq(202L), eq(3));
-        verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(22L), eq(203L), eq(3));
-        verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(23L), isNull(), isNull());
+        verify(boundaryEdgeMapper).insert(argThat((MesProRouteProcessFlowBoundaryEdgeDO edge) ->
+                edge.getBoundaryType().equals("START") && edge.getRouteProcessId().equals(21L)));
+        verify(boundaryEdgeMapper).insert(argThat((MesProRouteProcessFlowBoundaryEdgeDO edge) ->
+                edge.getBoundaryType().equals("END") && edge.getRouteProcessId().equals(23L)));
+        verify(routeProcessMapper, never()).updateFlowNextProcess(any(), any(), any(), any());
     }
 
     @Test
@@ -164,12 +174,16 @@ class MesProRouteProcessFlowServiceImplTest {
                 layout.getRouteProcessId().equals(7001L)
                         && layout.getGraphVersion().equals(6L)
         ));
-        verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(71L), eq(703L), eq(3));
-        verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(7001L), isNull(), isNull());
+        verify(boundaryEdgeMapper).insert(argThat((MesProRouteProcessFlowBoundaryEdgeDO edge) ->
+                edge.getBoundaryType().equals("END")
+                        && edge.getRouteProcessId().equals(7001L)
+                        && edge.getGraphVersion().equals(6L)
+        ));
+        verify(routeProcessMapper, never()).updateFlowNextProcess(any(), any(), any(), any());
     }
 
     @Test
-    void validateGraph_shouldRejectBranchAndMergeForLinearFlow() {
+    void validateGraph_shouldAcceptSingleEntryMultipleExitTree() {
         Long routeId = 9006L;
         when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
         when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
@@ -180,17 +194,36 @@ class MesProRouteProcessFlowServiceImplTest {
         ));
 
         MesProRouteProcessFlowValidationRespVO result = flowService.validateGraph(saveReq(routeId, 0L,
-                List.of(edge(61L, 62L), edge(61L, 63L), edge(62L, 64L), edge(63L, 64L)),
+                List.of(edge(61L, 62L), edge(61L, 63L), edge(63L, 64L)),
                 List.of(layout(61L, 0, 0), layout(62L, 100, 0), layout(63L, 100, 100), layout(64L, 200, 0))));
+
+        assertTrue(result.getValid());
+        assertEquals("VALID", result.getValidationStatus());
+        assertTrue(result.getValidationMessages().isEmpty());
+    }
+
+    @Test
+    void validateGraph_shouldRejectMultipleIncomingEdges() {
+        Long routeId = 9008L;
+        when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
+        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
+                process(81L, routeId, 801L, 1, true),
+                process(82L, routeId, 802L, 2, false),
+                process(83L, routeId, 803L, 3, false),
+                process(84L, routeId, 804L, 4, false)
+        ));
+
+        MesProRouteProcessFlowValidationRespVO result = flowService.validateGraph(saveReq(routeId, 0L,
+                List.of(edge(81L, 82L), edge(81L, 83L), edge(82L, 83L), edge(83L, 84L)),
+                List.of(layout(81L, 0, 0), layout(82L, 100, 0), layout(83L, 100, 100), layout(84L, 200, 0))));
 
         assertFalse(result.getValid());
         assertEquals("INVALID", result.getValidationStatus());
-        assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("MULTI_OUTGOING")));
         assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("MULTI_INCOMING")));
     }
 
     @Test
-    void validateGraph_shouldRejectCycleDuplicateSelfCrossRouteIsolatedMultiStartAndMultiEnd() {
+    void validateGraph_shouldRejectCycleDuplicateSelfCrossRouteIsolatedAndMultiStart() {
         Long routeId = 9003L;
         when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
         when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
@@ -212,7 +245,10 @@ class MesProRouteProcessFlowServiceImplTest {
         assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("CROSS_ROUTE_EDGE")));
         assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("ISOLATED_NODE")));
         assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("MULTI_START")));
-        assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("MULTI_END")));
+        assertTrue(result.getValidationMessages().stream()
+                .anyMatch(msg -> msg.getCode().equals("START_BOUNDARY_MISMATCH")));
+        assertTrue(result.getValidationMessages().stream()
+                .anyMatch(msg -> msg.getCode().equals("END_BOUNDARY_MISMATCH")));
     }
 
     @Test
@@ -228,6 +264,7 @@ class MesProRouteProcessFlowServiceImplTest {
         );
 
         verify(flowEdgeMapper, never()).deleteByRouteId(any());
+        verify(boundaryEdgeMapper, never()).deleteByRouteId(any());
         verify(flowLayoutMapper, never()).deleteByRouteId(any());
     }
 
@@ -246,6 +283,8 @@ class MesProRouteProcessFlowServiceImplTest {
                 processDefinition(503L, "PROC-503", "末道工序")
         ));
         when(flowEdgeMapper.selectListByRouteId(routeId)).thenReturn(List.of(edgeDO(routeId, 51L, 52L, 1L)));
+        when(boundaryEdgeMapper.selectListByRouteId(routeId)).thenReturn(List.of());
+        when(flowLayoutMapper.selectListByRouteId(routeId)).thenReturn(List.of());
 
         AssertUtils.assertServiceException(
                 () -> flowService.validateRouteEnable(routeId),
@@ -302,8 +341,48 @@ class MesProRouteProcessFlowServiceImplTest {
         reqVO.setRouteId(routeId);
         reqVO.setGraphVersion(graphVersion);
         reqVO.setEdges(edges);
+        reqVO.setBoundaryEdges(boundaryEdges(edges, layouts));
         reqVO.setLayouts(layouts);
         return reqVO;
+    }
+
+    private static List<MesProRouteProcessFlowBoundaryEdgeReqVO> boundaryEdges(
+            List<MesProRouteProcessFlowEdgeReqVO> edges,
+            List<MesProRouteProcessFlowLayoutReqVO> layouts) {
+        Set<Long> routeProcessIds = layouts.stream()
+                .map(MesProRouteProcessFlowLayoutReqVO::getRouteProcessId)
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        Set<Long> incoming = edges.stream()
+                .map(MesProRouteProcessFlowEdgeReqVO::getTargetRouteProcessId)
+                .filter(routeProcessIds::contains)
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        Set<Long> outgoing = edges.stream()
+                .map(MesProRouteProcessFlowEdgeReqVO::getSourceRouteProcessId)
+                .filter(routeProcessIds::contains)
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        List<MesProRouteProcessFlowBoundaryEdgeReqVO> result = new java.util.ArrayList<>();
+        int startSort = 1;
+        for (Long routeProcessId : routeProcessIds) {
+            if (!incoming.contains(routeProcessId)) {
+                result.add(boundary("START", routeProcessId, startSort++));
+            }
+        }
+        int endSort = 1;
+        for (Long routeProcessId : routeProcessIds) {
+            if (!outgoing.contains(routeProcessId)) {
+                result.add(boundary("END", routeProcessId, endSort++));
+            }
+        }
+        return result;
+    }
+
+    private static MesProRouteProcessFlowBoundaryEdgeReqVO boundary(String type, Long routeProcessId,
+                                                                    Integer sort) {
+        MesProRouteProcessFlowBoundaryEdgeReqVO edge = new MesProRouteProcessFlowBoundaryEdgeReqVO();
+        edge.setBoundaryType(type);
+        edge.setRouteProcessId(routeProcessId);
+        edge.setSort(sort);
+        return edge;
     }
 
     private static MesProRouteProcessSaveReqVO draftCreate(Long clientRouteProcessId, Long routeId,

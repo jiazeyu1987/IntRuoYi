@@ -290,6 +290,15 @@ class MesProRouteVersionAndCopyTest {
                 .enabled(Boolean.TRUE)
                 .remark("schedule process config")
                 .build();
+        MesProRouteFlowProcessConfigDO staleProcessConfig = MesProRouteFlowProcessConfigDO.builder()
+                .id(244L)
+                .routeFlowConfigId(999L)
+                .routeId(sourceRouteId)
+                .routeProcessId(999L)
+                .useType("SCHEDULE")
+                .enabled(Boolean.TRUE)
+                .remark("stale process config")
+                .build();
         MesProRouteFlowProcessBatchRecordDO sourceBatchRecord = MesProRouteFlowProcessBatchRecordDO.builder()
                 .id(243L)
                 .routeFlowProcessConfigId(242L)
@@ -310,7 +319,7 @@ class MesProRouteVersionAndCopyTest {
         doAnswer(invocation -> List.of(sourceUseConfig))
                 .when(routeFlowConfigMapper).selectList((SFunction<MesProRouteFlowConfigDO, ?>) any(), anyLong());
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(sourceRouteId, "SCHEDULE"))
-                .thenReturn(List.of(sourceUseProcessConfig));
+                .thenReturn(List.of(sourceUseProcessConfig, staleProcessConfig));
         when(routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(sourceRouteId, "SCHEDULE"))
                 .thenReturn(List.of(sourceBatchRecord));
         doAnswer(invocation -> {

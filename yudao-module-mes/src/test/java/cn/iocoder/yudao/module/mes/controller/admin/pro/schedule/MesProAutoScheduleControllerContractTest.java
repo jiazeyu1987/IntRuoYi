@@ -10,6 +10,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
@@ -53,6 +54,15 @@ class MesProAutoScheduleControllerContractTest {
         assertEquals(0, response.getCode());
         assertEquals(links, response.getData());
         verify(autoScheduleService).getDependencies(reqVO.getWorkOrderIds(), reqVO.getTaskIds());
+    }
+
+    @Test
+    void latestReplanExplanation_shouldUseWorkbenchQueryPermission() throws Exception {
+        Method method = MesProAutoScheduleController.class.getDeclaredMethod("getLatestReplanExplanation");
+
+        assertArrayEquals(new String[]{"/replan/explanation/latest"}, method.getAnnotation(GetMapping.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-scheduler-workbench:query')",
+                method.getAnnotation(PreAuthorize.class).value());
     }
 
     private boolean hasParameterAnnotation(

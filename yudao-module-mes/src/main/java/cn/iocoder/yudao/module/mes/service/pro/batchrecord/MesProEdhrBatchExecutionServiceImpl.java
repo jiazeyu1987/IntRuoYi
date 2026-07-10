@@ -36,7 +36,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrFlowEventDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
@@ -48,6 +47,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
@@ -68,7 +68,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordCha
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordDefinitionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
@@ -76,6 +75,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRe
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
@@ -104,6 +104,7 @@ import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -112,12 +113,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Queue;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_FLOW_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ARCHIVE_NOT_CLOSED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ARCHIVE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ARCHIVE_REGENERATE_REQUIRED;
@@ -198,6 +201,15 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private static final String CANDIDATE_SOURCE_TYPE_DEPT_GROUP = "DEPT_GROUP";
     private static final String EXECUTION_MODE_SEQUENTIAL = "SEQUENTIAL";
     private static final String EXECUTION_MODE_PARALLEL = "PARALLEL";
+    private static final String FORM_SLOT_MAIN = "MAIN";
+    private static final Set<String> ROUTE_FORM_SLOT_TYPES = Set.of(
+            FORM_SLOT_MAIN, "LOSS_REPORT", "PROCESS_INSPECTION", "PARAMETER_RECORD", "OTHER_INTERNAL");
+    private static final Set<String> ROUTE_RECORD_CATEGORIES = Set.of("BATCH_RECORD", "INTERNAL_RECORD");
+    private static final Set<String> ROUTE_VALIDATION_PROFILES = Set.of("CONTROLLED_BATCH", "INTERNAL_TRACE");
+    private static final Set<String> ROUTE_REQUIRED_POLICIES = Set.of(
+            "REQUIRED", "CONDITIONAL_REQUIRED", "OPTIONAL", "SKIPPABLE_CONTROLLED");
+    private static final Set<String> ROUTE_ARCHIVE_VISIBILITIES = Set.of(
+            "FINAL_DHR", "INTERNAL_REVIEW", "AUDIT_ONLY", "ATTACHMENT_REFERENCE");
     private static final String PRINTABLE_ARCHIVE_SCHEMA_VERSION = "EDHR_BATCH_PRINTABLE_ARCHIVE_V1";
     private static final String BATCH_ARCHIVE_PDF_FONT_PATH = "C:/Windows/Fonts/simhei.ttf";
     private static final String BATCH_ARCHIVE_PDF_SYMBOL_FONT_PATH = "C:/Windows/Fonts/seguisym.ttf";
@@ -250,6 +262,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
+    private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
+    @Resource
     private MesProRouteFlowConfigMapper routeFlowConfigMapper;
     @Resource
     private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
@@ -285,8 +299,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private MesProEdhrOperationAuditService operationAuditService;
     @Resource
     private MesProEdhrPermissionGateService permissionGateService;
-    @Resource
-    private MesProEdhrPermissionScopeMapper permissionScopeMapper;
     @Resource
     private MesProEdhrRecordChangeEventMapper recordChangeEventMapper;
     @Resource
@@ -345,20 +357,26 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 || Boolean.TRUE.equals(workOrder.getTemporaryFrozen())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID);
         }
+        String batchCode = reqVO.getBatchCode().trim();
+        if (reqVO.getRouteId() == null) {
+            List<MesProEdhrBatchExecutionDO> existingBatches =
+                    batchExecutionMapper.selectListByWorkOrderIdAndBatchCode(reqVO.getWorkOrderId(), batchCode);
+            if (existingBatches.size() == 1) {
+                return openExistingBatch(existingBatches.get(0));
+            }
+            if (existingBatches.size() > 1) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+            }
+        }
         Long routeId = resolveRouteId(reqVO.getRouteId(), workOrder);
         MesProRouteDO route = routeMapper.selectById(routeId);
         if (route == null) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
         }
         MesProEdhrBatchExecutionDO existing = batchExecutionMapper.selectByContext(
-                reqVO.getWorkOrderId(), reqVO.getBatchCode().trim(), routeId);
+                reqVO.getWorkOrderId(), batchCode, routeId);
         if (existing != null) {
-            EdhrBatchExecutionRespVO result = toResp(existing);
-            recordOperationAudit("BATCH_EXECUTION", String.valueOf(existing.getId()), "OPEN",
-                    "打开已有 eDHR 批次", existing.getId(), null, null, existing.getRouteId(), null,
-                    null, null, "mes:pro-edhr-batch-execution:create", "ALLOW",
-                    "SUCCESS", null, null, null);
-            return result;
+            return openExistingBatch(existing);
         }
         if (!CommonStatusEnum.isEnable(route.getStatus())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
@@ -371,7 +389,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setBatchExecutionCode("EDHRB-" + System.currentTimeMillis())
                 .setWorkOrderId(workOrder.getId())
                 .setWorkOrderCode(workOrder.getCode())
-                .setBatchCode(reqVO.getBatchCode().trim())
+                .setBatchCode(batchCode)
                 .setProductId(workOrder.getProductId())
                 .setProductCode(String.valueOf(workOrder.getProductId()))
                 .setProductName(workOrder.getName())
@@ -395,6 +413,15 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         EdhrBatchExecutionRespVO result = toResp(latest);
         recordOperationAudit("BATCH_EXECUTION", String.valueOf(latest.getId()), "OPEN",
                 "创建并打开 eDHR 批次", latest.getId(), null, null, latest.getRouteId(), null,
+                null, null, "mes:pro-edhr-batch-execution:create", "ALLOW",
+                "SUCCESS", null, null, null);
+        return result;
+    }
+
+    private EdhrBatchExecutionRespVO openExistingBatch(MesProEdhrBatchExecutionDO existing) {
+        EdhrBatchExecutionRespVO result = toResp(existing);
+        recordOperationAudit("BATCH_EXECUTION", String.valueOf(existing.getId()), "OPEN",
+                "打开已有 eDHR 批次", existing.getId(), null, null, existing.getRouteId(), null,
                 null, null, "mes:pro-edhr-batch-execution:create", "ALLOW",
                 "SUCCESS", null, null, null);
         return result;
@@ -1059,6 +1086,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setBatchExecutionId(batchExecutionId)
                 .setNodeType(NODE_TYPE_ROUTE_FORM)
                 .setRouteProcessId(routeProcess.getId())
+                .setPredecessorRouteProcessId(taskConfig.predecessorRouteProcessId())
+                .setRootProcessFlag(taskConfig.predecessorRouteProcessId() == null)
                 .setRouteProcessSort(routeProcess.getSort())
                 .setProcessId(routeProcess.getProcessId())
                 .setProcessCode(process == null ? null : process.getCode())
@@ -1231,15 +1260,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     private Long resolveTaskPermissionScopeId(MesProEdhrBatchExecutionTaskDO task) {
-        if (task.getPermissionScopeId() != null) {
-            return task.getPermissionScopeId();
+        if (task.getPermissionScopeId() == null) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
         }
-        if (StrUtil.isBlank(task.getBatchRecordReportId())) {
-            return null;
-        }
-        MesProEdhrPermissionScopeDO recordScope =
-                permissionScopeMapper.selectByObject("RECORD_TABLE", task.getBatchRecordReportId());
-        return recordScope == null ? null : recordScope.getId();
+        return task.getPermissionScopeId();
     }
 
     private MesProEdhrWorkTaskDO resolveOpenWorkTask(Long batchTaskId) {
@@ -1628,6 +1652,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         Map<Long, MesProProcessDO> processMap = processIds.isEmpty() ? Collections.emptyMap()
                 : processMapper.selectBatchIds(processIds).stream()
                         .collect(Collectors.toMap(MesProProcessDO::getId, item -> item, (left, right) -> left));
+        Map<Long, Long> predecessorMap = buildRouteProcessPredecessorMap(route.getId(), routeProcesses);
         List<BatchTaskConfig> taskConfigs = new ArrayList<>();
         List<MesProRouteProcessDO> orderedRouteProcesses = routeProcesses.stream()
                 .sorted(Comparator.comparing(MesProRouteProcessDO::getSort, Comparator.nullsLast(Integer::compareTo))
@@ -1649,23 +1674,93 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             if (records.isEmpty()) {
                 continue;
             }
+            boolean mainFormConfigured = records.stream()
+                    .anyMatch(record -> FORM_SLOT_MAIN.equals(record.getFormSlotType()));
+            if (!mainFormConfigured) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+            }
             for (MesProRouteFlowProcessBatchRecordDO record : records) {
-                if (StrUtil.isBlank(record.getBatchRecordReportId())
-                        || record.getReportSort() == null || record.getReportSort() <= 0) {
-                    throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
-                }
+                validateRouteFormBinding(record);
                 MesProBatchRecordReportDO report = reportMap.get(record.getBatchRecordReportId());
                 if (report == null) {
                     throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
                 }
                 taskConfigs.add(new BatchTaskConfig(routeProcess, processMap.get(routeProcess.getProcessId()),
-                        record, report, executionMode, null, null, null));
+                        record, report, executionMode, predecessorMap.get(routeProcess.getId()),
+                        null, null, null));
             }
         }
         if (taskConfigs.isEmpty()) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
         }
         return taskConfigs;
+    }
+
+    private void validateRouteFormBinding(MesProRouteFlowProcessBatchRecordDO record) {
+        if (record == null
+                || StrUtil.isBlank(record.getBatchRecordReportId())
+                || record.getReportSort() == null || record.getReportSort() <= 0
+                || !ROUTE_FORM_SLOT_TYPES.contains(record.getFormSlotType())
+                || !ROUTE_RECORD_CATEGORIES.contains(record.getRecordCategory())
+                || !ROUTE_VALIDATION_PROFILES.contains(record.getValidationProfile())
+                || !ROUTE_REQUIRED_POLICIES.contains(record.getRequiredPolicy())
+                || !ROUTE_ARCHIVE_VISIBILITIES.contains(record.getArchiveVisibility())
+                || record.getPermissionScopeId() == null
+                || StrUtil.isBlank(record.getSlotConfigSnapshotHash())
+                || !SHA256_PATTERN.matcher(record.getSlotConfigSnapshotHash()).matches()) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+        }
+        if (!FORM_SLOT_MAIN.equals(record.getFormSlotType()) && StrUtil.isBlank(record.getOwnerRoleKey())) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+        }
+    }
+
+    private Map<Long, Long> buildRouteProcessPredecessorMap(
+            Long routeId, List<MesProRouteProcessDO> routeProcesses) {
+        Set<Long> routeProcessIds = routeProcesses.stream()
+                .map(MesProRouteProcessDO::getId)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, Long> predecessorMap = new LinkedHashMap<>();
+        Map<Long, Set<Long>> outgoingMap = new LinkedHashMap<>();
+        routeProcessIds.forEach(id -> outgoingMap.put(id, new LinkedHashSet<>()));
+        for (MesProRouteProcessFlowEdgeDO edge : routeProcessFlowEdgeMapper.selectListByRouteId(routeId)) {
+            if (!routeProcessIds.contains(edge.getSourceRouteProcessId())
+                    || !routeProcessIds.contains(edge.getTargetRouteProcessId())
+                    || Objects.equals(edge.getSourceRouteProcessId(), edge.getTargetRouteProcessId())
+                    || predecessorMap.putIfAbsent(
+                            edge.getTargetRouteProcessId(), edge.getSourceRouteProcessId()) != null) {
+                throw exception(PRO_ROUTE_PROCESS_FLOW_INVALID);
+            }
+            outgoingMap.get(edge.getSourceRouteProcessId()).add(edge.getTargetRouteProcessId());
+        }
+        long rootCount = routeProcessIds.stream().filter(id -> !predecessorMap.containsKey(id)).count();
+        if (rootCount != 1 || predecessorMap.size() != routeProcessIds.size() - 1) {
+            throw exception(PRO_ROUTE_PROCESS_FLOW_INVALID);
+        }
+        Long rootRouteProcessId = routeProcessIds.stream()
+                .filter(id -> !predecessorMap.containsKey(id))
+                .findFirst()
+                .orElseThrow(() -> exception(PRO_ROUTE_PROCESS_FLOW_INVALID));
+        if (reachableRouteProcessIds(rootRouteProcessId, outgoingMap).size() != routeProcessIds.size()) {
+            throw exception(PRO_ROUTE_PROCESS_FLOW_INVALID);
+        }
+        return predecessorMap;
+    }
+
+    private Set<Long> reachableRouteProcessIds(Long rootRouteProcessId, Map<Long, Set<Long>> outgoingMap) {
+        Set<Long> visited = new LinkedHashSet<>();
+        Queue<Long> queue = new ArrayDeque<>();
+        visited.add(rootRouteProcessId);
+        queue.add(rootRouteProcessId);
+        while (!queue.isEmpty()) {
+            Long current = queue.poll();
+            for (Long target : outgoingMap.getOrDefault(current, Set.of())) {
+                if (visited.add(target)) {
+                    queue.add(target);
+                }
+            }
+        }
+        return visited;
     }
 
     private boolean hasEnabledBatchFlowConfig(Long routeId, String batchUseType) {
@@ -1768,14 +1863,33 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 || (isRouteForm(task) && StrUtil.isBlank(task.getBatchRecordReportId()))) {
             return new TaskGate(false, StrUtil.blankToDefault(task.getBlockerMessage(), "批记录任务被阻塞"));
         }
-        boolean previousProcessesApproved = allTasks.stream()
-                .filter(candidate -> !Objects.equals(candidate.getRouteProcessId(), task.getRouteProcessId()))
-                .filter(candidate -> compareRouteProcessOrder(candidate, task) < 0)
-                .filter(candidate -> !Boolean.FALSE.equals(candidate.getRequiredFlag()))
-                .filter(candidate -> !isRouteForm(task) || isRouteForm(candidate))
-                .allMatch(this::isTaskApproved);
+        boolean previousProcessesApproved;
+        if (isRouteForm(task)) {
+            if (task.getPredecessorRouteProcessId() == null && !Boolean.TRUE.equals(task.getRootProcessFlag())) {
+                return new TaskGate(false, "工序缺少直接前置关系快照");
+            }
+            if (task.getPredecessorRouteProcessId() == null) {
+                previousProcessesApproved = true;
+            } else {
+                List<MesProEdhrBatchExecutionTaskDO> predecessorTasks = allTasks.stream()
+                        .filter(candidate -> Objects.equals(
+                                candidate.getRouteProcessId(), task.getPredecessorRouteProcessId()))
+                        .filter(candidate -> !Boolean.FALSE.equals(candidate.getRequiredFlag()))
+                        .filter(this::isRouteForm)
+                        .toList();
+                previousProcessesApproved = !predecessorTasks.isEmpty()
+                        && predecessorTasks.stream().allMatch(this::isTaskApproved);
+            }
+        } else {
+            previousProcessesApproved = allTasks.stream()
+                    .filter(this::isRouteForm)
+                    .filter(candidate -> !Boolean.FALSE.equals(candidate.getRequiredFlag()))
+                    .allMatch(this::isTaskApproved);
+        }
         if (!previousProcessesApproved) {
-            return new TaskGate(false, "上一工序批记录未全部填写完成");
+            return new TaskGate(false, isRouteForm(task)
+                    ? "直接前置工序批记录未全部填写完成"
+                    : "请先完成全部必需工序记录");
         }
         if (EXECUTION_MODE_SEQUENTIAL.equals(task.getExecutionMode())) {
             boolean previousReportsApproved = allTasks.stream()
@@ -2891,6 +3005,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         snapshot.put("nodeType", resolveNodeType(task));
         snapshot.put("routeProcessId", task.getRouteProcessId());
         snapshot.put("routeProcessSort", task.getRouteProcessSort());
+        snapshot.put("predecessorRouteProcessId", task.getPredecessorRouteProcessId());
+        snapshot.put("rootProcessFlag", task.getRootProcessFlag());
         snapshot.put("processCode", task.getProcessCode());
         snapshot.put("processName", task.getProcessName());
         snapshot.put("batchRecordReportId", task.getBatchRecordReportId());
@@ -2944,6 +3060,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         snapshot.put("nodeType", resolveNodeType(task));
         snapshot.put("routeProcessId", task.getRouteProcessId());
         snapshot.put("routeProcessSort", task.getRouteProcessSort());
+        snapshot.put("predecessorRouteProcessId", task.getPredecessorRouteProcessId());
+        snapshot.put("rootProcessFlag", task.getRootProcessFlag());
         snapshot.put("processCode", task.getProcessCode());
         snapshot.put("processName", task.getProcessName());
         snapshot.put("status", task.getStatus());
@@ -3387,12 +3505,14 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                                    MesProRouteFlowProcessBatchRecordDO batchRecord,
                                    MesProBatchRecordReportDO report,
                                    String executionMode,
+                                   Long predecessorRouteProcessId,
                                    String specialNodeType,
                                    String specialNodeName,
                                    Integer specialSort) {
 
         private static BatchTaskConfig special(String nodeType, String nodeName, Integer sort) {
-            return new BatchTaskConfig(null, null, null, null, EXECUTION_MODE_SEQUENTIAL, nodeType, nodeName, sort);
+            return new BatchTaskConfig(null, null, null, null, EXECUTION_MODE_SEQUENTIAL,
+                    null, nodeType, nodeName, sort);
         }
     }
 

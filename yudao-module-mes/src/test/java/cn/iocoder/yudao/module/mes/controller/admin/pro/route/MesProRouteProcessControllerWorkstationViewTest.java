@@ -11,10 +11,12 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.repair.MesDvRepairMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.dv.MesDvRepairStatusEnum;
@@ -72,6 +74,8 @@ class MesProRouteProcessControllerWorkstationViewTest {
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
+    @Mock
+    private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
     @InjectMocks
     private MesProRouteProcessController controller;
 
@@ -82,6 +86,43 @@ class MesProRouteProcessControllerWorkstationViewTest {
         lenient().when(scheduleResourceAdjustmentService.getAdjustmentList(any(), any()))
                 .thenReturn(List.of());
         lenient().when(routeVersionMapper.selectActiveByRouteId(any())).thenReturn(null);
+        lenient().when(routeProcessFlowEdgeMapper.selectListByRouteId(any())).thenReturn(List.of());
+    }
+
+    @Test
+    void getRouteProcessListByRoute_returnsSinglePredecessorAndMultipleSuccessors() {
+        Long routeId = 20L;
+        MesProRouteProcessDO processA = routeProcess(21L, routeId, 201L, 1);
+        MesProRouteProcessDO processB = routeProcess(22L, routeId, 202L, 2);
+        MesProRouteProcessDO processC = routeProcess(23L, routeId, 203L, 3);
+        MesProRouteProcessDO processD = routeProcess(24L, routeId, 204L, 4);
+        when(routeProcessService.getRouteProcessListByRouteId(routeId))
+                .thenReturn(List.of(processA, processB, processC, processD));
+        when(processService.getProcessList(any())).thenReturn(List.of(
+                process(201L, "A", "工序A"),
+                process(202L, "B", "工序B"),
+                process(203L, "C", "工序C"),
+                process(204L, "D", "工序D")));
+        when(workstationService.getWorkstationListByProcessIds(any())).thenReturn(List.of());
+        when(routeProcessFlowEdgeMapper.selectListByRouteId(routeId)).thenReturn(List.of(
+                flowEdge(routeId, 21L, 22L),
+                flowEdge(routeId, 21L, 23L),
+                flowEdge(routeId, 23L, 24L)));
+
+        CommonResult<List<MesProRouteProcessRespVO>> response =
+                controller.getRouteProcessListByRoute(routeId, null);
+
+        MesProRouteProcessRespVO routeProcessA = response.getData().get(0);
+        MesProRouteProcessRespVO routeProcessB = response.getData().get(1);
+        MesProRouteProcessRespVO routeProcessC = response.getData().get(2);
+        MesProRouteProcessRespVO routeProcessD = response.getData().get(3);
+        assertNull(routeProcessA.getPredecessor());
+        assertEquals(List.of("工序B", "工序C"), routeProcessA.getSuccessors().stream()
+                .map(item -> item.getProcessName())
+                .toList());
+        assertEquals("工序A", routeProcessB.getPredecessor().getProcessName());
+        assertEquals("工序A", routeProcessC.getPredecessor().getProcessName());
+        assertEquals("工序C", routeProcessD.getPredecessor().getProcessName());
     }
 
     @Test
@@ -418,5 +459,31 @@ class MesProRouteProcessControllerWorkstationViewTest {
         report.setReportCode(reportCode);
         report.setReportName(reportName);
         return report;
+    }
+
+    private MesProRouteProcessDO routeProcess(Long id, Long routeId, Long processId, Integer sort) {
+        return MesProRouteProcessDO.builder()
+                .id(id)
+                .routeId(routeId)
+                .processId(processId)
+                .sort(sort)
+                .build();
+    }
+
+    private MesProProcessDO process(Long id, String code, String name) {
+        return MesProProcessDO.builder()
+                .id(id)
+                .code(code)
+                .name(name)
+                .build();
+    }
+
+    private MesProRouteProcessFlowEdgeDO flowEdge(Long routeId, Long source, Long target) {
+        return MesProRouteProcessFlowEdgeDO.builder()
+                .routeId(routeId)
+                .sourceRouteProcessId(source)
+                .targetRouteProcessId(target)
+                .relationType("NORMAL")
+                .build();
     }
 }

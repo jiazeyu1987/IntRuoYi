@@ -3,6 +3,8 @@ package cn.iocoder.yudao.module.mes.service.pro.route.importer;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowEdgeReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.product.MesProRouteProductSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.productbom.MesProRouteProductBomSaveReqVO;
@@ -11,6 +13,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessFlowService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductBomService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
@@ -28,15 +31,16 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
+import java.util.Queue;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -53,6 +57,8 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_IMP
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_IMPORT_WORKBOOK_STATUS_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.BOM_HEADERS;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.BOM_SHEET;
+import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.FLOW_HEADERS;
+import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.FLOW_SHEET;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.PROCESS_HEADERS;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.PROCESS_SHEET;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.PRODUCT_HEADERS;
@@ -75,6 +81,8 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
     @Resource
     private MesProRouteProcessService routeProcessService;
     @Resource
+    private MesProRouteProcessFlowService routeProcessFlowService;
+    @Resource
     private MesProRouteProductService routeProductService;
     @Resource
     private MesProRouteProductBomService routeProductBomService;
@@ -88,6 +96,7 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
 
         Map<String, Long> routeIdByCode = new LinkedHashMap<>();
         Map<String, Long> processIdByCode = new HashMap<>();
+        Map<String, Long> routeProcessIdByKey = new HashMap<>();
         for (RouteProcessRow processRow : workbook.processes()) {
             processIdByCode.put(processRow.processCode(), resolved.processByCode().get(processRow.processCode()).getId());
         }
@@ -106,14 +115,31 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
             reqVO.setRouteId(routeIdByCode.get(row.routeCode()));
             reqVO.setProcessId(processIdByCode.get(row.processCode()));
             reqVO.setSort(row.sort());
-            reqVO.setLinkType(row.linkType());
             reqVO.setPrepareTime(row.prepareTime());
             reqVO.setWaitTime(row.waitTime());
             reqVO.setColorCode(row.colorCode());
             reqVO.setKeyFlag(row.keyFlag());
             reqVO.setCheckFlag(row.checkFlag());
             reqVO.setRemark(row.remark());
-            routeProcessService.createRouteProcess(reqVO);
+            Long routeProcessId = routeProcessService.createRouteProcess(reqVO);
+            routeProcessIdByKey.put(routeProcessKey(row.routeCode(), row.processCode()), routeProcessId);
+        }
+        for (RouteRow routeRow : workbook.routes()) {
+            MesProRouteProcessFlowSaveReqVO reqVO = new MesProRouteProcessFlowSaveReqVO();
+            reqVO.setRouteId(routeIdByCode.get(routeRow.code()));
+            reqVO.setGraphVersion(0L);
+            reqVO.setEdges(workbook.flows().stream()
+                    .filter(row -> row.routeCode().equals(routeRow.code()))
+                    .map(row -> {
+                        MesProRouteProcessFlowEdgeReqVO edge = new MesProRouteProcessFlowEdgeReqVO();
+                        edge.setSourceRouteProcessId(routeProcessIdByKey.get(
+                                routeProcessKey(row.routeCode(), row.sourceProcessCode())));
+                        edge.setTargetRouteProcessId(routeProcessIdByKey.get(
+                                routeProcessKey(row.routeCode(), row.targetProcessCode())));
+                        edge.setRelationType(row.relationType());
+                        return edge;
+                    }).toList());
+            routeProcessFlowService.saveGraph(reqVO);
         }
         for (RouteProductRow row : workbook.products()) {
             MesProRouteProductSaveReqVO reqVO = new MesProRouteProductSaveReqVO();
@@ -163,6 +189,7 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
             return new ParsedWorkbook(
                     parseRoutes(requiredSheet(workbook, ROUTE_SHEET), formatter),
                     parseProcesses(requiredSheet(workbook, PROCESS_SHEET), formatter),
+                    parseFlows(requiredSheet(workbook, FLOW_SHEET), formatter),
                     parseProducts(requiredSheet(workbook, PRODUCT_SHEET), formatter),
                     parseBoms(requiredSheet(workbook, BOM_SHEET), formatter));
         } catch (ServiceException ex) {
@@ -219,12 +246,32 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
             if (!routeProcessKeys.add(routeCode + ":" + processCode)) {
                 throw exception(PRO_ROUTE_IMPORT_WORKBOOK_DUPLICATE, routeCode + " 工序 " + processCode);
             }
-            rows.add(new RouteProcessRow(routeCode, sort, processCode, cell(row, 4, formatter),
+            rows.add(new RouteProcessRow(routeCode, sort, processCode,
+                    parseIntegerOrNull(cell(row, 4, formatter), PROCESS_SHEET, row),
                     parseIntegerOrNull(cell(row, 5, formatter), PROCESS_SHEET, row),
-                    parseIntegerOrNull(cell(row, 6, formatter), PROCESS_SHEET, row),
-                    parseIntegerOrNull(cell(row, 7, formatter), PROCESS_SHEET, row),
-                    cell(row, 8, formatter), parseBoolean(cell(row, 9, formatter)),
-                    parseBoolean(cell(row, 10, formatter)), cell(row, 11, formatter)));
+                    cell(row, 6, formatter), parseBoolean(cell(row, 7, formatter)),
+                    parseBoolean(cell(row, 8, formatter)), cell(row, 9, formatter)));
+        }
+        return rows;
+    }
+
+    private List<RouteFlowRow> parseFlows(Sheet sheet, DataFormatter formatter) {
+        validateHeaders(sheet, FLOW_SHEET, FLOW_HEADERS, formatter);
+        List<RouteFlowRow> rows = new ArrayList<>();
+        Set<String> edgeKeys = new LinkedHashSet<>();
+        for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
+            Row row = sheet.getRow(rowIndex);
+            if (isBlankRow(row, FLOW_HEADERS.size(), formatter)) {
+                continue;
+            }
+            String routeCode = requiredCell(sheet, row, 0, "路线编码", formatter);
+            String sourceProcessCode = requiredCell(sheet, row, 1, "源工序编码", formatter);
+            String targetProcessCode = requiredCell(sheet, row, 2, "目标工序编码", formatter);
+            String edgeKey = routeCode + ":" + sourceProcessCode + "->" + targetProcessCode;
+            if (!edgeKeys.add(edgeKey)) {
+                throw exception(PRO_ROUTE_IMPORT_WORKBOOK_DUPLICATE, edgeKey);
+            }
+            rows.add(new RouteFlowRow(routeCode, sourceProcessCode, targetProcessCode, cell(row, 3, formatter)));
         }
         return rows;
     }
@@ -283,6 +330,7 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
         Map<String, MesProProcessDO> processByCode = new HashMap<>();
         Map<String, MesMdItemDO> itemByCode = new HashMap<>();
         validateProcesses(workbook, routeByCode, processByCode);
+        validateFlows(workbook, routeByCode);
         validateProducts(workbook, routeByCode, itemByCode);
         validateBoms(workbook, routeByCode, processByCode, itemByCode);
         return new ResolvedWorkbook(processByCode, itemByCode);
@@ -296,36 +344,98 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
             if (process == null) {
                 throw exception(PRO_ROUTE_IMPORT_WORKBOOK_MASTER_MISSING, "工序 " + row.processCode());
             }
-            if (row.nextProcessCode() != null) {
-                MesProProcessDO nextProcess = processByCode.computeIfAbsent(row.nextProcessCode(),
-                        code -> processMapper.selectByCode(code));
-                if (nextProcess == null) {
-                    throw exception(PRO_ROUTE_IMPORT_WORKBOOK_MASTER_MISSING, "下一工序 " + row.nextProcessCode());
-                }
-            }
         }
-        validateProcessChain(workbook.processes());
     }
 
-    private void validateProcessChain(List<RouteProcessRow> processRows) {
-        Map<String, List<RouteProcessRow>> processRowsByRoute = new LinkedHashMap<>();
-        for (RouteProcessRow row : processRows) {
-            processRowsByRoute.computeIfAbsent(row.routeCode(), key -> new ArrayList<>()).add(row);
+    private void validateFlows(ParsedWorkbook workbook, Map<String, RouteRow> routeByCode) {
+        Map<String, Set<String>> processCodesByRoute = new LinkedHashMap<>();
+        for (RouteProcessRow process : workbook.processes()) {
+            processCodesByRoute.computeIfAbsent(process.routeCode(), key -> new LinkedHashSet<>())
+                    .add(process.processCode());
         }
-        for (Map.Entry<String, List<RouteProcessRow>> entry : processRowsByRoute.entrySet()) {
-            List<RouteProcessRow> sortedRows = entry.getValue().stream()
-                    .sorted(Comparator.comparing(RouteProcessRow::sort))
-                    .toList();
-            for (int i = 0; i < sortedRows.size(); i++) {
-                RouteProcessRow row = sortedRows.get(i);
-                String expectedNextProcessCode = i + 1 < sortedRows.size() ? sortedRows.get(i + 1).processCode() : null;
-                if (!Objects.equals(row.nextProcessCode(), expectedNextProcessCode)) {
-                    throw exception(PRO_ROUTE_IMPORT_WORKBOOK_RESOURCE_INVALID,
-                            "路线 " + entry.getKey() + " 序号 " + row.sort() + " 下一工序编码应为 "
-                                    + (expectedNextProcessCode == null ? "空" : expectedNextProcessCode));
+        Map<String, List<RouteFlowRow>> flowsByRoute = new LinkedHashMap<>();
+        for (RouteFlowRow flow : workbook.flows()) {
+            requireRoute(routeByCode, flow.routeCode());
+            Set<String> routeProcessCodes = processCodesByRoute.getOrDefault(flow.routeCode(), Set.of());
+            if (!routeProcessCodes.contains(flow.sourceProcessCode())
+                    || !routeProcessCodes.contains(flow.targetProcessCode())) {
+                throw exception(PRO_ROUTE_IMPORT_WORKBOOK_RESOURCE_INVALID,
+                        "路线 " + flow.routeCode() + " 的流转关系引用了非当前路线工序");
+            }
+            if (flow.sourceProcessCode().equals(flow.targetProcessCode())) {
+                throw exception(PRO_ROUTE_IMPORT_WORKBOOK_RESOURCE_INVALID,
+                        "路线 " + flow.routeCode() + " 的工序不能连接自身");
+            }
+            flowsByRoute.computeIfAbsent(flow.routeCode(), key -> new ArrayList<>()).add(flow);
+        }
+        for (RouteRow route : workbook.routes()) {
+            validateRouteFlow(route.code(), processCodesByRoute.getOrDefault(route.code(), Set.of()),
+                    flowsByRoute.getOrDefault(route.code(), List.of()));
+        }
+    }
+
+    private void validateRouteFlow(String routeCode, Set<String> processCodes, List<RouteFlowRow> flows) {
+        if (processCodes.isEmpty()) {
+            if (!flows.isEmpty()) {
+                throw exception(PRO_ROUTE_IMPORT_WORKBOOK_RESOURCE_INVALID,
+                        "路线 " + routeCode + " 不存在可连接工序");
+            }
+            return;
+        }
+        if (processCodes.size() == 1) {
+            if (!flows.isEmpty()) {
+                throw exception(PRO_ROUTE_IMPORT_WORKBOOK_RESOURCE_INVALID,
+                        "路线 " + routeCode + " 的单工序路线不能配置连接线");
+            }
+            return;
+        }
+        if (flows.isEmpty()) {
+            throw exception(PRO_ROUTE_IMPORT_WORKBOOK_RESOURCE_INVALID,
+                    "路线 " + routeCode + " 缺少流转关系");
+        }
+        Map<String, Set<String>> outgoing = new LinkedHashMap<>();
+        Map<String, String> predecessorByTarget = new HashMap<>();
+        processCodes.forEach(code -> outgoing.put(code, new LinkedHashSet<>()));
+        for (RouteFlowRow flow : flows) {
+            String previousSource = predecessorByTarget.putIfAbsent(flow.targetProcessCode(), flow.sourceProcessCode());
+            if (previousSource != null) {
+                throw exception(PRO_ROUTE_IMPORT_WORKBOOK_RESOURCE_INVALID,
+                        "路线 " + routeCode + " 的工序 " + flow.targetProcessCode() + " 存在多个入口");
+            }
+            outgoing.get(flow.sourceProcessCode()).add(flow.targetProcessCode());
+        }
+        List<String> roots = processCodes.stream()
+                .filter(code -> !predecessorByTarget.containsKey(code))
+                .toList();
+        if (roots.size() != 1) {
+            throw exception(PRO_ROUTE_IMPORT_WORKBOOK_RESOURCE_INVALID,
+                    "路线 " + routeCode + " 必须且只能存在一个入口工序");
+        }
+        Set<String> reachable = reachable(roots.get(0), outgoing);
+        if (reachable.size() != processCodes.size()) {
+            throw exception(PRO_ROUTE_IMPORT_WORKBOOK_RESOURCE_INVALID,
+                    "路线 " + routeCode + " 存在循环或无法从入口到达的工序");
+        }
+    }
+
+    private Set<String> reachable(String root, Map<String, Set<String>> outgoing) {
+        Set<String> visited = new HashSet<>();
+        Queue<String> queue = new ArrayDeque<>();
+        visited.add(root);
+        queue.add(root);
+        while (!queue.isEmpty()) {
+            String current = queue.poll();
+            for (String target : outgoing.getOrDefault(current, Set.of())) {
+                if (visited.add(target)) {
+                    queue.add(target);
                 }
             }
         }
+        return visited;
+    }
+
+    private String routeProcessKey(String routeCode, String processCode) {
+        return routeCode + "\u0000" + processCode;
     }
 
     private void validateProducts(ParsedWorkbook workbook, Map<String, RouteRow> routeByCode,
@@ -443,6 +553,7 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
 
     private record ParsedWorkbook(List<RouteRow> routes,
                                   List<RouteProcessRow> processes,
+                                  List<RouteFlowRow> flows,
                                   List<RouteProductRow> products,
                                   List<RouteBomRow> boms) {
     }
@@ -454,9 +565,13 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
     private record RouteRow(String code, String name, Integer status, String ownerName, String description, String remark) {
     }
 
-    private record RouteProcessRow(String routeCode, Integer sort, String processCode, String nextProcessCode,
-                                   Integer linkType, Integer prepareTime, Integer waitTime, String colorCode,
+    private record RouteProcessRow(String routeCode, Integer sort, String processCode,
+                                   Integer prepareTime, Integer waitTime, String colorCode,
                                    Boolean keyFlag, Boolean checkFlag, String remark) {
+    }
+
+    private record RouteFlowRow(String routeCode, String sourceProcessCode, String targetProcessCode,
+                                String relationType) {
     }
 
     private record RouteProductRow(String routeCode, String productCode, Integer quantity, BigDecimal productionTime,

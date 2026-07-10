@@ -22,6 +22,14 @@ public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBa
                 .orderByDesc(MesProEdhrBatchExecutionDO::getId));
     }
 
+    default List<MesProEdhrBatchExecutionDO> selectListByWorkOrderIdAndBatchCode(Long workOrderId,
+                                                                                 String batchCode) {
+        return selectList(new LambdaQueryWrapperX<MesProEdhrBatchExecutionDO>()
+                .eq(MesProEdhrBatchExecutionDO::getWorkOrderId, workOrderId)
+                .eq(MesProEdhrBatchExecutionDO::getBatchCode, batchCode)
+                .orderByDesc(MesProEdhrBatchExecutionDO::getId));
+    }
+
     default PageResult<MesProEdhrBatchExecutionDO> selectPage(EdhrBatchExecutionPageReqVO reqVO) {
         LambdaQueryWrapperX<MesProEdhrBatchExecutionDO> queryWrapper = new LambdaQueryWrapperX<MesProEdhrBatchExecutionDO>()
                 .likeIfPresent(MesProEdhrBatchExecutionDO::getBatchExecutionCode, reqVO.getBatchExecutionCode())

@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
@@ -21,6 +22,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationWorkerMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
@@ -50,6 +52,8 @@ class MesProRouteWorkbookExportServiceTest {
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
     @Mock
+    private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
+    @Mock
     private MesProRouteProductMapper routeProductMapper;
     @Mock
     private MesProRouteProductBomMapper routeProductBomMapper;
@@ -72,16 +76,24 @@ class MesProRouteWorkbookExportServiceTest {
     private MesProRouteWorkbookExportServiceImpl exportService;
 
     @Test
-    void exportWorkbook_writesFourBaseSheetsWithoutResourceOrBatchBindingColumns() throws Exception {
+    void exportWorkbook_writesBranchRelationshipsFromFlowEdges() throws Exception {
         MesProRouteDO route = MesProRouteDO.builder()
                 .id(10L).code("ROUTE-001").name("标准路线").status(0)
                 .description("路线说明").remark("[owner]张三[/owner]\n路线备注").build();
-        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
-                .id(20L).routeId(10L).processId(30L).sort(1).linkType(0).prepareTime(5)
-                .waitTime(3).colorCode("#1677ff").keyFlag(true).checkFlag(false)
-                .remark("工序备注").build();
-        MesProProcessDO process = MesProProcessDO.builder()
-                .id(30L).code("PROC-001").name("裁切").build();
+        List<MesProRouteProcessDO> routeProcesses = List.of(
+                routeProcess(20L, 30L, 1),
+                routeProcess(21L, 31L, 2),
+                routeProcess(22L, 32L, 3),
+                routeProcess(23L, 33L, 4));
+        List<MesProProcessDO> processes = List.of(
+                process(30L, "PROC-A"),
+                process(31L, "PROC-B"),
+                process(32L, "PROC-C"),
+                process(33L, "PROC-D"));
+        List<MesProRouteProcessFlowEdgeDO> flowEdges = List.of(
+                edge(20L, 21L, 1),
+                edge(20L, 22L, 2),
+                edge(22L, 23L, 3));
         MesMdItemDO product = MesMdItemDO.builder()
                 .id(40L).code("ITEM-P").name("产品").specification("P-SPEC").build();
         MesMdItemDO bom = MesMdItemDO.builder()
@@ -94,25 +106,51 @@ class MesProRouteWorkbookExportServiceTest {
                 .quantity(new BigDecimal("1.25")).remark("BOM备注").build();
         when(routeMapper.selectPage(any(MesProRoutePageReqVO.class)))
                 .thenReturn(new PageResult<>(List.of(route), 1L));
-        when(routeProcessMapper.selectListByRouteIds(eq(Set.of(10L)))).thenReturn(List.of(routeProcess));
+        when(routeProcessMapper.selectListByRouteIds(eq(Set.of(10L)))).thenReturn(routeProcesses);
+        when(routeProcessFlowEdgeMapper.selectListByRouteId(10L)).thenReturn(flowEdges);
         when(routeProductMapper.selectListByRouteIds(eq(Set.of(10L)))).thenReturn(List.of(routeProduct));
         when(routeProductBomMapper.selectList(eq(10L), eq(null), eq(null))).thenReturn(List.of(routeProductBom));
-        when(processMapper.selectListByIds(eq(Set.of(30L)))).thenReturn(List.of(process));
+        when(processMapper.selectListByIds(eq(Set.of(30L, 31L, 32L, 33L)))).thenReturn(processes);
         when(itemMapper.selectListByIds(eq(Set.of(40L, 41L)))).thenReturn(List.of(product, bom));
         byte[] bytes = exportService.exportWorkbook(new MesProRoutePageReqVO());
 
         try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
-            assertEquals(4, workbook.getNumberOfSheets());
+            assertEquals(5, workbook.getNumberOfSheets());
             assertEquals("工艺路线", workbook.getSheetName(0));
             assertEquals("路线工序", workbook.getSheetName(1));
-            assertEquals("产品绑定", workbook.getSheetName(2));
-            assertEquals("工序BOM", workbook.getSheetName(3));
+            assertEquals("流转关系", workbook.getSheetName(2));
+            assertEquals("产品绑定", workbook.getSheetName(3));
+            assertEquals("工序BOM", workbook.getSheetName(4));
             assertEquals("路线编码", workbook.getSheet("工艺路线").getRow(0).getCell(0).getStringCellValue());
             assertEquals("ROUTE-001", workbook.getSheet("工艺路线").getRow(1).getCell(0).getStringCellValue());
-            assertEquals("PROC-001", workbook.getSheet("路线工序").getRow(1).getCell(2).getStringCellValue());
+            assertEquals("PROC-A", workbook.getSheet("路线工序").getRow(1).getCell(2).getStringCellValue());
+            assertEquals("源工序编码", workbook.getSheet("流转关系").getRow(0).getCell(1).getStringCellValue());
+            assertEquals("PROC-A", workbook.getSheet("流转关系").getRow(1).getCell(1).getStringCellValue());
+            assertEquals("PROC-B", workbook.getSheet("流转关系").getRow(1).getCell(2).getStringCellValue());
+            assertEquals("PROC-A", workbook.getSheet("流转关系").getRow(2).getCell(1).getStringCellValue());
+            assertEquals("PROC-C", workbook.getSheet("流转关系").getRow(2).getCell(2).getStringCellValue());
+            assertEquals("PROC-C", workbook.getSheet("流转关系").getRow(3).getCell(1).getStringCellValue());
+            assertEquals("PROC-D", workbook.getSheet("流转关系").getRow(3).getCell(2).getStringCellValue());
             assertEquals("ITEM-P", workbook.getSheet("产品绑定").getRow(1).getCell(1).getStringCellValue());
             assertEquals("ITEM-B", workbook.getSheet("工序BOM").getRow(1).getCell(3).getStringCellValue());
-            assertEquals("备注", workbook.getSheet("路线工序").getRow(0).getCell(11).getStringCellValue());
+            assertEquals("备注", workbook.getSheet("路线工序").getRow(0).getCell(9).getStringCellValue());
         }
+    }
+
+    private MesProRouteProcessDO routeProcess(Long id, Long processId, int sort) {
+        return MesProRouteProcessDO.builder()
+                .id(id).routeId(10L).processId(processId).sort(sort).prepareTime(5)
+                .waitTime(3).colorCode("#1677ff").keyFlag(sort == 1).checkFlag(false)
+                .remark("工序备注").build();
+    }
+
+    private MesProProcessDO process(Long id, String code) {
+        return MesProProcessDO.builder().id(id).code(code).name(code).build();
+    }
+
+    private MesProRouteProcessFlowEdgeDO edge(Long sourceId, Long targetId, int sort) {
+        return MesProRouteProcessFlowEdgeDO.builder()
+                .routeId(10L).sourceRouteProcessId(sourceId).targetRouteProcessId(targetId)
+                .relationType("NORMAL").sort(sort).build();
     }
 }

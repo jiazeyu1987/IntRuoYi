@@ -3,7 +3,6 @@ package cn.iocoder.yudao.module.mdm.api.product;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductRespDTO;
 import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductShowroomWorkbookRowDTO;
-import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductShowroomSyncReqDTO;
 import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductImportExcelVO;
 import cn.iocoder.yudao.module.mdm.dal.dataobject.product.MdmProductDO;
 import cn.iocoder.yudao.module.mdm.service.product.MdmProductService;
@@ -28,11 +27,6 @@ public class MdmProductApiImpl implements MdmProductApi {
     }
 
     @Override
-    public MdmProductRespDTO getProductByProductCode(String productCode) {
-        return toRespDTO(productService.getProductByProductCode(productCode));
-    }
-
-    @Override
     public MdmProductRespDTO getEnabledDccProduct(Long id) {
         return toRespDTO(productService.getEnabledDccProduct(id));
     }
@@ -46,11 +40,6 @@ public class MdmProductApiImpl implements MdmProductApi {
     public List<MdmProductRespDTO> listSimpleProducts(String status, Boolean requireDccProductCode, String keyword) {
         return BeanUtils.toBean(productService.listSimpleProducts(status, requireDccProductCode, keyword),
                 MdmProductRespDTO.class);
-    }
-
-    @Override
-    public MdmProductRespDTO saveProductFromShowroom(MdmProductShowroomSyncReqDTO reqDTO) {
-        return toRespDTO(productService.saveProductFromShowroom(reqDTO));
     }
 
     @Override
