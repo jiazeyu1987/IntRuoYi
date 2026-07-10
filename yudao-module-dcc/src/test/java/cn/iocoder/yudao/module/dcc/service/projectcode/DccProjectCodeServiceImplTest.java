@@ -272,23 +272,53 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
     void aiCategoryCandidatesShouldIncludeBlankLegacyAndPreviousUnclassifiedAssociatedFiles() {
         Long userId = 1L;
         DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
+        insertCategory("DCC_FVM_DHF_005", "项目策划书", DccFileCategoryLifecycleStageEnum.PLAN);
         DccControlledFileDO blankStage = insertControlledFile(projectCode.getId(), "A-001",
                 "项目策划书-V1.pdf", null, null);
         DccControlledFileDO legacyStage = insertControlledFile(projectCode.getId(), "A-002",
                 "风险管理计划.docx", "旧阶段", null);
+        DccControlledFileDO missingFileType = insertControlledFile(projectCode.getId(), "A-003",
+                "项目策划书-缺类型.pdf", DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), null);
+        DccControlledFileDO invalidFileType = insertControlledFile(projectCode.getId(), "A-004",
+                "项目策划书-旧类型.pdf", DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), "已停用类型");
         insertControlledFile(projectCode.getId(), "A-003",
                 "已分类.pdf", DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), "项目策划书");
         DccControlledFileDO previousUnclassified = insertControlledFile(projectCode.getId(), "A-004",
                 "未知文件.pdf", "未分类", "未分类文件类型");
         insertControlledFile(projectCode.getId(), "A-005",
                 "不可见项目策划书.pdf", null, null);
-        mockVisibleAssociatedFiles(userId, blankStage, legacyStage, previousUnclassified);
+        mockVisibleAssociatedFiles(userId, blankStage, legacyStage, missingFileType, invalidFileType,
+                previousUnclassified);
 
         List<DccProjectCodeAssociatedFileAiCategoryRespVO> candidates =
                 projectCodeService.getAssociatedFileAiCategoryCandidates(userId, projectCode.getId());
 
-        assertEquals(List.of(blankStage.getId(), legacyStage.getId(), previousUnclassified.getId()),
+        assertEquals(List.of(blankStage.getId(), legacyStage.getId(), missingFileType.getId(),
+                        invalidFileType.getId(), previousUnclassified.getId()),
                 candidates.stream().map(DccProjectCodeAssociatedFileAiCategoryRespVO::getFileId).toList());
+    }
+
+    @Test
+    void classifyAssociatedFileByNameShouldLeaveAmbiguousTopScoreUnchanged() {
+        Long userId = 1L;
+        DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
+        insertCategory("DCC_FVM_DHF_901", "测试方案甲", DccFileCategoryLifecycleStageEnum.PLAN);
+        insertCategory("DCC_FVM_DHF_902", "测试报告乙", DccFileCategoryLifecycleStageEnum.OUTPUT);
+        DccControlledFileDO file = insertControlledFile(projectCode.getId(), "A-901",
+                "测试方案甲-测试报告乙.pdf", null, null);
+        mockVisibleAssociatedFiles(userId, file);
+
+        DccProjectCodeAssociatedFileAiCategoryRespVO result =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), file.getId());
+
+        assertEquals("AMBIGUOUS", result.getClassificationStatus());
+        assertTrue(Boolean.FALSE.equals(result.getMatched()));
+        assertTrue(result.getClassificationMessage().contains("测试方案甲"));
+        assertTrue(result.getClassificationMessage().contains("测试报告乙"));
+        DccControlledFileDO unchanged = controlledFileMapper.selectById(file.getId());
+        assertNull(unchanged.getFileTypeLevel1());
+        assertNull(unchanged.getFileTypeLevel2());
+        assertNull(unchanged.getFileTypeLevel3());
     }
 
     @Test
@@ -598,7 +628,7 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
     void classifyAssociatedFileByNameShouldRejectAlreadyCategorizedVisibleFile() {
         Long userId = 1L;
         DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
-        insertCategory("DCC_FVM_DHF_006", "风险管理计划", DccFileCategoryLifecycleStageEnum.PLAN);
+        insertCategory("DCC_FVM_DHF_005", "项目策划书", DccFileCategoryLifecycleStageEnum.PLAN);
         DccControlledFileDO file = insertControlledFile(projectCode.getId(), "A-001",
                 "风险管理计划.docx", DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), "项目策划书");
         file.setFileTypeLevel1("QMS文档");

@@ -30,6 +30,7 @@ import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportActionConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportStatusConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import jakarta.annotation.Resource;
 import org.apache.poi.ss.usermodel.Cell;
@@ -192,10 +193,19 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     @Override
     public List<DccProjectCodeAssociatedFileAiCategoryRespVO> getAssociatedFileAiCategoryCandidates(Long userId, Long id) {
         getProjectCode(id);
-        return listVisibleAssociatedControlledFileIds(userId, id).stream()
-                .map(controlledFileMapper::selectById)
-                .filter(Objects::nonNull)
-                .filter(this::requiresAiCategory)
+        List<Long> visibleFileIds = listVisibleAssociatedControlledFileIds(userId, id);
+        if (visibleFileIds.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Integer> displayOrder = new LinkedHashMap<>();
+        for (int index = 0; index < visibleFileIds.size(); index++) {
+            displayOrder.putIfAbsent(visibleFileIds.get(index), index);
+        }
+        List<DccFileCategoryDO> activeCategories = listActiveAiCategories();
+        return controlledFileMapper.selectList(new LambdaQueryWrapperX<DccControlledFileDO>()
+                        .in(DccControlledFileDO::getId, visibleFileIds)).stream()
+                .filter(file -> requiresAiCategory(file, activeCategories))
+                .sorted(Comparator.comparingInt(file -> displayOrder.getOrDefault(file.getId(), Integer.MAX_VALUE)))
                 .map(file -> toAiCategoryResp(file, null))
                 .toList();
     }
@@ -209,20 +219,31 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
             throw new IllegalStateException("DCC_PROJECT_CODE_ASSOCIATED_FILE_NOT_FOUND: projectCodeId="
                     + id + ", fileId=" + fileId);
         }
-        if (!requiresAiCategory(controlledFile)) {
+        List<DccFileCategoryDO> activeCategories = listActiveAiCategories();
+        if (!requiresAiCategory(controlledFile, activeCategories)) {
             throw new IllegalStateException("DCC_PROJECT_CODE_ASSOCIATED_FILE_ALREADY_CATEGORIZED: projectCodeId="
                     + id + ", fileId=" + fileId);
         }
 
-        FileTypeCategoryTarget target = resolveAiCategoryTarget(controlledFile);
+        FileTypeCategoryTarget target = resolveAiCategoryTarget(controlledFile, activeCategories);
+        if (target.ambiguous()) {
+            return toAiCategoryResp(controlledFile, target);
+        }
         LambdaUpdateWrapper<DccControlledFileDO> updateWrapper = new LambdaUpdateWrapper<DccControlledFileDO>()
                 .eq(DccControlledFileDO::getId, fileId)
                 .set(DccControlledFileDO::getFileTypeLevel2, target.stage())
                 .set(DccControlledFileDO::getFileTypeLevel3, target.fileType());
+        applyOriginalValueCondition(updateWrapper, DccControlledFileDO::getFileTypeLevel2,
+                controlledFile.getFileTypeLevel2());
+        applyOriginalValueCondition(updateWrapper, DccControlledFileDO::getFileTypeLevel3,
+                controlledFile.getFileTypeLevel3());
         if (StrUtil.trimToNull(controlledFile.getFileTypeLevel1()) == null) {
             updateWrapper.set(DccControlledFileDO::getFileTypeLevel1, TECHNICAL_FILE_TYPE_LEVEL1);
         }
-        controlledFileMapper.update(null, updateWrapper);
+        if (controlledFileMapper.update(null, updateWrapper) == 0) {
+            throw new IllegalStateException("DCC_PROJECT_CODE_ASSOCIATED_FILE_CONCURRENT_MODIFICATION: projectCodeId="
+                    + id + ", fileId=" + fileId);
+        }
         return toAiCategoryResp(controlledFile, target);
     }
 
@@ -286,35 +307,58 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
                 .toList();
     }
 
-    private boolean requiresAiCategory(DccControlledFileDO file) {
-        String stage = StrUtil.trimToNull(file.getFileTypeLevel2());
-        return stage == null || !LIFECYCLE_STAGE_LABELS.contains(stage);
+    private List<DccFileCategoryDO> listActiveAiCategories() {
+        return categoryMapper.selectList().stream()
+                .filter(category -> Boolean.TRUE.equals(category.getActive()))
+                .filter(category -> resolveLifecycleStageLabel(category.getLifecycleStage()) != null)
+                .toList();
     }
 
-    private FileTypeCategoryTarget resolveAiCategoryTarget(DccControlledFileDO controlledFile) {
+    private boolean requiresAiCategory(DccControlledFileDO file, List<DccFileCategoryDO> activeCategories) {
+        String stage = StrUtil.trimToNull(file.getFileTypeLevel2());
+        String fileType = StrUtil.trimToNull(file.getFileTypeLevel3());
+        if (stage == null || !LIFECYCLE_STAGE_LABELS.contains(stage) || fileType == null) {
+            return true;
+        }
+        return activeCategories.stream().noneMatch(category ->
+                Objects.equals(stage, resolveLifecycleStageLabel(category.getLifecycleStage()))
+                        && Objects.equals(fileType, StrUtil.trimToNull(category.getName())));
+    }
+
+    private FileTypeCategoryTarget resolveAiCategoryTarget(DccControlledFileDO controlledFile,
+                                                           List<DccFileCategoryDO> activeCategories) {
         List<String> fileMatchTexts = resolveAssociatedFileMatchTexts(controlledFile);
         if (fileMatchTexts.isEmpty()) {
             return FileTypeCategoryTarget.unclassified();
         }
-        DccFileCategoryDO matchedCategory = categoryMapper.selectList().stream()
-                .filter(category -> Boolean.TRUE.equals(category.getActive()))
-                .filter(category -> resolveLifecycleStageLabel(category.getLifecycleStage()) != null)
-                .filter(category -> categoryNameMatches(fileMatchTexts, category))
-                .max(Comparator
-                        .comparingInt((DccFileCategoryDO category) -> categoryMatchScore(fileMatchTexts, category))
-                        .thenComparing(DccFileCategoryDO::getId, Comparator.nullsLast(Long::compareTo)))
-                .orElse(null);
-        if (matchedCategory == null) {
+        List<CategoryMatch> matches = activeCategories.stream()
+                .map(category -> new CategoryMatch(category, categoryMatchScore(fileMatchTexts, category)))
+                .filter(match -> match.score() > 0)
+                .toList();
+        if (matches.isEmpty()) {
             return FileTypeCategoryTarget.unclassified();
         }
+        int bestScore = matches.stream().mapToInt(CategoryMatch::score).max().orElse(0);
+        List<DccFileCategoryDO> bestCategories = matches.stream()
+                .filter(match -> match.score() == bestScore)
+                .map(CategoryMatch::category)
+                .toList();
+        if (bestCategories.size() > 1) {
+            String categoryNames = bestCategories.stream()
+                    .map(DccFileCategoryDO::getName)
+                    .map(StrUtil::trim)
+                    .distinct()
+                    .collect(Collectors.joining("、"));
+            return FileTypeCategoryTarget.ambiguous("匹配到多个同分分类：" + categoryNames);
+        }
+        DccFileCategoryDO matchedCategory = bestCategories.get(0);
         return new FileTypeCategoryTarget(
                 resolveLifecycleStageLabel(matchedCategory.getLifecycleStage()),
                 StrUtil.trim(matchedCategory.getName()),
-                true);
-    }
-
-    private boolean categoryNameMatches(List<String> fileMatchTexts, DccFileCategoryDO category) {
-        return categoryMatchScore(fileMatchTexts, category) > 0;
+                true,
+                false,
+                "MATCHED",
+                null);
     }
 
     private int categoryMatchScore(List<String> fileMatchTexts, DccFileCategoryDO category) {
@@ -398,7 +442,19 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
                 .targetStage(target == null ? null : target.stage())
                 .targetFileType(target == null ? null : target.fileType())
                 .matched(target != null && target.matched())
+                .classificationStatus(target == null ? null : target.status())
+                .classificationMessage(target == null ? null : target.message())
                 .build();
+    }
+
+    private <T> void applyOriginalValueCondition(LambdaUpdateWrapper<DccControlledFileDO> wrapper,
+                                                 com.baomidou.mybatisplus.core.toolkit.support.SFunction<DccControlledFileDO, T> column,
+                                                 T value) {
+        if (value == null) {
+            wrapper.isNull(column);
+        } else {
+            wrapper.eq(column, value);
+        }
     }
 
     private Comparator<DccProjectCodeDO> projectCodeDisplayOrder(DccProjectCodePageReqVO reqVO) {
@@ -848,10 +904,19 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     private record ProjectCodeKey(String projectName, String projectCode) {
     }
 
-    private record FileTypeCategoryTarget(String stage, String fileType, boolean matched) {
+    private record CategoryMatch(DccFileCategoryDO category, int score) {
+    }
+
+    private record FileTypeCategoryTarget(String stage, String fileType, boolean matched, boolean ambiguous,
+                                          String status, String message) {
 
         private static FileTypeCategoryTarget unclassified() {
-            return new FileTypeCategoryTarget(UNCLASSIFIED_STAGE, UNCLASSIFIED_FILE_TYPE, false);
+            return new FileTypeCategoryTarget(UNCLASSIFIED_STAGE, UNCLASSIFIED_FILE_TYPE, false, false,
+                    "UNCLASSIFIED", "未匹配到启用的文件分类规则");
+        }
+
+        private static FileTypeCategoryTarget ambiguous(String message) {
+            return new FileTypeCategoryTarget(null, null, false, true, "AMBIGUOUS", message);
         }
     }
 

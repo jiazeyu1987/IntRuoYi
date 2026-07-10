@@ -20,4 +20,6 @@ public class DccProjectCodeAssociatedFileAiCategoryRespVO {
     private String targetStage;
     private String targetFileType;
     private Boolean matched;
+    private String classificationStatus;
+    private String classificationMessage;
 }
