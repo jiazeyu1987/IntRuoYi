@@ -43,6 +43,8 @@ public class DccControlledFileBatchRecognitionTaskRespVO {
     @Data
     public static class FailureSummary {
 
+        private String stage;
+        private String code;
         private String reason;
         private Long count;
     }

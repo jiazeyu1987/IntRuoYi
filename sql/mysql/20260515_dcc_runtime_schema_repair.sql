@@ -652,6 +652,8 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_record` (
   `recognized_product_name` varchar(255) DEFAULT NULL,
   `match_type` varchar(32) DEFAULT NULL,
   `match_text` varchar(255) DEFAULT NULL,
+  `failure_stage` varchar(64) DEFAULT NULL,
+  `failure_code` varchar(64) DEFAULT NULL,
   `failure_message` varchar(2048) DEFAULT NULL,
   `file_type_level1` varchar(64) DEFAULT NULL,
   `file_type_level2` varchar(128) DEFAULT NULL,
@@ -675,6 +677,16 @@ CALL ensure_dcc_column(
   'dcc_controlled_file_recognition_record',
   'batch_task_id',
   'ALTER TABLE `dcc_controlled_file_recognition_record` ADD COLUMN `batch_task_id` bigint DEFAULT NULL AFTER `status`'
+);
+CALL ensure_dcc_column(
+  'dcc_controlled_file_recognition_record',
+  'failure_stage',
+  'ALTER TABLE `dcc_controlled_file_recognition_record` ADD COLUMN `failure_stage` varchar(64) DEFAULT NULL COMMENT ''Structured recognition failure stage'' AFTER `match_text`'
+);
+CALL ensure_dcc_column(
+  'dcc_controlled_file_recognition_record',
+  'failure_code',
+  'ALTER TABLE `dcc_controlled_file_recognition_record` ADD COLUMN `failure_code` varchar(64) DEFAULT NULL COMMENT ''Structured recognition failure code'' AFTER `failure_stage`'
 );
 CALL ensure_dcc_column(
   'dcc_controlled_file_recognition_record',

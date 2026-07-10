@@ -341,9 +341,9 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         DccControlledFileBatchRecognitionTaskDO task = task(321L);
         task.setRecognitionType(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_CATEGORY);
         task.setRecognitionVersionSnapshot(DccControlledFileBatchRecognitionServiceImpl.FILE_CATEGORY_RECOGNITION_VERSION);
-        task.setCandidateIdsJson("[900,901,902,903]");
-        task.setTotalCount(4L);
-        task.setRemainingCount(4L);
+        task.setCandidateIdsJson("[900,901,902,903,904]");
+        task.setTotalCount(5L);
+        task.setRemainingCount(5L);
         final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
         when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
         when(taskMapper.selectById(321L)).thenAnswer(invocation -> holder[0]);
@@ -355,7 +355,7 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
             applyTaskUpdate(holder[0], invocation.getArgument(0));
             return 1;
         }).when(taskMapper).updateById(any(DccControlledFileBatchRecognitionTaskDO.class));
-        for (long fileId = 900L; fileId <= 903L; fileId++) {
+        for (long fileId = 900L; fileId <= 904L; fileId++) {
             when(controlledFileMapper.selectById(fileId)).thenReturn(DccControlledFileDO.builder()
                     .id(fileId).tenantId(0L).dccProjectCodeId(700L).build());
         }
@@ -375,18 +375,29 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
                         .classificationMessage("多个规则命中").build());
         when(projectCodeService.classifyAssociatedFileByName(99L, 700L, 903L)).thenThrow(
                 new ServiceException(1_080_000_157, "concurrent modification"));
+        when(projectCodeService.classifyAssociatedFileByName(99L, 700L, 904L)).thenThrow(
+                new IllegalStateException("ai gateway timeout"));
 
         service.processWaitingTasks();
 
         assertEquals("COMPLETED", holder[0].getStatus());
-        assertEquals(4L, holder[0].getProcessedCount());
+        assertEquals(5L, holder[0].getProcessedCount());
         assertEquals(1L, holder[0].getSuccessCount());
         assertEquals(1L, holder[0].getUnclassifiedCount());
         assertEquals(1L, holder[0].getAmbiguousCount());
         assertEquals(1L, holder[0].getConflictCount());
-        assertEquals(0L, holder[0].getFailedCount());
-        verify(recognitionRecordMapper, org.mockito.Mockito.times(4))
-                .upsert(any(DccControlledFileRecognitionRecordDO.class));
+        assertEquals(1L, holder[0].getFailedCount());
+        ArgumentCaptor<DccControlledFileRecognitionRecordDO> recordCaptor =
+                ArgumentCaptor.forClass(DccControlledFileRecognitionRecordDO.class);
+        verify(recognitionRecordMapper, org.mockito.Mockito.times(5)).upsert(recordCaptor.capture());
+        DccControlledFileRecognitionRecordDO failedRecord = recordCaptor.getAllValues().stream()
+                .filter(record -> Long.valueOf(904L).equals(record.getControlledFileId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("FAILED", failedRecord.getStatus());
+        assertEquals("AI_CLASSIFICATION", failedRecord.getFailureStage());
+        assertEquals("AI_REQUEST_FAILED", failedRecord.getFailureCode());
+        assertEquals("ai gateway timeout", failedRecord.getFailureMessage());
     }
 
     @Test
@@ -1297,10 +1308,14 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         when(taskMapper.selectById(322L)).thenReturn(task);
         when(recognitionRecordMapper.selectFailureSummariesByBatchTaskId(322L, 3)).thenReturn(List.of(
                 DccControlledFileRecognitionFailureSummaryDO.builder()
+                        .failureStage("AI_CLASSIFICATION")
+                        .failureCode("AI_REQUEST_FAILED")
                         .failureMessage("AI classification request timed out")
                         .failureCount(3L)
                         .build(),
                 DccControlledFileRecognitionFailureSummaryDO.builder()
+                        .failureStage("SOURCE_ACCESS")
+                        .failureCode("SOURCE_FILE_MISSING")
                         .failureMessage("source file missing")
                         .failureCount(1L)
                         .build()
@@ -1309,8 +1324,12 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         DccControlledFileBatchRecognitionTaskRespVO respVO = service.getTask(99L, 322L);
 
         assertEquals(2, respVO.getFailureSummaries().size());
+        assertEquals("AI_CLASSIFICATION", respVO.getFailureSummaries().get(0).getStage());
+        assertEquals("AI_REQUEST_FAILED", respVO.getFailureSummaries().get(0).getCode());
         assertEquals("AI classification request timed out", respVO.getFailureSummaries().get(0).getReason());
         assertEquals(3L, respVO.getFailureSummaries().get(0).getCount());
+        assertEquals("SOURCE_ACCESS", respVO.getFailureSummaries().get(1).getStage());
+        assertEquals("SOURCE_FILE_MISSING", respVO.getFailureSummaries().get(1).getCode());
         assertEquals("source file missing", respVO.getFailureSummaries().get(1).getReason());
         assertEquals(1L, respVO.getFailureSummaries().get(1).getCount());
     }

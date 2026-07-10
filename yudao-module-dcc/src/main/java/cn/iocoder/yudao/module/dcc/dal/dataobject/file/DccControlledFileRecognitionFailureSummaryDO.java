@@ -11,6 +11,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class DccControlledFileRecognitionFailureSummaryDO {
 
+    private String failureStage;
+    private String failureCode;
     private String failureMessage;
     private Long failureCount;
 }

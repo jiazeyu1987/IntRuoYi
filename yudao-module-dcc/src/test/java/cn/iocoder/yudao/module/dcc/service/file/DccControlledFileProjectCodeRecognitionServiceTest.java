@@ -309,6 +309,8 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         assertEquals("CODEX_CLI_CONTENT", record.getRecognitionMethod());
         assertEquals("project-code-v1", record.getRecognitionVersion());
         assertEquals("FAILED", record.getStatus());
+        assertEquals("AI_CLASSIFICATION", record.getFailureStage());
+        assertEquals("AI_REQUEST_FAILED", record.getFailureCode());
         assertEquals("codex timeout", record.getFailureMessage());
     }
 
@@ -835,6 +837,8 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
 
         verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
         DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals("RESULT_VALIDATION", record.getFailureStage());
+        assertEquals("INVALID_RESULT", record.getFailureCode());
         assertTrue(record.getFailureMessage().contains("projectCodeId=701"));
         assertTrue(record.getFailureMessage().contains("matchType=PROJECT_NAME"));
         assertTrue(record.getFailureMessage().contains("matchText=禁用项目"));

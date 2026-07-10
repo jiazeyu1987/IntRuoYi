@@ -111,6 +111,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         FileDO sourceFile = null;
         String recognitionVersion = null;
         String recognitionMethod = RECOGNITION_METHOD_FILE_NAME_SHORTCUT;
+        String failureStage = DccRecognitionFailureClassifier.STAGE_PRECONDITION;
 
         try {
             controlledFile = controlledFileMapper.selectById(id);
@@ -124,6 +125,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                 throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_NO_CANDIDATE);
             }
             recognitionVersion = requireRecognitionVersion();
+            failureStage = DccRecognitionFailureClassifier.STAGE_RULE_MATCHING;
             DirectoryContext directoryContext = buildDirectoryContext(controlledFile.getDirectoryId());
             FileTypeLevels fileTypeLevels = resolveFileTypeLevels(directoryContext, sourceFile.getName());
             String sourceEvidenceContext = buildSourceFileContext(directoryContext, sourceFile.getName());
@@ -158,7 +160,9 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             }
             if (recognitionResult == null && !RECOGNITION_METHOD_BATCH_RULE_ONLY.equals(recognitionMethod)) {
                 recognitionMethod = RECOGNITION_METHOD_CODEX_CLI_CONTENT;
+                failureStage = DccRecognitionFailureClassifier.STAGE_SOURCE_ACCESS;
                 byte[] sourceContent = readSourceContent(sourceFile);
+                failureStage = DccRecognitionFailureClassifier.STAGE_AI_CLASSIFICATION;
                 recognitionResult = codexCliClient.recognizeProjectCode(
                         new DccProjectCodeRecognitionCommand(
                                 controlledFile.getId(),
@@ -168,6 +172,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                                 sourceContent,
                                 candidates.stream().map(this::toCandidate).toList()));
             }
+            failureStage = DccRecognitionFailureClassifier.STAGE_RESULT_VALIDATION;
             if (recognitionResult == null || recognitionResult.projectCodeId() == null
                     || recognitionResult.matchType() == null) {
                 LocalDateTime recognizedTime = LocalDateTime.now();
@@ -188,6 +193,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                         .recognizedTime(recognizedTime)
                         .sourceFileId(sourceFile.getId())
                         .build();
+                failureStage = DccRecognitionFailureClassifier.STAGE_PERSISTENCE;
                 persistNoMatchRecognitionRecord(recognitionRecord);
 
                 DccControlledFileProjectCodeRecognitionRespVO respVO =
@@ -253,6 +259,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                     .recognizedTime(recognizedTime)
                     .sourceFileId(sourceFile.getId())
                     .build();
+            failureStage = DccRecognitionFailureClassifier.STAGE_PERSISTENCE;
             persistSuccessfulRecognition(fileUpdate, recognitionRecord);
 
             DccControlledFileProjectCodeRecognitionRespVO respVO =
@@ -272,6 +279,11 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             return respVO;
         } catch (RuntimeException ex) {
             if (controlledFile != null && sourceFile != null && recognitionVersion != null) {
+                DccRecognitionFailureClassifier.FailureMetadata failureMetadata =
+                        DccRecognitionFailureClassifier.classify(
+                                ex,
+                                failureStage,
+                                DccRecognitionFailureClassifier.defaultCodeForStage(failureStage));
                 persistFailedRecognitionRecord(DccControlledFileRecognitionRecordDO.builder()
                         .tenantId(controlledFile.getTenantId())
                         .controlledFileId(controlledFile.getId())
@@ -280,6 +292,8 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                         .recognitionVersion(recognitionVersion)
                         .status(RECOGNITION_STATUS_FAILED)
                         .batchTaskId(claimTaskId)
+                        .failureStage(failureMetadata.stage())
+                        .failureCode(failureMetadata.code())
                         .failureMessage(resolveFailureMessage(ex))
                         .recognizedBy(userId)
                         .recognizedTime(LocalDateTime.now())

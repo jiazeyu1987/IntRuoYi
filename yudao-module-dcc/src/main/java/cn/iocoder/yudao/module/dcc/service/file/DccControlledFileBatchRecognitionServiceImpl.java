@@ -360,7 +360,11 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             }
             DccControlledFileDO file = controlledFileMapper.selectById(fileId);
             if (file == null) {
-                throw new IllegalStateException("controlled file not found: " + fileId);
+                String failureMessage = "controlled file not found: " + fileId;
+                recordBatchFailureIfMissing(task, fileId, failureMessage,
+                        DccRecognitionFailureClassifier.STAGE_PRECONDITION,
+                        DccRecognitionFailureClassifier.CODE_CONTROLLED_FILE_NOT_FOUND);
+                return new CandidateOutcome(ProgressOutcome.FAILED, failureMessage);
             }
             DccControlledFileRecognitionRecordDO existingRecord = findExistingRecognition(file, task);
             if (shouldUseExistingRecognition(task, existingRecord)) {
@@ -380,7 +384,13 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             }
         } catch (RuntimeException exception) {
             lastFailureMessage = resolveThrowableMessage(exception);
-            recordBatchFailureIfMissing(task, fileId, lastFailureMessage);
+            DccRecognitionFailureClassifier.FailureMetadata failureMetadata =
+                    DccRecognitionFailureClassifier.classify(
+                            exception,
+                            DccRecognitionFailureClassifier.STAGE_BATCH_ORCHESTRATION,
+                            DccRecognitionFailureClassifier.CODE_BATCH_CANDIDATE_FAILED);
+            recordBatchFailureIfMissing(task, fileId, lastFailureMessage,
+                    failureMetadata.stage(), failureMetadata.code());
             return new CandidateOutcome(ProgressOutcome.FAILED, lastFailureMessage);
         }
     }
@@ -388,7 +398,11 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     private CandidateOutcome processFileCategoryCandidate(DccControlledFileBatchRecognitionTaskDO task,
                                                           DccControlledFileDO file) {
         if (file.getDccProjectCodeId() == null) {
-            throw new IllegalStateException("controlled file has no DCC project code: " + file.getId());
+            String message = "controlled file has no DCC project code: " + file.getId();
+            recordFileCategoryOutcome(task, file, null, ProgressOutcome.FAILED, message,
+                    DccRecognitionFailureClassifier.STAGE_PRECONDITION,
+                    DccRecognitionFailureClassifier.CODE_FILE_CATEGORY_PROJECT_CODE_MISSING);
+            return new CandidateOutcome(ProgressOutcome.FAILED, message);
         }
         try {
             DccProjectCodeAssociatedFileAiCategoryRespVO response =
@@ -398,8 +412,12 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             String message = response == null ? "DCC file category returned no response"
                     : response.getClassificationMessage();
             DccControlledFileDO classifiedFile = controlledFileMapper.selectById(file.getId());
+            String failureStage = outcome == ProgressOutcome.FAILED
+                    ? DccRecognitionFailureClassifier.STAGE_RESULT_VALIDATION : null;
+            String failureCode = outcome == ProgressOutcome.FAILED
+                    ? DccRecognitionFailureClassifier.CODE_FILE_CATEGORY_RESPONSE_INVALID : null;
             recordFileCategoryOutcome(task, classifiedFile == null ? file : classifiedFile,
-                    response, outcome, message);
+                    response, outcome, message, failureStage, failureCode);
             return new CandidateOutcome(outcome,
                     outcome == ProgressOutcome.FAILED ? normalizeLastFailureMessage(message) : null);
         } catch (ServiceException exception) {
@@ -407,8 +425,18 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 throw exception;
             }
             String message = resolveThrowableMessage(exception);
-            recordFileCategoryOutcome(task, file, null, ProgressOutcome.CONFLICT, message);
+            recordFileCategoryOutcome(task, file, null, ProgressOutcome.CONFLICT, message, null, null);
             return new CandidateOutcome(ProgressOutcome.CONFLICT, message);
+        } catch (RuntimeException exception) {
+            String message = resolveThrowableMessage(exception);
+            DccRecognitionFailureClassifier.FailureMetadata failureMetadata =
+                    DccRecognitionFailureClassifier.classify(
+                            exception,
+                            DccRecognitionFailureClassifier.STAGE_AI_CLASSIFICATION,
+                            DccRecognitionFailureClassifier.CODE_AI_REQUEST_FAILED);
+            recordFileCategoryOutcome(task, file, null, ProgressOutcome.FAILED, message,
+                    failureMetadata.stage(), failureMetadata.code());
+            return new CandidateOutcome(ProgressOutcome.FAILED, message);
         }
     }
 
@@ -433,7 +461,9 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                                            DccControlledFileDO file,
                                            DccProjectCodeAssociatedFileAiCategoryRespVO response,
                                            ProgressOutcome outcome,
-                                           String message) {
+                                           String message,
+                                           String failureStage,
+                                           String failureCode) {
         recognitionRecordMapper.upsert(DccControlledFileRecognitionRecordDO.builder()
                 .tenantId(file.getTenantId())
                 .controlledFileId(file.getId())
@@ -442,6 +472,8 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 .recognitionVersion(recognitionVersionSnapshotOrCurrent(task))
                 .status(recognitionStatus(outcome))
                 .batchTaskId(task.getId())
+                .failureStage(outcome == ProgressOutcome.FAILED ? failureStage : null)
+                .failureCode(outcome == ProgressOutcome.FAILED ? failureCode : null)
                 .failureMessage(outcome == ProgressOutcome.SUCCESS ? null : normalizeLastFailureMessage(message))
                 .recognizedBy(task.getOperatorUserId())
                 .recognizedTime(LocalDateTime.now())
@@ -477,12 +509,14 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             return CandidateOutcome.success();
         }
         String failureMessage = StrUtil.blankToDefault(recognitionStatus, "DCC project-code recognition returned no status");
-        recordBatchFailureIfMissing(task, fileId, failureMessage);
+        recordBatchFailureIfMissing(task, fileId, failureMessage,
+                DccRecognitionFailureClassifier.STAGE_RESULT_VALIDATION,
+                DccRecognitionFailureClassifier.CODE_INVALID_RESULT);
         return new CandidateOutcome(ProgressOutcome.FAILED, failureMessage);
     }
 
     private void recordBatchFailureIfMissing(DccControlledFileBatchRecognitionTaskDO task, Long fileId,
-                                             String failureMessage) {
+                                             String failureMessage, String failureStage, String failureCode) {
         String recognitionVersion = recognitionVersionSnapshotOrCurrent(task);
         DccControlledFileRecognitionRecordDO existingRecord =
                 recognitionRecordMapper.selectLatestByFileAndVersion(
@@ -502,6 +536,8 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 .recognitionVersion(recognitionVersion)
                 .status(DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_FAILED)
                 .batchTaskId(task.getId())
+                .failureStage(failureStage)
+                .failureCode(failureCode)
                 .failureMessage(normalizeLastFailureMessage(failureMessage))
                 .recognizedBy(task.getOperatorUserId())
                 .recognizedTime(LocalDateTime.now())
@@ -806,6 +842,8 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             DccControlledFileRecognitionFailureSummaryDO source) {
         DccControlledFileBatchRecognitionTaskRespVO.FailureSummary summary =
                 new DccControlledFileBatchRecognitionTaskRespVO.FailureSummary();
+        summary.setStage(source.getFailureStage());
+        summary.setCode(source.getFailureCode());
         summary.setReason(source.getFailureMessage());
         summary.setCount(defaultLong(source.getFailureCount()));
         return summary;

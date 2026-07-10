@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_record` (
   `recognized_product_name` varchar(255) DEFAULT NULL,
   `match_type` varchar(32) DEFAULT NULL,
   `match_text` varchar(255) DEFAULT NULL,
+  `failure_stage` varchar(64) DEFAULT NULL,
+  `failure_code` varchar(64) DEFAULT NULL,
   `failure_message` varchar(2048) DEFAULT NULL,
   `file_type_level1` varchar(64) DEFAULT NULL,
   `file_type_level2` varchar(128) DEFAULT NULL,

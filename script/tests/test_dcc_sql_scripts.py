@@ -20,6 +20,7 @@ CLAIM_MIGRATION = ROOT / "sql" / "mysql" / "20260629_dcc_controlled_file_recogni
 FILE_TYPE_LEVEL_MIGRATION = ROOT / "sql" / "mysql" / "20260702_dcc_recognition_file_type_levels.sql"
 ALIAS_MAPPING_MIGRATION = ROOT / "sql" / "mysql" / "20260703_dcc_project_code_alias_mapping.sql"
 TRACEABLE_FAILURE_MIGRATION = ROOT / "sql" / "mysql" / "20260706_dcc_recognition_traceable_failure_messages.sql"
+STRUCTURED_FAILURE_MIGRATION = ROOT / "sql" / "mysql" / "20260710_dcc_recognition_structured_failure.sql"
 EXISTING_RECORD_POLICY_MIGRATION = ROOT / "sql" / "mysql" / "20260706_dcc_batch_recognition_existing_record_policy.sql"
 SIGNATURE_IMAGE_MIGRATION = ROOT / "sql" / "mysql" / "20260706_dcc_signature_image_evidence_chain.sql"
 LEDGER_TABLE_COLUMNS = [
@@ -213,6 +214,22 @@ def test_dcc_recognition_failure_message_columns_are_traceable_length():
     assert "MODIFY COLUMN `failure_message` varchar(2048)" in migration
     assert re.search(r"`last_failure_message`\s+varchar\(2048\)", test_schema, re.I)
     assert re.search(r"`failure_message`\s+varchar\(2048\)", test_schema, re.I)
+
+
+def test_dcc_recognition_structured_failure_columns_are_in_all_schema_paths():
+    assert STRUCTURED_FAILURE_MIGRATION.exists(), "structured failure migration must exist"
+    migration = read(STRUCTURED_FAILURE_MIGRATION)
+    ledger_schema = read(LEDGER_MIGRATION)
+    repair_schema = read(REPAIR_SCHEMA)
+    test_schema = read(TEST_SCHEMA)
+
+    assert_non_destructive(migration)
+    for column in ["failure_stage", "failure_code"]:
+        assert re.search(rf"`{column}`\s+varchar\(64\)", migration, re.I), f"migration missing {column}"
+        assert re.search(rf"`{column}`\s+varchar\(64\)", ledger_schema, re.I), f"ledger schema missing {column}"
+        assert re.search(rf"`{column}`\s+varchar\(64\)", repair_schema, re.I), f"repair schema missing {column}"
+        assert re.search(rf"`{column}`\s+varchar\(64\)", test_schema, re.I), f"test schema missing {column}"
+    assert "INFORMATION_SCHEMA.COLUMNS" in migration
 
 
 def test_dcc_batch_recognition_existing_record_policy_is_in_schema_paths():
