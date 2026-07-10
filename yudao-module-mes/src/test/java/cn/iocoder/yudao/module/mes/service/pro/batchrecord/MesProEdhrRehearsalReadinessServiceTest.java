@@ -395,6 +395,39 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         assertHasBlocker(result, "ROUTE_BATCH_FLOW_DISABLED", "route");
     }
 
+    @Test
+    void preflight_reportsMissingBatchRecordWhenBindingBelongsToDisabledProcessConfig() {
+        seedHappyPathMenusSignaturesAndTemplate();
+        MesProRouteFlowProcessConfigDO enabledConfig =
+                routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(ROUTE_ID, "BATCH").stream()
+                        .findFirst()
+                        .orElseThrow();
+        MesProRouteFlowProcessConfigDO disabledConfig = new MesProRouteFlowProcessConfigDO()
+                .setRouteFlowConfigId(enabledConfig.getRouteFlowConfigId())
+                .setRouteId(enabledConfig.getRouteId())
+                .setRouteProcessId(9002L)
+                .setUseType(enabledConfig.getUseType())
+                .setEnabled(Boolean.FALSE)
+                .setExecutionMode(enabledConfig.getExecutionMode());
+        routeFlowProcessConfigMapper.insert(disabledConfig);
+        MesProRouteFlowProcessBatchRecordDO binding =
+                routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(ROUTE_ID, "BATCH").stream()
+                        .findFirst()
+                        .orElseThrow();
+        binding.setRouteFlowProcessConfigId(disabledConfig.getId());
+        routeFlowProcessBatchRecordMapper.updateById(binding);
+        seedBpmStartAllowed();
+
+        MesProEdhrRehearsalReadinessResult result = readinessService.check(new MesProEdhrRehearsalReadinessCommand()
+                .setRouteId(ROUTE_ID)
+                .setExecutorUserId(EXECUTOR_ID)
+                .setApproverUserId(APPROVER_ID)
+                .setArchiverUserId(ARCHIVER_ID));
+
+        assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_BLOCKED, result.getOverallStatus());
+        assertHasBlocker(result, "ROUTE_BATCH_RECORD_MISSING", "route");
+    }
+
     private void assertHasBlocker(MesProEdhrRehearsalReadinessResult result, String code, String roleKey) {
         assertTrue(result.getItems().stream().anyMatch(item ->
                         code.equals(item.getCode())

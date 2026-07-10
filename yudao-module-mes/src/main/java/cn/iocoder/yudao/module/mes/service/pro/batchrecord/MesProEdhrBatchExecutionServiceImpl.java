@@ -360,6 +360,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                     "SUCCESS", null, null, null);
             return result;
         }
+        if (!CommonStatusEnum.isEnable(route.getStatus())) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
+        }
 
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(routeId);
         List<BatchTaskConfig> taskConfigs = buildBatchTaskConfigs(route, routeProcesses);
@@ -487,18 +490,18 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (enabledBatchFlowRouteIds.isEmpty()) {
             return new BatchRecordRouteCandidates(List.of(), List.of());
         }
-        Map<Long, Set<Long>> enabledRouteProcessIdsByRoute = routeFlowProcessConfigMapper
+        Map<Long, MesProRouteFlowProcessConfigDO> enabledConfigMap = routeFlowProcessConfigMapper
                 .selectListByRouteIdsAndUseType(enabledBatchFlowRouteIds, batchUseType).stream()
                 .filter(config -> Boolean.TRUE.equals(config.getEnabled()))
-                .filter(config -> config.getRouteId() != null && config.getRouteProcessId() != null)
-                .collect(Collectors.groupingBy(MesProRouteFlowProcessConfigDO::getRouteId, LinkedHashMap::new,
-                        Collectors.mapping(MesProRouteFlowProcessConfigDO::getRouteProcessId, Collectors.toSet())));
+                .filter(config -> config.getId() != null && config.getRouteId() != null
+                        && config.getRouteProcessId() != null)
+                .collect(Collectors.toMap(MesProRouteFlowProcessConfigDO::getId, item -> item,
+                        (left, right) -> left, LinkedHashMap::new));
         List<MesProRouteFlowProcessBatchRecordDO> executableRecords = routeFlowProcessBatchRecordMapper
                 .selectListByRouteIdsAndUseType(enabledBatchFlowRouteIds, batchUseType).stream()
+                .filter(record -> isOwnedByEnabledProcessConfig(record, enabledConfigMap, batchUseType))
                 .filter(record -> StrUtil.isNotBlank(record.getBatchRecordReportId()))
                 .filter(record -> record.getReportSort() != null && record.getReportSort() > 0)
-                .filter(record -> enabledRouteProcessIdsByRoute.getOrDefault(record.getRouteId(), Set.of())
-                        .contains(record.getRouteProcessId()))
                 .toList();
         List<Long> executableRouteIds = executableRecords.stream()
                 .map(MesProRouteFlowProcessBatchRecordDO::getRouteId)
@@ -607,12 +610,19 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(routeId, batchUseType).stream()
                         .filter(config -> Boolean.TRUE.equals(config.getEnabled()))
                         .toList();
+        Map<Long, MesProRouteFlowProcessConfigDO> enabledConfigMap = enabledConfigs.stream()
+                .filter(config -> config.getId() != null)
+                .collect(Collectors.toMap(MesProRouteFlowProcessConfigDO::getId, item -> item,
+                        (left, right) -> left, LinkedHashMap::new));
         Set<Long> enabledRouteProcessIds = enabledConfigs.stream()
                 .map(MesProRouteFlowProcessConfigDO::getRouteProcessId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
         List<MesProRouteFlowProcessBatchRecordDO> batchRecords =
-                routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(enabledRouteProcessIds, batchUseType);
+                routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(
+                                enabledRouteProcessIds, batchUseType).stream()
+                        .filter(record -> isOwnedByEnabledProcessConfig(record, enabledConfigMap, batchUseType))
+                        .toList();
         Set<Long> boundRouteProcessIds = batchRecords.stream()
                 .filter(record -> StrUtil.isNotBlank(record.getBatchRecordReportId()))
                 .filter(record -> record.getReportSort() != null && record.getReportSort() > 0)
@@ -1591,7 +1601,11 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .collect(Collectors.toMap(MesProRouteFlowProcessConfigDO::getRouteProcessId, item -> item,
                         (left, right) -> left, LinkedHashMap::new));
         List<MesProRouteFlowProcessBatchRecordDO> batchRecords =
-                routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(configMap.keySet(), batchUseType);
+                routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(
+                                configMap.keySet(), batchUseType).stream()
+                        .filter(record -> isOwnedByProcessConfig(
+                                record, configMap.get(record.getRouteProcessId()), batchUseType))
+                        .toList();
         Map<Long, List<MesProRouteFlowProcessBatchRecordDO>> recordMap = batchRecords.stream()
                 .collect(Collectors.groupingBy(MesProRouteFlowProcessBatchRecordDO::getRouteProcessId,
                         LinkedHashMap::new, Collectors.toList()));
@@ -1657,6 +1671,26 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private boolean hasEnabledBatchFlowConfig(Long routeId, String batchUseType) {
         MesProRouteFlowConfigDO flowConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(routeId, batchUseType);
         return flowConfig != null && Boolean.TRUE.equals(flowConfig.getEnabled());
+    }
+
+    private boolean isOwnedByEnabledProcessConfig(
+            MesProRouteFlowProcessBatchRecordDO record,
+            Map<Long, MesProRouteFlowProcessConfigDO> enabledConfigMap,
+            String batchUseType) {
+        return record != null && isOwnedByProcessConfig(
+                record, enabledConfigMap.get(record.getRouteFlowProcessConfigId()), batchUseType);
+    }
+
+    private boolean isOwnedByProcessConfig(MesProRouteFlowProcessBatchRecordDO record,
+                                           MesProRouteFlowProcessConfigDO processConfig,
+                                           String batchUseType) {
+        return record != null && processConfig != null
+                && Boolean.TRUE.equals(processConfig.getEnabled())
+                && Objects.equals(batchUseType, record.getUseType())
+                && Objects.equals(batchUseType, processConfig.getUseType())
+                && Objects.equals(record.getRouteFlowProcessConfigId(), processConfig.getId())
+                && Objects.equals(record.getRouteId(), processConfig.getRouteId())
+                && Objects.equals(record.getRouteProcessId(), processConfig.getRouteProcessId());
     }
 
     private String resolveBatchExecutionMode(String executionMode) {

@@ -39,6 +39,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -291,16 +292,17 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
                     "在工艺流程中启用 BATCH 用途后再运行演练预检。");
             return;
         }
-        Set<Long> enabledRouteProcessIds = new HashSet<>();
+        Map<Long, MesProRouteFlowProcessConfigDO> enabledConfigMap = new LinkedHashMap<>();
         for (MesProRouteFlowProcessConfigDO config :
                 routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(routeId, batchUseType)) {
-            if (Boolean.TRUE.equals(config.getEnabled()) && config.getRouteProcessId() != null) {
-                enabledRouteProcessIds.add(config.getRouteProcessId());
+            if (Boolean.TRUE.equals(config.getEnabled()) && config.getId() != null
+                    && config.getRouteProcessId() != null) {
+                enabledConfigMap.put(config.getId(), config);
             }
         }
         List<MesProRouteFlowProcessBatchRecordDO> records =
                 routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(routeId, batchUseType).stream()
-                        .filter(record -> enabledRouteProcessIds.contains(record.getRouteProcessId()))
+                        .filter(record -> isOwnedByEnabledProcessConfig(record, enabledConfigMap, batchUseType))
                         .toList();
         if (CollUtil.isEmpty(records)) {
             addBlocker(result, "ROUTE_BATCH_RECORD_MISSING", "route", routeId,
@@ -346,6 +348,19 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
             return;
         }
         addPass(result, "ROUTE_BATCH_RECORD_READY", "route", routeId, "工艺路线批记录配置和权限范围已存在。");
+    }
+
+    private boolean isOwnedByEnabledProcessConfig(
+            MesProRouteFlowProcessBatchRecordDO record,
+            Map<Long, MesProRouteFlowProcessConfigDO> enabledConfigMap,
+            String batchUseType) {
+        MesProRouteFlowProcessConfigDO processConfig =
+                record == null ? null : enabledConfigMap.get(record.getRouteFlowProcessConfigId());
+        return processConfig != null
+                && Objects.equals(batchUseType, record.getUseType())
+                && Objects.equals(batchUseType, processConfig.getUseType())
+                && Objects.equals(record.getRouteId(), processConfig.getRouteId())
+                && Objects.equals(record.getRouteProcessId(), processConfig.getRouteProcessId());
     }
 
     private boolean checkProcessFormFillRule(MesProEdhrRehearsalReadinessResult result,

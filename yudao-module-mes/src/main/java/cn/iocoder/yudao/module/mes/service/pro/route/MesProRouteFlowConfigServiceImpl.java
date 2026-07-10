@@ -129,6 +129,10 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                 flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH
                         ? routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(routeId, flowConfigType.getType())
                         : Collections.emptyList();
+        batchRecords = batchRecords.stream()
+                .filter(record -> isOwnedByProcessConfig(
+                        record, flowProcessConfigMap.get(record.getRouteProcessId()), routeId, flowConfigType.getType()))
+                .toList();
         Map<Long, List<MesProRouteFlowProcessBatchRecordDO>> batchRecordMap = batchRecords.stream()
                 .collect(Collectors.groupingBy(MesProRouteFlowProcessBatchRecordDO::getRouteProcessId,
                         LinkedHashMap::new, Collectors.toList()));
@@ -409,7 +413,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                                            MesProRouteFlowProcessConfigDO processConfig,
                                            MesProRouteFlowProcessConfigSaveReqVO saveConfig) {
         Map<String, Long> existingPermissionScopeIds = loadExistingPermissionScopeIds(
-                processConfig.getRouteProcessId(), flowConfigType);
+                processConfig, flowConfigType);
         routeFlowProcessBatchRecordMapper.deleteByRouteProcessIdAndUseType(
                 processConfig.getRouteProcessId(), flowConfigType.getType());
         if (flowConfigType != MesProRouteFlowConfigTypeEnum.BATCH || !Boolean.TRUE.equals(saveConfig.getEnabled())) {
@@ -453,18 +457,36 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         }
     }
 
-    private Map<String, Long> loadExistingPermissionScopeIds(Long routeProcessId, MesProRouteFlowConfigTypeEnum flowConfigType) {
-        if (flowConfigType != MesProRouteFlowConfigTypeEnum.BATCH || routeProcessId == null) {
+    private Map<String, Long> loadExistingPermissionScopeIds(
+            MesProRouteFlowProcessConfigDO processConfig,
+            MesProRouteFlowConfigTypeEnum flowConfigType) {
+        if (flowConfigType != MesProRouteFlowConfigTypeEnum.BATCH || processConfig == null
+                || processConfig.getRouteProcessId() == null) {
             return Collections.emptyMap();
         }
         return routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(
-                        List.of(routeProcessId), flowConfigType.getType())
+                        List.of(processConfig.getRouteProcessId()), flowConfigType.getType())
                 .stream()
+                .filter(record -> isOwnedByProcessConfig(record, processConfig,
+                        processConfig.getRouteId(), flowConfigType.getType()))
                 .filter(record -> StrUtil.isNotBlank(record.getBatchRecordReportId())
                         && record.getPermissionScopeId() != null)
                 .collect(Collectors.toMap(record -> StrUtil.trim(record.getBatchRecordReportId()),
                         MesProRouteFlowProcessBatchRecordDO::getPermissionScopeId, (left, right) -> left,
                         LinkedHashMap::new));
+    }
+
+    private boolean isOwnedByProcessConfig(MesProRouteFlowProcessBatchRecordDO record,
+                                           MesProRouteFlowProcessConfigDO processConfig,
+                                           Long routeId,
+                                           String useType) {
+        return record != null && processConfig != null
+                && Objects.equals(record.getRouteFlowProcessConfigId(), processConfig.getId())
+                && Objects.equals(record.getRouteId(), routeId)
+                && Objects.equals(processConfig.getRouteId(), routeId)
+                && Objects.equals(record.getRouteProcessId(), processConfig.getRouteProcessId())
+                && Objects.equals(record.getUseType(), useType)
+                && Objects.equals(processConfig.getUseType(), useType);
     }
 
     private Long resolvePermissionScopeId(MesProRouteFlowBatchRecordSaveReqVO report,

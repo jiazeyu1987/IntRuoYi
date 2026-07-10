@@ -100,6 +100,7 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
@@ -325,6 +326,49 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openOrCreate_rejectsExplicitRouteWhenBindingBelongsToDisabledProcessConfig() {
+        Fixture fixture = insertRouteFixture(true, false);
+        replaceEnabledProcessConfigWithoutMovingBinding(fixture.routeId());
+
+        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setRouteId(fixture.routeId())
+                .setBatchCode("BATCH-EXPLICIT-STALE-BINDING")),
+                PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+    }
+
+    @Test
+    void openOrCreate_ignoresRouteWhenOnlyBindingBelongsToDisabledProcessConfig() {
+        Fixture fixture = insertRouteFixture(true, false);
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .routeId(fixture.routeId())
+                .itemId(workOrder.getProductId())
+                .quantity(1)
+                .build());
+        replaceEnabledProcessConfigWithoutMovingBinding(fixture.routeId());
+
+        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-IMPLICIT-STALE-BINDING")),
+                PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
+    }
+
+    @Test
+    void openOrCreate_rejectsExplicitDisabledBaseRoute() {
+        Fixture fixture = insertRouteFixture(true, false);
+        MesProRouteDO route = routeMapper.selectById(fixture.routeId());
+        route.setStatus(CommonStatusEnum.DISABLE.getStatus());
+        routeMapper.updateById(route);
+
+        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setRouteId(fixture.routeId())
+                .setBatchCode("BATCH-EXPLICIT-DISABLED-ROUTE")),
+                PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
+    }
+
+    @Test
     void openOrCreate_ignoresDisabledProductRouteWhenResolvingRouteFallback() {
         Fixture fixture = insertRouteFixture(true, true);
         MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
@@ -533,6 +577,23 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                         .setRouteId(noCandidateFixture.routeId())));
         assertEquals(PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING.getCode(), candidateEx.getCode());
         assertTrue(candidateEx.getMessage().contains("首任务责任来源/候选池"));
+    }
+
+    @Test
+    void openOrCreateFromScheduleCompletion_reportsBindingMissingWhenBindingBelongsToDisabledProcessConfig() {
+        Fixture fixture = insertRouteFixture(true, false);
+        insertInitialFillAssignmentRule(fixture.routeId());
+        replaceEnabledProcessConfigWithoutMovingBinding(fixture.routeId());
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> batchExecutionService.openOrCreateFromScheduleCompletion(new EdhrScheduleCompletionCreateCommand()
+                        .setWorkOrderId(fixture.workOrderId())
+                        .setBatchCode("BATCH-SCHEDULE-STALE-BINDING")
+                        .setProductId(1001L)
+                        .setRouteId(fixture.routeId())));
+
+        assertEquals(PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING.getCode(), ex.getCode());
+        assertTrue(ex.getMessage().contains("工序与批记录绑定"));
     }
 
     @Test
@@ -2582,6 +2643,35 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         routeProcessMapper.insert(routeProcess);
         insertBatchUseConfig(route.getId(), routeProcess.getId(), "SEQUENTIAL", reportId);
         return route;
+    }
+
+    private void replaceEnabledProcessConfigWithoutMovingBinding(Long routeId) {
+        MesProRouteFlowProcessConfigDO enabledConfig =
+                routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(routeId, "BATCH").stream()
+                        .filter(config -> Boolean.TRUE.equals(config.getEnabled()))
+                        .findFirst()
+                        .orElseThrow();
+        Long otherRouteProcessId = routeProcessMapper.selectListByRouteId(routeId).stream()
+                .map(MesProRouteProcessDO::getId)
+                .filter(id -> !Objects.equals(id, enabledConfig.getRouteProcessId()))
+                .findFirst()
+                .orElseThrow();
+        MesProRouteFlowProcessConfigDO disabledConfig = MesProRouteFlowProcessConfigDO.builder()
+                .routeFlowConfigId(enabledConfig.getRouteFlowConfigId())
+                .routeId(enabledConfig.getRouteId())
+                .routeProcessId(otherRouteProcessId)
+                .useType(enabledConfig.getUseType())
+                .enabled(Boolean.FALSE)
+                .executionMode(enabledConfig.getExecutionMode())
+                .build();
+        routeFlowProcessConfigMapper.insert(disabledConfig);
+        MesProRouteFlowProcessBatchRecordDO binding =
+                routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(
+                                List.of(enabledConfig.getRouteProcessId()), "BATCH").stream()
+                        .findFirst()
+                        .orElseThrow();
+        binding.setRouteFlowProcessConfigId(disabledConfig.getId());
+        routeFlowProcessBatchRecordMapper.updateById(binding);
     }
 
     private String insertReport(String reportId, String name) {
