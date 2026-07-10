@@ -472,3 +472,11 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 用户请求：点击夜班时提示系统异常。
 - 执行：定位运行日志 TooManyResultsException；修复夜班设置保存时优先使用 routeScheduleConfigId；添加定向回归测试；标准 Maven 被无关编译错误阻塞后执行 scoped javac + surefire；热补丁重启本地后端。
 - 验证：定向回归 PASS；后端 PID 31604 健康检查 UP；运行态 class hash 匹配；日志无新增 process-wip-settings TooManyResultsException。
+
+## 2026-07-10 eDHR 工序辅助表单联动填写
+- 用户需求：工艺路线工序配置损耗单、过程检验单、参数记录表后，填写该工序批记录时必须同时完成对应辅助表单。
+- 执行：创建 `doc/tasks/20260710-edhr-process-companion-forms/`，按 BDD + 严格 TDD 锁定同工序任务生成、门禁和配置缺失失败行为。
+- RED：缺少 `formSlotType/slotConfigSnapshotHash` 的辅助表单绑定未被拒绝。
+- 实现：同一 `routeProcessId` 下按 `reportSort` 生成主表和辅助表单任务；SEQUENTIAL/PARALLEL 沿用现有门禁；路线绑定缺少表单、槽位、权限范围或槽位快照时直接失败。
+- 无 fallback：删除打开任务时从记录表权限范围补 `permissionScopeId` 的回退逻辑。
+- GREEN：`MesProEdhrBatchExecutionServiceTest` 全量 74 tests PASS。

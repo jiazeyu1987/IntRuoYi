@@ -36,7 +36,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrFlowEventDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
@@ -68,7 +67,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordCha
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordDefinitionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
@@ -198,6 +196,15 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private static final String CANDIDATE_SOURCE_TYPE_DEPT_GROUP = "DEPT_GROUP";
     private static final String EXECUTION_MODE_SEQUENTIAL = "SEQUENTIAL";
     private static final String EXECUTION_MODE_PARALLEL = "PARALLEL";
+    private static final String FORM_SLOT_MAIN = "MAIN";
+    private static final Set<String> ROUTE_FORM_SLOT_TYPES = Set.of(
+            FORM_SLOT_MAIN, "LOSS_REPORT", "PROCESS_INSPECTION", "PARAMETER_RECORD", "OTHER_INTERNAL");
+    private static final Set<String> ROUTE_RECORD_CATEGORIES = Set.of("BATCH_RECORD", "INTERNAL_RECORD");
+    private static final Set<String> ROUTE_VALIDATION_PROFILES = Set.of("CONTROLLED_BATCH", "INTERNAL_TRACE");
+    private static final Set<String> ROUTE_REQUIRED_POLICIES = Set.of(
+            "REQUIRED", "CONDITIONAL_REQUIRED", "OPTIONAL", "SKIPPABLE_CONTROLLED");
+    private static final Set<String> ROUTE_ARCHIVE_VISIBILITIES = Set.of(
+            "FINAL_DHR", "INTERNAL_REVIEW", "AUDIT_ONLY", "ATTACHMENT_REFERENCE");
     private static final String PRINTABLE_ARCHIVE_SCHEMA_VERSION = "EDHR_BATCH_PRINTABLE_ARCHIVE_V1";
     private static final String BATCH_ARCHIVE_PDF_FONT_PATH = "C:/Windows/Fonts/simhei.ttf";
     private static final String BATCH_ARCHIVE_PDF_SYMBOL_FONT_PATH = "C:/Windows/Fonts/seguisym.ttf";
@@ -285,8 +292,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private MesProEdhrOperationAuditService operationAuditService;
     @Resource
     private MesProEdhrPermissionGateService permissionGateService;
-    @Resource
-    private MesProEdhrPermissionScopeMapper permissionScopeMapper;
     @Resource
     private MesProEdhrRecordChangeEventMapper recordChangeEventMapper;
     @Resource
@@ -1246,15 +1251,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     private Long resolveTaskPermissionScopeId(MesProEdhrBatchExecutionTaskDO task) {
-        if (task.getPermissionScopeId() != null) {
-            return task.getPermissionScopeId();
+        if (task.getPermissionScopeId() == null) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
         }
-        if (StrUtil.isBlank(task.getBatchRecordReportId())) {
-            return null;
-        }
-        MesProEdhrPermissionScopeDO recordScope =
-                permissionScopeMapper.selectByObject("RECORD_TABLE", task.getBatchRecordReportId());
-        return recordScope == null ? null : recordScope.getId();
+        return task.getPermissionScopeId();
     }
 
     private MesProEdhrWorkTaskDO resolveOpenWorkTask(Long batchTaskId) {
@@ -1664,11 +1664,13 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             if (records.isEmpty()) {
                 continue;
             }
+            boolean mainFormConfigured = records.stream()
+                    .anyMatch(record -> FORM_SLOT_MAIN.equals(record.getFormSlotType()));
+            if (!mainFormConfigured) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+            }
             for (MesProRouteFlowProcessBatchRecordDO record : records) {
-                if (StrUtil.isBlank(record.getBatchRecordReportId())
-                        || record.getReportSort() == null || record.getReportSort() <= 0) {
-                    throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
-                }
+                validateRouteFormBinding(record);
                 MesProBatchRecordReportDO report = reportMap.get(record.getBatchRecordReportId());
                 if (report == null) {
                     throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
@@ -1681,6 +1683,25 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
         }
         return taskConfigs;
+    }
+
+    private void validateRouteFormBinding(MesProRouteFlowProcessBatchRecordDO record) {
+        if (record == null
+                || StrUtil.isBlank(record.getBatchRecordReportId())
+                || record.getReportSort() == null || record.getReportSort() <= 0
+                || !ROUTE_FORM_SLOT_TYPES.contains(record.getFormSlotType())
+                || !ROUTE_RECORD_CATEGORIES.contains(record.getRecordCategory())
+                || !ROUTE_VALIDATION_PROFILES.contains(record.getValidationProfile())
+                || !ROUTE_REQUIRED_POLICIES.contains(record.getRequiredPolicy())
+                || !ROUTE_ARCHIVE_VISIBILITIES.contains(record.getArchiveVisibility())
+                || record.getPermissionScopeId() == null
+                || StrUtil.isBlank(record.getSlotConfigSnapshotHash())
+                || !SHA256_PATTERN.matcher(record.getSlotConfigSnapshotHash()).matches()) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+        }
+        if (!FORM_SLOT_MAIN.equals(record.getFormSlotType()) && StrUtil.isBlank(record.getOwnerRoleKey())) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+        }
     }
 
     private boolean hasEnabledBatchFlowConfig(Long routeId, String batchUseType) {
