@@ -16,4 +16,6 @@ public class MesProRouteProcessFlowGraphRespVO extends MesProRouteProcessFlowVal
 
     private List<MesProRouteProcessFlowEdgeRespVO> edges = new ArrayList<>();
 
+    private List<MesProRouteProcessFlowBoundaryEdgeRespVO> boundaryEdges = new ArrayList<>();
+
 }

@@ -480,3 +480,15 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 实现：同一 `routeProcessId` 下按 `reportSort` 生成主表和辅助表单任务；SEQUENTIAL/PARALLEL 沿用现有门禁；路线绑定缺少表单、槽位、权限范围或槽位快照时直接失败。
 - 无 fallback：删除打开任务时从记录表权限范围补 `permissionScopeId` 的回退逻辑。
 - GREEN：`MesProEdhrBatchExecutionServiceTest` 全量 74 tests PASS。
+
+## 2026-07-10 工艺路线边界关系持久化
+
+- 用户需求：流转关系图的工序开始允许多条出口，工序结束只允许一条入口，边界关系可保存和刷新恢复。
+- 执行：创建隔离分支 `codex/20260710-route-flow-boundary-links`，计划新增边界关系表、API 字段、校验、复制与删除契约。
+- 门禁：使用本机测试数据库与 Redis；SQL 必须通过 Schema 契约和 migration policy gate；不操作服务器。
+- RED：服务测试因边界 ReqVO/DO/Mapper 缺失而失败；SQL 契约因迁移文件缺失而失败。
+- 实现：新增边界关系表、DO/Mapper/VO，查询/校验/保存/复制/删除纳入同一图事务与版本机制；普通工序允许多前置、最多一个后续。
+- 根因修复：迁移删除阻止多前置汇合的旧目标唯一索引；路线版本按数字后缀排序，V10 后连续保存生成 V11。
+- GREEN：22 个后端定向测试、5 个 SQL 契约测试、后端打包和 migration policy gate 全部通过。
+- 本机验证：迁移仅应用到本机数据库，历史有效图回填 `START=4`、`END=4`；隔离后端 `48094` 健康。
+- 真实链路：测试租户路线 `RT000017` 完成多 START 汇合、唯一 END、两次保存刷新和 API 持久化断言，并通过页面恢复原拓扑。

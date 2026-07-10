@@ -34,8 +34,10 @@ public interface MesProRouteVersionMapper extends BaseMapperX<MesProRouteVersion
                 .orderByDesc(MesProRouteVersionDO::getId));
     }
 
-    @Select("SELECT MAX(version_no) FROM mes_pro_route_version "
-            + "WHERE deleted = b'0' AND route_id = #{routeId}")
+    @Select("SELECT version_no FROM mes_pro_route_version "
+            + "WHERE deleted = b'0' AND route_id = #{routeId} "
+            + "ORDER BY CAST(SUBSTRING_INDEX(version_no, 'V', -1) AS UNSIGNED) DESC, id DESC "
+            + "LIMIT 1")
     String selectMaxVersionNoByRouteId(Long routeId);
 
 }

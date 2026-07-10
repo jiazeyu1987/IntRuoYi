@@ -26,6 +26,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowBoundaryEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
@@ -85,6 +86,8 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
     private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
+    @Resource
+    private MesProRouteProcessFlowBoundaryEdgeMapper routeProcessFlowBoundaryEdgeMapper;
     @Resource
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
@@ -669,6 +672,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private Map<Long, Boolean> buildFlowGraphConfiguredByRouteId(Set<Long> routeIds) {
         Set<Long> configuredRouteIds = new LinkedHashSet<>();
         configuredRouteIds.addAll(routeProcessFlowEdgeMapper.selectConfiguredRouteIdsByRouteIds(routeIds));
+        configuredRouteIds.addAll(routeProcessFlowBoundaryEdgeMapper.selectConfiguredRouteIdsByRouteIds(routeIds));
         configuredRouteIds.addAll(routeProcessMapper.selectRelationConfiguredRouteIdsByRouteIds(routeIds));
         if (CollUtil.isEmpty(configuredRouteIds)) {
             return Collections.emptyMap();
