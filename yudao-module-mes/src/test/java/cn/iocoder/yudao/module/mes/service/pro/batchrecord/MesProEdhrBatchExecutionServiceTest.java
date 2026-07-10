@@ -326,6 +326,34 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openOrCreate_reopensExistingBatchWhenCurrentBatchFlowDisabled() {
+        Fixture fixture = insertRouteFixture(true, true);
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .routeId(fixture.routeId())
+                .itemId(workOrder.getProductId())
+                .quantity(1)
+                .build());
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(
+                new EdhrBatchExecutionOpenOrCreateReqVO()
+                        .setWorkOrderId(fixture.workOrderId())
+                        .setRouteId(fixture.routeId())
+                        .setBatchCode("BATCH-EXISTING-DISABLED-FLOW"));
+        MesProRouteFlowConfigDO disabledFlowConfig =
+                routeFlowConfigMapper.selectByRouteIdAndUseType(fixture.routeId(), "BATCH");
+        disabledFlowConfig.setEnabled(Boolean.FALSE);
+        routeFlowConfigMapper.updateById(disabledFlowConfig);
+
+        EdhrBatchExecutionRespVO reopened = batchExecutionService.openOrCreate(
+                new EdhrBatchExecutionOpenOrCreateReqVO()
+                        .setWorkOrderId(fixture.workOrderId())
+                        .setBatchCode("BATCH-EXISTING-DISABLED-FLOW"));
+
+        assertEquals(created.getId(), reopened.getId());
+        assertEquals(fixture.routeId(), reopened.getRouteId());
+    }
+
+    @Test
     void openOrCreate_rejectsExplicitRouteWhenBindingBelongsToDisabledProcessConfig() {
         Fixture fixture = insertRouteFixture(true, false);
         replaceEnabledProcessConfigWithoutMovingBinding(fixture.routeId());

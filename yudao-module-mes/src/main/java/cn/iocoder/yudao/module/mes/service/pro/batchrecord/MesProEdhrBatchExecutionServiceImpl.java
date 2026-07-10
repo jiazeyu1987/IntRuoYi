@@ -345,20 +345,26 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 || Boolean.TRUE.equals(workOrder.getTemporaryFrozen())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID);
         }
+        String batchCode = reqVO.getBatchCode().trim();
+        if (reqVO.getRouteId() == null) {
+            List<MesProEdhrBatchExecutionDO> existingBatches =
+                    batchExecutionMapper.selectListByWorkOrderIdAndBatchCode(reqVO.getWorkOrderId(), batchCode);
+            if (existingBatches.size() == 1) {
+                return openExistingBatch(existingBatches.get(0));
+            }
+            if (existingBatches.size() > 1) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+            }
+        }
         Long routeId = resolveRouteId(reqVO.getRouteId(), workOrder);
         MesProRouteDO route = routeMapper.selectById(routeId);
         if (route == null) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
         }
         MesProEdhrBatchExecutionDO existing = batchExecutionMapper.selectByContext(
-                reqVO.getWorkOrderId(), reqVO.getBatchCode().trim(), routeId);
+                reqVO.getWorkOrderId(), batchCode, routeId);
         if (existing != null) {
-            EdhrBatchExecutionRespVO result = toResp(existing);
-            recordOperationAudit("BATCH_EXECUTION", String.valueOf(existing.getId()), "OPEN",
-                    "打开已有 eDHR 批次", existing.getId(), null, null, existing.getRouteId(), null,
-                    null, null, "mes:pro-edhr-batch-execution:create", "ALLOW",
-                    "SUCCESS", null, null, null);
-            return result;
+            return openExistingBatch(existing);
         }
         if (!CommonStatusEnum.isEnable(route.getStatus())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
@@ -371,7 +377,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setBatchExecutionCode("EDHRB-" + System.currentTimeMillis())
                 .setWorkOrderId(workOrder.getId())
                 .setWorkOrderCode(workOrder.getCode())
-                .setBatchCode(reqVO.getBatchCode().trim())
+                .setBatchCode(batchCode)
                 .setProductId(workOrder.getProductId())
                 .setProductCode(String.valueOf(workOrder.getProductId()))
                 .setProductName(workOrder.getName())
@@ -395,6 +401,15 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         EdhrBatchExecutionRespVO result = toResp(latest);
         recordOperationAudit("BATCH_EXECUTION", String.valueOf(latest.getId()), "OPEN",
                 "创建并打开 eDHR 批次", latest.getId(), null, null, latest.getRouteId(), null,
+                null, null, "mes:pro-edhr-batch-execution:create", "ALLOW",
+                "SUCCESS", null, null, null);
+        return result;
+    }
+
+    private EdhrBatchExecutionRespVO openExistingBatch(MesProEdhrBatchExecutionDO existing) {
+        EdhrBatchExecutionRespVO result = toResp(existing);
+        recordOperationAudit("BATCH_EXECUTION", String.valueOf(existing.getId()), "OPEN",
+                "打开已有 eDHR 批次", existing.getId(), null, null, existing.getRouteId(), null,
                 null, null, "mes:pro-edhr-batch-execution:create", "ALLOW",
                 "SUCCESS", null, null, null);
         return result;
