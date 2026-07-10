@@ -291,6 +291,8 @@ class MesProAutoScheduleServiceImplTest {
                 .scheduleOrderId(501L)
                 .routeVersionId(700L)
                 .routeProcessId(3L)
+                .predecessorRouteProcessId(null)
+                .rootProcessFlag(Boolean.TRUE)
                 .processId(300L)
                 .sort(1)
                 .build();
@@ -2046,6 +2048,20 @@ class MesProAutoScheduleServiceImplTest {
                 .orElseThrow();
         assertEquals("WS-1", readRequiredField(generatedTask, "workstation", String.class));
         assertEquals("吹球囊成型", readRequiredField(generatedTask, "process", String.class));
+    }
+
+    @Test
+    void replanPreview_shouldExposeInvalidTopologySnapshotAsBlockingIssue() {
+        scheduleOrderProcess.setRootProcessFlag(Boolean.FALSE);
+        scheduleOrderProcess.setPredecessorRouteProcessId(null);
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        assertTrue(preview.getIssues().stream().anyMatch(issue ->
+                "ROUTE".equals(issue.getIssueType())
+                        && "BLOCKING".equals(issue.getSeverity())
+                        && "排产工序拓扑快照无效，scheduleOrderId=501".equals(issue.getMessage())));
+        assertEquals(0, preview.getSummary().getGeneratedTaskCount());
     }
 
     @Test

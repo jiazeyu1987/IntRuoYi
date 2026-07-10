@@ -1139,6 +1139,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             MesProScheduleOrderDO scheduleOrder = findScheduleOrderByWorkOrderId(computation, workOrder.getId());
             routeProcesses = mergeSnapshotRemainingRouteProcesses(routeProduct.getRouteId(), routeProcesses,
                     scheduleOrder == null ? null : computation.scheduleOrderProcessesByOrderId.get(scheduleOrder.getId()));
+            String topologyValidationError =
+                    validateRouteProcessTopologySnapshot(computation, workOrder.getId(), routeProcesses);
+            if (topologyValidationError != null) {
+                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE, workOrder.getId(), null, null, null,
+                        topologyValidationError));
+                continue;
+            }
             computation.routeProductByWorkOrderId.put(workOrder.getId(), routeProduct);
             computation.routeProcessesByWorkOrderId.put(workOrder.getId(), routeProcesses);
             routeIds.add(routeProduct.getRouteId());
@@ -2374,6 +2381,11 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             ScheduleComputation computation,
             Long workOrderId,
             List<MesProRouteProcessDO> routeProcesses) {
+        String topologyValidationError =
+                validateRouteProcessTopologySnapshot(computation, workOrderId, routeProcesses);
+        if (topologyValidationError != null) {
+            throw new IllegalStateException(topologyValidationError);
+        }
         MesProScheduleOrderDO scheduleOrder = computation.scheduleOrders.stream()
                 .filter(item -> Objects.equals(item.getWorkOrderId(), workOrderId))
                 .findFirst()
@@ -2417,6 +2429,67 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             throw new IllegalStateException("排产工序拓扑快照存在断点或循环，scheduleOrderId=" + scheduleOrder.getId());
         }
         return ordered;
+    }
+
+    private String validateRouteProcessTopologySnapshot(
+            ScheduleComputation computation,
+            Long workOrderId,
+            List<MesProRouteProcessDO> routeProcesses) {
+        MesProScheduleOrderDO scheduleOrder = findScheduleOrderByWorkOrderId(computation, workOrderId);
+        if (scheduleOrder == null) {
+            return "工单缺少排产快照，workOrderId=" + workOrderId;
+        }
+        List<MesProScheduleOrderProcessDO> snapshotProcesses =
+                computation.scheduleOrderProcessesByOrderId
+                        .getOrDefault(scheduleOrder.getId(), Collections.emptyList());
+        Set<Long> routeProcessIds = routeProcesses.stream()
+                .map(MesProRouteProcessDO::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<Long> snapshotRouteProcessIds = snapshotProcesses.stream()
+                .map(MesProScheduleOrderProcessDO::getRouteProcessId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (routeProcessIds.size() != routeProcesses.size()
+                || snapshotRouteProcessIds.size() != snapshotProcesses.size()
+                || !routeProcessIds.equals(snapshotRouteProcessIds)) {
+            return "排产工序拓扑快照无效，scheduleOrderId=" + scheduleOrder.getId();
+        }
+        List<MesProScheduleOrderProcessDO> roots = snapshotProcesses.stream()
+                .filter(item -> Boolean.TRUE.equals(item.getRootProcessFlag()))
+                .filter(item -> item.getPredecessorRouteProcessId() == null)
+                .toList();
+        boolean rootFlagsConsistent = snapshotProcesses.stream().allMatch(item ->
+                Boolean.TRUE.equals(item.getRootProcessFlag()) == (item.getPredecessorRouteProcessId() == null));
+        if (roots.size() != 1 || !rootFlagsConsistent) {
+            return "排产工序拓扑快照无效，scheduleOrderId=" + scheduleOrder.getId();
+        }
+        for (MesProScheduleOrderProcessDO process : snapshotProcesses) {
+            Long predecessorRouteProcessId = process.getPredecessorRouteProcessId();
+            if (predecessorRouteProcessId != null && !snapshotRouteProcessIds.contains(predecessorRouteProcessId)) {
+                return "排产工序直接前置快照不存在，scheduleOrderId="
+                        + scheduleOrder.getId() + ", routeProcessId=" + process.getRouteProcessId();
+            }
+        }
+        Map<Long, List<Long>> children = snapshotProcesses.stream()
+                .filter(item -> item.getPredecessorRouteProcessId() != null)
+                .collect(Collectors.groupingBy(MesProScheduleOrderProcessDO::getPredecessorRouteProcessId,
+                        LinkedHashMap::new,
+                        Collectors.mapping(MesProScheduleOrderProcessDO::getRouteProcessId, Collectors.toList())));
+        Set<Long> visited = new LinkedHashSet<>();
+        Queue<Long> pending = new ArrayDeque<>();
+        pending.add(roots.get(0).getRouteProcessId());
+        while (!pending.isEmpty()) {
+            Long routeProcessId = pending.remove();
+            if (!visited.add(routeProcessId)) {
+                return "排产工序拓扑快照存在断点或循环，scheduleOrderId=" + scheduleOrder.getId();
+            }
+            pending.addAll(children.getOrDefault(routeProcessId, Collections.emptyList()));
+        }
+        if (visited.size() != routeProcessIds.size()) {
+            return "排产工序拓扑快照存在断点或循环，scheduleOrderId=" + scheduleOrder.getId();
+        }
+        return null;
     }
 
     private void hydrateMissingProductionMaterialLists(ScheduleComputation computation) {
