@@ -10,9 +10,13 @@ import java.time.LocalDate;
 @Data
 public class MesProScheduleOrderProcessWipSettingsReqVO {
 
-    @Schema(description = "工序编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "300")
-    @NotNull(message = "工序不能为空")
-    private Long processId;
+    @Schema(description = "工艺路线版本编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "200")
+    @NotNull(message = "工艺路线版本不能为空")
+    private Long routeVersionId;
+
+    @Schema(description = "路线工序编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "300")
+    @NotNull(message = "路线工序不能为空")
+    private Long routeProcessId;
 
     @Schema(description = "是否启用夜班")
     private Boolean nightShiftEnabled;

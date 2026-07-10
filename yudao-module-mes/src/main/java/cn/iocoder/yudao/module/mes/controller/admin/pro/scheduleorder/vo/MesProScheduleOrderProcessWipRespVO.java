@@ -18,6 +18,21 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class MesProScheduleOrderProcessWipRespVO {
 
+    @Schema(description = "工艺路线编号", example = "100")
+    private Long routeId;
+
+    @Schema(description = "工艺路线编码", example = "ROUTE-001")
+    private String routeCode;
+
+    @Schema(description = "工艺路线名称", example = "球囊生产路线")
+    private String routeName;
+
+    @Schema(description = "工艺路线版本编号", example = "200")
+    private Long routeVersionId;
+
+    @Schema(description = "路线工序编号", example = "300")
+    private Long routeProcessId;
+
     @Schema(description = "工序编号", example = "300")
     private Long processId;
 
@@ -36,11 +51,8 @@ public class MesProScheduleOrderProcessWipRespVO {
     @Schema(description = "班次状态", example = "白班")
     private String shiftStatus;
 
-    @Schema(description = "夜班是否启用；混合状态时为空")
+    @Schema(description = "夜班是否启用")
     private Boolean nightShiftEnabled;
-
-    @Schema(description = "当前工序在制快照夜班状态是否混合", example = "false")
-    private Boolean nightShiftMixed;
 
     @Schema(description = "开排日期；混合状态时为空")
     private LocalDate plannedStartDate;

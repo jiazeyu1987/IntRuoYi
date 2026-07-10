@@ -9,10 +9,14 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigServiceImpl;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -31,6 +35,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -59,6 +64,10 @@ class MesProRouteScheduleConfigServiceTest {
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
     @Mock
     private MesMdWorkstationService workstationService;
+    @Mock
+    private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Mock
+    private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
 
     @Test
     void saveConfig_shouldRejectFiniteCapacityWhenHourlyCapacityIsNotPositive() {
@@ -92,7 +101,7 @@ class MesProRouteScheduleConfigServiceTest {
     }
 
     @Test
-    void saveConfig_shouldPersistInfiniteFormulaAndNightShiftRequirementWithoutItemDimension() {
+    void saveConfig_shouldUpdateInfiniteFormulaAndNightShiftRequirementWithoutItemDimension() {
         MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
         reqVO.setId(108L);
         reqVO.setItemId(9001L);
@@ -103,7 +112,14 @@ class MesProRouteScheduleConfigServiceTest {
 
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
         when(routeProcessMapper.selectById(200L)).thenReturn(process());
-        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L)).thenReturn(null);
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L)).thenReturn(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(700L)
+                        .routeVersionId(100L)
+                        .routeProcessId(200L)
+                        .capacityMode("FINITE_HOURLY")
+                        .hourlyCapacity(new BigDecimal("10"))
+                        .build());
         when(scheduleCalendarRuleMapper.selectByTenantId(1L)).thenReturn(MesProScheduleCalendarRuleDO.builder()
                 .id(900L)
                 .build());
@@ -117,7 +133,7 @@ class MesProRouteScheduleConfigServiceTest {
 
         ArgumentCaptor<MesProRouteScheduleConfigDO> captor =
                 ArgumentCaptor.forClass(MesProRouteScheduleConfigDO.class);
-        verify(routeScheduleConfigMapper).insert(captor.capture());
+        verify(routeScheduleConfigMapper).updateById(captor.capture());
         MesProRouteScheduleConfigDO saved = captor.getValue();
         assertNull(saved.getItemId());
         assertEquals("INFINITE_FORMULA", saved.getCapacityMode());
@@ -126,7 +142,7 @@ class MesProRouteScheduleConfigServiceTest {
         assertEquals(Boolean.TRUE, saved.getNightShiftEnabled());
         assertEquals(900L, saved.getCalendarRuleId());
         assertEquals("DAY_AND_NIGHT", saved.getRemark());
-        assertNull(saved.getId());
+        assertEquals(700L, saved.getId());
     }
 
     @Test
@@ -150,22 +166,86 @@ class MesProRouteScheduleConfigServiceTest {
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
         when(routeProcessMapper.selectById(200L)).thenReturn(process());
         when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L))
-                .thenReturn(null)
                 .thenReturn(existing);
 
         service.saveConfig(firstReq);
         service.saveConfig(secondReq);
 
-        ArgumentCaptor<MesProRouteScheduleConfigDO> insertCaptor =
-                ArgumentCaptor.forClass(MesProRouteScheduleConfigDO.class);
         ArgumentCaptor<MesProRouteScheduleConfigDO> updateCaptor =
                 ArgumentCaptor.forClass(MesProRouteScheduleConfigDO.class);
-        verify(routeScheduleConfigMapper, times(1)).insert(insertCaptor.capture());
-        verify(routeScheduleConfigMapper, times(1)).updateById(updateCaptor.capture());
-        assertNull(insertCaptor.getValue().getItemId());
-        assertEquals(701L, updateCaptor.getValue().getId());
-        assertNull(updateCaptor.getValue().getItemId());
-        assertEquals(0, updateCaptor.getValue().getHourlyCapacity().compareTo(new BigDecimal("25")));
+        verify(routeScheduleConfigMapper, times(2)).updateById(updateCaptor.capture());
+        assertEquals(701L, updateCaptor.getAllValues().get(0).getId());
+        assertNull(updateCaptor.getAllValues().get(0).getItemId());
+        assertEquals(0, updateCaptor.getAllValues().get(0).getHourlyCapacity().compareTo(new BigDecimal("12")));
+        assertEquals(701L, updateCaptor.getAllValues().get(1).getId());
+        assertNull(updateCaptor.getAllValues().get(1).getItemId());
+        assertEquals(0, updateCaptor.getAllValues().get(1).getHourlyCapacity().compareTo(new BigDecimal("25")));
+        verify(routeScheduleConfigMapper, never()).insert(any(MesProRouteScheduleConfigDO.class));
+    }
+
+    @Test
+    void saveConfig_shouldSynchronizeOnlyMatchingActiveWipSnapshots() {
+        MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
+        reqVO.setCapacityMode("FINITE_HOURLY");
+        reqVO.setHourlyCapacity(new BigDecimal("12"));
+        reqVO.setNightShiftEnabled(Boolean.FALSE);
+        MesProRouteScheduleConfigDO existing = MesProRouteScheduleConfigDO.builder()
+                .id(701L)
+                .routeVersionId(100L)
+                .routeProcessId(200L)
+                .capacityMode("FINITE_HOURLY")
+                .hourlyCapacity(new BigDecimal("10"))
+                .nightShiftEnabled(Boolean.TRUE)
+                .calendarRuleId(900L)
+                .build();
+        MesProScheduleOrderDO targetOrder = MesProScheduleOrderDO.builder()
+                .id(801L)
+                .routeVersionId(100L)
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderDO otherVersionOrder = MesProScheduleOrderDO.builder()
+                .id(802L)
+                .routeVersionId(101L)
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO targetProcess = MesProScheduleOrderProcessDO.builder()
+                .id(901L)
+                .scheduleOrderId(801L)
+                .routeVersionId(100L)
+                .routeProcessId(200L)
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("20"))
+                .shiftHours(new BigDecimal("10"))
+                .build();
+        MesProScheduleOrderProcessDO otherVersionProcess = MesProScheduleOrderProcessDO.builder()
+                .id(902L)
+                .scheduleOrderId(802L)
+                .routeVersionId(101L)
+                .routeProcessId(200L)
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("20"))
+                .shiftHours(new BigDecimal("10"))
+                .build();
+
+        when(routeVersionMapper.selectById(100L)).thenReturn(version());
+        when(routeProcessMapper.selectById(200L)).thenReturn(process());
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L))
+                .thenReturn(existing);
+        when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(targetOrder, otherVersionOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(801L)))
+                .thenReturn(List.of(targetProcess));
+
+        service.saveConfig(reqVO);
+
+        ArgumentCaptor<MesProScheduleOrderProcessDO> captor =
+                ArgumentCaptor.forClass(MesProScheduleOrderProcessDO.class);
+        verify(scheduleOrderProcessMapper).updateById(captor.capture());
+        assertEquals(901L, captor.getValue().getId());
+        assertEquals(701L, captor.getValue().getRouteScheduleConfigId());
+        assertEquals(new BigDecimal("12"), captor.getValue().getHourlyCapacityTotal());
+        assertEquals(new BigDecimal("120"), captor.getValue().getShiftCapacityTotal());
+        assertEquals(Boolean.FALSE, captor.getValue().getNightShiftEnabled());
+        assertNull(captor.getValue().getCalendarRuleId());
     }
 
     @Test
@@ -177,14 +257,37 @@ class MesProRouteScheduleConfigServiceTest {
 
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
         when(routeProcessMapper.selectById(200L)).thenReturn(process());
-        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L)).thenReturn(null);
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L)).thenReturn(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(701L)
+                        .routeVersionId(100L)
+                        .routeProcessId(200L)
+                        .capacityMode("FINITE_HOURLY")
+                        .hourlyCapacity(new BigDecimal("10"))
+                        .build());
 
         service.saveConfig(reqVO);
 
         ArgumentCaptor<MesProRouteScheduleConfigDO> captor =
                 ArgumentCaptor.forClass(MesProRouteScheduleConfigDO.class);
-        verify(routeScheduleConfigMapper).insert(captor.capture());
+        verify(routeScheduleConfigMapper).updateById(captor.capture());
         assertNull(captor.getValue().getItemId());
+    }
+
+    @Test
+    void saveConfig_shouldRejectMissingCanonicalConfig() {
+        MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
+        reqVO.setCapacityMode("FINITE_HOURLY");
+        reqVO.setHourlyCapacity(new BigDecimal("12"));
+
+        when(routeVersionMapper.selectById(100L)).thenReturn(version());
+        when(routeProcessMapper.selectById(200L)).thenReturn(process());
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L)).thenReturn(null);
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.saveConfig(reqVO));
+
+        assertEquals(PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED.getCode(), ex.getCode());
+        verify(routeScheduleConfigMapper, never()).insert(any(MesProRouteScheduleConfigDO.class));
     }
 
     @Test
@@ -196,6 +299,14 @@ class MesProRouteScheduleConfigServiceTest {
 
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
         when(routeProcessMapper.selectById(200L)).thenReturn(process());
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L)).thenReturn(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(700L)
+                        .routeVersionId(100L)
+                        .routeProcessId(200L)
+                        .capacityMode("FINITE_HOURLY")
+                        .hourlyCapacity(new BigDecimal("10"))
+                        .build());
         when(scheduleCalendarRuleMapper.selectByTenantId(1L)).thenReturn(null);
 
         TenantContextHolder.setTenantId(1L);

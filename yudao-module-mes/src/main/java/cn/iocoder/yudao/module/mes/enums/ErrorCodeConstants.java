@@ -267,6 +267,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED = new ErrorCode(1_040_271_010, "工艺路线工序缺少排产班次小时配置，processId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED = new ErrorCode(1_040_271_011, "工艺路线排产配置引用的排程日历规则不存在或未配置");
     ErrorCode PRO_ROUTE_SCHEDULE_HOURLY_CAPACITY_REQUIRED = new ErrorCode(1_040_271_012, "工艺路线工序排产小时产能必须大于 0，routeProcessId={}");
+    ErrorCode PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED = new ErrorCode(1_040_271_013, "工艺路线工序缺少通用排产配置，routeVersionId={}，routeProcessId={}");
 
     // ========== MES 设备管理-设备类型（1-040-300-000） ==========
     ErrorCode DV_MACHINERY_TYPE_NOT_EXISTS = new ErrorCode(1_040_300_000, "设备类型不存在");

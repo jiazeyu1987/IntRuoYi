@@ -15,13 +15,15 @@ public interface MesProRouteScheduleConfigMapper extends BaseMapperX<MesProRoute
     default List<MesProRouteScheduleConfigDO> selectListByRouteVersionId(Long routeVersionId) {
         return selectList(new LambdaQueryWrapperX<MesProRouteScheduleConfigDO>()
                 .eq(MesProRouteScheduleConfigDO::getRouteVersionId, routeVersionId)
+                .isNull(MesProRouteScheduleConfigDO::getItemId)
                 .orderByAsc(MesProRouteScheduleConfigDO::getRouteProcessId));
     }
 
     default MesProRouteScheduleConfigDO selectByRouteVersionIdAndRouteProcessId(Long routeVersionId, Long routeProcessId) {
         return selectOne(new LambdaQueryWrapperX<MesProRouteScheduleConfigDO>()
                 .eq(MesProRouteScheduleConfigDO::getRouteVersionId, routeVersionId)
-                .eq(MesProRouteScheduleConfigDO::getRouteProcessId, routeProcessId));
+                .eq(MesProRouteScheduleConfigDO::getRouteProcessId, routeProcessId)
+                .isNull(MesProRouteScheduleConfigDO::getItemId));
     }
 
     default int updateCopiedConfigVersion(Long id, String configVersion, BigDecimal hourlyCapacity) {

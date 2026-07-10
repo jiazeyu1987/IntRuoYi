@@ -10,14 +10,19 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
@@ -25,10 +30,13 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED;
 
@@ -48,8 +56,13 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
     @Resource
     private MesMdWorkstationService workstationService;
+    @Resource
+    private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Resource
+    private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public Long saveConfig(MesProRouteScheduleConfigSaveReqVO reqVO) {
         MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(reqVO.getRouteVersionId());
         MesProRouteProcessDO routeProcess = routeProcessMapper.selectById(reqVO.getRouteProcessId());
@@ -65,14 +78,57 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         config.setId(null);
         MesProRouteScheduleConfigDO existing = routeScheduleConfigMapper
                 .selectByRouteVersionIdAndRouteProcessId(reqVO.getRouteVersionId(), reqVO.getRouteProcessId());
-        normalizeConfig(config, existing);
         if (existing == null) {
-            routeScheduleConfigMapper.insert(config);
-            return config.getId();
+            throw exception(PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED,
+                    reqVO.getRouteVersionId(), reqVO.getRouteProcessId());
         }
+        normalizeConfig(config, existing);
         config.setId(existing.getId());
         routeScheduleConfigMapper.updateById(config);
+        syncActiveWipSnapshots(config);
         return existing.getId();
+    }
+
+    private void syncActiveWipSnapshots(MesProRouteScheduleConfigDO config) {
+        List<MesProScheduleOrderDO> scheduleOrders = scheduleOrderMapper.selectListForProcessWip().stream()
+                .filter(order -> !Boolean.TRUE.equals(order.getManualFinished()))
+                .filter(order -> Objects.equals(order.getRouteVersionId(), config.getRouteVersionId()))
+                .toList();
+        if (scheduleOrders.isEmpty()) {
+            return;
+        }
+        Map<Long, MesProScheduleOrderDO> scheduleOrderMap = scheduleOrders.stream()
+                .collect(Collectors.toMap(MesProScheduleOrderDO::getId, item -> item, (left, right) -> left,
+                        LinkedHashMap::new));
+        List<MesProScheduleOrderProcessDO> processes = scheduleOrderProcessMapper
+                .selectListByScheduleOrderIds(scheduleOrderMap.keySet());
+        for (MesProScheduleOrderProcessDO process : processes) {
+            MesProScheduleOrderDO scheduleOrder = scheduleOrderMap.get(process.getScheduleOrderId());
+            Long routeVersionId = process.getRouteVersionId() == null
+                    ? scheduleOrder.getRouteVersionId() : process.getRouteVersionId();
+            if (!Boolean.TRUE.equals(process.getEnabled())
+                    || (process.getProgressPercent() != null
+                    && process.getProgressPercent().compareTo(new BigDecimal("100")) >= 0)
+                    || !Objects.equals(routeVersionId, config.getRouteVersionId())
+                    || !Objects.equals(process.getRouteProcessId(), config.getRouteProcessId())) {
+                continue;
+            }
+            MesProScheduleOrderProcessDO updateObj = new MesProScheduleOrderProcessDO();
+            updateObj.setId(process.getId());
+            updateObj.setRouteScheduleConfigId(config.getId());
+            updateObj.setCapacityMode(config.getCapacityMode());
+            updateObj.setHourlyCapacityTotal(config.getHourlyCapacity());
+            updateObj.setInfiniteDurationQuantityFactor(config.getInfiniteDurationQuantityFactor());
+            updateObj.setInfiniteDurationBaseMinutes(config.getInfiniteDurationBaseMinutes());
+            if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(config.getCapacityMode())
+                    && config.getHourlyCapacity() != null) {
+                updateObj.setShiftCapacityTotal(config.getHourlyCapacity()
+                        .multiply(resolveShiftHours(process.getShiftHours())));
+            }
+            updateObj.setNightShiftEnabled(Boolean.TRUE.equals(config.getNightShiftEnabled()));
+            updateObj.setCalendarRuleId(config.getCalendarRuleId());
+            scheduleOrderProcessMapper.updateById(updateObj);
+        }
     }
 
     @Override

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
@@ -39,6 +40,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -160,7 +163,6 @@ class MesProRouteVersionAndCopyTest {
         MesProRouteScheduleConfigDO sourceConfig = MesProRouteScheduleConfigDO.builder()
                 .id(500L)
                 .routeVersionId(400L)
-                .itemId(9001L)
                 .routeProcessId(200L)
                 .capacityMode("FINITE_HOURLY")
                 .hourlyCapacity(new BigDecimal("12"))
@@ -198,12 +200,61 @@ class MesProRouteVersionAndCopyTest {
         MesProRouteScheduleConfigDO copiedConfig = configCaptor.getValue();
         assertNotEquals(500L, copiedConfig.getId());
         assertEquals(401L, copiedConfig.getRouteVersionId());
-        assertEquals(9001L, copiedConfig.getItemId());
+        assertNull(copiedConfig.getItemId());
         assertEquals(201L, copiedConfig.getRouteProcessId());
         assertEquals(500L, copiedConfig.getCopiedFromConfigId());
         assertEquals("FINITE_HOURLY", copiedConfig.getCapacityMode());
         assertEquals(new BigDecimal("12"), copiedConfig.getHourlyCapacity());
         assertEquals(Boolean.TRUE, copiedConfig.getNightShiftEnabled());
+    }
+
+    @Test
+    void copyRoute_shouldFailWhenRouteProcessMissingCanonicalScheduleConfig() {
+        Long sourceRouteId = 22L;
+        MesProRouteDO sourceRoute = MesProRouteDO.builder()
+                .id(sourceRouteId)
+                .code("R-MISSING-CONFIG")
+                .name("missing config")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        MesProRouteProcessDO sourceProcess = MesProRouteProcessDO.builder()
+                .id(220L)
+                .routeId(sourceRouteId)
+                .processId(320L)
+                .sort(1)
+                .build();
+        MesProRouteVersionDO sourceVersion = MesProRouteVersionDO.builder()
+                .id(420L)
+                .routeId(sourceRouteId)
+                .versionNo("R-MISSING-CONFIG-V1")
+                .active(Boolean.TRUE)
+                .build();
+
+        when(routeMapper.selectById(sourceRouteId)).thenReturn(sourceRoute);
+        when(routeMapper.selectByCode("R-MISSING-CONFIG-2")).thenReturn(null);
+        when(routeProcessMapper.selectListByRouteId(sourceRouteId)).thenReturn(List.of(sourceProcess));
+        when(routeVersionMapper.selectActiveByRouteId(sourceRouteId)).thenReturn(sourceVersion);
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(420L)).thenReturn(List.of());
+        doAnswer(invocation -> {
+            MesProRouteDO data = invocation.getArgument(0);
+            data.setId(23L);
+            return 1;
+        }).when(routeMapper).insert(any(MesProRouteDO.class));
+        doAnswer(invocation -> {
+            MesProRouteProcessDO data = invocation.getArgument(0);
+            data.setId(221L);
+            return 1;
+        }).when(routeProcessMapper).insert(any(MesProRouteProcessDO.class));
+        doAnswer(invocation -> {
+            MesProRouteVersionDO data = invocation.getArgument(0);
+            data.setId(421L);
+            return 1;
+        }).when(routeVersionMapper).insert(any(MesProRouteVersionDO.class));
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> routeService.copyRoute(sourceRouteId, "R-MISSING-CONFIG-2", "copied"));
+
+        assertEquals(1_040_271_013, ex.getCode());
     }
 
     @Test

@@ -494,8 +494,17 @@ public class MesProRouteServiceImpl implements MesProRouteService {
 
     private void copyScheduleConfigs(Long sourceRouteVersionId, Long targetRouteVersionId,
             Map<Long, Long> copiedRouteProcessIds) {
-        for (MesProRouteScheduleConfigDO sourceConfig :
-                routeScheduleConfigMapper.selectListByRouteVersionId(sourceRouteVersionId)) {
+        List<MesProRouteScheduleConfigDO> sourceConfigs =
+                routeScheduleConfigMapper.selectListByRouteVersionId(sourceRouteVersionId);
+        Set<Long> configuredRouteProcessIds = sourceConfigs.stream()
+                .map(MesProRouteScheduleConfigDO::getRouteProcessId)
+                .collect(Collectors.toSet());
+        for (Long sourceRouteProcessId : copiedRouteProcessIds.keySet()) {
+            if (!configuredRouteProcessIds.contains(sourceRouteProcessId)) {
+                throw exception(PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED, sourceRouteVersionId, sourceRouteProcessId);
+            }
+        }
+        for (MesProRouteScheduleConfigDO sourceConfig : sourceConfigs) {
             Long targetRouteProcessId = copiedRouteProcessIds.get(sourceConfig.getRouteProcessId());
             if (targetRouteProcessId == null) {
                 throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
@@ -504,6 +513,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             targetConfig.setId(null);
             targetConfig.setRouteVersionId(targetRouteVersionId);
             targetConfig.setRouteProcessId(targetRouteProcessId);
+            targetConfig.setItemId(null);
             targetConfig.setCopiedFromConfigId(sourceConfig.getId());
             routeScheduleConfigMapper.insert(targetConfig);
         }
@@ -513,14 +523,24 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         Set<Long> currentRouteProcessIds = routeProcessMapper.selectListByRouteId(routeId).stream()
                 .map(MesProRouteProcessDO::getId)
                 .collect(Collectors.toSet());
-        for (MesProRouteScheduleConfigDO sourceConfig :
-                routeScheduleConfigMapper.selectListByRouteVersionId(sourceRouteVersionId)) {
+        List<MesProRouteScheduleConfigDO> sourceConfigs =
+                routeScheduleConfigMapper.selectListByRouteVersionId(sourceRouteVersionId);
+        Set<Long> configuredRouteProcessIds = sourceConfigs.stream()
+                .map(MesProRouteScheduleConfigDO::getRouteProcessId)
+                .collect(Collectors.toSet());
+        for (Long currentRouteProcessId : currentRouteProcessIds) {
+            if (!configuredRouteProcessIds.contains(currentRouteProcessId)) {
+                throw exception(PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED, sourceRouteVersionId, currentRouteProcessId);
+            }
+        }
+        for (MesProRouteScheduleConfigDO sourceConfig : sourceConfigs) {
             if (!currentRouteProcessIds.contains(sourceConfig.getRouteProcessId())) {
                 continue;
             }
             MesProRouteScheduleConfigDO targetConfig = BeanUtils.toBean(sourceConfig, MesProRouteScheduleConfigDO.class);
             targetConfig.setId(null);
             targetConfig.setRouteVersionId(targetRouteVersionId);
+            targetConfig.setItemId(null);
             targetConfig.setCopiedFromConfigId(sourceConfig.getId());
             routeScheduleConfigMapper.insert(targetConfig);
         }

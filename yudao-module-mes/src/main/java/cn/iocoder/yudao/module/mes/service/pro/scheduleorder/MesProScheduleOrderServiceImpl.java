@@ -132,6 +132,8 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_NOT_CONFIRMED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_NOT_EXISTS;
 
 /**
@@ -159,6 +161,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private static final String ROUTE_EDIT_TARGET = "MesProRouteEdit";
     private static final String PERMISSION_CALENDAR_UPDATE = "mes:pro-schedule-calendar:update";
     private static final BigDecimal DEFAULT_PRODUCTION_QUANTITY_FACTOR = new BigDecimal("1.000000");
+
+    private record RouteProcessWipKey(Long routeId, Long routeVersionId, Long routeProcessId) {
+    }
 
     @Resource
     private MesProScheduleOrderMapper scheduleOrderMapper;
@@ -1297,47 +1302,102 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         if (CollUtil.isEmpty(scheduleOrders)) {
             return Collections.emptyList();
         }
+        Map<Long, MesProScheduleOrderDO> scheduleOrderMap = scheduleOrders.stream()
+                .collect(Collectors.toMap(MesProScheduleOrderDO::getId, item -> item, (left, right) -> left,
+                        LinkedHashMap::new));
         List<MesProScheduleOrderProcessDO> allProcesses = scheduleOrderProcessMapper.selectListByScheduleOrderIds(
-                scheduleOrders.stream().map(MesProScheduleOrderDO::getId).collect(Collectors.toSet()));
-        Map<Long, List<Long>> scheduleOrderIdsByProcessId = new LinkedHashMap<>();
+                scheduleOrderMap.keySet());
         List<MesProScheduleOrderProcessDO> wipProcesses = allProcesses.stream()
                 .filter(this::isProcessWip)
                 .toList();
-        wipProcesses.forEach(process -> scheduleOrderIdsByProcessId
-                        .computeIfAbsent(process.getProcessId(), key -> new ArrayList<>())
-                        .add(process.getScheduleOrderId()));
-        Map<Long, List<MesProScheduleOrderProcessDO>> wipProcessesByProcessId = wipProcesses.stream()
-                .collect(Collectors.groupingBy(MesProScheduleOrderProcessDO::getProcessId, LinkedHashMap::new,
-                        Collectors.toList()));
-        Map<Long, BigDecimal> todayFeedbackQuantityByProcessId = sumTodayFinishedFeedbackByProcessId(wipProcesses);
-        return scheduleOrderIdsByProcessId.entrySet().stream()
+        if (CollUtil.isEmpty(wipProcesses)) {
+            return Collections.emptyList();
+        }
+        Map<Long, RouteProcessWipKey> keyByScheduleOrderProcessId = new LinkedHashMap<>();
+        Map<RouteProcessWipKey, List<MesProScheduleOrderProcessDO>> wipProcessesByRouteProcess =
+                new LinkedHashMap<>();
+        for (MesProScheduleOrderProcessDO process : wipProcesses) {
+            RouteProcessWipKey key = resolveRouteProcessWipKey(process, scheduleOrderMap.get(process.getScheduleOrderId()));
+            wipProcessesByRouteProcess.computeIfAbsent(key, ignored -> new ArrayList<>()).add(process);
+            keyByScheduleOrderProcessId.put(process.getId(), key);
+        }
+        Set<Long> routeIds = wipProcessesByRouteProcess.keySet().stream()
+                .map(RouteProcessWipKey::routeId)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        List<MesProRouteDO> routes = routeMapper.selectBatchIds(routeIds);
+        Map<Long, MesProRouteDO> routeMap = CollUtil.isEmpty(routes) ? Collections.emptyMap()
+                : routes.stream().collect(Collectors.toMap(MesProRouteDO::getId, item -> item,
+                (left, right) -> left, LinkedHashMap::new));
+        Set<Long> routeProcessIds = wipProcessesByRouteProcess.keySet().stream()
+                .map(RouteProcessWipKey::routeProcessId)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        List<MesProRouteProcessDO> currentRouteProcesses = routeProcessMapper.selectBatchIds(routeProcessIds);
+        Map<Long, MesProRouteProcessDO> currentRouteProcessMap = CollUtil.isEmpty(currentRouteProcesses)
+                ? Collections.emptyMap()
+                : currentRouteProcesses.stream().collect(Collectors.toMap(MesProRouteProcessDO::getId, item -> item,
+                (left, right) -> left, LinkedHashMap::new));
+        Set<Long> currentProcessIds = currentRouteProcesses.stream()
+                .map(MesProRouteProcessDO::getProcessId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        List<MesProProcessDO> currentProcesses = CollUtil.isEmpty(currentProcessIds)
+                ? Collections.emptyList() : processMapper.selectBatchIds(currentProcessIds);
+        Map<Long, MesProProcessDO> currentProcessMap = CollUtil.isEmpty(currentProcesses)
+                ? Collections.emptyMap()
+                : currentProcesses.stream().collect(Collectors.toMap(MesProProcessDO::getId, item -> item,
+                (left, right) -> left, LinkedHashMap::new));
+        Map<RouteProcessWipKey, BigDecimal> todayFeedbackQuantityByRouteProcess =
+                sumTodayFinishedFeedbackByRouteProcess(wipProcesses, keyByScheduleOrderProcessId);
+        return wipProcessesByRouteProcess.entrySet().stream()
                 .map(entry -> {
-                    List<MesProScheduleOrderProcessDO> processRows = wipProcessesByProcessId
-                            .getOrDefault(entry.getKey(), Collections.emptyList());
-                    MesProScheduleOrderProcessDO processSnapshot = processRows.isEmpty() ? null : processRows.get(0);
-                    BigDecimal shiftCapacityTotal = sumProcessQuantity(processRows,
-                            MesProScheduleOrderProcessDO::getShiftCapacityTotal);
+                    RouteProcessWipKey key = entry.getKey();
+                    List<MesProScheduleOrderProcessDO> processRows = entry.getValue();
+                    MesProRouteProcessDO currentRouteProcess = currentRouteProcessMap.get(key.routeProcessId());
+                    if (currentRouteProcess == null) {
+                        throw exception(PRO_ROUTE_PROCESS_NOT_EXISTS);
+                    }
+                    MesProProcessDO currentProcess = currentProcessMap.get(currentRouteProcess.getProcessId());
+                    if (currentProcess == null) {
+                        throw exception(PRO_PROCESS_NOT_EXISTS);
+                    }
+                    MesProRouteScheduleConfigDO routeConfig = requireRouteScheduleConfig(
+                            key.routeVersionId(), key.routeProcessId(), currentProcess.getId());
+                    MesProRouteDO route = routeMap.get(key.routeId());
+                    BigDecimal shiftCapacityTotal = resolveSingleRouteProcessShiftCapacity(processRows);
                     BigDecimal unfinishedDemandQuantity = sumProcessQuantity(processRows,
                             MesProScheduleOrderProcessDO::getRemainingQuantity);
+                    boolean nightShiftEnabled = Boolean.TRUE.equals(routeConfig.getNightShiftEnabled());
+                    List<Long> scheduleOrderIds = processRows.stream()
+                            .map(MesProScheduleOrderProcessDO::getScheduleOrderId)
+                            .filter(Objects::nonNull)
+                            .distinct()
+                            .sorted()
+                            .toList();
                     return MesProScheduleOrderProcessWipRespVO.builder()
-                            .processId(entry.getKey())
-                            .processCode(processSnapshot == null ? null : processSnapshot.getProcessCode())
-                            .processName(processSnapshot == null ? null : processSnapshot.getProcessName())
-                            .wipOrderCount((long) entry.getValue().size())
+                            .routeId(key.routeId())
+                            .routeCode(route == null ? null : route.getCode())
+                            .routeName(route == null ? null : route.getName())
+                            .routeVersionId(key.routeVersionId())
+                            .routeProcessId(key.routeProcessId())
+                            .processId(currentProcess.getId())
+                            .processCode(currentProcess.getCode())
+                            .processName(currentProcess.getName())
+                            .wipOrderCount((long) scheduleOrderIds.size())
                             .shiftCapacityTotal(shiftCapacityTotal)
-                            .shiftStatus(resolveProcessShiftStatus(processRows))
-                            .nightShiftEnabled(resolveProcessNightShiftEnabled(processRows))
-                            .nightShiftMixed(resolveProcessNightShiftMixed(processRows))
+                            .shiftStatus(nightShiftEnabled ? "夜班" : "白班")
+                            .nightShiftEnabled(nightShiftEnabled)
                             .plannedStartDate(resolveProcessPlannedStartDate(processRows))
                             .plannedStartDateMixed(resolveProcessPlannedStartDateMixed(processRows))
                             .unfinishedDemandQuantity(unfinishedDemandQuantity)
                             .estimatedCompletionTime(estimateCompletionTime(unfinishedDemandQuantity, shiftCapacityTotal))
-                            .todayFeedbackQuantity(todayFeedbackQuantityByProcessId
-                                    .getOrDefault(entry.getKey(), BigDecimal.ZERO).setScale(6))
-                            .scheduleOrderIds(entry.getValue().stream().sorted().toList())
+                            .todayFeedbackQuantity(todayFeedbackQuantityByRouteProcess
+                                    .getOrDefault(key, BigDecimal.ZERO).setScale(6))
+                            .scheduleOrderIds(scheduleOrderIds)
                             .build();
                 })
                 .sorted(Comparator.comparing(MesProScheduleOrderProcessWipRespVO::getWipOrderCount).reversed()
+                        .thenComparing(MesProScheduleOrderProcessWipRespVO::getRouteName,
+                                Comparator.nullsLast(String::compareTo))
                         .thenComparing(MesProScheduleOrderProcessWipRespVO::getProcessName,
                                 Comparator.nullsLast(String::compareTo)))
                 .toList();
@@ -1352,7 +1412,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .filter(order -> !Boolean.TRUE.equals(order.getManualFinished()))
                 .toList();
         if (CollUtil.isEmpty(scheduleOrders)) {
-            throw exception(PRO_SCHEDULE_ORDER_PROCESS_WIP_NOT_EXISTS, reqVO.getProcessId());
+            throw exception(PRO_SCHEDULE_ORDER_PROCESS_WIP_NOT_EXISTS, reqVO.getRouteProcessId());
         }
         Map<Long, MesProScheduleOrderDO> scheduleOrderMap = scheduleOrders.stream()
                 .collect(Collectors.toMap(MesProScheduleOrderDO::getId, item -> item, (left, right) -> left,
@@ -1360,26 +1420,36 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         List<MesProScheduleOrderProcessDO> targetProcesses = scheduleOrderProcessMapper
                 .selectListByScheduleOrderIds(scheduleOrderMap.keySet()).stream()
                 .filter(this::isProcessWip)
-                .filter(process -> Objects.equals(process.getProcessId(), reqVO.getProcessId()))
+                .filter(process -> Objects.equals(resolveRouteVersionId(
+                        process, scheduleOrderMap.get(process.getScheduleOrderId())), reqVO.getRouteVersionId()))
+                .filter(process -> Objects.equals(process.getRouteProcessId(), reqVO.getRouteProcessId()))
                 .collect(Collectors.toCollection(ArrayList::new));
         if (CollUtil.isEmpty(targetProcesses)) {
-            throw exception(PRO_SCHEDULE_ORDER_PROCESS_WIP_NOT_EXISTS, reqVO.getProcessId());
+            throw exception(PRO_SCHEDULE_ORDER_PROCESS_WIP_NOT_EXISTS, reqVO.getRouteProcessId());
         }
-        Map<Long, MesProRouteScheduleConfigDO> currentRouteConfigByProcessSnapshotId =
-                refreshProcessWipSnapshotsFromRouteConfig(targetProcesses, scheduleOrderMap);
-        Map<Long, Long> calendarRuleIdByProcessId = resolveProcessWipCalendarRuleIds(reqVO, targetProcesses,
-                currentRouteConfigByProcessSnapshotId);
-        syncProcessWipRouteScheduleConfigs(reqVO, targetProcesses, currentRouteConfigByProcessSnapshotId,
-                calendarRuleIdByProcessId);
+        MesProRouteScheduleConfigDO routeConfig = requireRouteScheduleConfig(reqVO.getRouteVersionId(),
+                reqVO.getRouteProcessId(), targetProcesses.get(0).getProcessId());
+        Long calendarRuleId = resolveRequestedCalendarRuleId(reqVO, routeConfig);
+        updateRouteProcessNightShiftConfig(reqVO, routeConfig, calendarRuleId);
         LocalDateTime plannedStartTime = reqVO.getPlannedStartDate() == null
                 ? null : reqVO.getPlannedStartDate().atStartOfDay();
         for (MesProScheduleOrderProcessDO process : targetProcesses) {
+            applyCurrentRouteScheduleConfig(process, routeConfig);
             MesProScheduleOrderProcessDO updateObj = new MesProScheduleOrderProcessDO();
             updateObj.setId(process.getId());
-            updateObj.setNightShiftEnabled(Boolean.TRUE.equals(reqVO.getNightShiftEnabled()));
-            if (calendarRuleIdByProcessId.containsKey(process.getId())) {
-                updateObj.setCalendarRuleId(calendarRuleIdByProcessId.get(process.getId()));
+            updateObj.setRouteScheduleConfigId(routeConfig.getId());
+            updateObj.setCapacityMode(routeConfig.getCapacityMode());
+            updateObj.setHourlyCapacityTotal(routeConfig.getHourlyCapacity());
+            updateObj.setInfiniteDurationQuantityFactor(routeConfig.getInfiniteDurationQuantityFactor());
+            updateObj.setInfiniteDurationBaseMinutes(routeConfig.getInfiniteDurationBaseMinutes());
+            if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(routeConfig.getCapacityMode())
+                    && routeConfig.getHourlyCapacity() != null && process.getShiftHours() != null) {
+                updateObj.setShiftCapacityTotal(routeConfig.getHourlyCapacity().multiply(process.getShiftHours()));
             }
+            updateObj.setNightShiftEnabled(reqVO.getNightShiftEnabled() == null
+                    ? Boolean.TRUE.equals(routeConfig.getNightShiftEnabled())
+                    : Boolean.TRUE.equals(reqVO.getNightShiftEnabled()));
+            updateObj.setCalendarRuleId(calendarRuleId);
             updateObj.setPlannedStartTime(plannedStartTime);
             scheduleOrderProcessMapper.updateById(updateObj);
 
@@ -1391,79 +1461,65 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
     }
 
-    private Map<Long, Long> resolveProcessWipCalendarRuleIds(MesProScheduleOrderProcessWipSettingsReqVO reqVO,
-                                                              List<MesProScheduleOrderProcessDO> targetProcesses,
-                                                              Map<Long, MesProRouteScheduleConfigDO> currentRouteConfigByProcessSnapshotId) {
-        Map<Long, Long> result = new LinkedHashMap<>();
+    private RouteProcessWipKey resolveRouteProcessWipKey(MesProScheduleOrderProcessDO process,
+                                                         MesProScheduleOrderDO scheduleOrder) {
+        Long routeVersionId = resolveRouteVersionId(process, scheduleOrder);
+        if (scheduleOrder == null || scheduleOrder.getRouteId() == null || routeVersionId == null
+                || process == null || process.getRouteProcessId() == null) {
+            throw exception(PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED);
+        }
+        return new RouteProcessWipKey(scheduleOrder.getRouteId(), routeVersionId, process.getRouteProcessId());
+    }
+
+    private Long resolveRouteVersionId(MesProScheduleOrderProcessDO process, MesProScheduleOrderDO scheduleOrder) {
+        if (process != null && process.getRouteVersionId() != null) {
+            return process.getRouteVersionId();
+        }
+        return scheduleOrder == null ? null : scheduleOrder.getRouteVersionId();
+    }
+
+    private MesProRouteScheduleConfigDO requireRouteScheduleConfig(Long routeVersionId, Long routeProcessId,
+                                                                   Long processId) {
+        MesProRouteScheduleConfigDO routeConfig = routeScheduleConfigMapper
+                .selectByRouteVersionIdAndRouteProcessId(routeVersionId, routeProcessId);
+        if (routeConfig == null) {
+            throw exception(PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED, processId);
+        }
+        return routeConfig;
+    }
+
+    private Long resolveRequestedCalendarRuleId(MesProScheduleOrderProcessWipSettingsReqVO reqVO,
+                                                MesProRouteScheduleConfigDO routeConfig) {
+        if (reqVO.getNightShiftEnabled() == null) {
+            return routeConfig.getCalendarRuleId();
+        }
         if (!Boolean.TRUE.equals(reqVO.getNightShiftEnabled())) {
-            return result;
-        }
-        Long sharedCalendarRuleId = resolveSharedProcessWipCalendarRuleId(targetProcesses,
-                currentRouteConfigByProcessSnapshotId);
-        for (MesProScheduleOrderProcessDO process : targetProcesses) {
-            Long calendarRuleId = resolveProcessWipCalendarRuleId(process,
-                    currentRouteConfigByProcessSnapshotId.get(process.getId()), sharedCalendarRuleId);
-            if (calendarRuleId == null) {
-                throw exception(PRO_SCHEDULE_ORDER_PROCESS_WIP_CALENDAR_RULE_REQUIRED, reqVO.getProcessId());
-            }
-            result.put(process.getId(), calendarRuleId);
-        }
-        return result;
-    }
-
-    private Long resolveSharedProcessWipCalendarRuleId(List<MesProScheduleOrderProcessDO> targetProcesses,
-                                                       Map<Long, MesProRouteScheduleConfigDO> currentRouteConfigByProcessSnapshotId) {
-        for (MesProScheduleOrderProcessDO process : targetProcesses) {
-            if (process != null && process.getCalendarRuleId() != null) {
-                return process.getCalendarRuleId();
-            }
-            MesProRouteScheduleConfigDO currentConfig = process == null
-                    ? null : currentRouteConfigByProcessSnapshotId.get(process.getId());
-            if (currentConfig != null && currentConfig.getCalendarRuleId() != null) {
-                return currentConfig.getCalendarRuleId();
-            }
-        }
-        return null;
-    }
-
-    private Map<Long, MesProRouteScheduleConfigDO> refreshProcessWipSnapshotsFromRouteConfig(
-            List<MesProScheduleOrderProcessDO> targetProcesses,
-            Map<Long, MesProScheduleOrderDO> scheduleOrderMap) {
-        Map<Long, MesProRouteScheduleConfigDO> result = new LinkedHashMap<>();
-        for (MesProScheduleOrderProcessDO process : targetProcesses) {
-            MesProScheduleOrderDO scheduleOrder = scheduleOrderMap.get(process.getScheduleOrderId());
-            MesProRouteScheduleConfigDO currentConfig = resolveCurrentRouteScheduleConfig(scheduleOrder, process);
-            if (currentConfig == null) {
-                continue;
-            }
-            applyCurrentRouteScheduleConfig(process, currentConfig);
-            result.put(process.getId(), currentConfig);
-        }
-        return result;
-    }
-
-    private MesProRouteScheduleConfigDO resolveCurrentRouteScheduleConfig(MesProScheduleOrderDO scheduleOrder,
-                                                                           MesProScheduleOrderProcessDO process) {
-        if (scheduleOrder == null || process == null || process.getRouteProcessId() == null) {
             return null;
         }
-        if (process.getRouteScheduleConfigId() != null) {
-            MesProRouteScheduleConfigDO snapshotConfig = routeScheduleConfigMapper.selectById(
-                    process.getRouteScheduleConfigId());
-            if (snapshotConfig != null) {
-                return snapshotConfig;
-            }
+        if (routeConfig.getCalendarRuleId() != null) {
+            return routeConfig.getCalendarRuleId();
         }
-        Long routeVersionId = scheduleOrder.getRouteVersionId();
-        if (routeVersionId == null && scheduleOrder.getRouteId() != null) {
-            MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(scheduleOrder.getRouteId());
-            routeVersionId = activeRouteVersion == null ? null : activeRouteVersion.getId();
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        MesProScheduleCalendarRuleDO tenantRule = scheduleCalendarRuleMapper.selectByTenantId(tenantId);
+        if (tenantRule == null || tenantRule.getId() == null) {
+            throw exception(PRO_SCHEDULE_ORDER_PROCESS_WIP_CALENDAR_RULE_REQUIRED, reqVO.getRouteProcessId());
         }
-        if (routeVersionId == null) {
-            return null;
+        return tenantRule.getId();
+    }
+
+    private void updateRouteProcessNightShiftConfig(MesProScheduleOrderProcessWipSettingsReqVO reqVO,
+                                                    MesProRouteScheduleConfigDO routeConfig,
+                                                    Long calendarRuleId) {
+        if (reqVO.getNightShiftEnabled() == null) {
+            return;
         }
-        return routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(routeVersionId,
-                process.getRouteProcessId());
+        MesProRouteScheduleConfigDO updateConfig = new MesProRouteScheduleConfigDO();
+        updateConfig.setId(routeConfig.getId());
+        updateConfig.setNightShiftEnabled(Boolean.TRUE.equals(reqVO.getNightShiftEnabled()));
+        updateConfig.setCalendarRuleId(calendarRuleId);
+        routeScheduleConfigMapper.updateById(updateConfig);
+        routeConfig.setNightShiftEnabled(updateConfig.getNightShiftEnabled());
+        routeConfig.setCalendarRuleId(calendarRuleId);
     }
 
     private void applyCurrentRouteScheduleConfig(MesProScheduleOrderProcessDO process,
@@ -1480,58 +1536,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         process.setCalendarRuleId(currentConfig.getCalendarRuleId());
     }
 
-    private Long resolveProcessWipCalendarRuleId(MesProScheduleOrderProcessDO process,
-                                                 MesProRouteScheduleConfigDO currentRouteScheduleConfig,
-                                                 Long sharedCalendarRuleId) {
-        if (process != null && process.getCalendarRuleId() != null) {
-            return process.getCalendarRuleId();
-        }
-        if (currentRouteScheduleConfig != null && currentRouteScheduleConfig.getCalendarRuleId() != null) {
-            return currentRouteScheduleConfig.getCalendarRuleId();
-        }
-        if (process != null && process.getRouteScheduleConfigId() != null) {
-            MesProRouteScheduleConfigDO snapshotConfig = routeScheduleConfigMapper.selectById(process.getRouteScheduleConfigId());
-            if (snapshotConfig != null && snapshotConfig.getCalendarRuleId() != null) {
-                return snapshotConfig.getCalendarRuleId();
-            }
-        }
-        if (sharedCalendarRuleId != null) {
-            return sharedCalendarRuleId;
-        }
-        if (currentRouteScheduleConfig == null) {
-            return null;
-        }
-        Long tenantId = TenantContextHolder.getRequiredTenantId();
-        MesProScheduleCalendarRuleDO tenantRule = scheduleCalendarRuleMapper.selectByTenantId(tenantId);
-        return tenantRule == null ? null : tenantRule.getId();
-    }
-
-    private void syncProcessWipRouteScheduleConfigs(MesProScheduleOrderProcessWipSettingsReqVO reqVO,
-                                                    List<MesProScheduleOrderProcessDO> targetProcesses,
-                                                    Map<Long, MesProRouteScheduleConfigDO> currentRouteConfigByProcessSnapshotId,
-                                                    Map<Long, Long> calendarRuleIdByProcessId) {
-        if (reqVO.getNightShiftEnabled() == null) {
-            return;
-        }
-        Set<Long> updatedConfigIds = new LinkedHashSet<>();
-        for (MesProScheduleOrderProcessDO process : targetProcesses) {
-            MesProRouteScheduleConfigDO currentConfig = currentRouteConfigByProcessSnapshotId.get(process.getId());
-            if (currentConfig == null || currentConfig.getId() == null || !updatedConfigIds.add(currentConfig.getId())) {
-                continue;
-            }
-            MesProRouteScheduleConfigDO updateConfig = new MesProRouteScheduleConfigDO();
-            updateConfig.setId(currentConfig.getId());
-            updateConfig.setNightShiftEnabled(Boolean.TRUE.equals(reqVO.getNightShiftEnabled()));
-            if (Boolean.TRUE.equals(reqVO.getNightShiftEnabled())) {
-                updateConfig.setCalendarRuleId(calendarRuleIdByProcessId.get(process.getId()));
-            } else {
-                updateConfig.setCalendarRuleId(null);
-            }
-            routeScheduleConfigMapper.updateById(updateConfig);
-        }
-    }
-
-    private Map<Long, BigDecimal> sumTodayFinishedFeedbackByProcessId(List<MesProScheduleOrderProcessDO> wipProcesses) {
+    private Map<RouteProcessWipKey, BigDecimal> sumTodayFinishedFeedbackByRouteProcess(
+            List<MesProScheduleOrderProcessDO> wipProcesses,
+            Map<Long, RouteProcessWipKey> keyByScheduleOrderProcessId) {
         if (CollUtil.isEmpty(wipProcesses)) {
             return Collections.emptyMap();
         }
@@ -1544,19 +1551,24 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         List<MesProFeedbackDO> feedbackList = feedbackMapper.selectFinishedListByScheduleOrderProcessIdsToday(
                 scheduleOrderProcessIds, LocalDate.now());
-        Map<Long, Long> processIdByScheduleOrderProcessId = wipProcesses.stream()
-                .filter(process -> process.getId() != null && process.getProcessId() != null)
-                .collect(Collectors.toMap(MesProScheduleOrderProcessDO::getId,
-                        MesProScheduleOrderProcessDO::getProcessId, (left, right) -> left, LinkedHashMap::new));
-        Map<Long, BigDecimal> result = new LinkedHashMap<>();
+        Map<RouteProcessWipKey, BigDecimal> result = new LinkedHashMap<>();
         for (MesProFeedbackDO feedback : feedbackList) {
-            Long processId = processIdByScheduleOrderProcessId.get(feedback.getScheduleOrderProcessId());
-            if (processId == null) {
+            RouteProcessWipKey key = keyByScheduleOrderProcessId.get(feedback.getScheduleOrderProcessId());
+            if (key == null) {
                 continue;
             }
-            result.merge(processId, normalizeQuantity(feedback.getFeedbackQuantity()), BigDecimal::add);
+            result.merge(key, normalizeQuantity(feedback.getFeedbackQuantity()), BigDecimal::add);
         }
         return result;
+    }
+
+    private BigDecimal resolveSingleRouteProcessShiftCapacity(List<MesProScheduleOrderProcessDO> processes) {
+        return processes.stream()
+                .map(MesProScheduleOrderProcessDO::getShiftCapacityTotal)
+                .filter(Objects::nonNull)
+                .map(this::normalizeQuantity)
+                .findFirst()
+                .orElse(BigDecimal.ZERO.setScale(6));
     }
 
     private BigDecimal sumProcessQuantity(List<MesProScheduleOrderProcessDO> processes,
@@ -1569,25 +1581,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .map(this::normalizeQuantity)
                 .reduce(BigDecimal.ZERO.setScale(6), BigDecimal::add)
                 .setScale(6);
-    }
-
-    private String resolveProcessShiftStatus(List<MesProScheduleOrderProcessDO> processes) {
-        return processes.stream().anyMatch(process -> Boolean.TRUE.equals(process.getNightShiftEnabled()))
-                ? "夜班" : "白班";
-    }
-
-    private Boolean resolveProcessNightShiftEnabled(List<MesProScheduleOrderProcessDO> processes) {
-        if (resolveProcessNightShiftMixed(processes)) {
-            return null;
-        }
-        return processes.stream().anyMatch(process -> Boolean.TRUE.equals(process.getNightShiftEnabled()));
-    }
-
-    private boolean resolveProcessNightShiftMixed(List<MesProScheduleOrderProcessDO> processes) {
-        return processes.stream()
-                .map(process -> Boolean.TRUE.equals(process.getNightShiftEnabled()))
-                .distinct()
-                .count() > 1;
     }
 
     private LocalDate resolveProcessPlannedStartDate(List<MesProScheduleOrderProcessDO> processes) {
@@ -1614,6 +1607,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                                                                    MesProScheduleOrderProcessWipSettingsReqVO reqVO) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("scheduleOrderProcessId", process.getId());
+        snapshot.put("routeVersionId", reqVO.getRouteVersionId());
+        snapshot.put("routeProcessId", reqVO.getRouteProcessId());
         snapshot.put("processId", process.getProcessId());
         snapshot.put("nightShiftEnabled", Boolean.TRUE.equals(reqVO.getNightShiftEnabled()));
         snapshot.put("plannedStartDate", reqVO.getPlannedStartDate());
