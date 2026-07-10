@@ -210,5 +210,11 @@ public interface ErrorCodeConstants {
             "DCC electronic signature image hash verification failed");
     ErrorCode CONTROLLED_FILE_SIGNATURE_IMAGE_PERSIST_FAILED = new ErrorCode(1_080_000_154,
             "DCC electronic signature image persist failed");
+    ErrorCode PROJECT_CODE_ASSOCIATED_FILE_NOT_EXISTS = new ErrorCode(1_080_000_155,
+            "DCC project-code associated file does not exist or is not visible");
+    ErrorCode PROJECT_CODE_ASSOCIATED_FILE_ALREADY_CATEGORIZED = new ErrorCode(1_080_000_156,
+            "DCC project-code associated file is already categorized");
+    ErrorCode PROJECT_CODE_ASSOCIATED_FILE_CONCURRENT_MODIFICATION = new ErrorCode(1_080_000_157,
+            "DCC project-code associated file was modified concurrently");
 
 }

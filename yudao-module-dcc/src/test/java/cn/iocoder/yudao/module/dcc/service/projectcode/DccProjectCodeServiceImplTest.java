@@ -24,6 +24,7 @@ import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportActionConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportStatusConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import jakarta.annotation.Resource;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
@@ -34,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;
@@ -49,8 +51,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSOCIATED_FILE_ALREADY_CATEGORIZED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSOCIATED_FILE_CONCURRENT_MODIFICATION;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSOCIATED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_DELETE_REFERENCED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_DUPLICATE;
 
@@ -69,7 +76,7 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
     private DccProjectCodeImportBatchMapper importBatchMapper;
     @Resource
     private DccProjectCodeImportRowMapper importRowMapper;
-    @Resource
+    @MockitoSpyBean
     private DccControlledFileMapper controlledFileMapper;
     @Resource
     private DccFileCategoryMapper categoryMapper;
@@ -616,8 +623,9 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 "IRPTCA-项目策划书-V1.pdf", null, null);
         mockVisibleAssociatedFiles(userId);
 
-        assertThrows(IllegalStateException.class,
-                () -> projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), file.getId()));
+        assertServiceException(
+                () -> projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), file.getId()),
+                PROJECT_CODE_ASSOCIATED_FILE_NOT_EXISTS);
 
         DccControlledFileDO updated = controlledFileMapper.selectById(file.getId());
         assertNull(updated.getFileTypeLevel2());
@@ -637,8 +645,9 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
         controlledFileMapper.updateById(file);
         mockVisibleAssociatedFiles(userId, file);
 
-        assertThrows(IllegalStateException.class,
-                () -> projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), file.getId()));
+        assertServiceException(
+                () -> projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), file.getId()),
+                PROJECT_CODE_ASSOCIATED_FILE_ALREADY_CATEGORIZED);
 
         DccControlledFileDO updated = controlledFileMapper.selectById(file.getId());
         assertEquals("QMS文档", updated.getFileTypeLevel1());
@@ -646,6 +655,21 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
         assertEquals("项目策划书", updated.getFileTypeLevel3());
         assertEquals("现有四级分类", updated.getFileTypeLevel4());
         assertEquals("现有五级分类", updated.getFileTypeLevel5());
+    }
+
+    @Test
+    void classifyAssociatedFileByNameShouldExposeConcurrentModificationErrorCode() {
+        Long userId = 1L;
+        DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
+        insertCategory("DCC_FVM_DHF_005", "项目策划书", DccFileCategoryLifecycleStageEnum.PLAN);
+        DccControlledFileDO file = insertControlledFile(projectCode.getId(), "A-001",
+                "IRPTCA-项目策划书-V1.pdf", null, null);
+        mockVisibleAssociatedFiles(userId, file);
+        doReturn(0).when(controlledFileMapper).update(isNull(), any(LambdaUpdateWrapper.class));
+
+        assertServiceException(
+                () -> projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), file.getId()),
+                PROJECT_CODE_ASSOCIATED_FILE_CONCURRENT_MODIFICATION);
     }
 
     @Test
