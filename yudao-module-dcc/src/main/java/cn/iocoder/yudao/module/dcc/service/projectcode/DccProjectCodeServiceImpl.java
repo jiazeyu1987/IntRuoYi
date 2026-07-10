@@ -60,6 +60,9 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSOCIATED_FILE_ALREADY_CATEGORIZED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSOCIATED_FILE_CONCURRENT_MODIFICATION;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSOCIATED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_DELETE_REFERENCED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_DUPLICATE;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_NOT_EXISTS;
@@ -172,7 +175,7 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     public DccProjectCodeDO getProjectCode(Long id) {
         DccProjectCodeDO projectCode = projectCodeMapper.selectById(id);
         if (projectCode == null) {
-            throw new IllegalStateException("DCC_PROJECT_CODE_NOT_FOUND: id=" + id);
+            throw exception(PROJECT_CODE_NOT_EXISTS);
         }
         return projectCode;
     }
@@ -216,13 +219,11 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
         getProjectCode(id);
         DccControlledFileDO controlledFile = controlledFileMapper.selectById(fileId);
         if (controlledFile == null || !listVisibleAssociatedControlledFileIds(userId, id).contains(fileId)) {
-            throw new IllegalStateException("DCC_PROJECT_CODE_ASSOCIATED_FILE_NOT_FOUND: projectCodeId="
-                    + id + ", fileId=" + fileId);
+            throw exception(PROJECT_CODE_ASSOCIATED_FILE_NOT_EXISTS);
         }
         List<DccFileCategoryDO> activeCategories = listActiveAiCategories();
         if (!requiresAiCategory(controlledFile, activeCategories)) {
-            throw new IllegalStateException("DCC_PROJECT_CODE_ASSOCIATED_FILE_ALREADY_CATEGORIZED: projectCodeId="
-                    + id + ", fileId=" + fileId);
+            throw exception(PROJECT_CODE_ASSOCIATED_FILE_ALREADY_CATEGORIZED);
         }
 
         FileTypeCategoryTarget target = resolveAiCategoryTarget(controlledFile, activeCategories);
@@ -241,8 +242,7 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
             updateWrapper.set(DccControlledFileDO::getFileTypeLevel1, TECHNICAL_FILE_TYPE_LEVEL1);
         }
         if (controlledFileMapper.update(null, updateWrapper) == 0) {
-            throw new IllegalStateException("DCC_PROJECT_CODE_ASSOCIATED_FILE_CONCURRENT_MODIFICATION: projectCodeId="
-                    + id + ", fileId=" + fileId);
+            throw exception(PROJECT_CODE_ASSOCIATED_FILE_CONCURRENT_MODIFICATION);
         }
         return toAiCategoryResp(controlledFile, target);
     }
