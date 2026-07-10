@@ -1187,6 +1187,7 @@ CREATE TABLE IF NOT EXISTS `dcc_project_code_import_row` (
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_batch_recognition_task` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `operator_user_id` bigint NOT NULL,
+  `recognition_type` varchar(32) NOT NULL DEFAULT 'BASIC_INFO',
   `scope_type` varchar(16) NOT NULL COMMENT 'CURRENT or GLOBAL',
   `recognition_version_snapshot` varchar(64) NOT NULL,
   `directory_id` bigint DEFAULT NULL,
@@ -1205,6 +1206,9 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_batch_recognition_task` (
   `success_count` bigint NOT NULL DEFAULT 0,
   `failed_count` bigint NOT NULL DEFAULT 0,
   `skipped_existing_count` bigint NOT NULL DEFAULT 0,
+  `unclassified_count` bigint NOT NULL DEFAULT 0,
+  `ambiguous_count` bigint NOT NULL DEFAULT 0,
+  `conflict_count` bigint NOT NULL DEFAULT 0,
   `remaining_count` bigint NOT NULL DEFAULT 0,
   `last_failure_message` varchar(2048) DEFAULT NULL,
   `started_at` datetime DEFAULT NULL,
@@ -1216,6 +1220,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_batch_recognition_task` (
   `deleted` TINYINT NOT NULL DEFAULT 0,
   `tenant_id` bigint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
+  KEY `idx_dcc_batch_recognition_task_type_status` (`recognition_type`, `status`, `id`),
   KEY `idx_dcc_batch_recognition_task_status` (`status`, `id`),
   KEY `idx_dcc_batch_recognition_task_operator` (`operator_user_id`, `create_time`)
 );

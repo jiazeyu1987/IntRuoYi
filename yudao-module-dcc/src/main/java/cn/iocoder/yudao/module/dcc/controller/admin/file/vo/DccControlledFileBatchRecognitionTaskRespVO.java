@@ -11,6 +11,7 @@ public class DccControlledFileBatchRecognitionTaskRespVO {
 
     private Long taskId;
     private String status;
+    private String recognitionType;
     private String scope;
     private String recognitionVersionSnapshot;
     private Long directoryId;
@@ -29,6 +30,9 @@ public class DccControlledFileBatchRecognitionTaskRespVO {
     private Long successCount;
     private Long failedCount;
     private Long skippedExistingCount;
+    private Long unclassifiedCount;
+    private Long ambiguousCount;
+    private Long conflictCount;
     private Long remainingCount;
     private String lastFailureMessage;
     private LocalDateTime startedAt;

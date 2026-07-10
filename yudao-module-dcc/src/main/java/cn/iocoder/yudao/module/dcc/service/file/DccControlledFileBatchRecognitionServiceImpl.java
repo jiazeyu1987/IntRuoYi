@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
@@ -8,16 +9,20 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileBat
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileBatchRecognitionTaskRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProjectCodeRecognitionRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeAssociatedFileAiCategoryRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileBatchRecognitionTaskDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionClaimDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileBatchRecognitionTaskMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionClaimMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRecordMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
+import cn.iocoder.yudao.module.dcc.service.projectcode.DccProjectCodeService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -45,6 +50,9 @@ import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_CONFIG_MISSING;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSOCIATED_FILE_ALREADY_CATEGORIZED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSOCIATED_FILE_CONCURRENT_MODIFICATION;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSOCIATED_FILE_NOT_EXISTS;
 
 @Service
 @Validated
@@ -58,11 +66,17 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     static final String TASK_STATUS_STOPPED = "STOPPED";
     static final String SCOPE_CURRENT = "CURRENT";
     static final String SCOPE_GLOBAL = "GLOBAL";
+    static final String RECOGNITION_TYPE_BASIC_INFO = "BASIC_INFO";
+    static final String RECOGNITION_TYPE_FILE_CATEGORY = "FILE_CATEGORY";
+    static final String FILE_CATEGORY_RECOGNITION_VERSION = "file-category-v1";
     static final String RECOGNITION_METHOD_BATCH_PROJECT_CODE = "BATCH_PROJECT_CODE";
+    static final String RECOGNITION_METHOD_BATCH_FILE_CATEGORY = "BATCH_FILE_CATEGORY";
+    static final String FILE_CATEGORY_STATUS_UNCLASSIFIED = "UNCLASSIFIED";
+    static final String FILE_CATEGORY_STATUS_AMBIGUOUS = "AMBIGUOUS";
+    static final String FILE_CATEGORY_STATUS_CONFLICT = "CONFLICT";
     static final String EXISTING_RECORD_POLICY_SKIP_ALL_EXISTING = "SKIP_ALL_EXISTING";
     static final String EXISTING_RECORD_POLICY_RETRY_FAILED = "RETRY_FAILED";
     static final String EXISTING_RECORD_POLICY_OVERWRITE_ALL = "OVERWRITE_ALL";
-    private static final String STARTUP_INTERRUPTED_REASON = "Interrupted by application restart before batch recognition completed";
     private static final String USER_STOPPED_REASON = "Stopped by user";
     private static final int MAX_LAST_FAILURE_MESSAGE_LENGTH = 2048;
 
@@ -77,6 +91,10 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     @Resource
     private DccControlledFileProjectCodeRecognitionService projectCodeRecognitionService;
     @Resource
+    private DccProjectCodeMapper projectCodeMapper;
+    @Resource
+    private DccProjectCodeService projectCodeService;
+    @Resource
     private DccControlledFileRecognitionRecordMapper recognitionRecordMapper;
     @Resource
     private DccControlledFileRecognitionClaimMapper recognitionClaimMapper;
@@ -86,28 +104,27 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     private DccProjectCodeRecognitionProperties recognitionProperties;
 
     @Override
-    public DccControlledFileBatchRecognitionTaskRespVO createTask(Long userId,
-                                                                  DccControlledFileBatchRecognitionCreateReqVO reqVO) {
-        DccControlledFileBatchRecognitionTaskDO activeTask = taskMapper.selectActiveTask();
+    public synchronized DccControlledFileBatchRecognitionTaskRespVO createTask(
+            Long userId, DccControlledFileBatchRecognitionCreateReqVO reqVO) {
+        String recognitionType = normalizeRecognitionType(reqVO.getRecognitionType());
+        DccControlledFileBatchRecognitionTaskDO activeTask = taskMapper.selectActiveTask(recognitionType);
         if (activeTask != null) {
             return toRespVO(activeTask);
         }
         String scope = normalizeScope(reqVO.getScope());
-        String recognitionVersion = requireRecognitionVersion();
+        if (RECOGNITION_TYPE_FILE_CATEGORY.equals(recognitionType) && !SCOPE_GLOBAL.equals(scope)) {
+            throw new IllegalStateException("FILE_CATEGORY batch recognition only supports GLOBAL scope");
+        }
+        String recognitionVersion = resolveRecognitionVersion(recognitionType);
         Long directoryId = resolveDirectoryId(scope, reqVO.getDirectoryId());
         String existingRecordPolicy = normalizeExistingRecordPolicy(reqVO);
         String directoryPathSnapshot = directoryId == null ? null : buildDirectoryPathSnapshot(directoryId);
-        DccControlledFilePageReqVO pageReqVO = buildBrowserCandidateReq(reqVO, scope, directoryId);
-        List<DccControlledFileDO> candidates = queryService.listControlledFileBrowserCandidates(userId, pageReqVO);
-        List<Long> candidateIds = candidates.stream()
-                .filter(this::isBusinessRecognitionCandidate)
-                .map(DccControlledFileDO::getId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.collectingAndThen(Collectors.toCollection(LinkedHashSet::new), ArrayList::new));
+        List<Long> candidateIds = listCandidateIds(userId, reqVO, recognitionType, scope, directoryId);
         int workerCountSnapshot = resolveWorkerCountSnapshot(reqVO.getWorkerCount());
         Long taskId = tx().execute(status -> {
             DccControlledFileBatchRecognitionTaskDO task = DccControlledFileBatchRecognitionTaskDO.builder()
                     .operatorUserId(userId)
+                    .recognitionType(recognitionType)
                     .scopeType(scope)
                     .recognitionVersionSnapshot(recognitionVersion)
                     .directoryId(directoryId)
@@ -126,6 +143,9 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                     .successCount(0L)
                     .failedCount(0L)
                     .skippedExistingCount(0L)
+                    .unclassifiedCount(0L)
+                    .ambiguousCount(0L)
+                    .conflictCount(0L)
                     .remainingCount((long) candidateIds.size())
                     .completedAt(candidateIds.isEmpty() ? LocalDateTime.now() : null)
                     .build();
@@ -139,9 +159,19 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     }
 
     @Override
+    public DccControlledFileBatchRecognitionTaskRespVO getLatestTask(Long userId, String recognitionType) {
+        String normalizedRecognitionType = normalizeRecognitionType(recognitionType);
+        DccControlledFileBatchRecognitionTaskDO task = taskMapper.selectActiveTask(normalizedRecognitionType);
+        if (task == null) {
+            task = taskMapper.selectLatestTask(userId, normalizedRecognitionType);
+        }
+        return task == null ? null : toRespVO(task);
+    }
+
+    @Override
     public DccControlledFileBatchRecognitionTaskRespVO getTask(Long userId, Long taskId) {
         DccControlledFileBatchRecognitionTaskDO task = taskMapper.selectById(taskId);
-        if (task == null || !Objects.equals(task.getOperatorUserId(), userId)) {
+        if (task == null) {
             throw new IllegalStateException("dcc batch recognition task not found: " + taskId);
         }
         return toRespVO(task);
@@ -183,8 +213,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         for (DccControlledFileBatchRecognitionTaskDO task : runningTasks) {
             recognitionClaimMapper.releaseClaimsByTaskId(task.getId());
         }
-        int recoveredCount = taskMapper.failRunningTasksOnStartup(
-                STARTUP_INTERRUPTED_REASON, LocalDateTime.now());
+        int recoveredCount = taskMapper.requeueRunningTasksOnStartup();
         if (recoveredCount > 0) {
             log.info("[recoverInterruptedTasksOnStartup][recoveredTaskCount({})]", recoveredCount);
         }
@@ -212,7 +241,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         try {
             List<Long> candidateIds = parseCandidateIds(task.getCandidateIdsJson());
             if (candidateIds.isEmpty()) {
-                markTaskCompleted(taskId, task.getTotalCount(), 0L, 0L, 0L);
+                markTaskCompleted(taskId, task.getTotalCount(), 0L, 0L, 0L, 0L, 0L, 0L);
                 return;
             }
             TaskProgress progress = TaskProgress.from(task);
@@ -222,7 +251,8 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             }
             TaskProgress.ProgressSnapshot snapshot = progress.snapshot();
             markTaskCompleted(taskId, snapshot.processedCount(), snapshot.successCount(),
-                    snapshot.failedCount(), snapshot.skippedExistingCount());
+                    snapshot.failedCount(), snapshot.skippedExistingCount(), snapshot.unclassifiedCount(),
+                    snapshot.ambiguousCount(), snapshot.conflictCount());
         } catch (RuntimeException exception) {
             log.error("[executeTask][taskId({}) DCC batch recognition failed]", taskId, exception);
             markTaskFailed(taskId, resolveThrowableMessage(exception));
@@ -302,11 +332,14 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             }
             DccControlledFileRecognitionRecordDO existingRecord = findExistingRecognition(file, task);
             if (shouldUseExistingRecognition(task, existingRecord)) {
-                ProgressOutcome outcome = resolveExistingRecognitionOutcome(existingRecord);
-                return new CandidateOutcome(outcome, resolveExistingFailureMessage(existingRecord));
+                ProgressOutcome outcome = resolveExistingRecognitionOutcome(task, existingRecord);
+                return new CandidateOutcome(outcome, resolveExistingFailureMessage(outcome, existingRecord));
             } else {
                 if (!acquireBatchFileClaim(task, file)) {
                     return CandidateOutcome.skipped();
+                }
+                if (isFileCategoryTask(task)) {
+                    return processFileCategoryCandidate(task, file);
                 }
                 DccControlledFileProjectCodeRecognitionRespVO recognitionResp =
                         projectCodeRecognitionService.recognizeProjectCode(
@@ -318,6 +351,91 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             recordBatchFailureIfMissing(task, fileId, lastFailureMessage);
             return new CandidateOutcome(ProgressOutcome.FAILED, lastFailureMessage);
         }
+    }
+
+    private CandidateOutcome processFileCategoryCandidate(DccControlledFileBatchRecognitionTaskDO task,
+                                                          DccControlledFileDO file) {
+        if (file.getDccProjectCodeId() == null) {
+            throw new IllegalStateException("controlled file has no DCC project code: " + file.getId());
+        }
+        try {
+            DccProjectCodeAssociatedFileAiCategoryRespVO response =
+                    projectCodeService.classifyAssociatedFileByName(
+                            task.getOperatorUserId(), file.getDccProjectCodeId(), file.getId());
+            ProgressOutcome outcome = resolveFileCategoryOutcome(response);
+            String message = response == null ? "DCC file category returned no response"
+                    : response.getClassificationMessage();
+            DccControlledFileDO classifiedFile = controlledFileMapper.selectById(file.getId());
+            recordFileCategoryOutcome(task, classifiedFile == null ? file : classifiedFile,
+                    response, outcome, message);
+            return new CandidateOutcome(outcome,
+                    outcome == ProgressOutcome.FAILED ? normalizeLastFailureMessage(message) : null);
+        } catch (ServiceException exception) {
+            if (!isFileCategoryConflict(exception)) {
+                throw exception;
+            }
+            String message = resolveThrowableMessage(exception);
+            recordFileCategoryOutcome(task, file, null, ProgressOutcome.CONFLICT, message);
+            return new CandidateOutcome(ProgressOutcome.CONFLICT, message);
+        }
+    }
+
+    private ProgressOutcome resolveFileCategoryOutcome(DccProjectCodeAssociatedFileAiCategoryRespVO response) {
+        if (response == null) {
+            return ProgressOutcome.FAILED;
+        }
+        String status = StrUtil.trimToEmpty(response.getClassificationStatus()).toUpperCase(Locale.ROOT);
+        if (Boolean.TRUE.equals(response.getMatched()) || "MATCHED".equals(status)) {
+            return ProgressOutcome.SUCCESS;
+        }
+        if (FILE_CATEGORY_STATUS_UNCLASSIFIED.equals(status)) {
+            return ProgressOutcome.UNCLASSIFIED;
+        }
+        if (FILE_CATEGORY_STATUS_AMBIGUOUS.equals(status)) {
+            return ProgressOutcome.AMBIGUOUS;
+        }
+        return ProgressOutcome.FAILED;
+    }
+
+    private void recordFileCategoryOutcome(DccControlledFileBatchRecognitionTaskDO task,
+                                           DccControlledFileDO file,
+                                           DccProjectCodeAssociatedFileAiCategoryRespVO response,
+                                           ProgressOutcome outcome,
+                                           String message) {
+        recognitionRecordMapper.upsert(DccControlledFileRecognitionRecordDO.builder()
+                .tenantId(file.getTenantId())
+                .controlledFileId(file.getId())
+                .recognitionScope(RECOGNITION_TYPE_FILE_CATEGORY)
+                .recognitionMethod(RECOGNITION_METHOD_BATCH_FILE_CATEGORY)
+                .recognitionVersion(recognitionVersionSnapshotOrCurrent(task))
+                .status(recognitionStatus(outcome))
+                .batchTaskId(task.getId())
+                .failureMessage(outcome == ProgressOutcome.SUCCESS ? null : normalizeLastFailureMessage(message))
+                .recognizedBy(task.getOperatorUserId())
+                .recognizedTime(LocalDateTime.now())
+                .sourceFileId(file.getSourceFileId())
+                .fileTypeLevel1(file.getFileTypeLevel1())
+                .fileTypeLevel2(response == null ? file.getFileTypeLevel2() : response.getTargetStage())
+                .fileTypeLevel3(response == null ? file.getFileTypeLevel3() : response.getTargetFileType())
+                .build());
+    }
+
+    private String recognitionStatus(ProgressOutcome outcome) {
+        return switch (outcome) {
+            case SUCCESS -> DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_SUCCESS;
+            case UNCLASSIFIED -> FILE_CATEGORY_STATUS_UNCLASSIFIED;
+            case AMBIGUOUS -> FILE_CATEGORY_STATUS_AMBIGUOUS;
+            case CONFLICT -> FILE_CATEGORY_STATUS_CONFLICT;
+            case FAILED -> DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_FAILED;
+            case SKIPPED -> throw new IllegalStateException("skipped outcome must not be persisted");
+        };
+    }
+
+    private boolean isFileCategoryConflict(ServiceException exception) {
+        int code = exception.getCode();
+        return code == PROJECT_CODE_ASSOCIATED_FILE_NOT_EXISTS.getCode()
+                || code == PROJECT_CODE_ASSOCIATED_FILE_ALREADY_CATEGORIZED.getCode()
+                || code == PROJECT_CODE_ASSOCIATED_FILE_CONCURRENT_MODIFICATION.getCode();
     }
 
     private CandidateOutcome resolveRecognitionOutcome(DccControlledFileBatchRecognitionTaskDO task, Long fileId,
@@ -337,7 +455,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         DccControlledFileRecognitionRecordDO existingRecord =
                 recognitionRecordMapper.selectLatestByFileAndVersion(
                         fileId,
-                        DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO,
+                        recognitionScope(task),
                         recognitionVersion);
         if (existingRecord != null) {
             return;
@@ -347,8 +465,8 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         recognitionRecordMapper.upsert(DccControlledFileRecognitionRecordDO.builder()
                 .tenantId(tenantId)
                 .controlledFileId(fileId)
-                .recognitionScope(DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO)
-                .recognitionMethod(RECOGNITION_METHOD_BATCH_PROJECT_CODE)
+                .recognitionScope(recognitionScope(task))
+                .recognitionMethod(recognitionMethod(task))
                 .recognitionVersion(recognitionVersion)
                 .status(DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_FAILED)
                 .batchTaskId(task.getId())
@@ -363,7 +481,9 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                                               ProgressOutcome outcome, String lastFailureMessage) {
         TaskProgress.ProgressSnapshot snapshot = progress.recordOutcome(outcome);
         updateTaskProgress(task.getId(), task.getTotalCount(), snapshot.processedCount(),
-                snapshot.successCount(), snapshot.failedCount(), snapshot.skippedExistingCount(), lastFailureMessage);
+                snapshot.successCount(), snapshot.failedCount(), snapshot.skippedExistingCount(),
+                snapshot.unclassifiedCount(), snapshot.ambiguousCount(), snapshot.conflictCount(),
+                lastFailureMessage);
     }
 
     private DccControlledFileRecognitionRecordDO findExistingRecognition(DccControlledFileDO file,
@@ -371,19 +491,31 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         String recognitionVersion = recognitionVersionSnapshotOrCurrent(task);
         return recognitionRecordMapper.selectLatestByFileAndVersion(
                 file.getId(),
-                DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO,
+                recognitionScope(task),
                 recognitionVersion);
     }
 
-    private ProgressOutcome resolveExistingRecognitionOutcome(DccControlledFileRecognitionRecordDO record) {
+    private ProgressOutcome resolveExistingRecognitionOutcome(DccControlledFileBatchRecognitionTaskDO task,
+                                                               DccControlledFileRecognitionRecordDO record) {
+        if (isFileCategoryTask(task)) {
+            return switch (StrUtil.trimToEmpty(record.getStatus()).toUpperCase(Locale.ROOT)) {
+                case DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_SUCCESS ->
+                        ProgressOutcome.SUCCESS;
+                case FILE_CATEGORY_STATUS_UNCLASSIFIED -> ProgressOutcome.UNCLASSIFIED;
+                case FILE_CATEGORY_STATUS_AMBIGUOUS -> ProgressOutcome.AMBIGUOUS;
+                case FILE_CATEGORY_STATUS_CONFLICT -> ProgressOutcome.CONFLICT;
+                default -> ProgressOutcome.FAILED;
+            };
+        }
         if (isNonFailedRecognitionStatus(record.getStatus())) {
             return ProgressOutcome.SUCCESS;
         }
         return ProgressOutcome.FAILED;
     }
 
-    private String resolveExistingFailureMessage(DccControlledFileRecognitionRecordDO record) {
-        if (isNonFailedRecognitionStatus(record.getStatus())) {
+    private String resolveExistingFailureMessage(ProgressOutcome outcome,
+                                                 DccControlledFileRecognitionRecordDO record) {
+        if (outcome != ProgressOutcome.FAILED && outcome != ProgressOutcome.CONFLICT) {
             return null;
         }
         return StrUtil.blankToDefault(record.getFailureMessage(),
@@ -402,17 +534,18 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     }
 
     private boolean acquireBatchFileClaim(DccControlledFileBatchRecognitionTaskDO task, DccControlledFileDO file) {
+        String recognitionScope = recognitionScope(task);
         if (recognitionClaimMapper.tryClaimBasicInfo(
                 file.getTenantId(),
                 file.getId(),
-                DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO,
+                recognitionScope,
                 task.getOperatorUserId(),
                 task.getId(),
                 LocalDateTime.now()) > 0) {
             return true;
         }
         DccControlledFileRecognitionClaimDO currentClaim = recognitionClaimMapper.selectByFileAndScope(
-                file.getId(), DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO);
+                file.getId(), recognitionScope);
         if (currentClaim != null
                 && Objects.equals(currentClaim.getClaimedBy(), task.getOperatorUserId())
                 && Objects.equals(currentClaim.getClaimTaskId(), task.getId())) {
@@ -422,7 +555,8 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     }
 
     private void updateTaskProgress(Long taskId, Long totalCount, Long processedCount, Long successCount,
-                                    Long failedCount, Long skippedExistingCount, String lastFailureMessage) {
+                                    Long failedCount, Long skippedExistingCount, Long unclassifiedCount,
+                                    Long ambiguousCount, Long conflictCount, String lastFailureMessage) {
         long total = totalCount == null ? 0L : totalCount;
         long processed = processedCount == null ? 0L : processedCount;
         DccControlledFileBatchRecognitionTaskDO update = DccControlledFileBatchRecognitionTaskDO.builder()
@@ -431,6 +565,9 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 .successCount(successCount)
                 .failedCount(failedCount)
                 .skippedExistingCount(skippedExistingCount)
+                .unclassifiedCount(unclassifiedCount)
+                .ambiguousCount(ambiguousCount)
+                .conflictCount(conflictCount)
                 .remainingCount(Math.max(total - processed, 0L))
                 .lastFailureMessage(normalizeLastFailureMessage(lastFailureMessage))
                 .build();
@@ -438,7 +575,8 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     }
 
     private void markTaskCompleted(Long taskId, Long processedCount, Long successCount,
-                                   Long failedCount, Long skippedExistingCount) {
+                                   Long failedCount, Long skippedExistingCount, Long unclassifiedCount,
+                                   Long ambiguousCount, Long conflictCount) {
         DccControlledFileBatchRecognitionTaskDO existing = taskMapper.selectById(taskId);
         long totalCount = existing == null || existing.getTotalCount() == null ? 0L : existing.getTotalCount();
         DccControlledFileBatchRecognitionTaskDO update = DccControlledFileBatchRecognitionTaskDO.builder()
@@ -448,6 +586,9 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 .successCount(successCount)
                 .failedCount(failedCount)
                 .skippedExistingCount(skippedExistingCount)
+                .unclassifiedCount(unclassifiedCount)
+                .ambiguousCount(ambiguousCount)
+                .conflictCount(conflictCount)
                 .remainingCount(Math.max(totalCount - (processedCount == null ? 0L : processedCount), 0L))
                 .completedAt(LocalDateTime.now())
                 .build();
@@ -464,6 +605,35 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 .build();
         taskMapper.updateById(update);
         recognitionClaimMapper.releaseClaimsByTaskId(taskId);
+    }
+
+    private List<Long> listCandidateIds(Long userId,
+                                        DccControlledFileBatchRecognitionCreateReqVO reqVO,
+                                        String recognitionType,
+                                        String scope,
+                                        Long directoryId) {
+        if (RECOGNITION_TYPE_FILE_CATEGORY.equals(recognitionType)) {
+            LinkedHashSet<Long> candidateIds = new LinkedHashSet<>();
+            for (DccProjectCodeDO projectCode : projectCodeMapper.selectList()) {
+                if (projectCode.getId() == null) {
+                    continue;
+                }
+                for (DccProjectCodeAssociatedFileAiCategoryRespVO candidate :
+                        projectCodeService.getAssociatedFileAiCategoryCandidates(userId, projectCode.getId())) {
+                    if (candidate != null && candidate.getFileId() != null) {
+                        candidateIds.add(candidate.getFileId());
+                    }
+                }
+            }
+            return new ArrayList<>(candidateIds);
+        }
+        DccControlledFilePageReqVO pageReqVO = buildBrowserCandidateReq(reqVO, scope, directoryId);
+        return queryService.listControlledFileBrowserCandidates(userId, pageReqVO).stream()
+                .filter(this::isBusinessRecognitionCandidate)
+                .map(DccControlledFileDO::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.collectingAndThen(
+                        Collectors.toCollection(LinkedHashSet::new), ArrayList::new));
     }
 
     private DccControlledFilePageReqVO buildBrowserCandidateReq(DccControlledFileBatchRecognitionCreateReqVO reqVO,
@@ -486,6 +656,15 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             throw new IllegalStateException("unsupported batch recognition scope: " + rawScope);
         }
         return scope;
+    }
+
+    private String normalizeRecognitionType(String rawRecognitionType) {
+        String recognitionType = StrUtil.trimToEmpty(rawRecognitionType).toUpperCase(Locale.ROOT);
+        if (RECOGNITION_TYPE_BASIC_INFO.equals(recognitionType)
+                || RECOGNITION_TYPE_FILE_CATEGORY.equals(recognitionType)) {
+            return recognitionType;
+        }
+        throw new IllegalStateException("unsupported batch recognition type: " + rawRecognitionType);
     }
 
     private String normalizeExistingRecordPolicy(DccControlledFileBatchRecognitionCreateReqVO reqVO) {
@@ -550,6 +729,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         DccControlledFileBatchRecognitionTaskRespVO respVO = new DccControlledFileBatchRecognitionTaskRespVO();
         respVO.setTaskId(task.getId());
         respVO.setStatus(task.getStatus());
+        respVO.setRecognitionType(task.getRecognitionType());
         respVO.setScope(task.getScopeType());
         respVO.setRecognitionVersionSnapshot(task.getRecognitionVersionSnapshot());
         respVO.setDirectoryId(task.getDirectoryId());
@@ -568,6 +748,9 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         respVO.setSuccessCount(defaultLong(task.getSuccessCount()));
         respVO.setFailedCount(defaultLong(task.getFailedCount()));
         respVO.setSkippedExistingCount(defaultLong(task.getSkippedExistingCount()));
+        respVO.setUnclassifiedCount(defaultLong(task.getUnclassifiedCount()));
+        respVO.setAmbiguousCount(defaultLong(task.getAmbiguousCount()));
+        respVO.setConflictCount(defaultLong(task.getConflictCount()));
         respVO.setRemainingCount(defaultLong(task.getRemainingCount()));
         respVO.setLastFailureMessage(task.getLastFailureMessage());
         respVO.setStartedAt(task.getStartedAt());
@@ -579,6 +762,9 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                                                  DccControlledFileRecognitionRecordDO existingRecord) {
         if (existingRecord == null) {
             return false;
+        }
+        if (Objects.equals(existingRecord.getBatchTaskId(), task.getId())) {
+            return true;
         }
         String policy = resolveExistingRecordPolicy(task);
         if (EXISTING_RECORD_POLICY_OVERWRITE_ALL.equals(policy)) {
@@ -630,14 +816,36 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         }
         Long count = recognitionRecordMapper.countRecordedFilesByFileIdsAndVersion(
                 candidateIds,
-                DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO,
+                recognitionScope(task),
                 recognitionVersionSnapshotOrCurrent(task));
         return count == null ? 0L : count;
     }
 
     private String recognitionVersionSnapshotOrCurrent(DccControlledFileBatchRecognitionTaskDO task) {
         String snapshot = StrUtil.trimToNull(task.getRecognitionVersionSnapshot());
-        return snapshot == null ? requireRecognitionVersion() : snapshot;
+        return snapshot == null ? resolveRecognitionVersion(task.getRecognitionType()) : snapshot;
+    }
+
+    private String resolveRecognitionVersion(String recognitionType) {
+        return RECOGNITION_TYPE_FILE_CATEGORY.equals(recognitionType)
+                ? FILE_CATEGORY_RECOGNITION_VERSION
+                : requireRecognitionVersion();
+    }
+
+    private boolean isFileCategoryTask(DccControlledFileBatchRecognitionTaskDO task) {
+        return RECOGNITION_TYPE_FILE_CATEGORY.equals(task.getRecognitionType());
+    }
+
+    private String recognitionScope(DccControlledFileBatchRecognitionTaskDO task) {
+        return isFileCategoryTask(task)
+                ? RECOGNITION_TYPE_FILE_CATEGORY
+                : DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO;
+    }
+
+    private String recognitionMethod(DccControlledFileBatchRecognitionTaskDO task) {
+        return isFileCategoryTask(task)
+                ? RECOGNITION_METHOD_BATCH_FILE_CATEGORY
+                : RECOGNITION_METHOD_BATCH_PROJECT_CODE;
     }
 
     private long defaultLong(Long value) {
@@ -715,6 +923,9 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
 
     private enum ProgressOutcome {
         SUCCESS,
+        UNCLASSIFIED,
+        AMBIGUOUS,
+        CONFLICT,
         FAILED,
         SKIPPED
     }
@@ -736,19 +947,27 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         private long successCount;
         private long failedCount;
         private long skippedExistingCount;
+        private long unclassifiedCount;
+        private long ambiguousCount;
+        private long conflictCount;
 
         private synchronized ProgressSnapshot recordOutcome(ProgressOutcome outcome) {
             switch (outcome) {
                 case SUCCESS -> successCount++;
+                case UNCLASSIFIED -> unclassifiedCount++;
+                case AMBIGUOUS -> ambiguousCount++;
+                case CONFLICT -> conflictCount++;
                 case FAILED -> failedCount++;
                 case SKIPPED -> skippedExistingCount++;
             }
             processedCount++;
-            return new ProgressSnapshot(processedCount, successCount, failedCount, skippedExistingCount);
+            return new ProgressSnapshot(processedCount, successCount, failedCount, skippedExistingCount,
+                    unclassifiedCount, ambiguousCount, conflictCount);
         }
 
         private synchronized ProgressSnapshot snapshot() {
-            return new ProgressSnapshot(processedCount, successCount, failedCount, skippedExistingCount);
+            return new ProgressSnapshot(processedCount, successCount, failedCount, skippedExistingCount,
+                    unclassifiedCount, ambiguousCount, conflictCount);
         }
 
         private static TaskProgress from(DccControlledFileBatchRecognitionTaskDO task) {
@@ -757,11 +976,15 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             progress.successCount = task.getSuccessCount() == null ? 0L : task.getSuccessCount();
             progress.failedCount = task.getFailedCount() == null ? 0L : task.getFailedCount();
             progress.skippedExistingCount = task.getSkippedExistingCount() == null ? 0L : task.getSkippedExistingCount();
+            progress.unclassifiedCount = task.getUnclassifiedCount() == null ? 0L : task.getUnclassifiedCount();
+            progress.ambiguousCount = task.getAmbiguousCount() == null ? 0L : task.getAmbiguousCount();
+            progress.conflictCount = task.getConflictCount() == null ? 0L : task.getConflictCount();
             return progress;
         }
 
         private record ProgressSnapshot(long processedCount, long successCount, long failedCount,
-                                        long skippedExistingCount) {
+                                        long skippedExistingCount, long unclassifiedCount,
+                                        long ambiguousCount, long conflictCount) {
         }
     }
 }

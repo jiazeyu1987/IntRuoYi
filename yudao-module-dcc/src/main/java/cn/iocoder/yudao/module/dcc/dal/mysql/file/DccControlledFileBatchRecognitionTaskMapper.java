@@ -12,9 +12,18 @@ import java.util.List;
 @Mapper
 public interface DccControlledFileBatchRecognitionTaskMapper extends BaseMapperX<DccControlledFileBatchRecognitionTaskDO> {
 
-    default DccControlledFileBatchRecognitionTaskDO selectActiveTask() {
+    default DccControlledFileBatchRecognitionTaskDO selectActiveTask(String recognitionType) {
         return selectOne(new LambdaQueryWrapperX<DccControlledFileBatchRecognitionTaskDO>()
+                .eq(DccControlledFileBatchRecognitionTaskDO::getRecognitionType, recognitionType)
                 .in(DccControlledFileBatchRecognitionTaskDO::getStatus, "WAITING", "RUNNING")
+                .orderByDesc(DccControlledFileBatchRecognitionTaskDO::getId)
+                .last("LIMIT 1"));
+    }
+
+    default DccControlledFileBatchRecognitionTaskDO selectLatestTask(Long operatorUserId, String recognitionType) {
+        return selectOne(new LambdaQueryWrapperX<DccControlledFileBatchRecognitionTaskDO>()
+                .eq(DccControlledFileBatchRecognitionTaskDO::getOperatorUserId, operatorUserId)
+                .eq(DccControlledFileBatchRecognitionTaskDO::getRecognitionType, recognitionType)
                 .orderByDesc(DccControlledFileBatchRecognitionTaskDO::getId)
                 .last("LIMIT 1"));
     }
@@ -39,12 +48,21 @@ public interface DccControlledFileBatchRecognitionTaskMapper extends BaseMapperX
                 .set(DccControlledFileBatchRecognitionTaskDO::getStartedAt, startedAt));
     }
 
-    default int failRunningTasksOnStartup(String reason, LocalDateTime completedAt) {
+    default int requeueRunningTasksOnStartup() {
         return update(null, new LambdaUpdateWrapper<DccControlledFileBatchRecognitionTaskDO>()
                 .eq(DccControlledFileBatchRecognitionTaskDO::getStatus, "RUNNING")
-                .set(DccControlledFileBatchRecognitionTaskDO::getStatus, "FAILED")
-                .set(DccControlledFileBatchRecognitionTaskDO::getCompletedAt, completedAt)
-                .set(DccControlledFileBatchRecognitionTaskDO::getLastFailureMessage, reason));
+                .set(DccControlledFileBatchRecognitionTaskDO::getStatus, "WAITING")
+                .set(DccControlledFileBatchRecognitionTaskDO::getProcessedCount, 0L)
+                .set(DccControlledFileBatchRecognitionTaskDO::getSuccessCount, 0L)
+                .set(DccControlledFileBatchRecognitionTaskDO::getFailedCount, 0L)
+                .set(DccControlledFileBatchRecognitionTaskDO::getSkippedExistingCount, 0L)
+                .set(DccControlledFileBatchRecognitionTaskDO::getUnclassifiedCount, 0L)
+                .set(DccControlledFileBatchRecognitionTaskDO::getAmbiguousCount, 0L)
+                .set(DccControlledFileBatchRecognitionTaskDO::getConflictCount, 0L)
+                .setSql("remaining_count = total_count")
+                .set(DccControlledFileBatchRecognitionTaskDO::getStartedAt, null)
+                .set(DccControlledFileBatchRecognitionTaskDO::getCompletedAt, null)
+                .set(DccControlledFileBatchRecognitionTaskDO::getLastFailureMessage, null));
     }
 
     default int stopActiveTask(Long taskId, Long operatorUserId, LocalDateTime completedAt, String reason) {

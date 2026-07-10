@@ -28,6 +28,8 @@ public class DccControlledFileBatchRecognitionTaskDO extends BaseDO {
 
     private Long operatorUserId;
 
+    private String recognitionType;
+
     private String scopeType;
 
     private String recognitionVersionSnapshot;
@@ -63,6 +65,12 @@ public class DccControlledFileBatchRecognitionTaskDO extends BaseDO {
     private Long failedCount;
 
     private Long skippedExistingCount;
+
+    private Long unclassifiedCount;
+
+    private Long ambiguousCount;
+
+    private Long conflictCount;
 
     private Long remainingCount;
 

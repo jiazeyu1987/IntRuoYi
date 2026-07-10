@@ -9,6 +9,10 @@ import lombok.Data;
 @Data
 public class DccControlledFileBatchRecognitionCreateReqVO {
 
+    @Schema(description = "识别类型：BASIC_INFO 或 FILE_CATEGORY", requiredMode = Schema.RequiredMode.REQUIRED)
+    @NotBlank
+    private String recognitionType;
+
     @Schema(description = "范围，CURRENT 或 GLOBAL", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotBlank
     private String scope;

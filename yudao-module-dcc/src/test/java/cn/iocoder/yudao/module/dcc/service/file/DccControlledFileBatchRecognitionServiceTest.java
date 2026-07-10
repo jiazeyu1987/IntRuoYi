@@ -7,16 +7,20 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePro
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileBatchRecognitionCreateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileBatchRecognitionTaskRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeAssociatedFileAiCategoryRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileBatchRecognitionTaskDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionClaimDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileBatchRecognitionTaskMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionClaimMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRecordMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
+import cn.iocoder.yudao.module.dcc.service.projectcode.DccProjectCodeService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -59,6 +63,10 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileProjectCodeRecognitionService projectCodeRecognitionService;
     @Mock
+    private DccProjectCodeMapper projectCodeMapper;
+    @Mock
+    private DccProjectCodeService projectCodeService;
+    @Mock
     private PlatformTransactionManager transactionManager;
     @Mock
     private DccProjectCodeRecognitionProperties recognitionProperties;
@@ -70,7 +78,8 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     void createTaskReturnsActiveTaskWhenExistingTaskRunning() {
         DccControlledFileBatchRecognitionTaskDO existing = task(100L);
         existing.setStatus(DccControlledFileBatchRecognitionServiceImpl.TASK_STATUS_RUNNING);
-        when(taskMapper.selectActiveTask()).thenReturn(existing);
+        when(taskMapper.selectActiveTask(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO))
+                .thenReturn(existing);
 
         DccControlledFileBatchRecognitionTaskRespVO respVO = service.createTask(99L, createReq());
 
@@ -85,7 +94,8 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
                 DccFileDirectoryDO.builder().id(2L).parentId(1L).name("3-1 RE 可编辑").build()
         );
         when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
-        when(taskMapper.selectActiveTask()).thenReturn(null);
+        when(taskMapper.selectActiveTask(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO))
+                .thenReturn(null);
         when(directoryMapper.selectList()).thenReturn(directories);
         when(queryService.listControlledFileBrowserCandidates(eq(99L), any(DccControlledFilePageReqVO.class)))
                 .thenReturn(List.of());
@@ -117,7 +127,8 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     @Test
     void createTaskPersistsWorkerCountSnapshotAndDeduplicatesCandidates() {
         when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
-        when(taskMapper.selectActiveTask()).thenReturn(null);
+        when(taskMapper.selectActiveTask(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO))
+                .thenReturn(null);
         when(directoryMapper.selectList()).thenReturn(List.of(
                 DccFileDirectoryDO.builder().id(1L).name("父目录").build(),
                 DccFileDirectoryDO.builder().id(2L).parentId(1L).name("子目录").build()
@@ -160,7 +171,8 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     @Test
     void createTaskFailsFastWithDccConfigErrorWhenRecognitionVersionMissing() {
         when(recognitionProperties.getVersion()).thenReturn(" ");
-        when(taskMapper.selectActiveTask()).thenReturn(null);
+        when(taskMapper.selectActiveTask(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO))
+                .thenReturn(null);
 
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> service.createTask(99L, createReq()));
@@ -173,7 +185,8 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     @Test
     void createTaskFailsFastWhenRecognitionVersionIsUnresolvedPlaceholder() {
         when(recognitionProperties.getVersion()).thenReturn("${DCC_PROJECT_CODE_RECOGNITION_VERSION}");
-        when(taskMapper.selectActiveTask()).thenReturn(null);
+        when(taskMapper.selectActiveTask(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO))
+                .thenReturn(null);
 
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> service.createTask(99L, createReq()));
@@ -188,12 +201,12 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         DccControlledFileBatchRecognitionTaskDO runningTask = task(316L);
         runningTask.setStatus(DccControlledFileBatchRecognitionServiceImpl.TASK_STATUS_RUNNING);
         when(taskMapper.selectRunningTasks()).thenReturn(List.of(runningTask));
-        when(taskMapper.failRunningTasksOnStartup(any(), any())).thenReturn(1);
+        when(taskMapper.requeueRunningTasksOnStartup()).thenReturn(1);
 
         service.recoverInterruptedTasksOnStartup();
 
         verify(recognitionClaimMapper).releaseClaimsByTaskId(316L);
-        verify(taskMapper).failRunningTasksOnStartup(any(), any());
+        verify(taskMapper).requeueRunningTasksOnStartup();
     }
 
     @Test
@@ -204,13 +217,109 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         service.recoverInterruptedTasksOnStartup();
 
         verify(recognitionClaimMapper).releaseClaimsOwnedByTerminalTasks();
-        verify(taskMapper).failRunningTasksOnStartup(any(), any());
+        verify(taskMapper).requeueRunningTasksOnStartup();
+    }
+
+    @Test
+    void createFileCategoryTaskUsesIndependentMutexAndServerSideCandidates() {
+        DccControlledFileBatchRecognitionCreateReqVO reqVO = createReq();
+        reqVO.setRecognitionType(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_CATEGORY);
+        reqVO.setScope("GLOBAL");
+        reqVO.setDirectoryId(null);
+        when(taskMapper.selectActiveTask(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_CATEGORY))
+                .thenReturn(null);
+        when(projectCodeMapper.selectList()).thenReturn(List.of(
+                DccProjectCodeDO.builder().id(700L).build(),
+                DccProjectCodeDO.builder().id(701L).build()));
+        when(projectCodeService.getAssociatedFileAiCategoryCandidates(99L, 700L)).thenReturn(List.of(
+                DccProjectCodeAssociatedFileAiCategoryRespVO.builder().fileId(900L).build()));
+        when(projectCodeService.getAssociatedFileAiCategoryCandidates(99L, 701L)).thenReturn(List.of(
+                DccProjectCodeAssociatedFileAiCategoryRespVO.builder().fileId(901L).build(),
+                DccProjectCodeAssociatedFileAiCategoryRespVO.builder().fileId(900L).build()));
+        final DccControlledFileBatchRecognitionTaskDO[] holder = new DccControlledFileBatchRecognitionTaskDO[1];
+        doAnswer(invocation -> {
+            DccControlledFileBatchRecognitionTaskDO task = invocation.getArgument(0);
+            task.setId(320L);
+            holder[0] = cloneTask(task);
+            return 1;
+        }).when(taskMapper).insert(any(DccControlledFileBatchRecognitionTaskDO.class));
+        when(taskMapper.selectById(320L)).thenAnswer(invocation -> holder[0]);
+
+        TenantContextHolder.setTenantId(0L);
+        DccControlledFileBatchRecognitionTaskRespVO respVO;
+        try {
+            respVO = service.createTask(99L, reqVO);
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        assertEquals(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_CATEGORY,
+                holder[0].getRecognitionType());
+        assertEquals(DccControlledFileBatchRecognitionServiceImpl.FILE_CATEGORY_RECOGNITION_VERSION,
+                holder[0].getRecognitionVersionSnapshot());
+        assertEquals("[900,901]", holder[0].getCandidateIdsJson());
+        assertEquals(2L, respVO.getTotalCount());
+        verify(queryService, never()).listControlledFileBrowserCandidates(any(), any());
+    }
+
+    @Test
+    void processFileCategoryTaskPersistsDistinctOutcomeCounters() {
+        DccControlledFileBatchRecognitionTaskDO task = task(321L);
+        task.setRecognitionType(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_CATEGORY);
+        task.setRecognitionVersionSnapshot(DccControlledFileBatchRecognitionServiceImpl.FILE_CATEGORY_RECOGNITION_VERSION);
+        task.setCandidateIdsJson("[900,901,902,903]");
+        task.setTotalCount(4L);
+        task.setRemainingCount(4L);
+        final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
+        when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
+        when(taskMapper.selectById(321L)).thenAnswer(invocation -> holder[0]);
+        when(taskMapper.claimWaitingTask(eq(321L), any())).thenAnswer(invocation -> {
+            holder[0].setStatus("RUNNING");
+            return 1;
+        });
+        doAnswer(invocation -> {
+            applyTaskUpdate(holder[0], invocation.getArgument(0));
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileBatchRecognitionTaskDO.class));
+        for (long fileId = 900L; fileId <= 903L; fileId++) {
+            when(controlledFileMapper.selectById(fileId)).thenReturn(DccControlledFileDO.builder()
+                    .id(fileId).tenantId(0L).dccProjectCodeId(700L).build());
+        }
+        when(recognitionClaimMapper.tryClaimBasicInfo(any(), any(), eq("FILE_CATEGORY"), any(), any(), any()))
+                .thenReturn(1);
+        when(projectCodeService.classifyAssociatedFileByName(99L, 700L, 900L)).thenReturn(
+                DccProjectCodeAssociatedFileAiCategoryRespVO.builder()
+                        .fileId(900L).matched(true).classificationStatus("MATCHED")
+                        .targetStage("设计").targetFileType("图纸").build());
+        when(projectCodeService.classifyAssociatedFileByName(99L, 700L, 901L)).thenReturn(
+                DccProjectCodeAssociatedFileAiCategoryRespVO.builder()
+                        .fileId(901L).matched(false).classificationStatus("UNCLASSIFIED")
+                        .classificationMessage("未匹配").build());
+        when(projectCodeService.classifyAssociatedFileByName(99L, 700L, 902L)).thenReturn(
+                DccProjectCodeAssociatedFileAiCategoryRespVO.builder()
+                        .fileId(902L).matched(false).classificationStatus("AMBIGUOUS")
+                        .classificationMessage("多个规则命中").build());
+        when(projectCodeService.classifyAssociatedFileByName(99L, 700L, 903L)).thenThrow(
+                new ServiceException(1_080_000_157, "concurrent modification"));
+
+        service.processWaitingTasks();
+
+        assertEquals("COMPLETED", holder[0].getStatus());
+        assertEquals(4L, holder[0].getProcessedCount());
+        assertEquals(1L, holder[0].getSuccessCount());
+        assertEquals(1L, holder[0].getUnclassifiedCount());
+        assertEquals(1L, holder[0].getAmbiguousCount());
+        assertEquals(1L, holder[0].getConflictCount());
+        assertEquals(0L, holder[0].getFailedCount());
+        verify(recognitionRecordMapper, org.mockito.Mockito.times(4))
+                .upsert(any(DccControlledFileRecognitionRecordDO.class));
     }
 
     @Test
     void createTaskPersistsRetryFailedPolicyWithoutLegacyOverwriteFlag() {
         when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
-        when(taskMapper.selectActiveTask()).thenReturn(null);
+        when(taskMapper.selectActiveTask(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO))
+                .thenReturn(null);
         when(directoryMapper.selectList()).thenReturn(List.of(
                 DccFileDirectoryDO.builder().id(1L).name("父目录").build(),
                 DccFileDirectoryDO.builder().id(2L).parentId(1L).name("子目录").build()
@@ -247,7 +356,8 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     @Test
     void createTaskFiltersNonBusinessSystemFilesBeforePersistingCandidates() {
         when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
-        when(taskMapper.selectActiveTask()).thenReturn(null);
+        when(taskMapper.selectActiveTask(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO))
+                .thenReturn(null);
         when(directoryMapper.selectList()).thenReturn(List.of(
                 DccFileDirectoryDO.builder().id(1L).name("父目录").build(),
                 DccFileDirectoryDO.builder().id(2L).parentId(1L).name("子目录").build()
@@ -1106,6 +1216,34 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getTaskAllowsDocControlToObserveSharedActiveTask() {
+        DccControlledFileBatchRecognitionTaskDO task = task(318L);
+        task.setOperatorUserId(88L);
+        task.setStatus("RUNNING");
+        when(taskMapper.selectById(318L)).thenReturn(task);
+
+        DccControlledFileBatchRecognitionTaskRespVO respVO = service.getTask(99L, 318L);
+
+        assertEquals(318L, respVO.getTaskId());
+    }
+
+    @Test
+    void getLatestTaskReturnsSharedActiveTaskBeforeOwnHistory() {
+        DccControlledFileBatchRecognitionTaskDO activeTask = task(319L);
+        activeTask.setOperatorUserId(88L);
+        activeTask.setRecognitionType(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_CATEGORY);
+        activeTask.setStatus("RUNNING");
+        when(taskMapper.selectActiveTask(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_CATEGORY))
+                .thenReturn(activeTask);
+
+        DccControlledFileBatchRecognitionTaskRespVO respVO =
+                service.getLatestTask(99L, DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_CATEGORY);
+
+        assertEquals(319L, respVO.getTaskId());
+        verify(taskMapper, never()).selectLatestTask(any(), any());
+    }
+
+    @Test
     void stopTaskMarksActiveTaskStoppedAndReturnsSnapshot() {
         DccControlledFileBatchRecognitionTaskDO task = task(309L);
         task.setStatus("RUNNING");
@@ -1219,6 +1357,7 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
 
     private DccControlledFileBatchRecognitionCreateReqVO createReq() {
         DccControlledFileBatchRecognitionCreateReqVO reqVO = new DccControlledFileBatchRecognitionCreateReqVO();
+        reqVO.setRecognitionType(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO);
         reqVO.setScope("CURRENT");
         reqVO.setDirectoryId(2L);
         reqVO.setIncludeDescendantDirectories(true);
@@ -1239,6 +1378,7 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         return DccControlledFileBatchRecognitionTaskDO.builder()
                 .id(id)
                 .operatorUserId(99L)
+                .recognitionType(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO)
                 .scopeType("CURRENT")
                 .directoryId(2L)
                 .directoryPathSnapshot("QMS documents/3-1 RE 可编辑")
@@ -1253,6 +1393,9 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
                 .successCount(0L)
                 .failedCount(0L)
                 .skippedExistingCount(0L)
+                .unclassifiedCount(0L)
+                .ambiguousCount(0L)
+                .conflictCount(0L)
                 .remainingCount(0L)
                 .candidateIdsJson("[]")
                 .build();
@@ -1262,6 +1405,7 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         return DccControlledFileBatchRecognitionTaskDO.builder()
                 .id(task.getId())
                 .operatorUserId(task.getOperatorUserId())
+                .recognitionType(task.getRecognitionType())
                 .scopeType(task.getScopeType())
                 .directoryId(task.getDirectoryId())
                 .directoryPathSnapshot(task.getDirectoryPathSnapshot())
@@ -1280,6 +1424,9 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
                 .successCount(task.getSuccessCount())
                 .failedCount(task.getFailedCount())
                 .skippedExistingCount(task.getSkippedExistingCount())
+                .unclassifiedCount(task.getUnclassifiedCount())
+                .ambiguousCount(task.getAmbiguousCount())
+                .conflictCount(task.getConflictCount())
                 .remainingCount(task.getRemainingCount())
                 .lastFailureMessage(task.getLastFailureMessage())
                 .startedAt(task.getStartedAt())
@@ -1293,6 +1440,9 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         if (update.getSuccessCount() != null) target.setSuccessCount(update.getSuccessCount());
         if (update.getFailedCount() != null) target.setFailedCount(update.getFailedCount());
         if (update.getSkippedExistingCount() != null) target.setSkippedExistingCount(update.getSkippedExistingCount());
+        if (update.getUnclassifiedCount() != null) target.setUnclassifiedCount(update.getUnclassifiedCount());
+        if (update.getAmbiguousCount() != null) target.setAmbiguousCount(update.getAmbiguousCount());
+        if (update.getConflictCount() != null) target.setConflictCount(update.getConflictCount());
         if (update.getRemainingCount() != null) target.setRemainingCount(update.getRemainingCount());
         if (update.getLastFailureMessage() != null || target.getLastFailureMessage() == null) {
             target.setLastFailureMessage(update.getLastFailureMessage());

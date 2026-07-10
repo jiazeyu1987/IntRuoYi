@@ -549,9 +549,11 @@ class DccBaseSchemaTest {
     void mysqlSchemaShouldSupportDccBatchRecognitionTask() throws Exception {
         Path projectDir = findProjectDir();
         Path migrationFile = projectDir.resolve("sql/mysql/20260623_dcc_browser_batch_recognition_task.sql");
+        Path fileCategoryMigrationFile = projectDir.resolve("sql/mysql/20260710_dcc_file_category_batch_task.sql");
         Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
 
         assertTrue(Files.exists(migrationFile), "DCC batch recognition migration must exist");
+        assertTrue(Files.exists(fileCategoryMigrationFile), "DCC file category batch task migration must exist");
 
         String migrationSchema = Files.readString(migrationFile);
         assertSchemaIsNonDestructive(migrationSchema, "DCC batch recognition task");
@@ -561,12 +563,17 @@ class DccBaseSchemaTest {
                 List.of("operator_user_id", "scope_type", "candidate_ids_json", "status",
                         "total_count", "processed_count", "success_count", "failed_count",
                         "skipped_existing_count", "remaining_count", "worker_count"));
+        String fileCategoryMigrationSchema = Files.readString(fileCategoryMigrationFile);
+        assertSchemaIsNonDestructive(fileCategoryMigrationSchema, "DCC file category batch task");
+        assertSchemaHasColumns(fileCategoryMigrationSchema, "dcc_controlled_file_batch_recognition_task",
+                List.of("recognition_type", "unclassified_count", "ambiguous_count", "conflict_count"));
 
         String testSchema = Files.readString(testSchemaFile);
         assertSchemaHasColumns(testSchema, "dcc_controlled_file_batch_recognition_task",
                 List.of("operator_user_id", "scope_type", "candidate_ids_json", "status",
                         "total_count", "processed_count", "success_count", "failed_count",
-                        "skipped_existing_count", "remaining_count", "worker_count"));
+                        "skipped_existing_count", "remaining_count", "worker_count",
+                        "recognition_type", "unclassified_count", "ambiguous_count", "conflict_count"));
         assertSchemaHasColumns(testSchema, "dcc_controlled_file_recognition_record",
                 List.of("controlled_file_id", "recognition_scope", "recognition_version",
                         "status", "batch_task_id"));
