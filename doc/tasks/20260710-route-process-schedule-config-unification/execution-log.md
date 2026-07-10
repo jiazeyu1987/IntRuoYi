@@ -58,3 +58,11 @@ GREEN: integrated-frontend-build -> PASS, pnpm build:prod completed after the me
 GREEN: integrated-full-server-package -> PASS, yudao-server reactor package completed after merging the latest int_main.
 GREEN: integrated-admin-readonly-e2e -> PASS, task branches loaded 49 route-process rows from backend 48131; “RX口检测” remained split between “棘突球囊扩张导管” and “球囊扩张导管”; one “棘突球囊扩张导管 / RX口检测” row aggregated 6 orders; no MES writes were observed.
 GREEN: integrated-runtime-cleanup -> PASS, task backend/frontend stopped, isolated Redis DB 15 cleared, temporary credential-bearing environment removed, and unrelated runtimes were not modified.
+GREEN: latest-main-refresh -> PASS, later concurrent DCC and tab-cache commits were merged into the task branches; task static contract remained green.
+GREEN: final-fast-forward-merge -> PASS, backend int_main advanced to 461a96660f84 and frontend int_main advanced to 287f5530403a without touching unrelated dirty files.
+GREEN: post-merge-main-verification -> PASS, main backend ran 66 targeted MES tests plus migration contract tests; main frontend route-process static contract passed.
+BLOCKER: closeout-script-apply -> automatic apply correctly stopped because both main worktrees contained unrelated dirty changes, although the task commits were already fused.
+GREEN: closeout-preview-scope -> PASS, preview kept task.md, execution-log.md, and verification-report.md; it selected only three backend evidence files and frontend artifacts/evidence for deletion.
+GREEN: closeout-cleanup -> PASS, preview-selected backend evidence files were deleted in cleanup commit 461a96660f84; frontend one-off evidence and Playwright/build artifacts were removed.
+GREEN: worktree-removal -> PASS, backend and frontend Git worktree registrations were removed; the remaining ignored frontend node_modules/build tree was deleted from the verified task root without affecting other worktrees.
+GREEN: final-status -> PASS, surviving task records marked completed; no task runtime, Redis data, temporary credentials, or task worktree remains.
