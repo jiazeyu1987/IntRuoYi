@@ -1375,6 +1375,147 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void replanPreview_shouldWarnWhenProtectedTaskStartsBeforePredecessorEnds() {
+        MesProRouteProcessDO downstreamRouteProcess = MesProRouteProcessDO.builder()
+                .id(4L)
+                .routeId(20L)
+                .processId(301L)
+                .sort(2)
+                .prepareTime(0)
+                .waitTime(0)
+                .build();
+        MesProScheduleOrderProcessDO downstreamScheduleProcess = MesProScheduleOrderProcessDO.builder()
+                .id(602L)
+                .scheduleOrderId(501L)
+                .routeVersionId(700L)
+                .routeProcessId(4L)
+                .predecessorRouteProcessId(3L)
+                .rootProcessFlag(Boolean.FALSE)
+                .processId(301L)
+                .sort(2)
+                .plannedQuantity(BigDecimal.ONE)
+                .reportedQuantity(BigDecimal.ONE)
+                .remainingQuantity(BigDecimal.ZERO)
+                .build();
+        MesMdWorkstationDO downstreamWorkstation = MesMdWorkstationDO.builder()
+                .id(31L)
+                .name("WS-2")
+                .processId(301L)
+                .productionLineId(40L)
+                .status(0)
+                .build();
+        MesProTaskDO feedbackTask = MesProTaskDO.builder()
+                .id(32L)
+                .code("PT-FEEDBACK-INVERTED")
+                .workOrderId(1L)
+                .workstationId(31L)
+                .routeId(20L)
+                .processId(301L)
+                .itemId(100L)
+                .quantity(BigDecimal.ONE)
+                .startTime(LocalDateTime.of(2026, 5, 14, 8, 30))
+                .endTime(LocalDateTime.of(2026, 5, 14, 9, 0))
+                .status(0)
+                .build();
+        MesProFeedbackDO feedback = MesProFeedbackDO.builder()
+                .id(303L)
+                .taskId(32L)
+                .workOrderId(1L)
+                .status(1)
+                .feedbackQuantity(BigDecimal.ONE)
+                .build();
+        when(routeProcessService.getRouteProcessListByRouteId(20L))
+                .thenReturn(List.of(routeProcess, downstreamRouteProcess));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(anyLong()))
+                .thenReturn(List.of(scheduleOrderProcess, downstreamScheduleProcess));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any()))
+                .thenReturn(List.of(workstation, downstreamWorkstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(feedbackTask));
+        when(feedbackMapper.selectListByTaskIds(any())).thenReturn(List.of(feedback));
+        when(workstationCapacityService.getCapacityMetrics(any(), any())).thenReturn(Map.of(
+                30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE),
+                31L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE)));
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
+        assertTrue(preview.getIssues().stream().anyMatch(issue ->
+                "PROTECTED_TASK".equals(issue.getIssueType())
+                        && "WARNING".equals(issue.getSeverity())
+                        && "受保护任务早于直接前置工序结束".equals(issue.getMessage())));
+        assertEquals(1, preview.getSummary().getGeneratedTaskCount());
+        assertEquals(1, preview.getSummary().getPreservedTaskCount());
+    }
+
+    @Test
+    void replanApply_shouldWarnAndKeepExistingTaskWhenRouteCalendarCapacityIsInsufficient() {
+        workOrder.setQuantity(new BigDecimal("1000"));
+        routeProduct.setQuantity(1000);
+        scheduleOrderProcess.setEnabled(Boolean.TRUE);
+        scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
+        scheduleOrderProcess.setShiftHours(BigDecimal.ONE);
+        scheduleOrderProcess.setPlannedQuantity(new BigDecimal("1000"));
+        scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("1000"));
+        MesProTaskDO existingTask = MesProTaskDO.builder()
+                .id(60L)
+                .code("PT-KEEP-CAPACITY-WARN")
+                .workOrderId(1L)
+                .routeId(20L)
+                .processId(300L)
+                .itemId(100L)
+                .quantity(new BigDecimal("1000"))
+                .startTime(LocalDateTime.of(2026, 5, 14, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 20, 16, 0))
+                .status(0)
+                .build();
+        MesProTaskScheduleExtDO existingTaskExt = MesProTaskScheduleExtDO.builder()
+                .taskId(60L)
+                .scheduleSource("AUTO")
+                .locked(Boolean.FALSE)
+                .riskStatus("NONE")
+                .build();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(
+                MesWmMaterialStockDO.builder()
+                        .id(85L)
+                        .itemId(200L)
+                        .quantity(new BigDecimal("1000"))
+                        .frozen(Boolean.FALSE)
+                        .build()));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(any()))
+                .thenReturn(buildProductionMaterialListRows(new BigDecimal("1000")));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(Collections.emptyList());
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Collections.emptyMap());
+        when(planService.getPlanMap(any())).thenReturn(Collections.emptyMap());
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(existingTask));
+        when(taskScheduleExtMapper.selectListByTaskIds(any())).thenReturn(List.of(existingTaskExt));
+
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(reqVO);
+
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
+        assertTrue(preview.getIssues().stream().anyMatch(issue ->
+                "CAPACITY".equals(issue.getIssueType())
+                        && "WARNING".equals(issue.getSeverity())
+                        && "路线工序可用日历产能不足".equals(issue.getMessage())));
+        assertEquals(0, preview.getSummary().getGeneratedTaskCount());
+
+        reqVO.setCalendarContextToken(preview.getCalendarContextToken());
+        var response = autoScheduleService.replanApply(reqVO);
+
+        assertTrue(response.getApplied());
+        assertTrue(response.getDeletedTaskIds().isEmpty());
+        verify(taskMapper, never()).deleteById(eq(60L));
+        verify(taskDependencyMapper, never()).deleteByTaskIds(argThat(ids -> ids.contains(60L)));
+    }
+
+    @Test
     void replanPreview_shouldExposeProtectedInProgressTask() {
         MesProTaskDO inProgressTask = MesProTaskDO.builder()
                 .id(35L)

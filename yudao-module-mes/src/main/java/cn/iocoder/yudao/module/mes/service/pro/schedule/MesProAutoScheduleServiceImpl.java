@@ -122,6 +122,10 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final String ISSUE_TYPE_EDHR_BATCH_CREATION = "EDHR_BATCH_CREATION";
     private static final String ISSUE_SEVERITY_BLOCKING = "BLOCKING";
     private static final String ISSUE_SEVERITY_WARNING = "WARNING";
+    private static final String ISSUE_MESSAGE_PROTECTED_BEFORE_PREDECESSOR_END =
+            "受保护任务早于直接前置工序结束";
+    private static final String ISSUE_MESSAGE_ROUTE_CALENDAR_CAPACITY_INSUFFICIENT =
+            "路线工序可用日历产能不足";
     private static final int MAX_SHIFT_CAPACITY_ISSUES = 12;
     private static final String SCHEDULE_SOURCE_AUTO = "AUTO";
     private static final String SCHEDULE_SOURCE_MANUAL = "MANUAL";
@@ -247,8 +251,14 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         validateLatestStartZeroTask(computation);
         workOrderMapper.selectListByIdsForUpdate(reqVO.getWorkOrderIds());
 
-        List<Long> existingScopeTaskIds = computation.scopeTasks.stream().map(MesProTaskDO::getId).toList();
-        List<Long> deleteTaskIds = computation.replaceableScopeTasks.stream().map(MesProTaskDO::getId).toList();
+        List<Long> existingScopeTaskIds = computation.scopeTasks.stream()
+                .filter(task -> !computation.nonBlockingSkippedWorkOrderIds.contains(task.getWorkOrderId()))
+                .map(MesProTaskDO::getId)
+                .toList();
+        List<Long> deleteTaskIds = computation.replaceableScopeTasks.stream()
+                .filter(task -> !computation.nonBlockingSkippedWorkOrderIds.contains(task.getWorkOrderId()))
+                .map(MesProTaskDO::getId)
+                .toList();
         if (CollUtil.isNotEmpty(deleteTaskIds)) {
             taskDependencyMapper.deleteByTaskIds(existingScopeTaskIds);
             scheduleIssueMapper.deleteByTaskIds(deleteTaskIds);
@@ -1618,8 +1628,15 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             if (routeProduct == null || CollUtil.isEmpty(routeProcesses)) {
                 continue;
             }
+            int issueStartIndex = computation.issues.size();
             CandidateLinePlan selectedPlan = selectBestLinePlan(computation, workOrder, routeProduct, routeProcesses);
             if (selectedPlan == null) {
+                List<ScheduleIssueDraft> newIssues = computation.issues.subList(
+                        issueStartIndex, computation.issues.size());
+                if (CollUtil.isNotEmpty(newIssues)
+                        && newIssues.stream().allMatch(this::isNonBlockingSchedulingWarning)) {
+                    computation.nonBlockingSkippedWorkOrderIds.add(workOrder.getId());
+                }
                 continue;
             }
             MesProScheduleOrderDO scheduleOrder = findScheduleOrderByWorkOrderId(computation, workOrder.getId());
@@ -1796,9 +1813,9 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             }
             if (protectedTask != null && dependencyAvailableFrom != null
                     && protectedTask.getStartTime().isBefore(dependencyAvailableFrom)) {
-                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_PROTECTED, workOrder.getId(),
-                        routeProcess.getProcessId(), protectedTask.getWorkstationId(), null, "受保护任务早于直接前置工序结束"));
-                return null;
+                computation.issues.add(ScheduleIssueDraft.warning(ISSUE_TYPE_PROTECTED, workOrder.getId(),
+                        routeProcess.getProcessId(), protectedTask.getWorkstationId(), null,
+                        ISSUE_MESSAGE_PROTECTED_BEFORE_PREDECESSOR_END));
             }
             if (protectedTask != null && requiredLineId == null) {
                 computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_LINE, workOrder.getId(),
@@ -1944,11 +1961,15 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 : allocateFiniteProcessPlans(availableFrom, requiredMinutes, processWindows, workOrder, routeProduct,
                 routeProcess, pool, null, businessLineName, scheduleOrderProcess, processScheduleQuantity);
         if (CollUtil.isEmpty(processPlans)) {
-            return ProcessLineCandidate.failed(ScheduleIssueDraft.blocking(ISSUE_TYPE_CAPACITY, workOrder.getId(),
+            boolean nightShiftEnabled = scheduleOrderProcess != null
+                    && Boolean.TRUE.equals(scheduleOrderProcess.getNightShiftEnabled());
+            ScheduleIssueDraft issue = nightShiftEnabled
+                    ? ScheduleIssueDraft.blocking(ISSUE_TYPE_CAPACITY, workOrder.getId(),
+                    routeProcess.getProcessId(), null, null, "夜班路线工序缺少可用夜班日历")
+                    : ScheduleIssueDraft.warning(ISSUE_TYPE_CAPACITY, workOrder.getId(),
                     routeProcess.getProcessId(), null, null,
-                    scheduleOrderProcess != null && Boolean.TRUE.equals(scheduleOrderProcess.getNightShiftEnabled())
-                            ? "夜班路线工序缺少可用夜班日历"
-                            : "路线工序可用日历产能不足"));
+                    ISSUE_MESSAGE_ROUTE_CALENDAR_CAPACITY_INSUFFICIENT);
+            return ProcessLineCandidate.failed(issue);
         }
         return ProcessLineCandidate.success(null, businessLineCode, businessLineName,
                 routeProcessAvailabilityKey, pool, processPlans, requiredMinutes);
@@ -3628,6 +3649,9 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             if (!isAttributable(scheduleOrder)) {
                 continue;
             }
+            if (computation.nonBlockingSkippedWorkOrderIds.contains(scheduleOrder.getWorkOrderId())) {
+                continue;
+            }
             if (computation.latestStartRejectedPlans.containsKey(scheduleOrder.getWorkOrderId())) {
                 continue;
             }
@@ -3667,6 +3691,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
     private boolean hasBlockingIssues(List<ScheduleIssueDraft> issues) {
         return issues.stream().anyMatch(issue -> ISSUE_SEVERITY_BLOCKING.equals(issue.severity));
+    }
+
+    private boolean isNonBlockingSchedulingWarning(ScheduleIssueDraft issue) {
+        return issue != null
+                && ISSUE_SEVERITY_WARNING.equals(issue.severity)
+                && ISSUE_TYPE_CAPACITY.equals(issue.issueType)
+                && ISSUE_MESSAGE_ROUTE_CALENDAR_CAPACITY_INSUFFICIENT.equals(issue.message);
     }
 
     private void throwBlockingIssue(ScheduleComputation computation, String capacityMode, List<ScheduleIssueDraft> issues) {
@@ -3971,6 +4002,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         private List<MesProTaskDO> preservedTasks = new ArrayList<>();
         private List<MesProTaskDO> replaceableScopeTasks = new ArrayList<>();
         private Set<Long> preservedTaskIds = new LinkedHashSet<>();
+        private Set<Long> nonBlockingSkippedWorkOrderIds = new LinkedHashSet<>();
         private Map<String, List<MesProTaskDO>> preservedTaskByWorkOrderProcess = new LinkedHashMap<>();
         private Map<Long, String> protectionReasonByTaskId = new LinkedHashMap<>();
         private Map<Long, LocalDateTime> lineAvailableFrom = new LinkedHashMap<>();
