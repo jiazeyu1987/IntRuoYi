@@ -65,6 +65,8 @@
 - SQL 契约脚本：通过迁移脚本、初始 schema、H2 测试 schema、索引和唯一约束校验。
 - 后端完整打包：`mvn.cmd -pl yudao-server -am -DskipTests package` 通过。
 - 真实 E2E：测试租户通过前端连续应用两次 `TESTERP62AF41D87EFA` 重排，生成快照 `id=1` 和 `id=2`；第二条记录成为最新说明。
+- 收尾：`task-closeout-cleanup` preview/apply 已清理临时证据并快进融合到 `int_main`；脚本删除空 worktree 目录时遇到 Windows 权限占用，目录已确认位于本任务 worktree 且为空后手动删除。
+- 融合后验证：`python -X utf8 script/tests/test_mes_replan_explanation_snapshot_sql.py`、后端 63 个定向测试和 `git diff --check` 均通过。
 
 ## Cleanup Candidates
 
@@ -72,4 +74,4 @@
 
 ## Current Status
 
-ready_for_closeout
+completed

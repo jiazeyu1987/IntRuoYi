@@ -22,3 +22,10 @@ PASS：成功重排说明快照、最新说明接口、事务一致性、夜间�
 ## Remaining Blockers
 
 - 无。
+
+## Closeout Evidence
+
+- 后端分支已快进融合到 `int_main`。
+- `task-closeout-cleanup` 已清理临时证据；正式任务记录保留。
+- 空 worktree 目录已在路径校验后删除。
+- 融合后验证通过，无剩余阻塞。
