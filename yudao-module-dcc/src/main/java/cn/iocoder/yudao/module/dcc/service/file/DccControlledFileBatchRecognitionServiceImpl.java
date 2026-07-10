@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileBatchRecognitionTaskDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionClaimDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionFailureSummaryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
@@ -80,6 +81,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     static final String EXISTING_RECORD_POLICY_OVERWRITE_ALL = "OVERWRITE_ALL";
     private static final String USER_STOPPED_REASON = "Stopped by user";
     private static final int MAX_LAST_FAILURE_MESSAGE_LENGTH = 2048;
+    private static final int FAILURE_SUMMARY_LIMIT = 3;
     private static final String ACTIVE_TASK_UNIQUE_CONSTRAINT =
             "uk_dcc_batch_recognition_task_active_type";
 
@@ -783,9 +785,30 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         respVO.setConflictCount(defaultLong(task.getConflictCount()));
         respVO.setRemainingCount(defaultLong(task.getRemainingCount()));
         respVO.setLastFailureMessage(task.getLastFailureMessage());
+        respVO.setFailureSummaries(resolveFailureSummaries(task));
         respVO.setStartedAt(task.getStartedAt());
         respVO.setCompletedAt(task.getCompletedAt());
         return respVO;
+    }
+
+    private List<DccControlledFileBatchRecognitionTaskRespVO.FailureSummary> resolveFailureSummaries(
+            DccControlledFileBatchRecognitionTaskDO task) {
+        if (!isTerminalStatus(task.getStatus()) || defaultLong(task.getFailedCount()) <= 0) {
+            return List.of();
+        }
+        return recognitionRecordMapper.selectFailureSummariesByBatchTaskId(task.getId(), FAILURE_SUMMARY_LIMIT)
+                .stream()
+                .map(this::toFailureSummary)
+                .toList();
+    }
+
+    private DccControlledFileBatchRecognitionTaskRespVO.FailureSummary toFailureSummary(
+            DccControlledFileRecognitionFailureSummaryDO source) {
+        DccControlledFileBatchRecognitionTaskRespVO.FailureSummary summary =
+                new DccControlledFileBatchRecognitionTaskRespVO.FailureSummary();
+        summary.setReason(source.getFailureMessage());
+        summary.setCount(defaultLong(source.getFailureCount()));
+        return summary;
     }
 
     private boolean shouldUseExistingRecognition(DccControlledFileBatchRecognitionTaskDO task,

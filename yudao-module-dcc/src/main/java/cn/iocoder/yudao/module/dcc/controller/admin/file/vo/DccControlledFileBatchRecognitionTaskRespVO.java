@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Schema(description = "管理后台 - DCC 受控浏览批量识别任务 Response VO")
 @Data
@@ -35,6 +36,14 @@ public class DccControlledFileBatchRecognitionTaskRespVO {
     private Long conflictCount;
     private Long remainingCount;
     private String lastFailureMessage;
+    private List<FailureSummary> failureSummaries = List.of();
     private LocalDateTime startedAt;
     private LocalDateTime completedAt;
+
+    @Data
+    public static class FailureSummary {
+
+        private String reason;
+        private Long count;
+    }
 }

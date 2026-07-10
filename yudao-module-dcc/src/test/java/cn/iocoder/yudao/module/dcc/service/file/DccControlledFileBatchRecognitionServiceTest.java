@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePag
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeAssociatedFileAiCategoryRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileBatchRecognitionTaskDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionFailureSummaryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionClaimDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
@@ -1286,6 +1287,45 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
 
         assertEquals(3, respVO.getActiveWorkerCount());
         assertEquals(2L, respVO.getRecordedFileCount());
+    }
+
+    @Test
+    void getTaskReturnsTopFailureSummariesForTerminalTask() {
+        DccControlledFileBatchRecognitionTaskDO task = task(322L);
+        task.setStatus("COMPLETED");
+        task.setFailedCount(4L);
+        when(taskMapper.selectById(322L)).thenReturn(task);
+        when(recognitionRecordMapper.selectFailureSummariesByBatchTaskId(322L, 3)).thenReturn(List.of(
+                DccControlledFileRecognitionFailureSummaryDO.builder()
+                        .failureMessage("AI classification request timed out")
+                        .failureCount(3L)
+                        .build(),
+                DccControlledFileRecognitionFailureSummaryDO.builder()
+                        .failureMessage("source file missing")
+                        .failureCount(1L)
+                        .build()
+        ));
+
+        DccControlledFileBatchRecognitionTaskRespVO respVO = service.getTask(99L, 322L);
+
+        assertEquals(2, respVO.getFailureSummaries().size());
+        assertEquals("AI classification request timed out", respVO.getFailureSummaries().get(0).getReason());
+        assertEquals(3L, respVO.getFailureSummaries().get(0).getCount());
+        assertEquals("source file missing", respVO.getFailureSummaries().get(1).getReason());
+        assertEquals(1L, respVO.getFailureSummaries().get(1).getCount());
+    }
+
+    @Test
+    void getTaskDoesNotAggregateFailureSummariesWhileTaskIsRunning() {
+        DccControlledFileBatchRecognitionTaskDO task = task(323L);
+        task.setStatus("RUNNING");
+        task.setFailedCount(1L);
+        when(taskMapper.selectById(323L)).thenReturn(task);
+
+        DccControlledFileBatchRecognitionTaskRespVO respVO = service.getTask(99L, 323L);
+
+        assertTrue(respVO.getFailureSummaries().isEmpty());
+        verify(recognitionRecordMapper, never()).selectFailureSummariesByBatchTaskId(any(), any());
     }
 
     @Test

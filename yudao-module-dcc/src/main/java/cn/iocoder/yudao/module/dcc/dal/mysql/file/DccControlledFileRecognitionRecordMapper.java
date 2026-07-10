@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.dal.mysql.file;
 
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionFailureSummaryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
@@ -145,6 +146,23 @@ public interface DccControlledFileRecognitionRecordMapper extends BaseMapperX<Dc
     List<DccControlledFileRecognitionRecordDO> selectListByBatchTaskId(
             @Param("batchTaskId") Long batchTaskId,
             @Param("recognitionStatus") String recognitionStatus);
+
+    @Select("""
+            SELECT failure_message AS failureMessage,
+                   COUNT(DISTINCT controlled_file_id) AS failureCount
+            FROM dcc_controlled_file_recognition_record
+            WHERE deleted = 0
+              AND batch_task_id = #{batchTaskId}
+              AND status = 'FAILED'
+              AND failure_message IS NOT NULL
+              AND TRIM(failure_message) <> ''
+            GROUP BY failure_message
+            ORDER BY failureCount DESC, failureMessage ASC
+            LIMIT #{limit}
+            """)
+    List<DccControlledFileRecognitionFailureSummaryDO> selectFailureSummariesByBatchTaskId(
+            @Param("batchTaskId") Long batchTaskId,
+            @Param("limit") Integer limit);
 
     @Select("""
             <script>
