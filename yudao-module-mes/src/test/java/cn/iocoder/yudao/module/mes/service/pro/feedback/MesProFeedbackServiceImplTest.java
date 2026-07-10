@@ -145,6 +145,81 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testCreateFeedbackWithScheduleSnapshot_shouldCanonicalizeCurrentRouteProcessForLegacyProcessSnapshot() {
+        Long workOrderId = randomLongId();
+        Long taskId = randomLongId();
+        Long routeId = randomLongId();
+        Long legacyProcessId = randomLongId();
+        Long currentProcessId = randomLongId();
+        Long routeProcessId = randomLongId();
+        Long itemId = randomLongId();
+        Long workstationId = randomLongId();
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(randomLongId())
+                .workOrderId(workOrderId)
+                .routeId(routeId)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .build();
+        MesProScheduleOrderProcessDO scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
+                .id(randomLongId())
+                .scheduleOrderId(scheduleOrder.getId())
+                .routeProcessId(routeProcessId)
+                .processId(legacyProcessId)
+                .enabled(Boolean.TRUE)
+                .remainingQuantity(new BigDecimal("100.000000"))
+                .build();
+
+        MesProFeedbackSaveReqVO reqVO = new MesProFeedbackSaveReqVO();
+        reqVO.setCode("FB-SNAPSHOT-CANONICAL-001");
+        reqVO.setType(1);
+        reqVO.setWorkstationId(workstationId);
+        reqVO.setRouteId(routeId);
+        reqVO.setProcessId(legacyProcessId);
+        reqVO.setWorkOrderId(workOrderId);
+        reqVO.setTaskId(taskId);
+        reqVO.setScheduleOrderId(scheduleOrder.getId());
+        reqVO.setScheduleOrderProcessId(scheduleOrderProcess.getId());
+        reqVO.setItemId(itemId);
+        reqVO.setFeedbackQuantity(new BigDecimal("10.000000"));
+        reqVO.setQualifiedQuantity(new BigDecimal("10.000000"));
+        reqVO.setUnqualifiedQuantity(BigDecimal.ZERO);
+        reqVO.setFeedbackUserId(randomLongId());
+        reqVO.setFeedbackTime(LocalDateTime.of(2026, 7, 5, 15, 24));
+        reqVO.setApproveUserId(randomLongId());
+
+        when(scheduleOrderMapper.selectById(scheduleOrder.getId())).thenReturn(scheduleOrder);
+        when(scheduleOrderProcessMapper.selectById(scheduleOrderProcess.getId())).thenReturn(scheduleOrderProcess);
+        when(routeProcessService.getRouteProcess(routeProcessId))
+                .thenReturn(MesProRouteProcessDO.builder()
+                        .id(routeProcessId)
+                        .routeId(routeId)
+                        .processId(currentProcessId)
+                        .checkFlag(Boolean.FALSE)
+                        .build());
+        when(workstationService.validateWorkstationExists(workstationId))
+                .thenReturn(MesMdWorkstationDO.builder().id(workstationId).processId(legacyProcessId).build());
+        when(workOrderService.validateWorkOrderConfirmed(workOrderId))
+                .thenReturn(MesProWorkOrderDO.builder().id(workOrderId).productId(itemId).build());
+        when(taskService.validateTaskNotFinished(taskId)).thenReturn(MesProTaskDO.builder()
+                .id(taskId)
+                .workOrderId(workOrderId)
+                .workstationId(workstationId)
+                .routeId(routeId)
+                .processId(legacyProcessId)
+                .itemId(itemId)
+                .build());
+
+        Long feedbackId = feedbackService.createFeedbackWithScheduleSnapshot(reqVO);
+
+        MesProFeedbackDO feedback = feedbackMapper.selectById(feedbackId);
+        assertEquals(routeId, feedback.getRouteId());
+        assertEquals(currentProcessId, feedback.getProcessId());
+        assertEquals(scheduleOrder.getId(), feedback.getScheduleOrderId());
+        assertEquals(scheduleOrderProcess.getId(), feedback.getScheduleOrderProcessId());
+        verify(routeProcessService, never()).getRouteProcessByRouteIdAndProcessId(routeId, legacyProcessId);
+    }
+
+    @Test
     public void testCreateFeedback_shouldAllowRouteProcessTaskWithoutBoundWorkstation() {
         Long workOrderId = randomLongId();
         Long taskId = randomLongId();
