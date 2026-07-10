@@ -15,12 +15,10 @@ import cn.iocoder.yudao.module.showroom.configpackage.ShowroomHallConfigPackageS
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCommentAnchorType;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
-import cn.iocoder.yudao.module.showroom.content.model.ShowroomMdmProductMappingPreview;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductComment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
-import cn.iocoder.yudao.module.showroom.content.service.ShowroomMdmProductMappingService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachmentPolicy;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomAwardExcelImportExtras;
@@ -108,7 +106,6 @@ public class ShowroomAdminController {
     private final ShowroomAssignmentService assignmentService;
     private final ShowroomApprovalActorResolver approvalActorResolver;
     private final ShowroomProductCommentService commentService;
-    private final ObjectProvider<ShowroomMdmProductMappingService> mdmProductMappingServiceProvider;
     private final ObjectProvider<MdmProductApi> mdmProductApiProvider;
     private final SecurityFrameworkService securityFrameworkService;
     private final FileService fileService;
@@ -119,7 +116,6 @@ public class ShowroomAdminController {
                                     ShowroomAssignmentService assignmentService,
                                     ShowroomApprovalActorResolver approvalActorResolver,
                                     ShowroomProductCommentService commentService,
-                                    ObjectProvider<ShowroomMdmProductMappingService> mdmProductMappingServiceProvider,
                                     ObjectProvider<MdmProductApi> mdmProductApiProvider,
                                     SecurityFrameworkService securityFrameworkService,
                                     FileService fileService,
@@ -129,7 +125,6 @@ public class ShowroomAdminController {
         this.assignmentService = assignmentService;
         this.approvalActorResolver = approvalActorResolver;
         this.commentService = commentService;
-        this.mdmProductMappingServiceProvider = mdmProductMappingServiceProvider;
         this.mdmProductApiProvider = mdmProductApiProvider;
         this.securityFrameworkService = securityFrameworkService;
         this.fileService = fileService;
@@ -292,14 +287,6 @@ public class ShowroomAdminController {
     private boolean isShowroomPublicity(Long operatorUserId) {
         return operatorUserId != null && (securityFrameworkService.hasRole(SHOWROOM_PUBLICITY_ROLE_CODE)
                 || securityFrameworkService.hasRole(RoleCodeEnum.SUPER_ADMIN.getCode()));
-    }
-
-    private ShowroomMdmProductMappingService requireMdmProductMappingService() {
-        ShowroomMdmProductMappingService mappingService = mdmProductMappingServiceProvider.getIfAvailable();
-        if (mappingService == null) {
-            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: mdm product mapping service is required");
-        }
-        return mappingService;
     }
 
     private MdmProductApi requireMdmProductApi() {
@@ -506,23 +493,6 @@ public class ShowroomAdminController {
         String contentType = file == null ? "" : String.valueOf(file.getContentType()).toLowerCase();
         return filename.endsWith(".zip") || "application/zip".equals(contentType)
                 || "application/x-zip-compressed".equals(contentType);
-    }
-
-    @GetMapping("/product/mdm-mapping-preview")
-    @PreAuthorize("@ss.hasPermission('mdm:product:map-showroom')")
-    public CommonResult<ShowroomMdmProductMappingPreview> previewProductMdmMapping() {
-        Long operatorUserId = requireOperatorUserId();
-        requireProductManageAccess(operatorUserId, "预览展厅产品映射");
-        return success(requireMdmProductMappingService().previewMapping());
-    }
-
-    @PostMapping("/product/mdm-mapping-confirm")
-    @PreAuthorize("@ss.hasPermission('mdm:product:map-showroom')")
-    public CommonResult<ShowroomMdmProductMappingPreview> confirmProductMdmMapping(
-            @RequestBody ShowroomMdmProductMappingConfirmReqVO reqVO) {
-        Long operatorUserId = requireOperatorUserId();
-        requireProductManageAccess(operatorUserId, "确认展厅产品映射");
-        return success(requireMdmProductMappingService().confirmMapping(reqVO.mappingHash()));
     }
 
     @PutMapping("/product/publish")
@@ -985,9 +955,6 @@ public class ShowroomAdminController {
             this(keyword, pageNo, pageSize, ownerCompanyId, ownerType, lifecycleStage, incompleteStatus,
                     approvalStatus, null);
         }
-    }
-
-    public record ShowroomMdmProductMappingConfirmReqVO(String mappingHash) {
     }
 
     public record ProductAttachmentReqVO(String assetType, Long fileId, String originalName, String mimeType,

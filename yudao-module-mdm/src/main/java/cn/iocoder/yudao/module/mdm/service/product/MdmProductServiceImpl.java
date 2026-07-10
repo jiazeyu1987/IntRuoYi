@@ -3,7 +3,6 @@ package cn.iocoder.yudao.module.mdm.service.product;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
-import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductShowroomSyncReqDTO;
 import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductImportExcelVO;
 import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductImportPreviewRespVO;
 import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductImportRowRespVO;
@@ -96,12 +95,6 @@ public class MdmProductServiceImpl implements MdmProductService {
     @Override
     public MdmProductDO getProduct(Long id) {
         return id == null ? null : productMapper.selectById(id);
-    }
-
-    @Override
-    public MdmProductDO getProductByProductCode(String productCode) {
-        String normalizedProductCode = MdmProductCodePolicy.normalize(productCode);
-        return normalizedProductCode == null ? null : productMapper.selectByProductCode(normalizedProductCode);
     }
 
     @Override
@@ -350,56 +343,6 @@ public class MdmProductServiceImpl implements MdmProductService {
                 .dccReferenceCount(referenceMapper.countDccReferences(productId))
                 .showroomReferenceCount(referenceMapper.countShowroomReferences(productId))
                 .build();
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public MdmProductDO saveProductFromShowroom(MdmProductShowroomSyncReqDTO reqDTO) {
-        if (reqDTO == null) {
-            throw new IllegalStateException("MDM_PRODUCT_SHOWROOM_SYNC_EMPTY: 展厅产品映射内容不能为空");
-        }
-        String requestedProductCode = requireText(reqDTO.getProductCode(), "MDM_PRODUCT_CODE_REQUIRED: 产品编码不能为空");
-        MdmProductDO existing = reqDTO.getProductMasterId() == null
-                ? productMapper.selectByProductCode(requestedProductCode)
-                : requireProduct(reqDTO.getProductMasterId());
-        MdmProductSaveReqVO reqVO = new MdmProductSaveReqVO();
-        reqVO.setId(existing == null ? null : existing.getId());
-        reqVO.setProductCode(requestedProductCode);
-        reqVO.setDccProductCode(null);
-        reqVO.setNameCn(reqDTO.getNameCn());
-        reqVO.setNameEn(reqDTO.getNameEn());
-        reqVO.setModelSpecification(reqDTO.getModelSpecification());
-        reqVO.setCategory(reqDTO.getCategory());
-        reqVO.setStatus(MdmProductStatusConstants.ENABLE);
-        if (existing == null) {
-            Long id = createProduct(reqVO);
-            return requireProduct(id);
-        }
-        NormalizedProduct normalized = validateAndNormalizeShowroomSync(reqVO, existing);
-        productMapper.updateById(MdmProductDO.builder()
-                .id(existing.getId())
-                .productCode(normalized.productCode())
-                .dccProductCode(normalized.dccProductCode())
-                .nameCn(normalized.nameCn())
-                .nameEn(normalized.nameEn())
-                .modelSpecification(normalized.modelSpecification())
-                .category(normalized.category())
-                .status(normalized.status())
-                .build());
-        return requireProduct(existing.getId());
-    }
-
-    private NormalizedProduct validateAndNormalizeShowroomSync(MdmProductSaveReqVO reqVO, MdmProductDO existing) {
-        String productCode = requireText(reqVO.getProductCode(), "MDM_PRODUCT_CODE_REQUIRED: 产品编码不能为空");
-        String nameCn = requireText(reqVO.getNameCn(), "MDM_PRODUCT_NAME_CN_REQUIRED: 中文名称不能为空");
-        String status = normalizeStatus(reqVO.getStatus());
-
-        validateProductCodeUnique(existing.getId(), productCode);
-        return new NormalizedProduct(productCode, null, nameCn,
-                StrUtil.trimToNull(reqVO.getNameEn()),
-                StrUtil.trimToNull(reqVO.getModelSpecification()),
-                StrUtil.trimToNull(reqVO.getCategory()),
-                status);
     }
 
     private void applyImportRow(MdmProductImportRowDO row) {

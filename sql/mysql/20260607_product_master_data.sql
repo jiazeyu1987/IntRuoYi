@@ -156,11 +156,3 @@ SELECT 990206, '产品主数据导出', 'mdm:product:export', 3, 60, 990201, '',
        0, b'1', b'1', b'1', 'mdm-product', NOW(), 'mdm-product', NOW(), b'0'
 WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 990201 AND `deleted` = b'0')
   AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `deleted` = b'0' AND `permission` = 'mdm:product:export');
-
-INSERT INTO `system_menu`
-(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`,
- `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 990207, '产品主数据展厅映射', 'mdm:product:map-showroom', 3, 70, 990201, '', '', '', '',
-       0, b'1', b'1', b'1', 'mdm-product', NOW(), 'mdm-product', NOW(), b'0'
-WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 990201 AND `deleted` = b'0')
-  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `deleted` = b'0' AND `permission` = 'mdm:product:map-showroom');

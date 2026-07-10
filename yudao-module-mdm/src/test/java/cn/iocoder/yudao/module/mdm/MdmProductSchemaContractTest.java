@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class MdmProductSchemaContractTest {
 
@@ -20,7 +21,7 @@ class MdmProductSchemaContractTest {
         assertTrue(sql.contains("`product_master_id`"));
         assertTrue(sql.contains("mdm:product:query"));
         assertTrue(sql.contains("mdm:product:import"));
-        assertTrue(sql.contains("mdm:product:map-showroom"));
+        assertFalse(sql.contains("mdm:product:map-showroom"));
     }
 
     private Path resolveMigration() {

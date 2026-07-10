@@ -1,7 +1,6 @@
 package cn.iocoder.yudao.module.mdm.service.product;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
-import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductShowroomSyncReqDTO;
 import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductImportExcelVO;
 import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductImportPreviewRespVO;
 import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductPageReqVO;
@@ -23,8 +22,6 @@ public interface MdmProductService {
 
     MdmProductDO getProduct(Long id);
 
-    MdmProductDO getProductByProductCode(String productCode);
-
     MdmProductDO getEnabledDccProduct(Long id);
 
     MdmProductDO getEnabledDccProductByDccProductCode(String dccProductCode);
@@ -42,7 +39,5 @@ public interface MdmProductService {
     Map<String, Long> importFromShowroomWorkbook(List<MdmProductImportExcelVO> rows);
 
     MdmProductReferenceRespVO getReferences(Long productId);
-
-    MdmProductDO saveProductFromShowroom(MdmProductShowroomSyncReqDTO reqDTO);
 
 }

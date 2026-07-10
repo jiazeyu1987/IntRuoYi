@@ -1,6 +1,5 @@
 package cn.iocoder.yudao.module.mdm.service.product;
 
-import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductShowroomSyncReqDTO;
 import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductImportExcelVO;
 import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductSaveReqVO;
 import cn.iocoder.yudao.module.mdm.dal.dataobject.product.MdmProductDO;
@@ -21,7 +20,6 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
@@ -49,46 +47,6 @@ class MdmProductServiceImplTest {
         ReflectionTestUtils.setField(productService, "importBatchMapper", importBatchMapper);
         ReflectionTestUtils.setField(productService, "importRowMapper", importRowMapper);
         ReflectionTestUtils.setField(productService, "referenceMapper", referenceMapper);
-    }
-
-    @Test
-    void saveProductFromShowroomShouldUpdateBoundProductCodeAndClearDccCode() {
-        MdmProductDO existing = MdmProductDO.builder()
-                .id(100L)
-                .productCode("product_001")
-                .dccProductCode("A1234567890123")
-                .nameCn("旧名称")
-                .status(MdmProductStatusConstants.ENABLE)
-                .build();
-        MdmProductDO updated = MdmProductDO.builder()
-                .id(100L)
-                .productCode("INT-1")
-                .dccProductCode(null)
-                .nameCn("产品一")
-                .nameEn("Product One")
-                .category("瑛泰医疗")
-                .status(MdmProductStatusConstants.ENABLE)
-                .build();
-        when(productMapper.selectById(100L)).thenReturn(existing, updated);
-        when(productMapper.selectByProductCode("INT-1")).thenReturn(null);
-
-        productService.saveProductFromShowroom(MdmProductShowroomSyncReqDTO.builder()
-                .productMasterId(100L)
-                .productCode("INT-1")
-                .nameCn("产品一")
-                .nameEn("Product One")
-                .modelSpecification("M1")
-                .category("瑛泰医疗")
-                .build());
-
-        ArgumentCaptor<MdmProductDO> updateCaptor = ArgumentCaptor.forClass(MdmProductDO.class);
-        verify(productMapper).updateById(updateCaptor.capture());
-        assertEquals(100L, updateCaptor.getValue().getId());
-        assertEquals("INT-1", updateCaptor.getValue().getProductCode());
-        assertNull(updateCaptor.getValue().getDccProductCode());
-        assertEquals("产品一", updateCaptor.getValue().getNameCn());
-        assertEquals("Product One", updateCaptor.getValue().getNameEn());
-        assertEquals("瑛泰医疗", updateCaptor.getValue().getCategory());
     }
 
     @Test
