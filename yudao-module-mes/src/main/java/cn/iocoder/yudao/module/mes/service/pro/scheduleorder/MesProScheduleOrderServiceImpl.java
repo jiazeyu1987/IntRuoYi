@@ -45,6 +45,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
@@ -63,6 +64,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
@@ -97,6 +99,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -108,11 +111,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Queue;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_FLOW_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_BATCH_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_DELETE_BLOCKED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_FROZEN;
@@ -188,6 +193,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
+    private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
+    @Resource
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
@@ -243,6 +250,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
 
         validateScheduleAdmissionRequirements(route, routeProcesses);
+        Map<Long, Long> predecessorMap = buildRouteProcessPredecessorMap(route.getId(), routeProcesses);
         Map<Long, MesProProcessDO> processMap = toProcessMap(routeProcesses);
         ResourceSnapshotContext resourceContext = buildResourceSnapshotContext(routeProcesses);
         MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
@@ -251,7 +259,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         Map<Long, MesProRouteFlowProcessConfigDO> scheduleRouteFlowConfigMap = resolveScheduleRouteFlowConfigMap(route.getId());
         String routeVersion = activeRouteVersion == null ? nextRouteVersion(route.getCode()) : activeRouteVersion.getVersionNo();
         MesProScheduleOrderDO scheduleOrder = buildScheduleOrder(reqVO, workOrder, route, routeProcesses,
-                activeRouteVersion, routeVersion, resourceContext);
+                activeRouteVersion, routeVersion, resourceContext, predecessorMap);
         scheduleOrderMapper.insert(scheduleOrder);
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             MesProRouteScheduleConfigDO scheduleConfig = scheduleConfigMap.get(routeProcess.getId());
@@ -259,7 +267,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                     processMap.get(routeProcess.getProcessId()),
                     resourceContext.snapshotByRouteProcessId.getOrDefault(routeProcess.getId(),
                             ResourceSnapshot.unconfigured(routeProcess.getId())),
-                    activeRouteVersion, scheduleConfig, scheduleRouteFlowConfigMap.get(routeProcess.getId())));
+                    activeRouteVersion, scheduleConfig, scheduleRouteFlowConfigMap.get(routeProcess.getId()),
+                    predecessorMap.get(routeProcess.getId())));
         }
         return scheduleOrder.getId();
     }
@@ -2073,7 +2082,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                                                      List<MesProRouteProcessDO> routeProcesses,
                                                      MesProRouteVersionDO activeRouteVersion,
                                                      String routeVersion,
-                                                     ResourceSnapshotContext resourceContext) {
+                                                     ResourceSnapshotContext resourceContext,
+                                                     Map<Long, Long> predecessorMap) {
         return MesProScheduleOrderDO.builder()
                 .code(nextCode(workOrder.getCode()))
                 .workOrderId(workOrder.getId())
@@ -2092,7 +2102,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .routeVersion(routeVersion)
                 .scheduleConfigVersion(routeVersion)
                 .sourceSnapshotJson(buildSourceSnapshot(workOrder))
-                .routeSnapshotJson(buildRouteSnapshot(route, routeProcesses, activeRouteVersion, routeVersion))
+                .routeSnapshotJson(buildRouteSnapshot(route, routeProcesses, activeRouteVersion, routeVersion,
+                        predecessorMap))
                 .capacitySnapshotJson(buildCapacitySnapshot(resourceContext))
                 .remark(reqVO.getRemark())
                 .build();
@@ -2125,7 +2136,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                                                               ResourceSnapshot resourceSnapshot,
                                                               MesProRouteVersionDO activeRouteVersion,
                                                               MesProRouteScheduleConfigDO scheduleConfig,
-                                                              MesProRouteFlowProcessConfigDO scheduleRouteFlowConfig) {
+                                                              MesProRouteFlowProcessConfigDO scheduleRouteFlowConfig,
+                                                              Long predecessorRouteProcessId) {
         Boolean processEnabled = resolveScheduleProcessEnabled(routeProcess, scheduleRouteFlowConfig);
         BigDecimal productionQuantityFactor = resolveProductionQuantityFactor(routeProcess, scheduleRouteFlowConfig);
         BigDecimal quantity = normalizeQuantity(workOrder.getQuantity())
@@ -2137,6 +2149,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return MesProScheduleOrderProcessDO.builder()
                 .scheduleOrderId(scheduleOrderId)
                 .routeProcessId(routeProcess.getId())
+                .predecessorRouteProcessId(predecessorRouteProcessId)
+                .rootProcessFlag(predecessorRouteProcessId == null)
                 .routeVersionId(activeRouteVersion == null ? null : activeRouteVersion.getId())
                 .routeScheduleConfigId(scheduleConfig == null ? null : scheduleConfig.getId())
                 .processId(routeProcess.getProcessId())
@@ -2253,7 +2267,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
     private String buildRouteSnapshot(MesProRouteDO route, List<MesProRouteProcessDO> routeProcesses,
                                       MesProRouteVersionDO activeRouteVersion,
-                                      String routeVersion) {
+                                      String routeVersion,
+                                      Map<Long, Long> predecessorMap) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("routeId", route.getId());
         payload.put("routeCode", route.getCode());
@@ -2266,10 +2281,60 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             process.put("routeProcessId", routeProcess.getId());
             process.put("processId", routeProcess.getProcessId());
             process.put("sort", routeProcess.getSort());
+            process.put("predecessorRouteProcessId", predecessorMap.get(routeProcess.getId()));
+            process.put("rootProcessFlag", predecessorMap.get(routeProcess.getId()) == null);
             processes.add(process);
         }
         payload.put("processes", processes);
         return JsonUtils.toJsonString(payload);
+    }
+
+    private Map<Long, Long> buildRouteProcessPredecessorMap(
+            Long routeId, List<MesProRouteProcessDO> routeProcesses) {
+        Set<Long> routeProcessIds = routeProcesses.stream()
+                .map(MesProRouteProcessDO::getId)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, Long> predecessorMap = new LinkedHashMap<>();
+        Map<Long, Set<Long>> outgoingMap = new LinkedHashMap<>();
+        routeProcessIds.forEach(id -> outgoingMap.put(id, new LinkedHashSet<>()));
+        for (MesProRouteProcessFlowEdgeDO edge : routeProcessFlowEdgeMapper.selectListByRouteId(routeId)) {
+            if (!routeProcessIds.contains(edge.getSourceRouteProcessId())
+                    || !routeProcessIds.contains(edge.getTargetRouteProcessId())
+                    || Objects.equals(edge.getSourceRouteProcessId(), edge.getTargetRouteProcessId())
+                    || predecessorMap.putIfAbsent(
+                            edge.getTargetRouteProcessId(), edge.getSourceRouteProcessId()) != null) {
+                throw exception(PRO_ROUTE_PROCESS_FLOW_INVALID);
+            }
+            outgoingMap.get(edge.getSourceRouteProcessId()).add(edge.getTargetRouteProcessId());
+        }
+        long rootCount = routeProcessIds.stream().filter(id -> !predecessorMap.containsKey(id)).count();
+        if (rootCount != 1 || predecessorMap.size() != routeProcessIds.size() - 1) {
+            throw exception(PRO_ROUTE_PROCESS_FLOW_INVALID);
+        }
+        Long rootRouteProcessId = routeProcessIds.stream()
+                .filter(id -> !predecessorMap.containsKey(id))
+                .findFirst()
+                .orElseThrow(() -> exception(PRO_ROUTE_PROCESS_FLOW_INVALID));
+        if (reachableRouteProcessIds(rootRouteProcessId, outgoingMap).size() != routeProcessIds.size()) {
+            throw exception(PRO_ROUTE_PROCESS_FLOW_INVALID);
+        }
+        return predecessorMap;
+    }
+
+    private Set<Long> reachableRouteProcessIds(Long rootRouteProcessId, Map<Long, Set<Long>> outgoingMap) {
+        Set<Long> visited = new LinkedHashSet<>();
+        Queue<Long> queue = new ArrayDeque<>();
+        visited.add(rootRouteProcessId);
+        queue.add(rootRouteProcessId);
+        while (!queue.isEmpty()) {
+            Long current = queue.poll();
+            for (Long target : outgoingMap.getOrDefault(current, Set.of())) {
+                if (visited.add(target)) {
+                    queue.add(target);
+                }
+            }
+        }
+        return visited;
     }
 
     private Map<Long, MesProRouteScheduleConfigDO> buildScheduleConfigMap(MesProRouteVersionDO activeRouteVersion) {

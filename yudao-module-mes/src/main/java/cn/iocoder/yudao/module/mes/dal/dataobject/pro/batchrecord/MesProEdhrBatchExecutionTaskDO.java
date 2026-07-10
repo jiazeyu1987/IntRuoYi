@@ -34,6 +34,10 @@ public class MesProEdhrBatchExecutionTaskDO extends BaseDO {
 
     private Long routeProcessId;
 
+    private Long predecessorRouteProcessId;
+
+    private Boolean rootProcessFlag;
+
     private Integer routeProcessSort;
 
     private Long processId;

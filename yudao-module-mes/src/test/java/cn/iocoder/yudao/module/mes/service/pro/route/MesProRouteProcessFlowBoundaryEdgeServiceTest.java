@@ -53,7 +53,7 @@ class MesProRouteProcessFlowBoundaryEdgeServiceTest {
     private MesProRouteProcessService routeProcessService;
 
     @Test
-    void validateGraph_shouldAllowMultipleStartBranchesToMergeIntoOneEnd() {
+    void validateGraph_shouldAllowOneStartToFanOutIntoMultipleEnds() {
         Long routeId = 9010L;
         when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
         when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
@@ -64,8 +64,8 @@ class MesProRouteProcessFlowBoundaryEdgeServiceTest {
         ));
 
         MesProRouteProcessFlowValidationRespVO result = flowService.validateGraph(saveReq(routeId,
-                List.of(edge(61L, 63L), edge(62L, 63L), edge(63L, 64L)),
-                List.of(boundary("START", 61L, 1), boundary("START", 62L, 2), boundary("END", 64L, 1))));
+                List.of(edge(61L, 62L), edge(61L, 63L), edge(63L, 64L)),
+                List.of(boundary("START", 61L, 1), boundary("END", 62L, 1), boundary("END", 64L, 2))));
 
         assertTrue(result.getValid());
         assertEquals("VALID", result.getValidationStatus());
@@ -82,14 +82,14 @@ class MesProRouteProcessFlowBoundaryEdgeServiceTest {
         ));
 
         MesProRouteProcessFlowValidationRespVO result = flowService.validateGraph(saveReq(routeId,
-                List.of(edge(71L, 73L), edge(72L, 73L)),
-                List.of(boundary("START", 71L, 1), boundary("END", 72L, 1), boundary("END", 73L, 2))));
+                List.of(edge(71L, 72L), edge(71L, 73L)),
+                List.of(boundary("START", 72L, 1), boundary("END", 72L, 1))));
 
         assertFalse(result.getValid());
         assertTrue(result.getValidationMessages().stream()
                 .anyMatch(message -> message.getCode().equals("START_BOUNDARY_MISMATCH")));
         assertTrue(result.getValidationMessages().stream()
-                .anyMatch(message -> message.getCode().equals("END_BOUNDARY_COUNT_INVALID")));
+                .anyMatch(message -> message.getCode().equals("END_BOUNDARY_MISMATCH")));
     }
 
     @Test

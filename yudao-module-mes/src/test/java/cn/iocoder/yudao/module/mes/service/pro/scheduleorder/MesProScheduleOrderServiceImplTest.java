@@ -31,6 +31,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
@@ -53,6 +54,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProSchedu
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
@@ -130,6 +132,8 @@ class MesProScheduleOrderServiceImplTest {
     private MesProRouteMapper routeMapper;
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
+    @Mock
+    private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
     @Mock
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
@@ -1320,6 +1324,7 @@ class MesProScheduleOrderServiceImplTest {
         when(routeProductMapper.selectByItemId(20L)).thenReturn(routeProduct);
         when(routeMapper.selectById(30L)).thenReturn(route);
         when(routeProcessMapper.selectListByRouteId(30L)).thenReturn(List.of(firstProcess, secondProcess));
+        when(routeProcessFlowEdgeMapper.selectListByRouteId(30L)).thenReturn(List.of(edge(30L, 300L, 301L)));
         when(routeVersionMapper.selectActiveByRouteId(30L)).thenReturn(MesProRouteVersionDO.builder()
                 .id(701L)
                 .routeId(30L)
@@ -1670,6 +1675,7 @@ class MesProScheduleOrderServiceImplTest {
         when(routeProductMapper.selectByItemId(20L)).thenReturn(routeProduct);
         when(routeMapper.selectById(30L)).thenReturn(route);
         when(routeProcessMapper.selectListByRouteId(30L)).thenReturn(List.of(finiteProcess, infiniteProcess));
+        when(routeProcessFlowEdgeMapper.selectListByRouteId(30L)).thenReturn(List.of(edge(30L, 300L, 301L)));
         when(routeVersionMapper.selectActiveByRouteId(30L)).thenReturn(activeVersion);
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(30L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
                 .thenReturn(List.of(
@@ -2016,6 +2022,16 @@ class MesProScheduleOrderServiceImplTest {
         when(processMapper.selectBatchIds(List.of(processId))).thenReturn(List.of(
                 MesProProcessDO.builder().id(processId).code(processCode).name(processName).build()));
         when(workstationMapper.selectListByProcessIds(List.of(processId))).thenReturn(List.of());
+    }
+
+    private MesProRouteProcessFlowEdgeDO edge(Long routeId, Long sourceRouteProcessId, Long targetRouteProcessId) {
+        return MesProRouteProcessFlowEdgeDO.builder()
+                .routeId(routeId)
+                .sourceRouteProcessId(sourceRouteProcessId)
+                .targetRouteProcessId(targetRouteProcessId)
+                .relationType("NORMAL")
+                .sort(1)
+                .build();
     }
 
 }

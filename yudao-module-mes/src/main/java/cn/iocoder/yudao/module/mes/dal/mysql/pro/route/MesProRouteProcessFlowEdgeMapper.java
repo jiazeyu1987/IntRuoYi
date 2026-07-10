@@ -47,6 +47,21 @@ public interface MesProRouteProcessFlowEdgeMapper extends BaseMapperX<MesProRout
     int deleteByRouteIdAndTenantId(@Param("routeId") Long routeId, @Param("tenantId") Long tenantId);
 
     @Select("""
+            SELECT MAX(graph_version)
+            FROM mes_pro_route_process_flow_edge
+            WHERE route_id = #{routeId}
+              AND tenant_id = #{tenantId}
+              AND deleted = 0
+            """)
+    @InterceptorIgnore(tenantLine = "true")
+    Long selectMaxGraphVersionByRouteIdAndTenantId(@Param("routeId") Long routeId,
+                                                    @Param("tenantId") Long tenantId);
+
+    default Long selectMaxGraphVersionByRouteId(Long routeId) {
+        return selectMaxGraphVersionByRouteIdAndTenantId(routeId, TenantContextHolder.getRequiredTenantId());
+    }
+
+    @Select("""
             <script>
             SELECT DISTINCT route_id
             FROM mes_pro_route_process_flow_edge

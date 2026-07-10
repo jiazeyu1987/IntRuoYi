@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.repair.MesDvRepairMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryProcessService;
@@ -63,6 +64,8 @@ class MesProRouteProcessControllerTest {
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
+    @Mock
+    private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
 
     @Test
     void getRouteProcessListByRoute_shouldReturnBusinessErrorWhenFiniteScheduleCapacityIsZero() {
@@ -94,6 +97,7 @@ class MesProRouteProcessControllerTest {
                         .capacityMode("FINITE_HOURLY")
                         .hourlyCapacity(BigDecimal.ZERO)
                         .build()));
+        when(routeProcessFlowEdgeMapper.selectListByRouteId(routeId)).thenReturn(List.of());
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> controller.getRouteProcessListByRoute(routeId, null));

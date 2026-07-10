@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Schema(description = "管理后台 - MES 工艺路线基础工序 Response VO")
 @Data
@@ -27,14 +28,11 @@ public class MesProRouteProcessBaseRespVO {
     @Schema(description = "序号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private Integer sort;
 
-    @Schema(description = "下一道工序编号")
-    private Long nextProcessId;
+    @Schema(description = "直接前置工序")
+    private MesProRouteProcessRelationRespVO predecessor;
 
-    @Schema(description = "下一道工序名称")
-    private String nextProcessName;
-
-    @Schema(description = "与下一道工序关系", example = "0")
-    private Integer linkType;
+    @Schema(description = "直接后续工序")
+    private List<MesProRouteProcessRelationRespVO> successors;
 
     @Schema(description = "准备时间（分钟）", example = "10")
     private Integer prepareTime;

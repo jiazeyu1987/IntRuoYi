@@ -8,8 +8,10 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import org.springframework.stereotype.Service;
@@ -36,15 +38,18 @@ public class IntGyRouteMarkdownImportServiceImpl implements IntGyRouteMarkdownIm
     private final MesProRouteMapper routeMapper;
     private final MesProProcessMapper processMapper;
     private final MesProRouteProcessMapper routeProcessMapper;
+    private final MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
 
     public IntGyRouteMarkdownImportServiceImpl(IntGyRouteMarkdownParser parser,
                                                MesProRouteMapper routeMapper,
                                                MesProProcessMapper processMapper,
-                                               MesProRouteProcessMapper routeProcessMapper) {
+                                               MesProRouteProcessMapper routeProcessMapper,
+                                               MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper) {
         this.parser = parser;
         this.routeMapper = routeMapper;
         this.processMapper = processMapper;
         this.routeProcessMapper = routeProcessMapper;
+        this.routeProcessFlowEdgeMapper = routeProcessFlowEdgeMapper;
     }
 
     @Override
@@ -98,6 +103,7 @@ public class IntGyRouteMarkdownImportServiceImpl implements IntGyRouteMarkdownIm
                 routeProcessMapper.insert(routeProcess);
                 routeProcessCount++;
             }
+            insertLinearFlowEdges(routeDO.getId(), routeProcesses);
         }
 
         IntGyRouteMarkdownImportResult result = new IntGyRouteMarkdownImportResult();
@@ -268,10 +274,20 @@ public class IntGyRouteMarkdownImportServiceImpl implements IntGyRouteMarkdownIm
             routeProcess.setCheckFlag(safeCheckProcessCodes.contains(step.processCode()));
             routeProcesses.add(routeProcess);
         }
-        for (int i = 0; i + 1 < routeProcesses.size(); i++) {
-            routeProcesses.get(i).setNextProcessId(routeProcesses.get(i + 1).getProcessId());
-        }
         return routeProcesses;
+    }
+
+    private void insertLinearFlowEdges(Long routeId, List<MesProRouteProcessDO> routeProcesses) {
+        for (int index = 0; index + 1 < routeProcesses.size(); index++) {
+            routeProcessFlowEdgeMapper.insert(MesProRouteProcessFlowEdgeDO.builder()
+                    .routeId(routeId)
+                    .graphVersion(1L)
+                    .sourceRouteProcessId(routeProcesses.get(index).getId())
+                    .targetRouteProcessId(routeProcesses.get(index + 1).getId())
+                    .relationType("NORMAL")
+                    .sort(index + 1)
+                    .build());
+        }
     }
 
 }

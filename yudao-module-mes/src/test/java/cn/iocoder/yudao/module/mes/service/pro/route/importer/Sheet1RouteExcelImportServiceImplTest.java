@@ -5,8 +5,10 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,13 +48,16 @@ class Sheet1RouteExcelImportServiceImplTest {
     private MesProProcessMapper processMapper;
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
+    @Mock
+    private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
 
     private Sheet1RouteExcelImportServiceImpl importService;
 
     @BeforeEach
     void setUp() {
         importService = new Sheet1RouteExcelImportServiceImpl(
-                new Sheet1RouteExcelParser(), routeMapper, processMapper, routeProcessMapper);
+                new Sheet1RouteExcelParser(), routeMapper, processMapper, routeProcessMapper,
+                routeProcessFlowEdgeMapper);
     }
 
     @Test
@@ -124,6 +129,12 @@ class Sheet1RouteExcelImportServiceImplTest {
                 .toList());
         assertFalse(routeProcessCaptor.getAllValues().stream()
                 .anyMatch(routeProcess -> routeProcess.getSort() == null || routeProcess.getSort() <= 0));
+
+        ArgumentCaptor<MesProRouteProcessFlowEdgeDO> edgeCaptor =
+                ArgumentCaptor.forClass(MesProRouteProcessFlowEdgeDO.class);
+        verify(routeProcessFlowEdgeMapper, times(48)).insert(edgeCaptor.capture());
+        assertTrue(edgeCaptor.getAllValues().stream()
+                .allMatch(edge -> edge.getGraphVersion() == 1L && "NORMAL".equals(edge.getRelationType())));
     }
 
     @Test
@@ -138,5 +149,6 @@ class Sheet1RouteExcelImportServiceImplTest {
         verify(routeMapper, never()).insert(any(MesProRouteDO.class));
         verify(processMapper, never()).insert(any(MesProProcessDO.class));
         verify(routeProcessMapper, never()).insert(any(MesProRouteProcessDO.class));
+        verify(routeProcessFlowEdgeMapper, never()).insert(any(MesProRouteProcessFlowEdgeDO.class));
     }
 }

@@ -6,8 +6,10 @@ import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,15 +42,18 @@ public class Sheet1RouteExcelImportServiceImpl implements Sheet1RouteExcelImport
     private final MesProRouteMapper routeMapper;
     private final MesProProcessMapper processMapper;
     private final MesProRouteProcessMapper routeProcessMapper;
+    private final MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
 
     public Sheet1RouteExcelImportServiceImpl(Sheet1RouteExcelParser parser,
                                              MesProRouteMapper routeMapper,
                                              MesProProcessMapper processMapper,
-                                             MesProRouteProcessMapper routeProcessMapper) {
+                                             MesProRouteProcessMapper routeProcessMapper,
+                                             MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper) {
         this.parser = parser;
         this.routeMapper = routeMapper;
         this.processMapper = processMapper;
         this.routeProcessMapper = routeProcessMapper;
+        this.routeProcessFlowEdgeMapper = routeProcessFlowEdgeMapper;
     }
 
     @Override
@@ -101,6 +106,7 @@ public class Sheet1RouteExcelImportServiceImpl implements Sheet1RouteExcelImport
                 routeProcessMapper.insert(routeProcess);
                 routeProcessCount++;
             }
+            insertLinearFlowEdges(route.getId(), routeProcesses);
         }
 
         Sheet1RouteExcelImportResult result = new Sheet1RouteExcelImportResult();
@@ -156,10 +162,20 @@ public class Sheet1RouteExcelImportServiceImpl implements Sheet1RouteExcelImport
             routeProcess.setCheckFlag(false);
             routeProcesses.add(routeProcess);
         }
-        for (int index = 0; index + 1 < routeProcesses.size(); index++) {
-            routeProcesses.get(index).setNextProcessId(routeProcesses.get(index + 1).getProcessId());
-        }
         return routeProcesses;
+    }
+
+    private void insertLinearFlowEdges(Long routeId, List<MesProRouteProcessDO> routeProcesses) {
+        for (int index = 0; index + 1 < routeProcesses.size(); index++) {
+            routeProcessFlowEdgeMapper.insert(MesProRouteProcessFlowEdgeDO.builder()
+                    .routeId(routeId)
+                    .graphVersion(1L)
+                    .sourceRouteProcessId(routeProcesses.get(index).getId())
+                    .targetRouteProcessId(routeProcesses.get(index + 1).getId())
+                    .relationType("NORMAL")
+                    .sort(index + 1)
+                    .build());
+        }
     }
 
     private int maxSuffix(List<?> items, String prefix) {

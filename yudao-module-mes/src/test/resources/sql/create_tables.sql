@@ -1848,6 +1848,8 @@ CREATE TABLE IF NOT EXISTS "mes_pro_edhr_batch_execution_task" (
     "batch_execution_id" bigint NOT NULL,
     "node_type" varchar(64) DEFAULT NULL,
     "route_process_id" bigint DEFAULT NULL,
+    "predecessor_route_process_id" bigint DEFAULT NULL,
+    "root_process_flag" bit DEFAULT NULL,
     "route_process_sort" int NOT NULL,
     "process_id" bigint DEFAULT NULL,
     "process_code" varchar(64) DEFAULT NULL,

@@ -24,7 +24,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowBou
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowLayoutMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
-import cn.iocoder.yudao.module.mes.enums.pro.MesProLinkTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
@@ -195,8 +194,6 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                     .graphVersion(nextVersion)
                     .build());
         }
-        syncRouteProcessNextFields(persistedReqVO.getRouteId(),
-                routeProcessMapper.selectListByRouteId(persistedReqVO.getRouteId()), edges);
         return mark(new MesProRouteProcessFlowValidationRespVO(), true, STATUS_VALID, nextVersion, List.of());
     }
 
@@ -433,8 +430,11 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
     }
 
     private Long currentGraphVersion(Long routeId) {
-        Long version = flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId);
-        return version == null ? 0L : version;
+        Long layoutVersion = flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId);
+        Long edgeVersion = flowEdgeMapper.selectMaxGraphVersionByRouteId(routeId);
+        long normalizedLayoutVersion = layoutVersion == null ? 0L : layoutVersion;
+        long normalizedEdgeVersion = edgeVersion == null ? 0L : edgeVersion;
+        return Math.max(normalizedLayoutVersion, normalizedEdgeVersion);
     }
 
     private List<MesProRouteProcessFlowValidationMessageRespVO> validateEdges(
@@ -471,12 +471,11 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
             incoming.get(target).add(source);
         }
 
-        outgoing.forEach((source, targets) -> {
-            if (targets.size() > 1) {
-                List<Long> impacted = new ArrayList<>();
-                impacted.add(source);
-                impacted.addAll(targets);
-                messages.add(message("ERROR", "MULTI_OUTGOING", "同一工序只能连接一个后续工序", impacted));
+        incoming.forEach((target, sources) -> {
+            if (sources.size() > 1) {
+                List<Long> impacted = new ArrayList<>(sources);
+                impacted.add(target);
+                messages.add(message("ERROR", "MULTI_INCOMING", "同一工序只能存在一个前置工序", impacted));
             }
         });
 
@@ -513,6 +512,17 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                 endSources.add(routeProcessId);
             }
         }
+
+        List<Long> isolated = routeProcessIds.stream()
+                .filter(id -> incoming.get(id).isEmpty() && outgoing.get(id).isEmpty())
+                .toList();
+        if (routeProcessIds.size() > 1 && !isolated.isEmpty()) {
+            messages.add(message("ERROR", "ISOLATED_NODE", "存在未连接工序", isolated));
+        }
+        if (expectedStartTargets.size() != 1) {
+            messages.add(message("ERROR", "MULTI_START", "只能存在一个开始工序",
+                    expectedStartTargets.stream().toList()));
+        }
         if (startTargets.isEmpty()) {
             messages.add(message("ERROR", "START_BOUNDARY_MISSING", "工序开始至少需要连接一个首工序",
                     expectedStartTargets.stream().toList()));
@@ -523,17 +533,15 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
             messages.add(message("ERROR", "START_BOUNDARY_MISMATCH",
                     "工序开始必须连接全部且仅连接无普通前置工序", impacted.stream().toList()));
         }
-        if (endSources.size() != 1) {
-            Set<Long> impacted = new LinkedHashSet<>(expectedEndSources);
-            impacted.addAll(endSources);
-            messages.add(message("ERROR", "END_BOUNDARY_COUNT_INVALID",
-                    "工序结束必须且只能接入一条关系", impacted.stream().toList()));
+        if (endSources.isEmpty()) {
+            messages.add(message("ERROR", "END_BOUNDARY_MISSING", "工序结束至少需要连接一个末工序",
+                    expectedEndSources.stream().toList()));
         }
-        if (expectedEndSources.size() != 1 || !endSources.equals(expectedEndSources)) {
+        if (!endSources.equals(expectedEndSources)) {
             Set<Long> impacted = new LinkedHashSet<>(expectedEndSources);
             impacted.addAll(endSources);
             messages.add(message("ERROR", "END_BOUNDARY_MISMATCH",
-                    "工序结束必须连接唯一无普通后续工序", impacted.stream().toList()));
+                    "工序结束必须连接全部且仅连接无普通后续工序", impacted.stream().toList()));
         }
 
         List<Long> cycle = findCycle(routeProcessIds, outgoing);
@@ -549,33 +557,17 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                         "存在无法从工序开始到达的工序", unreachable));
             }
         }
-        if (endSources.size() == 1) {
-            Set<Long> canReachEnd = reachable(endSources.iterator().next(), reverse(outgoing));
+        if (!endSources.isEmpty()) {
+            Map<Long, Set<Long>> reversed = reverse(outgoing);
+            Set<Long> canReachEnd = new LinkedHashSet<>();
+            endSources.forEach(end -> canReachEnd.addAll(reachable(end, reversed)));
             List<Long> cannotReachEnd = routeProcessIds.stream().filter(id -> !canReachEnd.contains(id)).toList();
             if (!cannotReachEnd.isEmpty()) {
                 messages.add(message("ERROR", "UNREACHABLE_TO_END",
-                        "存在无法到达工序结束的工序", cannotReachEnd));
+                "存在无法到达工序结束的工序", cannotReachEnd));
             }
         }
         return deduplicateMessages(messages);
-    }
-
-    private void syncRouteProcessNextFields(Long routeId, List<MesProRouteProcessDO> routeProcesses,
-                                            List<MesProRouteProcessFlowEdgeReqVO> edges) {
-        Map<Long, MesProRouteProcessDO> routeProcessMap = routeProcesses.stream()
-                .collect(Collectors.toMap(MesProRouteProcessDO::getId, item -> item, (left, right) -> right));
-        Map<Long, Long> nextProcessIdByRouteProcessId = new HashMap<>();
-        for (MesProRouteProcessFlowEdgeReqVO edge : edges) {
-            MesProRouteProcessDO target = routeProcessMap.get(edge.getTargetRouteProcessId());
-            if (target != null) {
-                nextProcessIdByRouteProcessId.put(edge.getSourceRouteProcessId(), target.getProcessId());
-            }
-        }
-        for (MesProRouteProcessDO routeProcess : routeProcesses) {
-            Long nextProcessId = nextProcessIdByRouteProcessId.get(routeProcess.getId());
-            Integer linkType = nextProcessId == null ? null : MesProLinkTypeEnum.FINISH_START.getType();
-            routeProcessMapper.updateFlowNextProcess(routeId, routeProcess.getId(), nextProcessId, linkType);
-        }
     }
 
     private List<MesProRouteProcessFlowValidationMessageRespVO> deduplicateMessages(

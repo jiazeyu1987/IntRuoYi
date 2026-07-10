@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
@@ -17,6 +18,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
@@ -76,6 +78,8 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
     private MesProRouteProductMapper routeProductMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
     @Resource
     private MesProRouteFlowConfigMapper routeFlowConfigMapper;
     @Resource
@@ -141,20 +145,30 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
         routeFlowConfigMapper.insert(flowConfig);
 
         int bindingCount = 0;
+        MesProRouteProcessDO previousRouteProcess = null;
         for (int index = 0; index < bindings.size(); index++) {
             RouteProcessReportBinding binding = bindings.get(index);
             MesProProcessDO process = processes.get(index);
-            Long nextProcessId = index + 1 < processes.size() ? processes.get(index + 1).getId() : null;
             MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
                     .routeId(route.getId())
                     .processId(process.getId())
                     .sort(index + 1)
-                    .nextProcessId(nextProcessId)
                     .keyFlag(false)
                     .checkFlag(false)
                     .remark("eDHR Word导入自动生成")
                     .build();
             routeProcessMapper.insert(routeProcess);
+            if (previousRouteProcess != null) {
+                routeProcessFlowEdgeMapper.insert(MesProRouteProcessFlowEdgeDO.builder()
+                        .routeId(route.getId())
+                        .graphVersion(1L)
+                        .sourceRouteProcessId(previousRouteProcess.getId())
+                        .targetRouteProcessId(routeProcess.getId())
+                        .relationType("NORMAL")
+                        .sort(index)
+                        .build());
+            }
+            previousRouteProcess = routeProcess;
 
             MesProRouteFlowProcessConfigDO processConfig = MesProRouteFlowProcessConfigDO.builder()
                     .routeFlowConfigId(flowConfig.getId())

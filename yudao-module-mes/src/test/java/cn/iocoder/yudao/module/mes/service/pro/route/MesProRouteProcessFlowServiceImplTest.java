@@ -37,8 +37,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -97,7 +95,7 @@ class MesProRouteProcessFlowServiceImplTest {
     }
 
     @Test
-    void saveGraph_shouldPersistLinearGraphAndSyncRouteProcessNextFields() {
+    void saveGraph_shouldPersistGraphWithoutSyncingLegacyNextProcessFields() {
         Long routeId = 9002L;
         when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
         when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
@@ -129,9 +127,7 @@ class MesProRouteProcessFlowServiceImplTest {
                 edge.getBoundaryType().equals("START") && edge.getRouteProcessId().equals(21L)));
         verify(boundaryEdgeMapper).insert(argThat((MesProRouteProcessFlowBoundaryEdgeDO edge) ->
                 edge.getBoundaryType().equals("END") && edge.getRouteProcessId().equals(23L)));
-        verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(21L), eq(202L), eq(3));
-        verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(22L), eq(203L), eq(3));
-        verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(23L), isNull(), isNull());
+        verify(routeProcessMapper, never()).updateFlowNextProcess(any(), any(), any(), any());
     }
 
     @Test
@@ -183,12 +179,11 @@ class MesProRouteProcessFlowServiceImplTest {
                         && edge.getRouteProcessId().equals(7001L)
                         && edge.getGraphVersion().equals(6L)
         ));
-        verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(71L), eq(703L), eq(3));
-        verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(7001L), isNull(), isNull());
+        verify(routeProcessMapper, never()).updateFlowNextProcess(any(), any(), any(), any());
     }
 
     @Test
-    void validateGraph_shouldRejectSecondOutgoingButAllowMultipleIncomingMerge() {
+    void validateGraph_shouldAcceptSingleEntryMultipleExitTree() {
         Long routeId = 9006L;
         when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
         when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
@@ -199,17 +194,36 @@ class MesProRouteProcessFlowServiceImplTest {
         ));
 
         MesProRouteProcessFlowValidationRespVO result = flowService.validateGraph(saveReq(routeId, 0L,
-                List.of(edge(61L, 62L), edge(61L, 63L), edge(62L, 64L), edge(63L, 64L)),
+                List.of(edge(61L, 62L), edge(61L, 63L), edge(63L, 64L)),
                 List.of(layout(61L, 0, 0), layout(62L, 100, 0), layout(63L, 100, 100), layout(64L, 200, 0))));
 
-        assertFalse(result.getValid());
-        assertEquals("INVALID", result.getValidationStatus());
-        assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("MULTI_OUTGOING")));
-        assertFalse(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("MULTI_INCOMING")));
+        assertTrue(result.getValid());
+        assertEquals("VALID", result.getValidationStatus());
+        assertTrue(result.getValidationMessages().isEmpty());
     }
 
     @Test
-    void validateGraph_shouldRejectCycleDuplicateSelfCrossRouteIsolatedMultiStartAndMultiEnd() {
+    void validateGraph_shouldRejectMultipleIncomingEdges() {
+        Long routeId = 9008L;
+        when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
+        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
+                process(81L, routeId, 801L, 1, true),
+                process(82L, routeId, 802L, 2, false),
+                process(83L, routeId, 803L, 3, false),
+                process(84L, routeId, 804L, 4, false)
+        ));
+
+        MesProRouteProcessFlowValidationRespVO result = flowService.validateGraph(saveReq(routeId, 0L,
+                List.of(edge(81L, 82L), edge(81L, 83L), edge(82L, 83L), edge(83L, 84L)),
+                List.of(layout(81L, 0, 0), layout(82L, 100, 0), layout(83L, 100, 100), layout(84L, 200, 0))));
+
+        assertFalse(result.getValid());
+        assertEquals("INVALID", result.getValidationStatus());
+        assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("MULTI_INCOMING")));
+    }
+
+    @Test
+    void validateGraph_shouldRejectCycleDuplicateSelfCrossRouteIsolatedAndMultiStart() {
         Long routeId = 9003L;
         when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
         when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
@@ -229,6 +243,10 @@ class MesProRouteProcessFlowServiceImplTest {
         assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("DUPLICATE_EDGE")));
         assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("SELF_LOOP")));
         assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("CROSS_ROUTE_EDGE")));
+        assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("ISOLATED_NODE")));
+        assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("MULTI_START")));
+        assertTrue(result.getValidationMessages().stream()
+                .anyMatch(msg -> msg.getCode().equals("START_BOUNDARY_MISMATCH")));
         assertTrue(result.getValidationMessages().stream()
                 .anyMatch(msg -> msg.getCode().equals("END_BOUNDARY_MISMATCH")));
     }

@@ -5,8 +5,10 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -57,13 +59,16 @@ class IntGyRouteMarkdownImportServiceImplTest {
     private MesProProcessMapper processMapper;
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
+    @Mock
+    private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
 
     private IntGyRouteMarkdownImportServiceImpl importService;
 
     @BeforeEach
     void setUp() {
         importService = new IntGyRouteMarkdownImportServiceImpl(
-                new IntGyRouteMarkdownParser(), routeMapper, processMapper, routeProcessMapper);
+                new IntGyRouteMarkdownParser(), routeMapper, processMapper, routeProcessMapper,
+                routeProcessFlowEdgeMapper);
     }
 
     @Test
@@ -116,6 +121,12 @@ class IntGyRouteMarkdownImportServiceImplTest {
                 .map(routeProcess -> processById.get(routeProcess.getProcessId()).getCode())
                 .toList();
         assertIterableEquals(List.of("W030", "B320"), keyProcessCodes);
+
+        ArgumentCaptor<MesProRouteProcessFlowEdgeDO> edgeCaptor =
+                ArgumentCaptor.forClass(MesProRouteProcessFlowEdgeDO.class);
+        verify(routeProcessFlowEdgeMapper, times(49)).insert(edgeCaptor.capture());
+        assertTrue(edgeCaptor.getAllValues().stream()
+                .allMatch(edge -> edge.getGraphVersion() == 1L && "NORMAL".equals(edge.getRelationType())));
     }
 
     @Test
@@ -351,6 +362,7 @@ class IntGyRouteMarkdownImportServiceImplTest {
         verify(routeMapper, never()).insert(any(MesProRouteDO.class));
         verify(processMapper, never()).insert(any(MesProProcessDO.class));
         verify(routeProcessMapper, never()).insert(any(MesProRouteProcessDO.class));
+        verify(routeProcessFlowEdgeMapper, never()).insert(any(MesProRouteProcessFlowEdgeDO.class));
     }
 
     private void assertServiceExceptionCode(Executable executable, Integer expectedCode) {

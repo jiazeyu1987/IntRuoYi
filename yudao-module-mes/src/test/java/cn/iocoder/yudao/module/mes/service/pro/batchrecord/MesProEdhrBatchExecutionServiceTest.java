@@ -40,6 +40,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBa
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
@@ -64,6 +65,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskS
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
@@ -161,6 +163,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     private MesProRouteMapper routeMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
     @Resource
     private MesProRouteFlowConfigMapper routeFlowConfigMapper;
     @Resource
@@ -1379,7 +1383,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(Boolean.TRUE, tasks.get(0).getAvailable());
         assertEquals(Boolean.FALSE, tasks.get(1).getAvailable());
         assertEquals(Boolean.FALSE, tasks.get(4).getAvailable());
-        assertEquals("上一工序批记录未全部填写完成", tasks.get(4).getGateMessage());
+        assertEquals("直接前置工序批记录未全部填写完成", tasks.get(4).getGateMessage());
         insertProductionTask(fixture.workOrderId(), fixture.routeId(), firstProcess.getProcessId(), 81011L);
         insertProductionTask(fixture.workOrderId(), fixture.routeId(), secondProcess.getProcessId(), 81012L);
         when(singleExecutionService.openOrCreateByContext(any()))
@@ -1444,7 +1448,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(Boolean.TRUE, tasks.get(0).getAvailable());
         assertEquals(Boolean.TRUE, tasks.get(1).getAvailable());
         assertEquals(Boolean.FALSE, tasks.get(2).getAvailable());
-        assertEquals("上一工序批记录未全部填写完成", tasks.get(2).getGateMessage());
+        assertEquals("直接前置工序批记录未全部填写完成", tasks.get(2).getGateMessage());
     }
 
     @Test
@@ -1537,8 +1541,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .orElseThrow();
         assertEquals("PRODUCTION_OWNER", ownerTask.getCurrentUserRole());
         assertEquals(MesProEdhrWorkTaskService.TASK_TYPE_CLOSE, ownerTask.getActiveWorkTaskType());
-        assertEquals(List.of("CLOSE"), ownerTask.getAllowedActions());
-        assertNull(ownerTask.getDisabledReason());
+        assertEquals(List.of(), ownerTask.getAllowedActions());
+        assertEquals("请先完成全部必需工序记录", ownerTask.getDisabledReason());
 
         EdhrBatchExecutionRespVO unrelatedView;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -2721,6 +2725,14 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .batchRecordReportId(reportId2)
                 .build();
         routeProcessMapper.insert(routeProcess2);
+        routeProcessFlowEdgeMapper.insert(MesProRouteProcessFlowEdgeDO.builder()
+                .routeId(route.getId())
+                .graphVersion(1L)
+                .sourceRouteProcessId(routeProcess1.getId())
+                .targetRouteProcessId(routeProcess2.getId())
+                .relationType("NORMAL")
+                .sort(1)
+                .build());
 
         if (reportId1 != null) {
             insertBatchUseConfig(route.getId(), routeProcess1.getId(), "SEQUENTIAL", reportId1);
