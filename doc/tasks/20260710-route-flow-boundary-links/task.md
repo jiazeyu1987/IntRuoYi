@@ -37,7 +37,8 @@
 3. [completed] 实现查询、校验、保存、复制、删除和草稿 ID 映射。
 4. [completed] 运行定向单测、Schema 契约和 migration policy gate。
 5. [completed] 启动隔离后端并支持真实前端 E2E。
-6. [in_progress] 完成清理、提交、融合和融合后复验。
+6. [completed] 完成提交、快进融合和融合后复验。
+7. [in_progress] 清理任务附属产物、停止隔离服务并移除 worktree。
 
 ## 预期验证
 
@@ -66,8 +67,8 @@
 
 ## 当前状态
 
-IN PROGRESS：后端实现、迁移、连续版本保存、本地数据库验证、隔离运行态和真实 E2E 均已通过，测试路线已恢复原拓扑，待提交、融合和融合后复验。
+READY FOR CLOSEOUT：后端提交已快进融合到 `int_main`，融合提交上的 22 个定向测试和 5 个 SQL 契约测试通过，测试路线保持原拓扑；待清理任务附属产物和移除隔离 worktree。
 
 ## Current Status
 
-in progress
+ready_for_closeout

@@ -61,3 +61,9 @@ GREEN: `mvn.cmd -pl yudao-module-mes -am "-Dtest=MesProRouteVersionMapperTest,Me
 GREEN: `mvn.cmd -pl yudao-server -am "-DskipTests" package` -> PASS，修复后的 `yudao-server-exec.jar` 构建成功并在隔离端口 `48094` 健康启动。
 
 GREEN: 修复后真实 E2E -> PASS；第一次保存多 START 汇合并刷新恢复，重新打开同一路线后第二次保存恢复原线性拓扑，最终 API 断言与初始拓扑完全一致。
+
+GREEN: 后端提交 `e5ddf55455` 已快进融合到 `int_main`，主工作区 HEAD 与任务分支一致。
+
+GREEN: 融合结果验证 -> `MesProRouteVersionMapperTest,MesProRouteVersionAndCopyTest,MesProRouteProcessFlowServiceImplTest,MesProRouteProcessFlowBoundaryEdgeServiceTest` 共 22 tests PASS；SQL 契约 5 tests PASS。
+
+GREEN: task-closeout-cleanup preview -> PASS；保留 `task.md`、`execution-log.md`，删除 backend/database/bug evidence 和 migration policy JSON，未发现越界或受保护文件。
