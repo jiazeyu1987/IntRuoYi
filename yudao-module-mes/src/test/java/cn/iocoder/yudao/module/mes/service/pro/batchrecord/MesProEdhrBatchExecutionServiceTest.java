@@ -469,6 +469,47 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void getPage_doesNotSynchronizeTaskStatusOrMutateBatchData() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-READ-ONLY")
+                .setRouteId(fixture.routeId()));
+        EdhrBatchExecutionTaskRespVO task = routeTask(batch, 0);
+        batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                .setId(task.getId())
+                .setExecutionId(88003L)
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_DRAFT));
+        executionMapper.insert(new MesProBatchRecordExecutionDO()
+                .setId(88003L)
+                .setExecutionCode("BRE-88003")
+                .setWorkOrderId(fixture.workOrderId())
+                .setWorkOrderCode("WO-READ-ONLY")
+                .setBatchCode("BATCH-READ-ONLY")
+                .setStatus(3)
+                .setSheetLayoutJson("{\"rows\":{\"0\":{\"cells\":{\"0\":{\"text\":\"只读查询\"}}}}}")
+                .setMetaJson("{\"tableTitle\":\"只读查询\"}")
+                .setExecutionSnapshotJson("{}")
+                .setCellValuesJson("[]")
+                .setCellValuesHash("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")
+                .setFieldAuditRevision(1L)
+                .setFieldAuditHeadHash("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+                .setDomainTraceStatus("VERIFIED"));
+        MesProEdhrBatchExecutionDO before = batchExecutionMapper.selectById(batch.getId());
+
+        PageResult<EdhrBatchExecutionRespVO> page = batchExecutionService.getPage(
+                new EdhrBatchExecutionPageReqVO().setBatchCode("BATCH-READ-ONLY"));
+
+        assertTrue(page.getList().stream().anyMatch(item -> item.getId().equals(batch.getId())));
+        assertEquals(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_DRAFT,
+                batchTaskMapper.selectById(task.getId()).getStatus());
+        MesProEdhrBatchExecutionDO after = batchExecutionMapper.selectById(batch.getId());
+        assertEquals(before.getStatus(), after.getStatus());
+        assertEquals(before.getTaskApprovedCount(), after.getTaskApprovedCount());
+        assertEquals(before.getBlockedCount(), after.getBlockedCount());
+    }
+
+    @Test
     void getPage_includesCurrentProcessProductionEquipmentQualityFillers() {
         Fixture fixture = insertRouteFixture(true, true);
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()

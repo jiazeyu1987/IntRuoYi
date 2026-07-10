@@ -419,6 +419,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     private EdhrBatchExecutionRespVO openExistingBatch(MesProEdhrBatchExecutionDO existing) {
+        syncIfActive(existing);
+        existing = batchExecutionMapper.selectById(existing.getId());
         EdhrBatchExecutionRespVO result = toResp(existing);
         recordOperationAudit("BATCH_EXECUTION", String.valueOf(existing.getId()), "OPEN",
                 "打开已有 eDHR 批次", existing.getId(), null, null, existing.getRouteId(), null,
@@ -451,6 +453,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 command.getWorkOrderId(), command.getBatchCode().trim(), command.getRouteId());
         if (existing != null) {
             validateScheduleCompletionExistingContext(existing, command);
+            syncIfActive(existing);
+            existing = batchExecutionMapper.selectById(existing.getId());
             return toResp(existing);
         }
         return openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
@@ -2059,7 +2063,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     private EdhrBatchExecutionRespVO toResp(MesProEdhrBatchExecutionDO batch) {
-        syncIfActive(batch);
         MesProEdhrBatchExecutionDO latest = batchExecutionMapper.selectById(batch.getId());
         List<MesProEdhrBatchExecutionTaskDO> tasks = batchTaskMapper.selectListByBatchExecutionId(batch.getId());
         Map<Long, TaskGate> taskGateMap = buildTaskGateMap(tasks);
