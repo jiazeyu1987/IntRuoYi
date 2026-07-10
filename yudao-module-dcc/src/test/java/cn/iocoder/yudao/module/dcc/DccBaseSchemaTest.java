@@ -550,10 +550,14 @@ class DccBaseSchemaTest {
         Path projectDir = findProjectDir();
         Path migrationFile = projectDir.resolve("sql/mysql/20260623_dcc_browser_batch_recognition_task.sql");
         Path fileCategoryMigrationFile = projectDir.resolve("sql/mysql/20260710_dcc_file_category_batch_task.sql");
+        Path activeTaskUniqueGuardMigrationFile = projectDir.resolve(
+                "sql/mysql/20260710_dcc_batch_recognition_active_task_unique_guard.sql");
         Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
 
         assertTrue(Files.exists(migrationFile), "DCC batch recognition migration must exist");
         assertTrue(Files.exists(fileCategoryMigrationFile), "DCC file category batch task migration must exist");
+        assertTrue(Files.exists(activeTaskUniqueGuardMigrationFile),
+                "DCC batch recognition active task unique guard migration must exist");
 
         String migrationSchema = Files.readString(migrationFile);
         assertSchemaIsNonDestructive(migrationSchema, "DCC batch recognition task");
@@ -567,13 +571,24 @@ class DccBaseSchemaTest {
         assertSchemaIsNonDestructive(fileCategoryMigrationSchema, "DCC file category batch task");
         assertSchemaHasColumns(fileCategoryMigrationSchema, "dcc_controlled_file_batch_recognition_task",
                 List.of("recognition_type", "unclassified_count", "ambiguous_count", "conflict_count"));
+        String activeTaskUniqueGuardMigrationSchema = Files.readString(activeTaskUniqueGuardMigrationFile);
+        assertSchemaIsNonDestructive(activeTaskUniqueGuardMigrationSchema,
+                "DCC batch recognition active task unique guard");
+        assertSchemaHasColumns(activeTaskUniqueGuardMigrationSchema,
+                "dcc_controlled_file_batch_recognition_task", List.of("active_recognition_type"));
+        assertTrue(activeTaskUniqueGuardMigrationSchema.contains(
+                        "uk_dcc_batch_recognition_task_active_type"),
+                "DCC batch recognition active task unique index must exist");
 
         String testSchema = Files.readString(testSchemaFile);
         assertSchemaHasColumns(testSchema, "dcc_controlled_file_batch_recognition_task",
                 List.of("operator_user_id", "scope_type", "candidate_ids_json", "status",
                         "total_count", "processed_count", "success_count", "failed_count",
                         "skipped_existing_count", "remaining_count", "worker_count",
-                        "recognition_type", "unclassified_count", "ambiguous_count", "conflict_count"));
+                        "recognition_type", "unclassified_count", "ambiguous_count", "conflict_count",
+                        "active_recognition_type"));
+        assertTrue(testSchema.contains("uk_dcc_batch_recognition_task_active_type"),
+                "DCC batch recognition test schema must include active task unique index");
         assertSchemaHasColumns(testSchema, "dcc_controlled_file_recognition_record",
                 List.of("controlled_file_id", "recognition_scope", "recognition_version",
                         "status", "batch_task_id"));

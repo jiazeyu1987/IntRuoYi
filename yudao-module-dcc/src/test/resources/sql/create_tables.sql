@@ -1219,7 +1219,14 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_batch_recognition_task` (
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   `deleted` TINYINT NOT NULL DEFAULT 0,
   `tenant_id` bigint NOT NULL DEFAULT 0,
+  `active_recognition_type` varchar(32) GENERATED ALWAYS AS (
+    CASE
+      WHEN `deleted` = 0 AND `status` IN ('WAITING', 'RUNNING') THEN `recognition_type`
+      ELSE NULL
+    END
+  ),
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dcc_batch_recognition_task_active_type` (`tenant_id`, `active_recognition_type`),
   KEY `idx_dcc_batch_recognition_task_type_status` (`recognition_type`, `status`, `id`),
   KEY `idx_dcc_batch_recognition_task_status` (`status`, `id`),
   KEY `idx_dcc_batch_recognition_task_operator` (`operator_user_id`, `create_time`)

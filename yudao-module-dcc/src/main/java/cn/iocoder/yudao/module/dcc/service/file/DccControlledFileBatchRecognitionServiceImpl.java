@@ -25,6 +25,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.service.projectcode.DccProjectCodeService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -79,6 +80,8 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     static final String EXISTING_RECORD_POLICY_OVERWRITE_ALL = "OVERWRITE_ALL";
     private static final String USER_STOPPED_REASON = "Stopped by user";
     private static final int MAX_LAST_FAILURE_MESSAGE_LENGTH = 2048;
+    private static final String ACTIVE_TASK_UNIQUE_CONSTRAINT =
+            "uk_dcc_batch_recognition_task_active_type";
 
     @Resource
     private DccControlledFileBatchRecognitionTaskMapper taskMapper;
@@ -104,7 +107,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     private DccProjectCodeRecognitionProperties recognitionProperties;
 
     @Override
-    public synchronized DccControlledFileBatchRecognitionTaskRespVO createTask(
+    public DccControlledFileBatchRecognitionTaskRespVO createTask(
             Long userId, DccControlledFileBatchRecognitionCreateReqVO reqVO) {
         String recognitionType = normalizeRecognitionType(reqVO.getRecognitionType());
         DccControlledFileBatchRecognitionTaskDO activeTask = taskMapper.selectActiveTask(recognitionType);
@@ -121,41 +124,66 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         String directoryPathSnapshot = directoryId == null ? null : buildDirectoryPathSnapshot(directoryId);
         List<Long> candidateIds = listCandidateIds(userId, reqVO, recognitionType, scope, directoryId);
         int workerCountSnapshot = resolveWorkerCountSnapshot(reqVO.getWorkerCount());
-        Long taskId = tx().execute(status -> {
-            DccControlledFileBatchRecognitionTaskDO task = DccControlledFileBatchRecognitionTaskDO.builder()
-                    .operatorUserId(userId)
-                    .recognitionType(recognitionType)
-                    .scopeType(scope)
-                    .recognitionVersionSnapshot(recognitionVersion)
-                    .directoryId(directoryId)
-                    .directoryPathSnapshot(directoryPathSnapshot)
-                    .keyword(normalizeKeyword(reqVO.getKeyword()))
-                    .statusFilter(normalizeKeyword(reqVO.getStatus()))
-                    .categoryId(reqVO.getCategoryId())
-                    .overwriteExisting(EXISTING_RECORD_POLICY_OVERWRITE_ALL.equals(existingRecordPolicy))
-                    .existingRecordPolicy(existingRecordPolicy)
-                    .syncFileNameTitle(!Boolean.FALSE.equals(reqVO.getSyncFileNameTitle()))
-                    .workerCount(workerCountSnapshot)
-                    .candidateIdsJson(JsonUtils.toJsonString(candidateIds))
-                    .status(candidateIds.isEmpty() ? TASK_STATUS_COMPLETED : TASK_STATUS_WAITING)
-                    .totalCount((long) candidateIds.size())
-                    .processedCount(0L)
-                    .successCount(0L)
-                    .failedCount(0L)
-                    .skippedExistingCount(0L)
-                    .unclassifiedCount(0L)
-                    .ambiguousCount(0L)
-                    .conflictCount(0L)
-                    .remainingCount((long) candidateIds.size())
-                    .completedAt(candidateIds.isEmpty() ? LocalDateTime.now() : null)
-                    .build();
-            taskMapper.insert(task);
-            return task.getId();
-        });
+        Long taskId;
+        try {
+            taskId = tx().execute(status -> {
+                DccControlledFileBatchRecognitionTaskDO task = DccControlledFileBatchRecognitionTaskDO.builder()
+                        .operatorUserId(userId)
+                        .recognitionType(recognitionType)
+                        .scopeType(scope)
+                        .recognitionVersionSnapshot(recognitionVersion)
+                        .directoryId(directoryId)
+                        .directoryPathSnapshot(directoryPathSnapshot)
+                        .keyword(normalizeKeyword(reqVO.getKeyword()))
+                        .statusFilter(normalizeKeyword(reqVO.getStatus()))
+                        .categoryId(reqVO.getCategoryId())
+                        .overwriteExisting(EXISTING_RECORD_POLICY_OVERWRITE_ALL.equals(existingRecordPolicy))
+                        .existingRecordPolicy(existingRecordPolicy)
+                        .syncFileNameTitle(!Boolean.FALSE.equals(reqVO.getSyncFileNameTitle()))
+                        .workerCount(workerCountSnapshot)
+                        .candidateIdsJson(JsonUtils.toJsonString(candidateIds))
+                        .status(candidateIds.isEmpty() ? TASK_STATUS_COMPLETED : TASK_STATUS_WAITING)
+                        .totalCount((long) candidateIds.size())
+                        .processedCount(0L)
+                        .successCount(0L)
+                        .failedCount(0L)
+                        .skippedExistingCount(0L)
+                        .unclassifiedCount(0L)
+                        .ambiguousCount(0L)
+                        .conflictCount(0L)
+                        .remainingCount((long) candidateIds.size())
+                        .completedAt(candidateIds.isEmpty() ? LocalDateTime.now() : null)
+                        .build();
+                taskMapper.insert(task);
+                return task.getId();
+            });
+        } catch (DuplicateKeyException exception) {
+            if (!isActiveTaskUniqueConflict(exception)) {
+                throw exception;
+            }
+            DccControlledFileBatchRecognitionTaskDO concurrentActiveTask =
+                    taskMapper.selectActiveTask(recognitionType);
+            if (concurrentActiveTask == null) {
+                throw exception;
+            }
+            return toRespVO(concurrentActiveTask);
+        }
         if (!candidateIds.isEmpty()) {
             triggerTaskAsync(TenantContextHolder.getRequiredTenantId());
         }
         return getTask(userId, taskId);
+    }
+
+    private boolean isActiveTaskUniqueConflict(DuplicateKeyException exception) {
+        Throwable current = exception;
+        while (current != null) {
+            String message = current.getMessage();
+            if (message != null && message.toLowerCase(Locale.ROOT).contains(ACTIVE_TASK_UNIQUE_CONSTRAINT)) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     @Override

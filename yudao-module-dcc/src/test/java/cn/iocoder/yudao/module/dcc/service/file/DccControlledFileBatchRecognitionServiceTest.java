@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.util.ArrayList;
@@ -260,6 +261,78 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         assertEquals("[900,901]", holder[0].getCandidateIdsJson());
         assertEquals(2L, respVO.getTotalCount());
         verify(queryService, never()).listControlledFileBrowserCandidates(any(), any());
+    }
+
+    @Test
+    void createTaskReturnsActiveTaskWhenDatabaseUniqueGuardWinsRace() {
+        DccControlledFileBatchRecognitionTaskDO existing = task(101L);
+        existing.setStatus(DccControlledFileBatchRecognitionServiceImpl.TASK_STATUS_WAITING);
+        when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
+        when(taskMapper.selectActiveTask(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO))
+                .thenReturn(null, existing);
+        when(directoryMapper.selectList()).thenReturn(List.of(
+                DccFileDirectoryDO.builder().id(1L).name("QMS documents").build(),
+                DccFileDirectoryDO.builder().id(2L).parentId(1L).name("3-1 RE 可编辑").build()
+        ));
+        when(queryService.listControlledFileBrowserCandidates(eq(99L), any(DccControlledFilePageReqVO.class)))
+                .thenReturn(List.of(DccControlledFileDO.builder().id(900L).build()));
+        when(taskMapper.insert(any(DccControlledFileBatchRecognitionTaskDO.class)))
+                .thenThrow(new DuplicateKeyException(
+                        "Duplicate entry for key 'uk_dcc_batch_recognition_task_active_type'"));
+
+        DccControlledFileBatchRecognitionTaskRespVO respVO = service.createTask(99L, createReq());
+
+        assertEquals(101L, respVO.getTaskId());
+        verify(taskMapper, org.mockito.Mockito.times(2))
+                .selectActiveTask(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO);
+    }
+
+    @Test
+    void createTaskRethrowsUnrelatedDuplicateKeyException() {
+        when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
+        when(taskMapper.selectActiveTask(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO))
+                .thenReturn(null);
+        when(directoryMapper.selectList()).thenReturn(List.of(
+                DccFileDirectoryDO.builder().id(1L).name("QMS documents").build(),
+                DccFileDirectoryDO.builder().id(2L).parentId(1L).name("3-1 RE 可编辑").build()
+        ));
+        when(queryService.listControlledFileBrowserCandidates(eq(99L), any(DccControlledFilePageReqVO.class)))
+                .thenReturn(List.of(DccControlledFileDO.builder().id(900L).build()));
+        DuplicateKeyException duplicateKeyException = new DuplicateKeyException(
+                "Duplicate entry for key 'uk_unrelated_constraint'");
+        when(taskMapper.insert(any(DccControlledFileBatchRecognitionTaskDO.class)))
+                .thenThrow(duplicateKeyException);
+
+        DuplicateKeyException thrown = assertThrows(DuplicateKeyException.class,
+                () -> service.createTask(99L, createReq()));
+
+        assertEquals(duplicateKeyException, thrown);
+        verify(taskMapper).selectActiveTask(
+                DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO);
+    }
+
+    @Test
+    void createTaskRethrowsActiveUniqueConflictWhenWinnerCannotBeRead() {
+        when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
+        when(taskMapper.selectActiveTask(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO))
+                .thenReturn(null);
+        when(directoryMapper.selectList()).thenReturn(List.of(
+                DccFileDirectoryDO.builder().id(1L).name("QMS documents").build(),
+                DccFileDirectoryDO.builder().id(2L).parentId(1L).name("3-1 RE 可编辑").build()
+        ));
+        when(queryService.listControlledFileBrowserCandidates(eq(99L), any(DccControlledFilePageReqVO.class)))
+                .thenReturn(List.of(DccControlledFileDO.builder().id(900L).build()));
+        DuplicateKeyException duplicateKeyException = new DuplicateKeyException(
+                "Duplicate entry for key 'uk_dcc_batch_recognition_task_active_type'");
+        when(taskMapper.insert(any(DccControlledFileBatchRecognitionTaskDO.class)))
+                .thenThrow(duplicateKeyException);
+
+        DuplicateKeyException thrown = assertThrows(DuplicateKeyException.class,
+                () -> service.createTask(99L, createReq()));
+
+        assertEquals(duplicateKeyException, thrown);
+        verify(taskMapper, org.mockito.Mockito.times(2))
+                .selectActiveTask(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO);
     }
 
     @Test
