@@ -50,6 +50,30 @@ def test_local_restart_applies_dcc_tenant_scoped_code_index_migration() -> None:
     assert "ProbeSql" in text
 
 
+def test_local_restart_applies_dcc_file_category_batch_task_migrations() -> None:
+    script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
+    text = script_path.read_text(encoding="utf-8")
+    schema_migration = "20260710_dcc_file_category_batch_task.sql"
+    unique_guard_migration = "20260710_dcc_batch_recognition_active_task_unique_guard.sql"
+
+    assert schema_migration in text
+    assert unique_guard_migration in text
+    assert text.index(schema_migration) < text.index(unique_guard_migration)
+    for marker in (
+        "DCC file-category batch recognition schema",
+        "COLUMN_NAME IN (",
+        "'recognition_type'",
+        "'unclassified_count'",
+        "'ambiguous_count'",
+        "'conflict_count'",
+        "INDEX_NAME = 'idx_dcc_batch_recognition_task_type_status'",
+        "DCC batch recognition active-task unique guard",
+        "COLUMN_NAME = 'active_recognition_type'",
+        "INDEX_NAME = 'uk_dcc_batch_recognition_task_active_type'",
+    ):
+        assert marker in text
+
+
 def test_local_restart_applies_mes_feedback_source_import_record_migration() -> None:
     script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
     text = script_path.read_text(encoding="utf-8")

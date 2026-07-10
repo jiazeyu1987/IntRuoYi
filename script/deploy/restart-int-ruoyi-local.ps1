@@ -203,6 +203,57 @@ THEN 1 ELSE 0 END;
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260530_dcc_tenant_scoped_code_indexes.sql'
     },
     [PSCustomObject]@{
+        Name = 'DCC file-category batch recognition schema'
+        ProbeSql = @'
+SELECT CASE WHEN
+  (
+    SELECT COUNT(*)
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'dcc_controlled_file_batch_recognition_task'
+      AND COLUMN_NAME IN (
+        'recognition_type',
+        'unclassified_count',
+        'ambiguous_count',
+        'conflict_count'
+      )
+  ) = 4
+  AND EXISTS (
+    SELECT 1
+    FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'dcc_controlled_file_batch_recognition_task'
+      AND INDEX_NAME = 'idx_dcc_batch_recognition_task_type_status'
+  )
+THEN 1 ELSE 0 END;
+'@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260710_dcc_file_category_batch_task.sql'
+    },
+    [PSCustomObject]@{
+        Name = 'DCC batch recognition active-task unique guard'
+        ProbeSql = @'
+SELECT CASE WHEN
+  EXISTS (
+    SELECT 1
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'dcc_controlled_file_batch_recognition_task'
+      AND COLUMN_NAME = 'active_recognition_type'
+      AND EXTRA LIKE '%STORED GENERATED%'
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'dcc_controlled_file_batch_recognition_task'
+      AND INDEX_NAME = 'uk_dcc_batch_recognition_task_active_type'
+      AND NON_UNIQUE = 0
+  )
+THEN 1 ELSE 0 END;
+'@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260710_dcc_batch_recognition_active_task_unique_guard.sql'
+    },
+    [PSCustomObject]@{
         Name = 'MES feedback surplus pool tables'
         ProbeSql = @"
 SELECT CASE WHEN
