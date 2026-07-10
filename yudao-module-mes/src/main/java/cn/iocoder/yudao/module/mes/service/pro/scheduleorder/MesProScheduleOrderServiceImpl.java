@@ -48,6 +48,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
@@ -65,6 +66,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
@@ -75,6 +77,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionOrderSyncRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowContextMatcher;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleDailyCompareStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
@@ -188,6 +191,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
+    @Resource
+    private MesProRouteFlowConfigMapper routeFlowConfigMapper;
     @Resource
     private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Resource
@@ -2172,12 +2177,19 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private Map<Long, MesProRouteFlowProcessConfigDO> resolveScheduleRouteFlowConfigMap(Long routeId) {
+        String useType = MesProRouteFlowConfigTypeEnum.SCHEDULE.getType();
+        MesProRouteFlowConfigDO flowConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(routeId, useType);
+        if (!MesProRouteFlowContextMatcher.isEnabledFlowContext(flowConfig, routeId, useType)) {
+            return Collections.emptyMap();
+        }
         List<MesProRouteFlowProcessConfigDO> configs = routeFlowProcessConfigMapper
-                .selectListByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
+                .selectListByRouteIdAndUseType(routeId, useType);
         if (CollUtil.isEmpty(configs)) {
             return Collections.emptyMap();
         }
         return configs.stream()
+                .filter(config -> MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
+                        flowConfig, config, routeId, useType))
                 .filter(config -> config.getRouteProcessId() != null)
                 .collect(Collectors.toMap(MesProRouteFlowProcessConfigDO::getRouteProcessId,
                         config -> config, (left, right) -> left, LinkedHashMap::new));

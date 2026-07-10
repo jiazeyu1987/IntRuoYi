@@ -73,6 +73,7 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.EdhrScheduleCompletio
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowContextMatcher;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
@@ -444,11 +445,18 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     }
 
     private boolean hasEnabledEdhrBatchConfig(Long routeId) {
+        String useType = MesProRouteFlowConfigTypeEnum.BATCH.getType();
+        MesProRouteFlowConfigDO flowConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(routeId, useType);
+        if (!MesProRouteFlowContextMatcher.isEnabledFlowContext(flowConfig, routeId, useType)) {
+            return false;
+        }
         return Optional.ofNullable(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
-                        routeId, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
+                        routeId, useType))
                 .orElse(Collections.emptyList())
                 .stream()
-                .anyMatch(config -> Boolean.TRUE.equals(config.getEnabled()));
+                .anyMatch(config -> MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
+                        flowConfig, config, routeId, useType)
+                        && Boolean.TRUE.equals(config.getEnabled()));
     }
 
     @Override
@@ -858,7 +866,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
         MesProRouteFlowConfigDO flowConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(
                 routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
-        return flowConfig != null && Boolean.TRUE.equals(flowConfig.getEnabled());
+        return MesProRouteFlowContextMatcher.isEnabledFlowContext(
+                flowConfig, routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
     }
 
     private List<MesProRouteProcessDO> mergeSnapshotRemainingRouteProcesses(Long routeId,

@@ -29,6 +29,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionOrderSyncRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
@@ -44,6 +45,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationWork
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
@@ -133,6 +135,8 @@ class MesProScheduleOrderServiceImplTest {
     @Mock
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Mock
+    private MesProRouteFlowConfigMapper routeFlowConfigMapper;
+    @Mock
     private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Mock
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
@@ -148,6 +152,22 @@ class MesProScheduleOrderServiceImplTest {
     private MesDvMachineryProcessMapper machineryProcessMapper;
     @Mock
     private MesProProcessMapper processMapper;
+
+    @org.junit.jupiter.api.BeforeEach
+    void setUpRouteFlowContext() {
+        org.mockito.Mockito.lenient().when(routeFlowConfigMapper.selectByRouteIdAndUseType(
+                        org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.eq(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())))
+                .thenAnswer(invocation -> {
+                    Long routeId = invocation.getArgument(0);
+                    return MesProRouteFlowConfigDO.builder()
+                            .id(routeId)
+                            .routeId(routeId)
+                            .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                            .enabled(Boolean.TRUE)
+                            .build();
+                });
+    }
     @Mock
     private MesKingdeeProductionOrderSyncRecordMapper syncRecordMapper;
 
@@ -808,6 +828,7 @@ class MesProScheduleOrderServiceImplTest {
                 .thenReturn(List.of(MesProRouteProcessDO.builder().id(300L).routeId(30L).processId(40L).sort(1).build()));
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(30L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
                 .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder()
+                        .routeFlowConfigId(30L)
                         .routeId(30L)
                         .routeProcessId(300L)
                         .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
@@ -1307,9 +1328,9 @@ class MesProScheduleOrderServiceImplTest {
                 .build());
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(30L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
                 .thenReturn(List.of(
-                        MesProRouteFlowProcessConfigDO.builder().routeId(30L).routeProcessId(300L)
+                        MesProRouteFlowProcessConfigDO.builder().routeFlowConfigId(30L).routeId(30L).routeProcessId(300L)
                                 .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(Boolean.TRUE).build(),
-                        MesProRouteFlowProcessConfigDO.builder().routeId(30L).routeProcessId(301L)
+                        MesProRouteFlowProcessConfigDO.builder().routeFlowConfigId(30L).routeId(30L).routeProcessId(301L)
                                 .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(Boolean.TRUE).build()
                 ));
         when(routeScheduleConfigMapper.selectListByRouteVersionId(701L)).thenReturn(List.of(
@@ -1418,7 +1439,10 @@ class MesProScheduleOrderServiceImplTest {
         when(workOrderMapper.selectById(100L)).thenReturn(workOrder);
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(30L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
                 .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder()
+                        .routeFlowConfigId(30L)
+                        .routeId(30L)
                         .routeProcessId(300L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
                         .enabled(Boolean.TRUE)
                         .productionQuantityFactor(new BigDecimal("3.000000"))
                         .build()));
@@ -1649,9 +1673,9 @@ class MesProScheduleOrderServiceImplTest {
         when(routeVersionMapper.selectActiveByRouteId(30L)).thenReturn(activeVersion);
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(30L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
                 .thenReturn(List.of(
-                        MesProRouteFlowProcessConfigDO.builder().routeId(30L).routeProcessId(300L)
+                        MesProRouteFlowProcessConfigDO.builder().routeFlowConfigId(30L).routeId(30L).routeProcessId(300L)
                                 .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(Boolean.TRUE).build(),
-                        MesProRouteFlowProcessConfigDO.builder().routeId(30L).routeProcessId(301L)
+                        MesProRouteFlowProcessConfigDO.builder().routeFlowConfigId(30L).routeId(30L).routeProcessId(301L)
                                 .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(Boolean.TRUE).build()
                 ));
         when(routeScheduleConfigMapper.selectListByRouteVersionId(700L)).thenReturn(List.of(finiteConfig, infiniteConfig));
@@ -1752,6 +1776,42 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
+    void createFromWorkOrder_shouldRejectDisabledScheduleFlowEvenWhenChildConfigEnabled() {
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(116L).code("ERP-MO-017").productId(36L).quantity(BigDecimal.ONE)
+                .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus()).temporaryFrozen(Boolean.FALSE).build();
+        MesProRouteProductDO routeProduct = MesProRouteProductDO.builder().routeId(46L).itemId(36L).build();
+        MesProRouteDO route = MesProRouteDO.builder()
+                .id(46L).code("ROUTE-Q").status(CommonStatusEnum.ENABLE.getStatus()).build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(316L).routeId(46L).processId(56L).sort(1).build();
+        MesProScheduleOrderCreateFromWorkOrderReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrderReqVO();
+        reqVO.setWorkOrderId(116L);
+        reqVO.setPromiseDate(LocalDate.of(2026, 7, 16));
+
+        when(workOrderMapper.selectById(116L)).thenReturn(workOrder);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(116L))).thenReturn(List.of());
+        when(routeProductMapper.selectByItemId(36L)).thenReturn(routeProduct);
+        when(routeMapper.selectById(46L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(46L)).thenReturn(List.of(routeProcess));
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(46L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder()
+                        .id(846L).routeId(46L).useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                        .enabled(Boolean.FALSE).build());
+        org.mockito.Mockito.lenient().when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                        46L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder()
+                        .id(847L).routeFlowConfigId(846L).routeId(46L).routeProcessId(316L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(Boolean.TRUE).build()));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.createFromWorkOrder(reqVO));
+
+        assertEquals(PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_REQUIRED.getCode(), exception.getCode());
+        verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
+    }
+
+    @Test
     void createFromWorkOrder_shouldRejectMissingRouteScheduleConfig() {
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
                 .id(107L).code("ERP-MO-008").productId(27L).quantity(BigDecimal.ONE)
@@ -1771,7 +1831,8 @@ class MesProScheduleOrderServiceImplTest {
         when(routeProcessMapper.selectListByRouteId(37L)).thenReturn(List.of(routeProcess));
         when(routeVersionMapper.selectActiveByRouteId(37L)).thenReturn(routeVersion);
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(37L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
-                .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder().routeId(37L).routeProcessId(307L)
+                .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder().routeFlowConfigId(37L)
+                        .routeId(37L).routeProcessId(307L)
                         .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(Boolean.TRUE).build()));
         when(routeScheduleConfigMapper.selectListByRouteVersionId(707L)).thenReturn(List.of());
 
@@ -1802,7 +1863,8 @@ class MesProScheduleOrderServiceImplTest {
         when(routeProcessMapper.selectListByRouteId(38L)).thenReturn(List.of(routeProcess));
         when(routeVersionMapper.selectActiveByRouteId(38L)).thenReturn(routeVersion);
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(38L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
-                .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder().routeId(38L).routeProcessId(308L)
+                .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder().routeFlowConfigId(38L)
+                        .routeId(38L).routeProcessId(308L)
                         .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(Boolean.TRUE).build()));
         when(routeScheduleConfigMapper.selectListByRouteVersionId(708L)).thenReturn(List.of(
                 MesProRouteScheduleConfigDO.builder()
@@ -1857,7 +1919,8 @@ class MesProScheduleOrderServiceImplTest {
         when(routeProcessMapper.selectListByRouteId(39L)).thenReturn(List.of(routeProcess));
         when(routeVersionMapper.selectActiveByRouteId(39L)).thenReturn(routeVersion);
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(39L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
-                .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder().routeId(39L).routeProcessId(309L)
+                .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder().routeFlowConfigId(39L)
+                        .routeId(39L).routeProcessId(309L)
                         .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(Boolean.TRUE).build()));
         when(routeScheduleConfigMapper.selectListByRouteVersionId(709L)).thenReturn(List.of(
                 MesProRouteScheduleConfigDO.builder()
@@ -1935,6 +1998,7 @@ class MesProScheduleOrderServiceImplTest {
         when(routeVersionMapper.selectActiveByRouteId(routeId)).thenReturn(routeVersion);
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
                 .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder()
+                        .routeFlowConfigId(routeId)
                         .routeId(routeId)
                         .routeProcessId(routeProcessId)
                         .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())

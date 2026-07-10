@@ -198,7 +198,11 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             routeFlowConfigMapper.insert(targetUseConfig);
 
             List<MesProRouteFlowProcessConfigDO> sourceProcessConfigs =
-                    routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(sourceRouteId, sourceUseConfig.getUseType());
+                    routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(sourceRouteId, sourceUseConfig.getUseType())
+                            .stream()
+                            .filter(config -> MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
+                                    sourceUseConfig, config, sourceRouteId, sourceUseConfig.getUseType()))
+                            .toList();
             Map<Long, Long> copiedProcessConfigIds = new HashMap<>();
             for (MesProRouteFlowProcessConfigDO sourceProcessConfig : sourceProcessConfigs) {
                 Long targetRouteProcessId = copiedRouteProcessIds.get(sourceProcessConfig.getRouteProcessId());
@@ -222,7 +226,10 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             for (MesProRouteFlowProcessBatchRecordDO sourceBatchRecord : sourceBatchRecords) {
                 Long targetRouteProcessId = copiedRouteProcessIds.get(sourceBatchRecord.getRouteProcessId());
                 Long targetUseProcessConfigId = copiedProcessConfigIds.get(sourceBatchRecord.getRouteFlowProcessConfigId());
-                if (targetRouteProcessId == null || targetUseProcessConfigId == null) {
+                if (targetUseProcessConfigId == null) {
+                    continue;
+                }
+                if (targetRouteProcessId == null) {
                     throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
                 }
                 MesProRouteFlowProcessBatchRecordDO targetBatchRecord =
@@ -419,6 +426,17 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         MesProRouteFlowProcessConfigDO processConfig = routeFlowProcessConfigMapper
                 .selectByRouteProcessIdAndUseType(routeProcess.getId(), MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
         if (processConfig != null) {
+            if (!MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
+                    flowConfig, processConfig, route.getId(), routeProcess.getId(),
+                    MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())) {
+                routeFlowProcessConfigMapper.updateById(MesProRouteFlowProcessConfigDO.builder()
+                        .id(processConfig.getId())
+                        .routeFlowConfigId(flowConfig.getId())
+                        .routeId(route.getId())
+                        .routeProcessId(routeProcess.getId())
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                        .build());
+            }
             return;
         }
         routeFlowProcessConfigMapper.insert(MesProRouteFlowProcessConfigDO.builder()

@@ -802,6 +802,18 @@ class MesProAutoScheduleServiceImplTest {
             storedTasks.add(task);
             return 1;
         }).when(taskMapper).insert(any(MesProTaskDO.class));
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(20L, "BATCH"))
+                .thenReturn(MesProRouteFlowConfigDO.builder()
+                        .id(91000L).routeId(20L).useType("BATCH").enabled(Boolean.FALSE).build());
+        lenient().when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(20L, "BATCH")).thenReturn(List.of(
+                MesProRouteFlowProcessConfigDO.builder()
+                        .routeFlowConfigId(91000L)
+                        .routeId(20L)
+                        .routeProcessId(3L)
+                        .useType("BATCH")
+                        .enabled(Boolean.TRUE)
+                        .executionMode("SEQUENTIAL")
+                        .build()));
         lenient().doThrow(new IllegalStateException("unexpected eDHR trigger"))
                 .when(edhrBatchExecutionService).openOrCreateFromScheduleCompletion(any());
 
@@ -827,8 +839,12 @@ class MesProAutoScheduleServiceImplTest {
         when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
         when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
         when(autoCodeRecordService.generateAutoCode(anyString())).thenReturn("PT-001");
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(20L, "BATCH"))
+                .thenReturn(MesProRouteFlowConfigDO.builder()
+                        .id(91000L).routeId(20L).useType("BATCH").enabled(Boolean.TRUE).build());
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(20L, "BATCH")).thenReturn(List.of(
                 MesProRouteFlowProcessConfigDO.builder()
+                        .routeFlowConfigId(91000L)
                         .routeId(20L)
                         .routeProcessId(3L)
                         .useType("BATCH")
@@ -872,8 +888,12 @@ class MesProAutoScheduleServiceImplTest {
         when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
         when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
         when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(20L, "BATCH"))
+                .thenReturn(MesProRouteFlowConfigDO.builder()
+                        .id(91000L).routeId(20L).useType("BATCH").enabled(Boolean.TRUE).build());
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(20L, "BATCH")).thenReturn(List.of(
                 MesProRouteFlowProcessConfigDO.builder()
+                        .routeFlowConfigId(91000L)
                         .routeId(20L)
                         .routeProcessId(3L)
                         .useType("BATCH")
