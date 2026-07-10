@@ -4,6 +4,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / "sql" / "mysql" / "20260710_mes_pro_replan_explanation_snapshot.sql"
 INITIAL_SCHEMA = ROOT / "sql" / "mysql" / "ruoyi-vue-pro.sql"
+EXPECTED_RELEASE_METADATA = (
+    "-- release-migration: allowedEnvironments=test,backup,prod; "
+    "dependsOn=; type=schema; riskLevel=medium"
+)
+
+
+def test_replan_explanation_snapshot_release_metadata_contract():
+    migration = MIGRATION.read_text(encoding="utf-8")
+
+    assert migration.splitlines()[0] == EXPECTED_RELEASE_METADATA
 
 
 def test_replan_explanation_snapshot_schema_contract():

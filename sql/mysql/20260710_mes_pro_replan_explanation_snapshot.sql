@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `mes_pro_replan_explanation_snapshot` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
   `request_id` varchar(64) NOT NULL COMMENT '重排请求编号',
