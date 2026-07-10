@@ -334,6 +334,144 @@ class MesProProcessServiceImplTest {
     }
 
     @Test
+    void getProcessWithCapacity_shouldAttachRouteScopedBatchRecordAndFillers() {
+        Long processId = 50L;
+        Long routeId = 940000L;
+        MesProProcessDO process = MesProProcessDO.builder()
+                .id(processId)
+                .code("PROC-JINGXI")
+                .name("精洗工序")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .manualShiftCapacity(new BigDecimal("740"))
+                .build();
+        when(processMapper.selectById(processId)).thenReturn(process);
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(940901L).routeId(940900L).processId(processId).sort(1).build(),
+                MesProRouteProcessDO.builder().id(940001L).routeId(routeId).processId(processId).sort(2).build()
+        ));
+        when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                MesProRouteDO.builder().id(940900L).code("RT-OTHER").name("其他路线").build(),
+                MesProRouteDO.builder().id(routeId).code("RT-JINGXI").name("精洗路线").build()
+        ));
+        when(routeFlowProcessConfigMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
+                .thenReturn(List.of(
+                        MesProRouteFlowProcessConfigDO.builder()
+                                .id(940010L)
+                                .routeId(routeId)
+                                .routeProcessId(940001L)
+                                .useType("BATCH")
+                                .enabled(true)
+                                .build(),
+                        MesProRouteFlowProcessConfigDO.builder()
+                                .id(940910L)
+                                .routeId(940900L)
+                                .routeProcessId(940901L)
+                                .useType("BATCH")
+                                .enabled(true)
+                                .build()
+                ));
+        when(routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
+                .thenReturn(List.of(
+                        MesProRouteFlowProcessBatchRecordDO.builder()
+                                .routeId(940900L)
+                                .routeProcessId(940901L)
+                                .useType("BATCH")
+                                .formSlotType("MAIN")
+                                .batchRecordReportId("main-other")
+                                .reportSort(1)
+                                .build(),
+                        MesProRouteFlowProcessBatchRecordDO.builder()
+                                .routeId(routeId)
+                                .routeProcessId(940001L)
+                                .useType("BATCH")
+                                .formSlotType("MAIN")
+                                .batchRecordReportId("main-target")
+                                .reportSort(1)
+                                .build(),
+                        MesProRouteFlowProcessBatchRecordDO.builder()
+                                .routeId(routeId)
+                                .routeProcessId(940001L)
+                                .useType("BATCH")
+                                .formSlotType("LOSS_REPORT")
+                                .batchRecordReportId("loss-target")
+                                .reportSort(2)
+                                .build(),
+                        MesProRouteFlowProcessBatchRecordDO.builder()
+                                .routeId(routeId)
+                                .routeProcessId(940001L)
+                                .useType("BATCH")
+                                .formSlotType("PROCESS_INSPECTION")
+                                .batchRecordReportId("inspection-target")
+                                .reportSort(3)
+                                .build(),
+                        MesProRouteFlowProcessBatchRecordDO.builder()
+                                .routeId(routeId)
+                                .routeProcessId(940001L)
+                                .useType("BATCH")
+                                .formSlotType("PARAMETER_RECORD")
+                                .batchRecordReportId("parameter-target")
+                                .reportSort(4)
+                                .build()
+                ));
+        when(batchRecordReportMapper.selectListByReportIds(anyCollection())).thenReturn(List.of(
+                report("main-other", "其他路线生产记录"),
+                report("main-target", "精洗工序生产记录"),
+                report("loss-target", "精洗损耗单"),
+                report("inspection-target", "精洗过程检验单"),
+                report("parameter-target", "精洗参数记录表")
+        ));
+        when(processFormPermissionRuleMapper.selectEnabledFillRules(940001L, "main-target"))
+                .thenReturn(List.of(
+                        MesProEdhrProcessFormPermissionRuleDO.builder()
+                                .id(940101L)
+                                .routeProcessId(940001L)
+                                .batchRecordReportId("main-target")
+                                .ruleType("FILL")
+                                .candidateSourceType("ROLE")
+                                .candidateSourceIds("710")
+                                .enabled(true)
+                                .build(),
+                        MesProEdhrProcessFormPermissionRuleDO.builder()
+                                .id(940102L)
+                                .routeProcessId(940001L)
+                                .batchRecordReportId("main-target")
+                                .ruleType("QUALITY_FILL")
+                                .candidateSourceType("USER")
+                                .candidateSourceIds("720")
+                                .enabled(true)
+                                .build(),
+                        MesProEdhrProcessFormPermissionRuleDO.builder()
+                                .id(940103L)
+                                .routeProcessId(940001L)
+                                .batchRecordReportId("main-target")
+                                .ruleType("EQUIPMENT_FILL")
+                                .candidateSourceType("DEPT")
+                                .candidateSourceIds("730")
+                                .enabled(true)
+                                .build()
+                ));
+        when(roleApi.getRoleMap(List.of(710L))).thenReturn(Map.of(710L, role(710L, "生产填写角色")));
+        when(adminUserApi.getUserMap(List.of(720L))).thenReturn(Map.of(720L, user(720L, "质量填写人")));
+        when(deptApi.getDeptMap(List.of(730L))).thenReturn(Map.of(730L, dept(730L, "设备填写部门")));
+
+        MesProProcessRespVO detail = processService.getProcessWithCapacity(processId, routeId);
+
+        assertEquals("精洗工序生产记录", detail.getBatchRecordFormNames());
+        assertEquals("main-target", detail.getBatchRecordForms().get(0).getReportId());
+        assertEquals("精洗损耗单", detail.getLossReportFormNames());
+        assertEquals("精洗过程检验单", detail.getProcessInspectionFormNames());
+        assertEquals("精洗参数记录表", detail.getParameterRecordFormNames());
+        assertEquals("生产填写角色", detail.getProductionFillerNames());
+        assertEquals("质量填写人", detail.getQualityFillerNames());
+        assertEquals("设备填写部门", detail.getEquipmentFillerNames());
+        assertEquals(new BigDecimal("740"), detail.getAvailableShiftCapacityTotal());
+        assertEquals("WORKER", detail.getCapacitySource());
+        verify(routeFlowProcessBatchRecordMapper).selectListByRouteProcessIdsAndUseType(
+                argThat(ids -> ids.size() == 1 && ids.contains(940001L)), org.mockito.ArgumentMatchers.eq("BATCH"));
+    }
+
+    @Test
     void getProcessPageWithCapacity_shouldReturnSingleMainBatchRecordPerProcess() {
         MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
         MesProProcessDO process = MesProProcessDO.builder()

@@ -241,6 +241,17 @@ public class MesProProcessServiceImpl implements MesProProcessService {
     }
 
     @Override
+    public MesProProcessRespVO getProcessWithCapacity(Long id, Long routeId) {
+        MesProProcessDO process = processMapper.selectById(id);
+        if (process == null) {
+            return null;
+        }
+        MesProProcessRespVO respVO = BeanUtils.toBean(process, MesProProcessRespVO.class);
+        enrichProcessRespList(List.of(respVO), routeId);
+        return respVO;
+    }
+
+    @Override
     public List<MesProProcessDO> getProcessList(Collection<Long> ids) {
         if (CollUtil.isEmpty(ids)) {
             return Collections.emptyList();
@@ -260,13 +271,17 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         if (CollUtil.isEmpty(respList)) {
             return new PageResult<>(respList, pageResult.getTotal());
         }
+        enrichProcessRespList(respList, pageReqVO.getRouteId());
+        return new PageResult<>(respList, pageResult.getTotal());
+    }
 
+    private void enrichProcessRespList(List<MesProProcessRespVO> respList, Long routeId) {
         Map<Long, MesProProcessRespVO> respMap = respList.stream()
                 .collect(Collectors.toMap(MesProProcessRespVO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
         Map<Long, List<MesProProcessMachineryRespVO>> machineryMap = buildMachineryRespMap(respMap.keySet());
         Map<Long, List<MesProProcessRespVO.RouteSimpleRespVO>> routeMap = buildRouteRespMap(respMap.keySet());
         Map<Long, BatchRecordSummary> batchRecordSummaryMap =
-                buildBatchRecordSummaryMap(respMap.keySet(), pageReqVO.getRouteId());
+                buildBatchRecordSummaryMap(respMap.keySet(), routeId);
         for (MesProProcessRespVO respVO : respList) {
             respVO.setRouteList(routeMap.getOrDefault(respVO.getId(), Collections.emptyList()));
             BatchRecordSummary batchRecordSummary = batchRecordSummaryMap.get(respVO.getId());
@@ -301,7 +316,6 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                 respVO.setCapacitySource(CAPACITY_SOURCE_UNCONFIGURED);
             }
         }
-        return new PageResult<>(respList, pageResult.getTotal());
     }
 
     @Override

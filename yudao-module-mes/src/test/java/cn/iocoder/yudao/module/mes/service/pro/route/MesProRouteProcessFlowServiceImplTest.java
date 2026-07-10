@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRout
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowLayoutReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowValidationRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
@@ -53,6 +54,8 @@ class MesProRouteProcessFlowServiceImplTest {
     private MesProRouteProcessFlowLayoutMapper flowLayoutMapper;
     @Mock
     private MesProProcessService processService;
+    @Mock
+    private MesProRouteProcessService routeProcessService;
 
     @Test
     void getGraph_shouldReturnUninitializedWithoutCreatingEdges() {
@@ -115,6 +118,54 @@ class MesProRouteProcessFlowServiceImplTest {
         verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(21L), eq(202L), eq(3));
         verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(22L), eq(203L), eq(3));
         verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(23L), isNull(), isNull());
+    }
+
+    @Test
+    void saveGraph_shouldPersistRouteProcessDraftChangesOnlyDuringGraphSave() {
+        Long routeId = 9007L;
+        when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
+        MesProRouteProcessDO existingFirst = process(71L, routeId, 701L, 1, true);
+        MesProRouteProcessDO deletedSecond = process(72L, routeId, 702L, 2, false);
+        MesProRouteProcessDO persistedSecond = process(7001L, routeId, 703L, 2, false);
+        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(
+                List.of(existingFirst, deletedSecond),
+                List.of(existingFirst, persistedSecond),
+                List.of(existingFirst, persistedSecond)
+        );
+        when(routeProcessMapper.selectById(72L)).thenReturn(deletedSecond);
+        when(processService.getProcess(703L)).thenReturn(processDefinition(703L, "PROC-703", "草稿新增工序"));
+        when(flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId)).thenReturn(5L);
+        when(routeProcessService.createRouteProcess(argThat((MesProRouteProcessSaveReqVO req) ->
+                req.getRouteId().equals(routeId)
+                        && req.getProcessId().equals(703L)
+                        && req.getSort().equals(2)
+                        && req.getLinkType().equals(3)
+        ))).thenReturn(7001L);
+
+        MesProRouteProcessFlowSaveReqVO reqVO = saveReq(routeId, 5L,
+                List.of(edge(71L, -1L)),
+                List.of(layout(71L, 10, 20), layout(-1L, 220, 20)));
+        reqVO.setRouteProcessCreates(List.of(draftCreate(-1L, routeId, 703L, 2)));
+        reqVO.setRouteProcessDeletes(List.of(72L));
+
+        MesProRouteProcessFlowValidationRespVO result = flowService.saveGraph(reqVO);
+
+        assertTrue(result.getValid());
+        assertEquals("VALID", result.getValidationStatus());
+        assertEquals(6L, result.getGraphVersion());
+        verify(routeProcessService).deleteRouteProcess(72L);
+        verify(routeProcessService).createRouteProcess(any(MesProRouteProcessSaveReqVO.class));
+        verify(flowEdgeMapper).insert(argThat((MesProRouteProcessFlowEdgeDO edge) ->
+                edge.getSourceRouteProcessId().equals(71L)
+                        && edge.getTargetRouteProcessId().equals(7001L)
+                        && edge.getGraphVersion().equals(6L)
+        ));
+        verify(flowLayoutMapper).insert(argThat((MesProRouteProcessFlowLayoutDO layout) ->
+                layout.getRouteProcessId().equals(7001L)
+                        && layout.getGraphVersion().equals(6L)
+        ));
+        verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(71L), eq(703L), eq(3));
+        verify(routeProcessMapper).updateFlowNextProcess(eq(routeId), eq(7001L), isNull(), isNull());
     }
 
     @Test
@@ -252,6 +303,22 @@ class MesProRouteProcessFlowServiceImplTest {
         reqVO.setGraphVersion(graphVersion);
         reqVO.setEdges(edges);
         reqVO.setLayouts(layouts);
+        return reqVO;
+    }
+
+    private static MesProRouteProcessSaveReqVO draftCreate(Long clientRouteProcessId, Long routeId,
+                                                           Long processId, Integer sort) {
+        MesProRouteProcessSaveReqVO reqVO = new MesProRouteProcessSaveReqVO();
+        reqVO.setClientRouteProcessId(clientRouteProcessId);
+        reqVO.setRouteId(routeId);
+        reqVO.setProcessId(processId);
+        reqVO.setSort(sort);
+        reqVO.setLinkType(3);
+        reqVO.setPrepareTime(0);
+        reqVO.setWaitTime(0);
+        reqVO.setColorCode("#00AEF3");
+        reqVO.setKeyFlag(false);
+        reqVO.setCheckFlag(false);
         return reqVO;
     }
 

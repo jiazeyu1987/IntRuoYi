@@ -53,6 +53,15 @@ public interface MesProProcessService {
     MesProProcessDO getProcess(Long id);
 
     /**
+     * 获得生产工序详情，包含当前可用产能、路线、批记录表单和填写对象。
+     *
+     * @param id 编号
+     * @param routeId 工艺路线编号，为空时按所有关联路线聚合
+     * @return 生产工序详情
+     */
+    MesProProcessRespVO getProcessWithCapacity(Long id, Long routeId);
+
+    /**
      * 获得生产工序列表
      *
      * @param ids 编号列表

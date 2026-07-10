@@ -5,7 +5,6 @@ import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
-import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessMachineryRespVO;
@@ -28,6 +27,7 @@ import java.util.List;
 
 import static cn.iocoder.yudao.framework.apilog.core.enums.OperateTypeEnum.EXPORT;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+import static cn.iocoder.yudao.framework.common.util.object.BeanUtils.toBean;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertList;
 
 @Tag(name = "管理后台 - MES 生产工序")
@@ -67,9 +67,9 @@ public class MesProProcessController {
     @Operation(summary = "获得生产工序")
     @Parameter(name = "id", description = "编号", required = true, example = "1024")
     @PreAuthorize("@ss.hasPermission('mes:pro-process:query')")
-    public CommonResult<MesProProcessRespVO> getProcess(@RequestParam("id") Long id) {
-        MesProProcessDO process = processService.getProcess(id);
-        return success(BeanUtils.toBean(process, MesProProcessRespVO.class));
+    public CommonResult<MesProProcessRespVO> getProcess(@RequestParam("id") Long id,
+                                                        @RequestParam(value = "routeId", required = false) Long routeId) {
+        return success(processService.getProcessWithCapacity(id, routeId));
     }
 
     @GetMapping("/page")
@@ -103,8 +103,7 @@ public class MesProProcessController {
     public void exportProcessExcel(@Valid MesProProcessPageReqVO pageReqVO,
                                    HttpServletResponse response) throws IOException {
         pageReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
-        List<MesProProcessDO> list = processService.getProcessPage(pageReqVO).getList();
-        List<MesProProcessRespVO> data = BeanUtils.toBean(list, MesProProcessRespVO.class);
+        List<MesProProcessRespVO> data = toBean(processService.getProcessPage(pageReqVO).getList(), MesProProcessRespVO.class);
         ExcelUtils.write(response, "生产工序.xls", "数据", MesProProcessRespVO.class, data);
     }
 

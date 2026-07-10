@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
@@ -21,5 +22,10 @@ public class MesProRouteProcessFlowSaveReqVO {
 
     @Valid
     private List<MesProRouteProcessFlowLayoutReqVO> layouts = new ArrayList<>();
+
+    @Valid
+    private List<MesProRouteProcessSaveReqVO> routeProcessCreates = new ArrayList<>();
+
+    private List<Long> routeProcessDeletes = new ArrayList<>();
 
 }

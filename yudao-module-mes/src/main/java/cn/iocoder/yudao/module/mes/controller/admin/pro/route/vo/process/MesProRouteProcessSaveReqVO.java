@@ -11,6 +11,9 @@ public class MesProRouteProcessSaveReqVO {
     @Schema(description = "编号", example = "1")
     private Long id;
 
+    @Schema(description = "前端草稿工序编号", example = "-1")
+    private Long clientRouteProcessId;
+
     @Schema(description = "工艺路线编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     @NotNull(message = "工艺路线编号不能为空")
     private Long routeId;
