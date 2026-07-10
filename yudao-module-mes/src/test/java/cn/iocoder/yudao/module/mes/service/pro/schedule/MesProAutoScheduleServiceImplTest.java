@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSc
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanPreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProReplanExplanationRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.MesProScheduleCalendarRulesRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightSummaryRespVO;
@@ -26,6 +27,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPla
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProReplanExplanationSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
@@ -79,6 +81,7 @@ import org.mockito.InjectMocks;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -172,6 +175,8 @@ class MesProAutoScheduleServiceImplTest {
     private MesProScheduleOrderMapper scheduleOrderMapper;
     @Mock
     private MesProScheduleOrderOperationLogMapper scheduleOrderOperationLogMapper;
+    @Mock
+    private MesProReplanExplanationSnapshotMapper replanExplanationSnapshotMapper;
     @Mock
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Mock
@@ -1053,6 +1058,96 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(1, response.getPreservedTaskIds().size());
         assertEquals(20L, response.getPreservedTaskIds().get(0));
         verify(taskMapper, never()).deleteById(eq(20L));
+    }
+
+    @Test
+    void replanApply_shouldPersistCompleteExplanationSnapshot() {
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        scheduleOrder.setPromiseDate(LocalDate.of(2026, 5, 20));
+        scheduleOrder.setPriorityNo(3);
+
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(reqVO);
+        reqVO.setCalendarContextToken(preview.getCalendarContextToken());
+
+        autoScheduleService.replanApply(reqVO);
+
+        ArgumentCaptor<MesProReplanExplanationSnapshotDO> snapshotCaptor =
+                ArgumentCaptor.forClass(MesProReplanExplanationSnapshotDO.class);
+        verify(replanExplanationSnapshotMapper).insert(snapshotCaptor.capture());
+        MesProReplanExplanationSnapshotDO snapshot = snapshotCaptor.getValue();
+        assertEquals("MANUAL", snapshot.getTriggerSource());
+        assertEquals("PLANNED", snapshot.getCapacityMode());
+        assertNotNull(snapshot.getAppliedAt());
+        assertTrue(snapshot.getSnapshotJson().contains("\"scheduleOrderCount\":1"));
+        assertTrue(snapshot.getSnapshotJson().contains("\"requiredQty\":1"));
+        assertTrue(snapshot.getSnapshotJson().contains("\"availableQty\":10"));
+        assertTrue(snapshot.getSnapshotJson().contains("\"workOrderCode\":\"WO-001\""));
+        assertTrue(snapshot.getSnapshotJson().contains("\"effectiveHourlyCapacity\""));
+    }
+
+    @Test
+    void replanApply_whenExplanationSnapshotInsertFails_shouldFailAndUseRollbackTransaction() throws Exception {
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        doThrow(new IllegalStateException("snapshot insert failed"))
+                .when(replanExplanationSnapshotMapper).insert(any(MesProReplanExplanationSnapshotDO.class));
+
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(reqVO);
+        reqVO.setCalendarContextToken(preview.getCalendarContextToken());
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> autoScheduleService.replanApply(reqVO));
+        assertEquals("snapshot insert failed", exception.getMessage());
+
+        Transactional transactional = MesProAutoScheduleServiceImpl.class
+                .getDeclaredMethod("replanApply", MesProAutoScheduleReplanReqVO.class)
+                .getAnnotation(Transactional.class);
+        assertNotNull(transactional);
+        assertArrayEquals(new Class<?>[]{Exception.class}, transactional.rollbackFor());
+    }
+
+    @Test
+    void getLatestReplanExplanation_shouldReturnNoDataWhenSnapshotDoesNotExist() {
+        when(replanExplanationSnapshotMapper.selectLatest()).thenReturn(null);
+
+        MesProReplanExplanationRespVO response = autoScheduleService.getLatestReplanExplanation();
+
+        assertFalse(response.getHasData());
+    }
+
+    @Test
+    void getLatestReplanExplanation_shouldReturnStoredSuccessfulSnapshotWithoutRecalculation() {
+        MesProReplanExplanationSnapshotDO snapshot = new MesProReplanExplanationSnapshotDO()
+                .setId(9001L)
+                .setSnapshotJson("""
+                        {"hasData":true,"requestId":"REQ-9001","triggerSource":"NIGHTLY",
+                        "operatorName":"系统","capacityMode":"PLANNED",
+                        "summary":{"scheduleOrderCount":2,"generatedTaskCount":6}}
+                        """);
+        when(replanExplanationSnapshotMapper.selectLatest()).thenReturn(snapshot);
+
+        MesProReplanExplanationRespVO response = autoScheduleService.getLatestReplanExplanation();
+
+        assertTrue(response.getHasData());
+        assertEquals("REQ-9001", response.getRequestId());
+        assertEquals("NIGHTLY", response.getTriggerSource());
+        assertEquals("系统", response.getOperatorName());
+        assertEquals(2, response.getSummary().getScheduleOrderCount());
+        assertEquals(6, response.getSummary().getGeneratedTaskCount());
+        verifyNoInteractions(materialStockMapper, capacityPlanMapper, taskMapper);
     }
 
     @Test

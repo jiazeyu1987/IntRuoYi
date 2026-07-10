@@ -52,7 +52,7 @@ class MesProNightlyReplanServiceImplTest {
         summary.setBlockingIssueCount(1);
         summary.setShortageCount(1);
         applyRespVO.setSummary(summary);
-        when(autoScheduleService.replanApply(org.mockito.ArgumentMatchers.any())).thenReturn(applyRespVO);
+        when(autoScheduleService.replanApplyForNightly(org.mockito.ArgumentMatchers.any())).thenReturn(applyRespVO);
 
         MesProNightlyReplanResult result = nightlyReplanService.executeNightlyReplan(LocalDateTime.of(2026, 6, 10, 2, 0));
 
@@ -64,7 +64,7 @@ class MesProNightlyReplanServiceImplTest {
         assertEquals("夜间重排完成：排产工单 2，生成任务 6，保护任务 2，阻塞 1，短缺 1", result.toJobMessage());
 
         ArgumentCaptor<MesProAutoScheduleReplanReqVO> captor = ArgumentCaptor.forClass(MesProAutoScheduleReplanReqVO.class);
-        verify(autoScheduleService).replanApply(captor.capture());
+        verify(autoScheduleService).replanApplyForNightly(captor.capture());
         MesProAutoScheduleReplanReqVO reqVO = captor.getValue();
         assertEquals(List.of(1001L, 1002L), reqVO.getScheduleOrderIds());
         assertEquals(LocalDateTime.of(2026, 6, 10, 2, 0), reqVO.getStartTime());
@@ -80,7 +80,7 @@ class MesProNightlyReplanServiceImplTest {
 
         assertEquals(0, result.getScheduleOrderCount());
         assertEquals("夜间重排完成：没有待重排排产工单", result.toJobMessage());
-        verify(autoScheduleService, never()).replanApply(org.mockito.ArgumentMatchers.any());
+        verify(autoScheduleService, never()).replanApplyForNightly(org.mockito.ArgumentMatchers.any());
     }
 
 }

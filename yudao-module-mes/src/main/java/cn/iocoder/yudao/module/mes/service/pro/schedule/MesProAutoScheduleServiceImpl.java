@@ -137,6 +137,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final int ROUTE_PROCESS_WINDOW_DAYS = 90;
     private static final String OPERATION_AUTO_APPLY = "AUTO_APPLY";
     private static final String OPERATION_REPLAN_APPLY = "REPLAN_APPLY";
+    private static final String REPLAN_TRIGGER_MANUAL = "MANUAL";
+    private static final String REPLAN_TRIGGER_NIGHTLY = "NIGHTLY";
 
     @Resource
     private MesProWorkOrderService workOrderService;
@@ -203,6 +205,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     @Resource
     private MesProScheduleOrderOperationLogMapper scheduleOrderOperationLogMapper;
     @Resource
+    private MesProReplanExplanationSnapshotMapper replanExplanationSnapshotMapper;
+    @Resource
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Resource
     private MesProFeedbackMapper feedbackMapper;
@@ -226,10 +230,11 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProAutoScheduleApplyRespVO apply(MesProAutoSchedulePreviewReqVO reqVO) {
-        return applyInternal(reqVO, OPERATION_AUTO_APPLY);
+        return applyInternal(reqVO, OPERATION_AUTO_APPLY, null);
     }
 
-    private MesProAutoScheduleApplyRespVO applyInternal(MesProAutoSchedulePreviewReqVO reqVO, String operationType) {
+    private MesProAutoScheduleApplyRespVO applyInternal(MesProAutoSchedulePreviewReqVO reqVO, String operationType,
+                                                        String replanTriggerSource) {
         prepareApplyReason(reqVO, operationType);
         validateApplyCalendarContextTokenProvided(reqVO);
         ScheduleComputation computation = computeSchedule(reqVO, true);
@@ -365,6 +370,9 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         respVO.setPreservedTaskIds(computation.preservedTasks.stream().map(MesProTaskDO::getId).toList());
         respVO.setIssues(Collections.emptyList());
         insertScheduleApplyEventLogs(operationType, reqVO, computation, respVO, requestId);
+        if (OPERATION_REPLAN_APPLY.equals(operationType)) {
+            insertReplanExplanationSnapshot(reqVO, computation, respVO, requestId, replanTriggerSource);
+        }
         return respVO;
     }
 
@@ -462,7 +470,288 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProAutoScheduleApplyRespVO replanApply(MesProAutoScheduleReplanReqVO reqVO) {
-        return applyInternal(reqVO, OPERATION_REPLAN_APPLY);
+        return applyInternal(reqVO, OPERATION_REPLAN_APPLY, REPLAN_TRIGGER_MANUAL);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProAutoScheduleApplyRespVO replanApplyForNightly(MesProAutoScheduleReplanReqVO reqVO) {
+        return applyInternal(reqVO, OPERATION_REPLAN_APPLY, REPLAN_TRIGGER_NIGHTLY);
+    }
+
+    @Override
+    public MesProReplanExplanationRespVO getLatestReplanExplanation() {
+        MesProReplanExplanationSnapshotDO snapshot = replanExplanationSnapshotMapper.selectLatest();
+        if (snapshot == null) {
+            MesProReplanExplanationRespVO response = new MesProReplanExplanationRespVO();
+            response.setHasData(Boolean.FALSE);
+            return response;
+        }
+        MesProReplanExplanationRespVO response = JsonUtils.parseObject(
+                snapshot.getSnapshotJson(), MesProReplanExplanationRespVO.class);
+        if (response == null) {
+            throw new IllegalStateException("最近一次重排说明快照无法解析，snapshotId=" + snapshot.getId());
+        }
+        return response;
+    }
+
+    private void insertReplanExplanationSnapshot(MesProAutoSchedulePreviewReqVO reqVO,
+                                                 ScheduleComputation computation,
+                                                 MesProAutoScheduleApplyRespVO applyRespVO,
+                                                 String requestId,
+                                                 String triggerSource) {
+        if (!REPLAN_TRIGGER_MANUAL.equals(triggerSource) && !REPLAN_TRIGGER_NIGHTLY.equals(triggerSource)) {
+            throw new IllegalStateException("重排说明缺少有效触发来源");
+        }
+        LocalDateTime appliedAt = LocalDateTime.now();
+        Long operatorId = SecurityFrameworkUtils.getLoginUserId();
+        String operatorName = REPLAN_TRIGGER_NIGHTLY.equals(triggerSource)
+                ? "系统"
+                : SecurityFrameworkUtils.getLoginUserNickname();
+        MesProReplanExplanationRespVO response = buildReplanExplanationResponse(
+                reqVO, computation, applyRespVO, requestId, triggerSource, operatorId, operatorName, appliedAt);
+        replanExplanationSnapshotMapper.insert(MesProReplanExplanationSnapshotDO.builder()
+                .requestId(requestId)
+                .triggerSource(triggerSource)
+                .capacityMode(reqVO.getCapacityMode())
+                .reason(reqVO.getReason())
+                .operatorId(operatorId)
+                .operatorName(operatorName)
+                .requestStartTime(computation.requestStartTime)
+                .appliedAt(appliedAt)
+                .snapshotJson(JsonUtils.toJsonString(response))
+                .build());
+    }
+
+    private MesProReplanExplanationRespVO buildReplanExplanationResponse(
+            MesProAutoSchedulePreviewReqVO reqVO,
+            ScheduleComputation computation,
+            MesProAutoScheduleApplyRespVO applyRespVO,
+            String requestId,
+            String triggerSource,
+            Long operatorId,
+            String operatorName,
+            LocalDateTime appliedAt) {
+        MesProReplanExplanationRespVO response = new MesProReplanExplanationRespVO();
+        response.setHasData(Boolean.TRUE);
+        response.setRequestId(requestId);
+        response.setTriggerSource(triggerSource);
+        response.setCapacityMode(reqVO.getCapacityMode());
+        response.setReason(reqVO.getReason());
+        response.setOperatorId(operatorId);
+        response.setOperatorName(operatorName);
+        response.setRequestStartTime(computation.requestStartTime);
+        response.setAppliedAt(appliedAt);
+        List<MesProReplanExplanationRespVO.MaterialItem> materials = buildExplanationMaterials(computation);
+        response.setMaterials(materials);
+        response.setOrders(buildExplanationOrders(computation));
+        response.setWorkOrders(buildExplanationWorkOrders(computation));
+        List<MesProAutoScheduleProtectedTaskRespVO> protectedTasks = buildProtectedTaskRespList(computation);
+        response.setProtectedTasks(protectedTasks);
+        response.setProtectionSummary(buildProtectionSummary(protectedTasks));
+        response.setIssues(buildIssueRespList(computation.issues.stream()
+                .map(issue -> issue.toDO(null))
+                .toList()));
+        response.setSummary(buildExplanationSummary(computation, applyRespVO, materials));
+        return response;
+    }
+
+    private MesProReplanExplanationRespVO.Summary buildExplanationSummary(
+            ScheduleComputation computation,
+            MesProAutoScheduleApplyRespVO applyRespVO,
+            List<MesProReplanExplanationRespVO.MaterialItem> materials) {
+        MesProReplanExplanationRespVO.Summary summary = new MesProReplanExplanationRespVO.Summary();
+        summary.setScheduleOrderCount(computation.scheduleOrders.size());
+        summary.setWorkOrderCount(computation.workOrders.size());
+        summary.setRouteCount((int) computation.scheduleOrders.stream()
+                .map(MesProScheduleOrderDO::getRouteId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .count());
+        summary.setProcessCount(computation.routeProcessesByWorkOrderId.values().stream()
+                .mapToInt(List::size)
+                .sum());
+        summary.setGeneratedTaskCount(CollUtil.size(applyRespVO.getCreatedTaskIds()));
+        summary.setDeletedTaskCount(CollUtil.size(applyRespVO.getDeletedTaskIds()));
+        summary.setPreservedTaskCount(CollUtil.size(applyRespVO.getPreservedTaskIds()));
+        summary.setBlockingIssueCount((int) computation.issues.stream()
+                .filter(issue -> ISSUE_SEVERITY_BLOCKING.equals(issue.severity))
+                .count());
+        summary.setWarningIssueCount((int) computation.issues.stream()
+                .filter(issue -> ISSUE_SEVERITY_WARNING.equals(issue.severity))
+                .count());
+        summary.setShortageCount((int) materials.stream()
+                .filter(material -> material.getShortageQty() != null
+                        && material.getShortageQty().compareTo(BigDecimal.ZERO) > 0)
+                .count());
+        MesProAutoScheduleSummaryRespVO applySummary = applyRespVO.getSummary();
+        summary.setStartTime(applySummary == null ? null : applySummary.getStartTime());
+        summary.setEndTime(applySummary == null ? null : applySummary.getEndTime());
+        return summary;
+    }
+
+    private List<MesProReplanExplanationRespVO.OrderItem> buildExplanationOrders(ScheduleComputation computation) {
+        List<MesProReplanExplanationRespVO.OrderItem> result = new ArrayList<>();
+        int rank = 1;
+        for (MesProScheduleOrderDO scheduleOrder : computation.scheduleOrders) {
+            MesProWorkOrderDO workOrder = computation.workOrderMap.get(scheduleOrder.getWorkOrderId());
+            MesMdItemDO product = computation.itemMap.get(scheduleOrder.getProductId());
+            MesProRouteDO route = computation.routeMap.get(scheduleOrder.getRouteId());
+            MesProReplanExplanationRespVO.OrderItem item = new MesProReplanExplanationRespVO.OrderItem();
+            item.setRank(rank++);
+            item.setScheduleOrderId(scheduleOrder.getId());
+            item.setScheduleOrderCode(scheduleOrder.getCode());
+            item.setWorkOrderId(scheduleOrder.getWorkOrderId());
+            item.setWorkOrderCode(workOrder == null ? scheduleOrder.getErpWorkOrderCode() : workOrder.getCode());
+            item.setProductId(scheduleOrder.getProductId());
+            item.setProductCode(product == null ? null : product.getCode());
+            item.setProductName(product == null ? null : product.getName());
+            item.setQuantity(scheduleOrder.getQuantity());
+            item.setPromiseDate(scheduleOrder.getPromiseDate());
+            item.setPriorityNo(scheduleOrder.getPriorityNo());
+            item.setRouteId(scheduleOrder.getRouteId());
+            item.setRouteCode(route == null ? null : route.getCode());
+            item.setRouteName(route == null ? null : route.getName());
+            item.setProcessCount(computation.routeProcessesByWorkOrderId
+                    .getOrDefault(scheduleOrder.getWorkOrderId(), Collections.emptyList()).size());
+            result.add(item);
+        }
+        return result;
+    }
+
+    private List<MesProReplanExplanationRespVO.WorkOrderItem> buildExplanationWorkOrders(
+            ScheduleComputation computation) {
+        return computation.workOrderAnalyses.stream().map(analysis -> {
+            MesProReplanExplanationRespVO.WorkOrderItem item = new MesProReplanExplanationRespVO.WorkOrderItem();
+            item.setWorkOrderId(analysis.getWorkOrderId());
+            item.setWorkOrderCode(analysis.getWorkOrderCode());
+            item.setProductId(analysis.getProductId());
+            item.setProductCode(analysis.getProductCode());
+            item.setProductName(analysis.getProductName());
+            item.setQuantity(analysis.getQuantity());
+            item.setRouteId(analysis.getLineId());
+            item.setRouteCode(analysis.getLineCode());
+            item.setRouteName(analysis.getLineName());
+            item.setStartTime(analysis.getStartTime());
+            item.setEndTime(analysis.getEndTime());
+            item.setBottleneckProcessId(analysis.getBottleneckProcessId());
+            item.setBottleneckProcessName(analysis.getBottleneckProcessName());
+            item.setBottleneckHourlyCapacity(analysis.getBottleneckHourlyCapacity());
+            item.setProcesses(analysis.getProcesses().stream().map(process -> {
+                MesProReplanExplanationRespVO.ProcessItem processItem =
+                        new MesProReplanExplanationRespVO.ProcessItem();
+                processItem.setProcessId(process.getProcessId());
+                processItem.setProcessName(process.getProcessName());
+                processItem.setProcessSort(process.getProcessSort());
+                processItem.setScheduledQuantity(process.getScheduledQuantity());
+                processItem.setCapacitySource(process.getCapacitySource());
+                processItem.setShiftNames(resolveProcessShiftNames(
+                        computation, analysis.getWorkOrderId(), process.getProcessId()));
+                processItem.setWorkstationCount(process.getWorkstationCount());
+                processItem.setWorkstationNames(process.getWorkstationNames());
+                processItem.setMachineCount(process.getMachineCount());
+                processItem.setConfiguredWorkerCount(process.getConfiguredWorkerCount());
+                processItem.setCurrentWorkerCount(process.getCurrentWorkerCount());
+                processItem.setEffectiveHourlyCapacity(process.getEffectiveHourlyCapacity());
+                processItem.setPlannedDurationMinutes(process.getPlannedDurationMinutes());
+                processItem.setStartTime(process.getStartTime());
+                processItem.setEndTime(process.getEndTime());
+                processItem.setBottleneck(process.getBottleneck());
+                return processItem;
+            }).toList());
+            return item;
+        }).toList();
+    }
+
+    private List<String> resolveProcessShiftNames(ScheduleComputation computation, Long workOrderId, Long processId) {
+        return computation.finalSteps.getOrDefault(workOrderId, Collections.emptyList()).stream()
+                .filter(step -> ObjUtil.equal(step.processId, processId))
+                .map(step -> resolveShiftDisplayName(step.startTime, step.endTime))
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+    }
+
+    private String resolveShiftDisplayName(LocalDateTime startTime, LocalDateTime endTime) {
+        if (startTime == null || endTime == null) {
+            return null;
+        }
+        if (startTime.getHour() >= 20 || endTime.getHour() <= 8
+                || endTime.toLocalDate().isAfter(startTime.toLocalDate())) {
+            return "夜班";
+        }
+        return "白班";
+    }
+
+    private List<MesProReplanExplanationRespVO.MaterialItem> buildExplanationMaterials(
+            ScheduleComputation computation) {
+        Map<Long, BigDecimal> requiredByItemId = new LinkedHashMap<>();
+        computation.materialDemandByWorkOrderId.values().forEach(demandByItemId ->
+                demandByItemId.forEach((itemId, requiredQty) ->
+                        requiredByItemId.merge(itemId, requiredQty, BigDecimal::add)));
+        return requiredByItemId.entrySet().stream().map(entry -> {
+            MesMdItemDO material = computation.itemMap.get(entry.getKey());
+            if (material == null) {
+                throw new IllegalStateException("重排说明物料主数据不存在，materialId=" + entry.getKey());
+            }
+            BigDecimal availableQty = computation.availableStockByItemId
+                    .getOrDefault(entry.getKey(), BigDecimal.ZERO);
+            BigDecimal shortageQty = entry.getValue().subtract(availableQty).max(BigDecimal.ZERO);
+            MesProReplanExplanationRespVO.MaterialItem item =
+                    new MesProReplanExplanationRespVO.MaterialItem();
+            item.setMaterialId(entry.getKey());
+            item.setMaterialCode(material.getCode());
+            item.setMaterialName(material.getName());
+            item.setRequiredQty(entry.getValue());
+            item.setAvailableQty(availableQty);
+            item.setShortageQty(shortageQty);
+            item.setOrderContributions(buildMaterialContributions(computation, entry.getKey()));
+            return item;
+        }).toList();
+    }
+
+    private List<MesProReplanExplanationRespVO.MaterialContribution> buildMaterialContributions(
+            ScheduleComputation computation, Long materialId) {
+        List<MesProReplanExplanationRespVO.MaterialContribution> result = new ArrayList<>();
+        for (MesProWorkOrderDO workOrder : computation.workOrders) {
+            BigDecimal requiredQty = computation.materialDemandByWorkOrderId
+                    .getOrDefault(workOrder.getId(), Collections.emptyMap())
+                    .get(materialId);
+            if (requiredQty == null) {
+                continue;
+            }
+            MesProScheduleOrderDO scheduleOrder = findScheduleOrderByWorkOrderId(computation, workOrder.getId());
+            MesProReplanExplanationRespVO.MaterialContribution contribution =
+                    new MesProReplanExplanationRespVO.MaterialContribution();
+            contribution.setScheduleOrderId(scheduleOrder == null ? null : scheduleOrder.getId());
+            contribution.setScheduleOrderCode(scheduleOrder == null ? null : scheduleOrder.getCode());
+            contribution.setWorkOrderId(workOrder.getId());
+            contribution.setWorkOrderCode(workOrder.getCode());
+            contribution.setRequiredQty(requiredQty);
+            result.add(contribution);
+        }
+        return result;
+    }
+
+    private MesProReplanExplanationRespVO.ProtectionSummary buildProtectionSummary(
+            List<MesProAutoScheduleProtectedTaskRespVO> protectedTasks) {
+        MesProReplanExplanationRespVO.ProtectionSummary summary =
+                new MesProReplanExplanationRespVO.ProtectionSummary();
+        summary.setTotalCount(protectedTasks.size());
+        summary.setFeedbackCount(countProtectionReason(protectedTasks, "FEEDBACK"));
+        summary.setInProgressCount(countProtectionReason(protectedTasks, "IN_PROGRESS"));
+        summary.setFinishedCount(countProtectionReason(protectedTasks, "FINISHED"));
+        summary.setLockedCount(countProtectionReason(protectedTasks, "LOCKED"));
+        summary.setManualCount(countProtectionReason(protectedTasks, "MANUAL"));
+        summary.setOtherCount(protectedTasks.size() - summary.getFeedbackCount() - summary.getInProgressCount()
+                - summary.getFinishedCount() - summary.getLockedCount() - summary.getManualCount());
+        return summary;
+    }
+
+    private int countProtectionReason(List<MesProAutoScheduleProtectedTaskRespVO> protectedTasks, String reason) {
+        return (int) protectedTasks.stream()
+                .filter(task -> reason.equals(task.getProtectionReason()))
+                .count();
     }
 
     private void insertScheduleApplyEventLogs(String operationType, MesProAutoSchedulePreviewReqVO reqVO,
