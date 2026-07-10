@@ -37,7 +37,7 @@
 2. [完成] 新增失败回归测试并记录 RED。
 3. [完成] 实施最小修复并记录 GREEN。
 4. [完成] 运行相关回归与真实失效登录态验证。
-5. [进行中] 提交、融合和清理 worktree。
+5. [完成] 提交、融合和清理 worktree。
 
 ## 预期验证
 
@@ -58,4 +58,11 @@
 
 ## Current Status
 
-ready_for_closeout
+completed
+
+## 最终收尾
+
+- 实现提交 `ec75ee6653` 已通过 fast-forward 融合到后端 `int_main`。
+- 融合后重新运行 `OAuth2TokenServiceImplTest`，14 个测试全部通过。
+- 后端与前端临时 worktree、对应任务分支及任务 worktree 根目录均已删除。
+- 主后端工作区原有的重启脚本和测试文件改动与本任务无重叠，收尾过程中保持原样，未暂存、未提交。

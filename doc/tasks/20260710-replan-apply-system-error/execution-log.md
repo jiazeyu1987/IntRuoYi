@@ -37,6 +37,18 @@ GREEN: Playwright real stale-token verification -> PASS，使用测试租户真�
 
 REGRESSION: 真实链路结论 -> 用户报告的“应用重排系统异常”发生在重排请求前的令牌刷新阶段；修复后失效登录态明确返回未授权并完成清理，不再触发 `NullPointerException` 或泛化“系统异常”。完整重排写入仍受测试租户路线图数据门禁阻断，与本次认证修复无关。
 
+INFO: task-closeout-cleanup preview -> PASS，保留 `task.md`、`execution-log.md`、`verification-report.md`，仅将任务附属证据文件列为删除项；自动 apply 因主后端工作区存在其他任务的脏改而按规则阻断。
+
+GREEN: merge-overlap-check -> PASS，主后端工作区脏改仅涉及 `script/deploy/restart-int-ruoyi-local.ps1` 和 `script/tests/test_restart_ruoyi_frontend_vite_emfile_config.py`，与本任务提交无文件级重叠。
+
+GREEN: merge-int_main -> PASS，后端 `int_main` 从 `aee9eff185` fast-forward 到实现提交 `ec75ee6653`。
+
+GREEN: merged-result -> PASS，在融合后的 `int_main` 运行 `mvn -pl yudao-module-system -Dtest=OAuth2TokenServiceImplTest test`，14 个测试全部通过。
+
+GREEN: worktree-cleanup -> PASS，后端、前端临时 worktree 与任务分支均已删除；`D:\ProjectPackage\Int\IntRuoyiWorktrees\20260710-replan-apply-system-error` 已不存在。
+
+GREEN: unrelated-changes-preserved -> PASS，主后端工作区原有的重启脚本和测试文件改动未暂存、未提交、未覆盖。
+
 ## Current Status
 
-in_progress
+completed
