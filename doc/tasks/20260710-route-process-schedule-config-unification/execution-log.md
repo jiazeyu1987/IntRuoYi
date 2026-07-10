@@ -48,3 +48,13 @@ GREEN: admin-readonly-runtime-cleanup -> PASS, task backend 48131 and frontend 8
 
 GREEN: admin-readonly-cross-route-retry -> PASS, retry loaded 49 route-process rows from task backend 48131; active routes were “棘突球囊扩张导管” and “球囊扩张导管”; base process “RX口检测” appeared as separate route-process rows in both routes; one “棘突球囊扩张导管 / RX口检测” row aggregated 6 orders; no MES POST/PUT/PATCH/DELETE request was observed.
 INFO: user-merge-authorization -> 用户在已知完整 MES 基线既存失败的情况下要求管理员验证通过后融合；任务目标测试、迁移验证、构建和真实 E2E 已通过，开始提交与融合门禁。
+GREEN: task-implementation-commits -> PASS, backend implementation commit=8032e79b62; frontend implementation commit=fd8da756b.
+GREEN: merge-latest-int-main -> PASS, backend merge commit=be5612d47f after preserving both new H2 schema tables and request logs; frontend merge commit=4aafa29e5.
+GREEN: integrated-backend-targeted -> PASS, 66 tests passed after merging the latest int_main.
+GREEN: integrated-migration-contract -> PASS, release/migration contract tests passed after merging the latest int_main.
+RED: integrated-frontend-static-contract -> FAIL, latest int_main reintroduced the obsolete nightShiftMixed display semantics into the merged workbench.
+GREEN: integrated-frontend-static-contract -> PASS, removed the obsolete mixed-night-shift branch and filter option; fix commit=5dee7f102.
+GREEN: integrated-frontend-build -> PASS, pnpm build:prod completed after the merge fix.
+GREEN: integrated-full-server-package -> PASS, yudao-server reactor package completed after merging the latest int_main.
+GREEN: integrated-admin-readonly-e2e -> PASS, task branches loaded 49 route-process rows from backend 48131; “RX口检测” remained split between “棘突球囊扩张导管” and “球囊扩张导管”; one “棘突球囊扩张导管 / RX口检测” row aggregated 6 orders; no MES writes were observed.
+GREEN: integrated-runtime-cleanup -> PASS, task backend/frontend stopped, isolated Redis DB 15 cleared, temporary credential-bearing environment removed, and unrelated runtimes were not modified.
