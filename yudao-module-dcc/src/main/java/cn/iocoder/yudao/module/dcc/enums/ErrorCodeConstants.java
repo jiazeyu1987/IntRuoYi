@@ -170,20 +170,10 @@ public interface ErrorCodeConstants {
     ErrorCode PROJECT_CODE_DELETE_REFERENCED = new ErrorCode(1_080_000_141,
             "DCC project code cannot be deleted because DCC files still reference it");
     ErrorCode PROJECT_CODE_STATUS_INVALID = new ErrorCode(1_080_000_142, "DCC project code status is invalid");
-    ErrorCode DCC_PRODUCT_CATALOG_SOURCE_FILE_MISSING = new ErrorCode(1_080_000_143,
-            "DCC product catalog source file does not exist: {}");
-    ErrorCode DCC_PRODUCT_CATALOG_SHEET_MISSING = new ErrorCode(1_080_000_144,
-            "DCC product catalog required sheet is missing: {}");
-    ErrorCode DCC_PRODUCT_CATALOG_HEADER_INVALID = new ErrorCode(1_080_000_145,
-            "DCC product catalog header is invalid in sheet {}: {}");
-    ErrorCode DCC_PRODUCT_CATALOG_READ_FAILED = new ErrorCode(1_080_000_146,
-            "DCC product catalog workbook read failed: {}");
     ErrorCode DCC_PRODUCT_CATALOG_ROW_KEY_INVALID = new ErrorCode(1_080_000_148,
             "DCC product catalog row key is invalid: {}");
     ErrorCode DCC_PRODUCT_CATALOG_DATA_SOURCE_INVALID = new ErrorCode(1_080_000_149,
             "DCC product catalog data source is invalid: {}");
-    ErrorCode DCC_PRODUCT_CATALOG_WRITE_FAILED = new ErrorCode(1_080_000_150,
-            "DCC product catalog workbook write failed: {}");
     ErrorCode FILE_CATEGORY_LIFECYCLE_STAGE_INVALID = new ErrorCode(1_080_000_147,
             "Controlled file category lifecycle stage is invalid: {}");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");

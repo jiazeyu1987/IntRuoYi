@@ -343,6 +343,7 @@ yudao:
       - /admin-api/system/user/profile/**
       - /admin-api/system/auth/**
     ignore-tables:
+      - dcc_product_catalog
     ignore-caches:
       - user_role_ids
       - permission_menu_ids

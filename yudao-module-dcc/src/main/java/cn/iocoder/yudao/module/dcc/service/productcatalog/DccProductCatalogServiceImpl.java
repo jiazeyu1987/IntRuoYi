@@ -1,31 +1,33 @@
 package cn.iocoder.yudao.module.dcc.service.productcatalog;
 
 import cn.hutool.core.util.StrUtil;
-import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogPageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRegistrationExpiryCompareReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRegistrationExpiryCompareRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogUpdateReqVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.productcatalog.DccProductCatalogDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.productcatalog.DccProductCatalogMapper;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_PRODUCT_CATALOG_DATA_SOURCE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_PRODUCT_CATALOG_ROW_KEY_INVALID;
 
 @Service
@@ -37,58 +39,83 @@ public class DccProductCatalogServiceImpl implements DccProductCatalogService {
     private static final String STATUS_FETCH_FAILED = "FETCH_FAILED";
     private static final String STATUS_NO_LINK = "NO_LINK";
     private static final String STATUS_UNSUPPORTED = "UNSUPPORTED";
+    private static final Set<String> SUPPORTED_DATA_SOURCES = Set.of("子公司产品", "瑛泰产品");
     private static final Pattern EXPIRY_DATE_PATTERN = Pattern.compile(
             "(?:有效期至|有效期)\\s*[:：]?\\s*([0-9]{4})\\s*[./\\-/年]\\s*([0-9]{1,2})\\s*[./\\-/月]\\s*([0-9]{1,2})\\s*(?:日)?");
     private static final DateTimeFormatter NORMALIZED_DATE_FORMATTER = DateTimeFormatter.ISO_LOCAL_DATE;
 
-    public static final Path PRODUCT_CATALOG_WORKBOOK_PATH =
-            Paths.get("C:\\Users\\BJB110\\Desktop\\总经办瑛泰产品目录0420.xlsx");
-
     @Resource
-    private DccProductCatalogWorkbookParser workbookParser;
-
-    @Resource
-    private DccProductCatalogWorkbookWriter workbookWriter;
+    private DccProductCatalogMapper productCatalogMapper;
 
     @Resource
     private DccRegistrationExpiryExternalPageClient externalPageClient;
 
     @Override
     public PageResult<DccProductCatalogRespVO> getProductCatalogPage(DccProductCatalogPageReqVO reqVO) {
-        List<DccProductCatalogRespVO> rows = workbookParser.parse(PRODUCT_CATALOG_WORKBOOK_PATH);
-        List<DccProductCatalogRespVO> filteredRows = rows.stream()
-                .filter(row -> matchesKeyword(row, reqVO.getKeyword()))
-                .filter(row -> matchesExact(row.getCategoryLevel1(), reqVO.getCategoryLevel1()))
-                .filter(row -> matchesExact(row.getCategoryLevel2(), reqVO.getCategoryLevel2()))
-                .filter(row -> matchesExact(row.getProductStatus(), reqVO.getProductStatus()))
-                .filter(row -> matchesExact(row.getDataSource(), reqVO.getDataSource()))
-                .toList();
-        return buildPageResult(filteredRows, reqVO);
+        return BeanUtils.toBean(productCatalogMapper.selectPage(reqVO), DccProductCatalogRespVO.class);
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public DccProductCatalogRespVO createProductCatalog(DccProductCatalogSaveReqVO reqVO) {
-        return workbookWriter.createProductCatalog(PRODUCT_CATALOG_WORKBOOK_PATH, reqVO);
+        String dataSource = validateDataSource(reqVO.getDataSource());
+        Integer maxOriginalRowNo = productCatalogMapper.selectMaxOriginalRowNo(dataSource);
+        DccProductCatalogDO row = buildProductCatalogDO(reqVO);
+        row.setDataSource(dataSource);
+        row.setOriginalRowNo((maxOriginalRowNo == null ? 1 : maxOriginalRowNo) + 1);
+        productCatalogMapper.insert(row);
+        return BeanUtils.toBean(row, DccProductCatalogRespVO.class);
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void updateProductCatalog(DccProductCatalogUpdateReqVO reqVO) {
-        workbookWriter.updateProductCatalog(PRODUCT_CATALOG_WORKBOOK_PATH, reqVO);
+        String dataSource = validateDataSource(reqVO.getDataSource());
+        DccProductCatalogDO existing = requireRow(dataSource, reqVO.getOriginalRowNo());
+        DccProductCatalogDO update = buildProductCatalogDO(reqVO);
+        update.setId(existing.getId());
+        update.setDataSource(dataSource);
+        update.setOriginalRowNo(existing.getOriginalRowNo());
+        productCatalogMapper.updateById(update);
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void deleteProductCatalog(String dataSource, Integer originalRowNo) {
-        workbookWriter.deleteProductCatalog(PRODUCT_CATALOG_WORKBOOK_PATH, dataSource, originalRowNo);
+        DccProductCatalogDO existing = requireRow(validateDataSource(dataSource), originalRowNo);
+        productCatalogMapper.deleteById(existing.getId());
     }
 
     @Override
     public List<DccProductCatalogRegistrationExpiryCompareRespVO> compareRegistrationExpiry(
             DccProductCatalogRegistrationExpiryCompareReqVO reqVO) {
         Map<RowKey, DccProductCatalogRespVO> rowMap = buildRowMap(
-                workbookParser.parse(PRODUCT_CATALOG_WORKBOOK_PATH));
+                BeanUtils.toBean(productCatalogMapper.selectAllInDisplayOrder(), DccProductCatalogRespVO.class));
         return reqVO.getRows().stream()
                 .map(rowKey -> compareRow(rowKey, rowMap))
                 .toList();
+    }
+
+    private DccProductCatalogDO requireRow(String dataSource, Integer originalRowNo) {
+        DccProductCatalogDO row = productCatalogMapper.selectByRowKey(dataSource, originalRowNo);
+        if (row == null) {
+            throw exception(DCC_PRODUCT_CATALOG_ROW_KEY_INVALID, rowKeyMessage(dataSource, originalRowNo));
+        }
+        return row;
+    }
+
+    private String validateDataSource(String dataSource) {
+        String normalized = StrUtil.trimToEmpty(dataSource);
+        if (!SUPPORTED_DATA_SOURCES.contains(normalized)) {
+            throw exception(DCC_PRODUCT_CATALOG_DATA_SOURCE_INVALID, dataSource);
+        }
+        return normalized;
+    }
+
+    private DccProductCatalogDO buildProductCatalogDO(DccProductCatalogSaveReqVO reqVO) {
+        DccProductCatalogDO row = BeanUtils.toBean(reqVO, DccProductCatalogDO.class);
+        row.setDataSource(StrUtil.trim(reqVO.getDataSource()));
+        return row;
     }
 
     private DccProductCatalogRegistrationExpiryCompareRespVO compareRow(
@@ -175,7 +202,8 @@ public class DccProductCatalogServiceImpl implements DccProductCatalogService {
         if (StrUtil.isBlank(value)) {
             return null;
         }
-        Matcher matcher = Pattern.compile("^\\s*([0-9]{4})\\s*[./\\-/年]\\s*([0-9]{1,2})\\s*[./\\-/月]\\s*([0-9]{1,2})\\s*(?:日)?\\s*$")
+        Matcher matcher = Pattern.compile(
+                        "^\\s*([0-9]{4})\\s*[./\\-/年]\\s*([0-9]{1,2})\\s*[./\\-/月]\\s*([0-9]{1,2})\\s*(?:日)?\\s*$")
                 .matcher(value);
         if (!matcher.matches()) {
             return null;
@@ -191,44 +219,8 @@ public class DccProductCatalogServiceImpl implements DccProductCatalogService {
         return date == null ? null : NORMALIZED_DATE_FORMATTER.format(date);
     }
 
-    private boolean matchesKeyword(DccProductCatalogRespVO row, String keyword) {
-        String normalizedKeyword = normalizeKeyword(keyword);
-        if (normalizedKeyword == null) {
-            return true;
-        }
-        return contains(row.getProduct(), normalizedKeyword)
-                || contains(row.getProductCode(), normalizedKeyword)
-                || contains(row.getRegistrationCertificateName(), normalizedKeyword)
-                || contains(row.getRegistrationCertificateNumber(), normalizedKeyword)
-                || contains(row.getCertificateHolder(), normalizedKeyword);
-    }
-
-    private boolean matchesExact(String actual, String expected) {
-        String normalizedExpected = normalizeKeyword(expected);
-        if (normalizedExpected == null) {
-            return true;
-        }
-        return StrUtil.equalsIgnoreCase(StrUtil.trimToEmpty(actual), normalizedExpected);
-    }
-
-    private boolean contains(String actual, String keyword) {
-        return StrUtil.containsIgnoreCase(StrUtil.trimToEmpty(actual), keyword);
-    }
-
-    private String normalizeKeyword(String value) {
-        String normalized = StrUtil.trim(value);
-        return StrUtil.isBlank(normalized) ? null : normalized;
-    }
-
-    private PageResult<DccProductCatalogRespVO> buildPageResult(List<DccProductCatalogRespVO> rows,
-                                                                DccProductCatalogPageReqVO reqVO) {
-        long total = rows.size();
-        if (PageParam.PAGE_SIZE_NONE.equals(reqVO.getPageSize())) {
-            return new PageResult<>(rows, total);
-        }
-        int fromIndex = Math.min((reqVO.getPageNo() - 1) * reqVO.getPageSize(), rows.size());
-        int toIndex = Math.min(fromIndex + reqVO.getPageSize(), rows.size());
-        return new PageResult<>(new ArrayList<>(rows.subList(fromIndex, toIndex)), total);
+    private String rowKeyMessage(String dataSource, Integer originalRowNo) {
+        return StrUtil.trimToEmpty(dataSource).toLowerCase(Locale.ROOT) + "#" + originalRowNo;
     }
 
     private record RowKey(String dataSource, Integer originalRowNo) {

@@ -4,7 +4,8 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRegistrationExpiryCompareReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRegistrationExpiryCompareRespVO;
-import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRespVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.productcatalog.DccProductCatalogDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.productcatalog.DccProductCatalogMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -21,14 +22,14 @@ class DccProductCatalogRegistrationExpiryCompareServiceTest extends BaseMockitoU
     private DccProductCatalogServiceImpl service;
 
     @Mock
-    private DccProductCatalogWorkbookParser workbookParser;
+    private DccProductCatalogMapper productCatalogMapper;
 
     @Mock
     private DccRegistrationExpiryExternalPageClient externalPageClient;
 
     @Test
     void compareRegistrationExpiryShouldReturnMatchWhenNormalizedDatesEqual() {
-        when(workbookParser.parse(DccProductCatalogServiceImpl.PRODUCT_CATALOG_WORKBOOK_PATH))
+        when(productCatalogMapper.selectAllInDisplayOrder())
                 .thenReturn(List.of(row("子公司产品", 2, "2029.8.19", "https://example.com/nmpa-match")));
         when(externalPageClient.fetch("https://example.com/nmpa-match"))
                 .thenReturn("批准日期 2024-08-20 有效期至 2029年8月19日 结构及组成");
@@ -46,7 +47,7 @@ class DccProductCatalogRegistrationExpiryCompareServiceTest extends BaseMockitoU
     void compareRegistrationExpiryShouldReturnMatchForNmpaHyphenDateWhenLocalUsesDots() {
         String nmpaUrl = "https://www.nmpa.gov.cn/datasearch/search-info.html"
                 + "?nmpa=aWQ9MTdlYjFiMGM5OTg3OGQ2YjUyZTU4NTc1Y2JhNTlkNmYmaXRlbUlkPWZmODA4MDgxODNjYWQ3NTAwMTgzY2I2NmZlNjkwMjg1";
-        when(workbookParser.parse(DccProductCatalogServiceImpl.PRODUCT_CATALOG_WORKBOOK_PATH))
+        when(productCatalogMapper.selectAllInDisplayOrder())
                 .thenReturn(List.of(row("子公司产品", 88, "2027.9.8", nmpaUrl)));
         when(externalPageClient.fetch(nmpaUrl))
                 .thenReturn("""
@@ -71,7 +72,7 @@ class DccProductCatalogRegistrationExpiryCompareServiceTest extends BaseMockitoU
 
     @Test
     void compareRegistrationExpiryShouldReturnMismatchWhenDatesDiffer() {
-        when(workbookParser.parse(DccProductCatalogServiceImpl.PRODUCT_CATALOG_WORKBOOK_PATH))
+        when(productCatalogMapper.selectAllInDisplayOrder())
                 .thenReturn(List.of(row("子公司产品", 2, "2029/8/19", "https://example.com/nmpa-mismatch")));
         when(externalPageClient.fetch("https://example.com/nmpa-mismatch"))
                 .thenReturn("有效期至：2030-08-19");
@@ -86,7 +87,7 @@ class DccProductCatalogRegistrationExpiryCompareServiceTest extends BaseMockitoU
 
     @Test
     void compareRegistrationExpiryShouldReturnFetchFailedWhenExternalRequestFails() {
-        when(workbookParser.parse(DccProductCatalogServiceImpl.PRODUCT_CATALOG_WORKBOOK_PATH))
+        when(productCatalogMapper.selectAllInDisplayOrder())
                 .thenReturn(List.of(row("子公司产品", 2, "2029-08-19", "https://example.com/nmpa-412")));
         when(externalPageClient.fetch("https://example.com/nmpa-412"))
                 .thenThrow(new DccRegistrationExpiryExternalPageFetchException("HTTP 412"));
@@ -100,7 +101,7 @@ class DccProductCatalogRegistrationExpiryCompareServiceTest extends BaseMockitoU
 
     @Test
     void compareRegistrationExpiryShouldReturnNoLinkWithoutColoring() {
-        when(workbookParser.parse(DccProductCatalogServiceImpl.PRODUCT_CATALOG_WORKBOOK_PATH))
+        when(productCatalogMapper.selectAllInDisplayOrder())
                 .thenReturn(List.of(row("子公司产品", 2, "2029-08-19", null)));
 
         List<DccProductCatalogRegistrationExpiryCompareRespVO> result =
@@ -111,7 +112,7 @@ class DccProductCatalogRegistrationExpiryCompareServiceTest extends BaseMockitoU
 
     @Test
     void compareRegistrationExpiryShouldReturnUnsupportedWhenPageHasNoExpiryDate() {
-        when(workbookParser.parse(DccProductCatalogServiceImpl.PRODUCT_CATALOG_WORKBOOK_PATH))
+        when(productCatalogMapper.selectAllInDisplayOrder())
                 .thenReturn(List.of(row("子公司产品", 2, "2029-08-19", "https://example.com/fda")));
         when(externalPageClient.fetch("https://example.com/fda"))
                 .thenReturn("Decision Date 09/05/2025");
@@ -124,7 +125,7 @@ class DccProductCatalogRegistrationExpiryCompareServiceTest extends BaseMockitoU
 
     @Test
     void compareRegistrationExpiryShouldFailFastWhenRowKeyIsMissing() {
-        when(workbookParser.parse(DccProductCatalogServiceImpl.PRODUCT_CATALOG_WORKBOOK_PATH))
+        when(productCatalogMapper.selectAllInDisplayOrder())
                 .thenReturn(List.of(row("子公司产品", 2, "2029-08-19", "https://example.com/nmpa")));
 
         assertThrows(ServiceException.class, () -> service.compareRegistrationExpiry(req("子公司产品", 999)));
@@ -132,7 +133,7 @@ class DccProductCatalogRegistrationExpiryCompareServiceTest extends BaseMockitoU
 
     @Test
     void compareRegistrationExpiryShouldFailFastWhenRowKeyIsDuplicated() {
-        when(workbookParser.parse(DccProductCatalogServiceImpl.PRODUCT_CATALOG_WORKBOOK_PATH))
+        when(productCatalogMapper.selectAllInDisplayOrder())
                 .thenReturn(List.of(
                         row("子公司产品", 2, "2029-08-19", "https://example.com/one"),
                         row("子公司产品", 2, "2029-08-19", "https://example.com/two")));
@@ -148,13 +149,14 @@ class DccProductCatalogRegistrationExpiryCompareServiceTest extends BaseMockitoU
         return reqVO;
     }
 
-    private DccProductCatalogRespVO row(String dataSource, Integer originalRowNo, String expiryDate,
-                                        String registrationInfoLink) {
-        DccProductCatalogRespVO row = new DccProductCatalogRespVO();
-        row.setDataSource(dataSource);
-        row.setOriginalRowNo(originalRowNo);
-        row.setExpiryDate(expiryDate);
-        row.setRegistrationInfoLink(registrationInfoLink);
-        return row;
+    private DccProductCatalogDO row(String dataSource, Integer originalRowNo, String expiryDate,
+                                    String registrationInfoLink) {
+        return DccProductCatalogDO.builder()
+                .dataSource(dataSource)
+                .originalRowNo(originalRowNo)
+                .product("测试产品")
+                .expiryDate(expiryDate)
+                .registrationInfoLink(registrationInfoLink)
+                .build();
     }
 }
