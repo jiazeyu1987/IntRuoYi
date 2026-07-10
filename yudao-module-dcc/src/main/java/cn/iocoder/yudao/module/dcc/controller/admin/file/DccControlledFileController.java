@@ -352,6 +352,14 @@ public class DccControlledFileController {
         return success(batchRecognitionService.createTask(getLoginUserId(), reqVO));
     }
 
+    @GetMapping("/batch-recognition/tasks/latest")
+    @Operation(summary = "Get latest controlled file batch recognition task by type")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public CommonResult<DccControlledFileBatchRecognitionTaskRespVO> getLatestBatchRecognitionTask(
+            @RequestParam("recognitionType") String recognitionType) {
+        return success(batchRecognitionService.getLatestTask(getLoginUserId(), recognitionType));
+    }
+
     @GetMapping("/batch-recognition/tasks/{taskId}")
     @Operation(summary = "Get one controlled file batch recognition task")
     @PreAuthorize("@ss.hasRole('doc_control')")
