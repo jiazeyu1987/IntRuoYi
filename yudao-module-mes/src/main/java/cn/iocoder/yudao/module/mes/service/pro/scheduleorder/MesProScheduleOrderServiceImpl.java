@@ -1380,6 +1380,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                     BigDecimal shiftCapacityTotal = resolveSingleRouteProcessShiftCapacity(processRows);
                     BigDecimal unfinishedDemandQuantity = sumProcessQuantity(processRows,
                             MesProScheduleOrderProcessDO::getRemainingQuantity);
+                    LocalDateTime estimatedStartTime = estimateStartTime(processRows);
                     boolean nightShiftEnabled = Boolean.TRUE.equals(routeConfig.getNightShiftEnabled());
                     List<Long> scheduleOrderIds = processRows.stream()
                             .map(MesProScheduleOrderProcessDO::getScheduleOrderId)
@@ -1403,7 +1404,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                             .plannedStartDate(resolveProcessPlannedStartDate(processRows))
                             .plannedStartDateMixed(resolveProcessPlannedStartDateMixed(processRows))
                             .unfinishedDemandQuantity(unfinishedDemandQuantity)
-                            .estimatedCompletionTime(estimateCompletionTime(unfinishedDemandQuantity, shiftCapacityTotal))
+                            .estimatedStartTime(estimatedStartTime)
+                            .estimatedCompletionTime(estimateCompletionTime(
+                                    estimatedStartTime, unfinishedDemandQuantity, shiftCapacityTotal))
                             .todayFeedbackQuantity(todayFeedbackQuantityByRouteProcess
                                     .getOrDefault(key, BigDecimal.ZERO).setScale(6))
                             .scheduleOrderIds(scheduleOrderIds)
@@ -1629,17 +1632,33 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return snapshot;
     }
 
-    private LocalDateTime estimateCompletionTime(BigDecimal unfinishedDemandQuantity, BigDecimal shiftCapacityTotal) {
+    private LocalDateTime estimateStartTime(List<MesProScheduleOrderProcessDO> processes) {
+        LocalDateTime todayStart = LocalDate.now().atStartOfDay();
+        if (CollUtil.isEmpty(processes)) {
+            return todayStart;
+        }
+        LocalDateTime latestPlannedStartTime = processes.stream()
+                .map(MesProScheduleOrderProcessDO::getPlannedStartTime)
+                .filter(Objects::nonNull)
+                .max(LocalDateTime::compareTo)
+                .orElse(null);
+        return latestPlannedStartTime != null && latestPlannedStartTime.isAfter(todayStart)
+                ? latestPlannedStartTime : todayStart;
+    }
+
+    private LocalDateTime estimateCompletionTime(LocalDateTime estimatedStartTime,
+                                                 BigDecimal unfinishedDemandQuantity,
+                                                 BigDecimal shiftCapacityTotal) {
         BigDecimal demand = normalizeQuantity(unfinishedDemandQuantity);
         BigDecimal capacity = normalizeQuantity(shiftCapacityTotal);
         if (demand.compareTo(BigDecimal.ZERO) <= 0) {
-            return LocalDate.now().atStartOfDay();
+            return estimatedStartTime;
         }
         if (capacity.compareTo(BigDecimal.ZERO) <= 0) {
             return null;
         }
         long remainingShifts = demand.divide(capacity, 0, RoundingMode.CEILING).longValue();
-        return LocalDate.now().atStartOfDay().plusDays(remainingShifts);
+        return estimatedStartTime.plusDays(remainingShifts);
     }
 
     private boolean isProcessWip(MesProScheduleOrderProcessDO process) {

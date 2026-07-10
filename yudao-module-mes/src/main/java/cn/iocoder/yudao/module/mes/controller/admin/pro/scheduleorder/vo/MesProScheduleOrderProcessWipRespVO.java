@@ -63,6 +63,9 @@ public class MesProScheduleOrderProcessWipRespVO {
     @Schema(description = "未完成订单需求", example = "1500")
     private BigDecimal unfinishedDemandQuantity;
 
+    @Schema(description = "按开排约束预计开始时间")
+    private LocalDateTime estimatedStartTime;
+
     @Schema(description = "按班次产能预计完成时间")
     private LocalDateTime estimatedCompletionTime;
 

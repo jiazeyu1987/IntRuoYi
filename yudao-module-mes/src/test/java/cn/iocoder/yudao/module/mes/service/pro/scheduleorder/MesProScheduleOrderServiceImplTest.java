@@ -197,6 +197,70 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
+    void getProcessWipStatistics_shouldAnchorEstimatedTimesToLatestPlannedStartTime() {
+        LocalDateTime earlierStartTime = LocalDate.now().plusDays(5).atStartOfDay();
+        LocalDateTime latestStartTime = LocalDate.now().plusDays(12).atStartOfDay();
+        MesProScheduleOrderDO firstOrder = MesProScheduleOrderDO.builder()
+                .id(900351L)
+                .routeId(500351L)
+                .routeVersionId(600351L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderDO secondOrder = MesProScheduleOrderDO.builder()
+                .id(900352L)
+                .routeId(500351L)
+                .routeVersionId(600351L)
+                .status(MesProScheduleOrderStatusEnum.SCHEDULED.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO firstProcess = MesProScheduleOrderProcessDO.builder()
+                .id(800351L)
+                .scheduleOrderId(900351L)
+                .routeVersionId(600351L)
+                .routeProcessId(710351L)
+                .processId(700351L)
+                .processCode("P-351")
+                .processName("预计时间工序")
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("20"))
+                .remainingQuantity(new BigDecimal("2500.000000"))
+                .shiftCapacityTotal(new BigDecimal("960.000000"))
+                .plannedStartTime(earlierStartTime)
+                .build();
+        MesProScheduleOrderProcessDO secondProcess = MesProScheduleOrderProcessDO.builder()
+                .id(800352L)
+                .scheduleOrderId(900352L)
+                .routeVersionId(600351L)
+                .routeProcessId(710351L)
+                .processId(700351L)
+                .processCode("P-351")
+                .processName("预计时间工序")
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("10"))
+                .remainingQuantity(new BigDecimal("2471.000000"))
+                .shiftCapacityTotal(new BigDecimal("960.000000"))
+                .plannedStartTime(latestStartTime)
+                .build();
+
+        when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(firstOrder, secondOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900351L, 900352L)))
+                .thenReturn(List.of(firstProcess, secondProcess));
+        stubCurrentRouteProcessDefinitions(firstProcess, secondProcess);
+        when(feedbackMapper.selectFinishedListByScheduleOrderProcessIdsToday(
+                Set.of(800351L, 800352L), LocalDate.now())).thenReturn(List.of());
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(600351L, 710351L))
+                .thenReturn(routeConfig(750351L, 600351L, 710351L, false));
+
+        List<MesProScheduleOrderProcessWipRespVO> result = scheduleOrderService.getProcessWipStatistics();
+
+        assertEquals(1, result.size());
+        MesProScheduleOrderProcessWipRespVO row = result.get(0);
+        assertEquals(latestStartTime, row.getEstimatedStartTime());
+        assertEquals(latestStartTime.plusDays(6), row.getEstimatedCompletionTime());
+    }
+
+    @Test
     void getProcessWipStatistics_shouldAggregateAllUnfinishedEnabledProcesses() {
         MesProScheduleOrderDO firstOrder = MesProScheduleOrderDO.builder()
                 .id(900401L)
