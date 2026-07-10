@@ -1240,7 +1240,39 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
                 service.getLatestTask(99L, DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_CATEGORY);
 
         assertEquals(319L, respVO.getTaskId());
-        verify(taskMapper, never()).selectLatestTask(any(), any());
+        verify(taskMapper, never()).selectLatestTask(any(Long.class), any(String.class));
+    }
+
+    @Test
+    void getLatestTaskReturnsSharedLatestFileCategoryTaskWhenNoActiveTask() {
+        DccControlledFileBatchRecognitionTaskDO completedTask = task(320L);
+        completedTask.setOperatorUserId(88L);
+        completedTask.setRecognitionType(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_CATEGORY);
+        completedTask.setStatus("COMPLETED");
+        when(taskMapper.selectLatestTask(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_CATEGORY))
+                .thenReturn(completedTask);
+
+        DccControlledFileBatchRecognitionTaskRespVO respVO =
+                service.getLatestTask(99L, DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_CATEGORY);
+
+        assertEquals(320L, respVO.getTaskId());
+        verify(taskMapper, never()).selectLatestTask(any(Long.class), any(String.class));
+    }
+
+    @Test
+    void getLatestTaskKeepsBasicInfoHistoryScopedToCurrentUser() {
+        DccControlledFileBatchRecognitionTaskDO ownTask = task(321L);
+        ownTask.setOperatorUserId(99L);
+        ownTask.setRecognitionType(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO);
+        ownTask.setStatus("COMPLETED");
+        when(taskMapper.selectLatestTask(99L, DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO))
+                .thenReturn(ownTask);
+
+        DccControlledFileBatchRecognitionTaskRespVO respVO =
+                service.getLatestTask(99L, DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_BASIC_INFO);
+
+        assertEquals(321L, respVO.getTaskId());
+        verify(taskMapper, never()).selectLatestTask(any(String.class));
     }
 
     @Test

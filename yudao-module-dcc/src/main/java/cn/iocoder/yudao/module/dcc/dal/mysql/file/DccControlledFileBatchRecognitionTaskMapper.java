@@ -28,6 +28,13 @@ public interface DccControlledFileBatchRecognitionTaskMapper extends BaseMapperX
                 .last("LIMIT 1"));
     }
 
+    default DccControlledFileBatchRecognitionTaskDO selectLatestTask(String recognitionType) {
+        return selectOne(new LambdaQueryWrapperX<DccControlledFileBatchRecognitionTaskDO>()
+                .eq(DccControlledFileBatchRecognitionTaskDO::getRecognitionType, recognitionType)
+                .orderByDesc(DccControlledFileBatchRecognitionTaskDO::getId)
+                .last("LIMIT 1"));
+    }
+
     default List<DccControlledFileBatchRecognitionTaskDO> selectWaitingTasks() {
         return selectList(new LambdaQueryWrapperX<DccControlledFileBatchRecognitionTaskDO>()
                 .eq(DccControlledFileBatchRecognitionTaskDO::getStatus, "WAITING")

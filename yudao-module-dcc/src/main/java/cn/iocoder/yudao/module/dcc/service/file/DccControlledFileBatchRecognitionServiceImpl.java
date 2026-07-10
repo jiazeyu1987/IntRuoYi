@@ -163,7 +163,9 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         String normalizedRecognitionType = normalizeRecognitionType(recognitionType);
         DccControlledFileBatchRecognitionTaskDO task = taskMapper.selectActiveTask(normalizedRecognitionType);
         if (task == null) {
-            task = taskMapper.selectLatestTask(userId, normalizedRecognitionType);
+            task = RECOGNITION_TYPE_FILE_CATEGORY.equals(normalizedRecognitionType)
+                    ? taskMapper.selectLatestTask(normalizedRecognitionType)
+                    : taskMapper.selectLatestTask(userId, normalizedRecognitionType);
         }
         return task == null ? null : toRespVO(task);
     }
