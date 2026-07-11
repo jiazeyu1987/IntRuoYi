@@ -35,6 +35,7 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackSaveReqVO;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
+import cn.iocoder.yudao.module.mes.service.pro.feedback.FeedbackScheduleLinkageGuard;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.MesProFeedbackService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowContextMatcher;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
@@ -129,6 +130,8 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
     private MesProFeedbackService feedbackService;
     @Resource
     private MesProFeedbackMapper feedbackMapper;
+    @Resource
+    private FeedbackScheduleLinkageGuard feedbackScheduleLinkageGuard;
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ThirdPartyFeedbackImportResult importWorkbook(MultipartFile file) {
@@ -228,10 +231,8 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             return result;
         }
         Map<String, AdminUserDO> feedbackUserMap = loadFeedbackUsers(rows);
-        List<DirectWorkReportExcelRow> importableRows = rows.stream()
-                .filter(row -> feedbackUserMap.containsKey(row.feedbackUserCode()))
-                .toList();
-        int skippedRows = parseResult.skippedRows() + rows.size() - importableRows.size();
+        List<DirectWorkReportExcelRow> importableRows = rows;
+        int skippedRows = parseResult.skippedRows();
         if (importableRows.isEmpty()) {
             ThirdPartyFeedbackImportResult result = new ThirdPartyFeedbackImportResult();
             result.setSheetCount(parseResult.sheetCount());
@@ -272,11 +273,16 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         List<Long> importRecordIds = new ArrayList<>();
         List<String> feedbackCodes = new ArrayList<>();
         List<ThirdPartyFeedbackImportResult.DirectWorkReportDetail> directWorkReportDetails = new ArrayList<>();
+        int pendingCount = 0;
         for (DirectWorkReportExcelRow row : importableRows) {
             Optional<DirectImportTarget> targetOptional = resolveDirectImportTarget(row, workOrderMap, feedbackUserMap,
                     approveUserMap, scheduleOrderMap, processMap, processDoMap, taskByScheduleProcessId, itemMap);
             if (targetOptional.isEmpty()) {
-                skippedRows++;
+                MesProFeedbackImportRecordDO pendingRecord = buildDirectImportRecord(sourceFileName, sourceFileSha256,
+                        row, null, null, 0, buildFailedTraceRemark(row));
+                importRecordMapper.insert(pendingRecord);
+                importRecordIds.add(pendingRecord.getId());
+                pendingCount++;
                 continue;
             }
             DirectImportTarget target = targetOptional.get();
@@ -285,24 +291,8 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             if (workstation == null) {
                 throw exception(PRO_FEEDBACK_IMPORT_TARGET_TASK_NOT_EXISTS, row.rowNo());
             }
-            ThirdPartyFeedbackImportPayload payload = toPayload(row);
-            MesProFeedbackImportRecordDO record = MesProFeedbackImportRecordDO.builder()
-                    .sourceFileName(sourceFileName)
-                    .sourceFileSha256(sourceFileSha256)
-                    .sheetName(row.sheetName())
-                    .rowNo(row.rowNo())
-                    .feedbackId(0L)
-                    .attributionStatus(ATTRIBUTION_STATUS_PENDING)
-                    .taskCode(row.taskCode())
-                    .workOrderCode(row.workOrderCode())
-                    .itemCode(row.itemCode())
-                    .processCode(row.processCode())
-                    .sourcePayloadJson(JsonUtils.toJsonString(payload))
-                    .scheduleOrderId(null)
-                    .scheduleOrderProcessId(null)
-                    .candidateCount(1)
-                    .remark(buildTraceRemark(row))
-                    .build();
+            MesProFeedbackImportRecordDO record = buildDirectImportRecord(sourceFileName, sourceFileSha256, row,
+                    null, null, 1, buildTraceRemark(row));
             importRecordMapper.insert(record);
 
             String feedbackCode = autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode());
@@ -337,13 +327,45 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         ThirdPartyFeedbackImportResult result = new ThirdPartyFeedbackImportResult();
         result.setSheetCount(parseResult.sheetCount());
         result.setImportedCount(importRecordIds.size());
-        result.setPendingCount(0);
+        result.setPendingCount(pendingCount);
         result.setSubmittedCount(feedbackCodes.size());
         result.setSkippedRows(skippedRows);
         result.setFeedbackCodes(feedbackCodes);
         result.setImportRecordIds(importRecordIds);
         result.setDirectWorkReportDetails(directWorkReportDetails);
         return result;
+    }
+
+    private MesProFeedbackImportRecordDO buildDirectImportRecord(String sourceFileName,
+                                                                 String sourceFileSha256,
+                                                                 DirectWorkReportExcelRow row,
+                                                                 Long scheduleOrderId,
+                                                                 Long scheduleOrderProcessId,
+                                                                 Integer candidateCount,
+                                                                 String remark) {
+        ThirdPartyFeedbackImportPayload payload = toPayload(row);
+        return MesProFeedbackImportRecordDO.builder()
+                .sourceFileName(sourceFileName)
+                .sourceFileSha256(sourceFileSha256)
+                .sheetName(row.sheetName())
+                .rowNo(row.rowNo())
+                .feedbackId(0L)
+                .attributionStatus(ATTRIBUTION_STATUS_PENDING)
+                .taskCode(row.taskCode())
+                .workOrderCode(row.workOrderCode())
+                .itemCode(row.itemCode())
+                .processCode(row.processCode())
+                .sourcePayloadJson(JsonUtils.toJsonString(payload))
+                .scheduleOrderId(scheduleOrderId)
+                .scheduleOrderProcessId(scheduleOrderProcessId)
+                .candidateCount(candidateCount)
+                .remark(remark)
+                .build();
+    }
+
+    private String buildFailedTraceRemark(DirectWorkReportExcelRow row) {
+        return buildTraceRemark(row)
+                + "；归属失败：缺少唯一可用的 taskId -> scheduleOrderProcessId -> scheduleOrderId -> workOrderId 链路，或剩余数量/报工人/审批人不满足归属条件";
     }
 
     private AdminUserDO resolveCurrentUser() {
@@ -753,7 +775,8 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             return Optional.empty();
         }
         MesProScheduleOrderProcessDO scheduleOrderProcess = candidates.get(0);
-        Optional<MesProTaskDO> rowTaskOptional = resolveUniqueTaskForScheduleProcess(row, workOrder, scheduleOrderProcess, taskByScheduleProcessId);
+        Optional<MesProTaskDO> rowTaskOptional = feedbackScheduleLinkageGuard.resolveUniqueTaskForScheduleProcess(
+                row.taskCode(), workOrder, scheduleOrderProcess, taskByScheduleProcessId);
         if (rowTaskOptional.isEmpty()) {
             return Optional.empty();
         }
@@ -769,6 +792,10 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             return Optional.empty();
         }
         if (!Objects.equals(rowTask.getProcessId(), scheduleOrderProcess.getProcessId())) {
+            return Optional.empty();
+        }
+        if (!feedbackScheduleLinkageGuard.validateDirectImportAttributionChain(workOrder, rowTask,
+                scheduleOrder, scheduleOrderProcess, row.feedbackQuantity())) {
             return Optional.empty();
         }
         AdminUserDO feedbackUser = feedbackUserMap.get(row.feedbackUserCode());
@@ -799,41 +826,6 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                 routeFlowConfig, processConfig, scheduleOrder.getRouteId(),
                 scheduleOrderProcess.getRouteProcessId(), MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
                 && Boolean.TRUE.equals(processConfig.getEnabled());
-    }
-
-    private Optional<MesProTaskDO> resolveUniqueTaskForScheduleProcess(DirectWorkReportExcelRow row,
-                                                                        MesProWorkOrderDO workOrder,
-                                                                        MesProScheduleOrderProcessDO scheduleOrderProcess,
-                                                                        Map<Long, List<MesProTaskDO>> taskByScheduleProcessId) {
-        List<MesProTaskDO> tasks = taskByScheduleProcessId.getOrDefault(scheduleOrderProcess.getId(), List.of()).stream()
-                .filter(task -> Objects.equals(task.getWorkOrderId(), workOrder.getId()))
-                .filter(task -> Objects.equals(task.getProcessId(), scheduleOrderProcess.getProcessId()))
-                .toList();
-        if (tasks.isEmpty()) {
-            return Optional.empty();
-        }
-        List<MesProTaskDO> taskCodeMatches = tasks.stream()
-                .filter(task -> StrUtil.equals(task.getCode(), row.taskCode()))
-                .toList();
-        if (taskCodeMatches.size() == 1) {
-            return Optional.of(taskCodeMatches.get(0));
-        }
-        if (taskCodeMatches.size() > 1) {
-            return Optional.empty();
-        }
-        return tasks.stream()
-                .sorted((left, right) -> {
-                    BigDecimal leftQuantity = left.getQuantity() == null ? BigDecimal.ZERO : left.getQuantity();
-                    BigDecimal rightQuantity = right.getQuantity() == null ? BigDecimal.ZERO : right.getQuantity();
-                    int quantityCompare = rightQuantity.compareTo(leftQuantity);
-                    if (quantityCompare != 0) {
-                        return quantityCompare;
-                    }
-                    Long leftId = left.getId() == null ? Long.MAX_VALUE : left.getId();
-                    Long rightId = right.getId() == null ? Long.MAX_VALUE : right.getId();
-                    return leftId.compareTo(rightId);
-                })
-                .findFirst();
     }
 
     private MesProFeedbackSaveReqVO buildDirectFeedbackReq(DirectWorkReportExcelRow row,

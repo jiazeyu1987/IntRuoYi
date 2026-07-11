@@ -46,7 +46,7 @@ import static org.mockito.Mockito.*;
  *
  * @author 瑛泰源码
  */
-@Import(MesProFeedbackServiceImpl.class)
+@Import({MesProFeedbackServiceImpl.class, FeedbackScheduleLinkageGuard.class})
 public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
 
     @Resource
@@ -351,6 +351,76 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
                 .build());
 
         ServiceException ex = assertThrows(ServiceException.class, () -> feedbackService.createFeedback(reqVO));
+
+        assertEquals(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH.getCode(), ex.getCode());
+    }
+
+    @Test
+    public void testCreateFeedbackWithScheduleSnapshot_shouldRejectWhenExceedScheduleOrderProcessRemainingQuantity() {
+        Long workOrderId = randomLongId();
+        Long taskId = randomLongId();
+        Long routeId = randomLongId();
+        Long processId = randomLongId();
+        Long routeProcessId = randomLongId();
+        Long itemId = randomLongId();
+        Long workstationId = randomLongId();
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(randomLongId())
+                .workOrderId(workOrderId)
+                .routeId(routeId)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .build();
+        MesProScheduleOrderProcessDO scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
+                .id(randomLongId())
+                .scheduleOrderId(scheduleOrder.getId())
+                .routeProcessId(routeProcessId)
+                .processId(processId)
+                .enabled(Boolean.TRUE)
+                .remainingQuantity(new BigDecimal("5.000000"))
+                .build();
+
+        MesProFeedbackSaveReqVO reqVO = new MesProFeedbackSaveReqVO();
+        reqVO.setCode("FB-SNAPSHOT-OVER-001");
+        reqVO.setType(1);
+        reqVO.setWorkstationId(workstationId);
+        reqVO.setRouteId(routeId);
+        reqVO.setProcessId(processId);
+        reqVO.setWorkOrderId(workOrderId);
+        reqVO.setTaskId(taskId);
+        reqVO.setScheduleOrderId(scheduleOrder.getId());
+        reqVO.setScheduleOrderProcessId(scheduleOrderProcess.getId());
+        reqVO.setItemId(itemId);
+        reqVO.setFeedbackQuantity(new BigDecimal("6.000000"));
+        reqVO.setQualifiedQuantity(new BigDecimal("6.000000"));
+        reqVO.setUnqualifiedQuantity(BigDecimal.ZERO);
+        reqVO.setFeedbackUserId(randomLongId());
+        reqVO.setFeedbackTime(LocalDateTime.of(2026, 7, 11, 10, 0));
+        reqVO.setApproveUserId(randomLongId());
+
+        when(scheduleOrderMapper.selectById(scheduleOrder.getId())).thenReturn(scheduleOrder);
+        when(scheduleOrderProcessMapper.selectById(scheduleOrderProcess.getId())).thenReturn(scheduleOrderProcess);
+        when(routeProcessService.getRouteProcess(routeProcessId))
+                .thenReturn(MesProRouteProcessDO.builder()
+                        .id(routeProcessId)
+                        .routeId(routeId)
+                        .processId(processId)
+                        .checkFlag(Boolean.FALSE)
+                        .build());
+        when(workstationService.validateWorkstationExists(workstationId))
+                .thenReturn(MesMdWorkstationDO.builder().id(workstationId).processId(processId).build());
+        when(workOrderService.validateWorkOrderConfirmed(workOrderId))
+                .thenReturn(MesProWorkOrderDO.builder().id(workOrderId).productId(itemId).build());
+        when(taskService.validateTaskNotFinished(taskId)).thenReturn(MesProTaskDO.builder()
+                .id(taskId)
+                .workOrderId(workOrderId)
+                .workstationId(workstationId)
+                .routeId(routeId)
+                .processId(processId)
+                .itemId(itemId)
+                .build());
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> feedbackService.createFeedbackWithScheduleSnapshot(reqVO));
 
         assertEquals(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH.getCode(), ex.getCode());
     }

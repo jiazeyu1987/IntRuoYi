@@ -33,6 +33,7 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
+import cn.iocoder.yudao.module.mes.service.pro.feedback.FeedbackScheduleLinkageGuard;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.MesProFeedbackService;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
 import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
@@ -106,6 +107,8 @@ class ThirdPartyFeedbackImportServiceImplTest {
     private MesProFeedbackService feedbackService;
     @Mock
     private MesProFeedbackMapper feedbackMapper;
+    @Spy
+    private FeedbackScheduleLinkageGuard feedbackScheduleLinkageGuard = new FeedbackScheduleLinkageGuard();
     @Test
     void simulateImportWorkbook_shouldGeneratePendingImportRecordFromRealSource() {
         AdminUserDO currentUser = AdminUserDO.builder().id(1L).username("aoteman").nickname("芋道1").build();
@@ -362,6 +365,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
                 .build();
         MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
                 .id(10L)
+                .code("SO-001")
                 .workOrderId(100L)
                 .routeId(500L)
                 .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
@@ -454,7 +458,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
     }
 
     @Test
-    void importDirectWorkReportWorkbook_shouldExposeCappedProgressDeltaWhenReportedQuantityExceedsPlan() throws Exception {
+    void importDirectWorkReportWorkbook_shouldKeepOverRemainingRowPendingWhenReportedQuantityExceedsPlan() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 buildLiPingWorkbookWithOutputQuantity(200));
@@ -526,30 +530,19 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
-        when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-OVER");
-        doAnswer(invocation -> {
-            MesProFeedbackImportRecordDO record = invocation.getArgument(0);
-            record.setId(702L);
-            return 1;
-        }).when(importRecordMapper).insert(any(MesProFeedbackImportRecordDO.class));
-        when(feedbackService.createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class))).thenReturn(902L);
-        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(refreshedScheduleOrderProcess);
 
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
-        assertEquals(1, result.getDirectWorkReportDetails().size());
-        ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail = result.getDirectWorkReportDetails().get(0);
-        assertEquals(new BigDecimal("200"), detail.getFeedbackQuantity());
-        assertEquals(new BigDecimal("900"), detail.getBeforeReportedQuantity());
-        assertEquals(new BigDecimal("1100"), detail.getAfterReportedQuantity());
-        assertEquals(new BigDecimal("200"), detail.getReportedQuantityDelta());
-        assertEquals(new BigDecimal("90.000000"), detail.getBeforeProgressPercent());
-        assertEquals(new BigDecimal("100.000000"), detail.getAfterProgressPercent());
-        assertEquals(new BigDecimal("10.000000"), detail.getProgressDeltaPercent());
+        assertEquals(1, result.getImportedCount());
+        assertEquals(1, result.getPendingCount());
+        assertEquals(0, result.getSubmittedCount());
+        assertEquals(1, result.getSkippedRows());
+        assertEquals(List.of(), result.getDirectWorkReportDetails());
+        verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
     }
 
     @Test
-    void importDirectWorkReportWorkbook_shouldKeepProgressDeltaZeroWhenAlreadyFullyReported() throws Exception {
+    void importDirectWorkReportWorkbook_shouldKeepAlreadyFullyReportedRowPending() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 buildLiPingWorkbookWithOutputQuantity(100));
@@ -621,26 +614,15 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
-        when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-FULL");
-        doAnswer(invocation -> {
-            MesProFeedbackImportRecordDO record = invocation.getArgument(0);
-            record.setId(703L);
-            return 1;
-        }).when(importRecordMapper).insert(any(MesProFeedbackImportRecordDO.class));
-        when(feedbackService.createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class))).thenReturn(903L);
-        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(refreshedScheduleOrderProcess);
 
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
-        assertEquals(1, result.getDirectWorkReportDetails().size());
-        ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail = result.getDirectWorkReportDetails().get(0);
-        assertEquals(new BigDecimal("100"), detail.getFeedbackQuantity());
-        assertEquals(new BigDecimal("1100"), detail.getBeforeReportedQuantity());
-        assertEquals(new BigDecimal("1200"), detail.getAfterReportedQuantity());
-        assertEquals(new BigDecimal("100"), detail.getReportedQuantityDelta());
-        assertEquals(new BigDecimal("100.000000"), detail.getBeforeProgressPercent());
-        assertEquals(new BigDecimal("100.000000"), detail.getAfterProgressPercent());
-        assertEquals(new BigDecimal("0.000000"), detail.getProgressDeltaPercent());
+        assertEquals(1, result.getImportedCount());
+        assertEquals(1, result.getPendingCount());
+        assertEquals(0, result.getSubmittedCount());
+        assertEquals(1, result.getSkippedRows());
+        assertEquals(List.of(), result.getDirectWorkReportDetails());
+        verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
     }
 
     @Test
@@ -724,7 +706,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
     }
 
     @Test
-    void importDirectWorkReportWorkbook_shouldSkipRowsWhenFeedbackUserMissing() throws Exception {
+    void importDirectWorkReportWorkbook_shouldKeepPendingRowsWhenFeedbackUserMissing() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buildLiPingWorkbookWithMissingFeedbackUser());
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
@@ -764,7 +746,6 @@ class ThirdPartyFeedbackImportServiceImplTest {
         AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
         AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
 
-        when(importRecordMapper.selectBySourceFingerprint(any(), any(), any())).thenReturn(null);
         when(workOrderMapper.selectListByCodes(List.of("881MO093613"))).thenReturn(List.of(workOrder));
         when(itemMapper.selectListByIds(List.of(1000L))).thenReturn(List.of(item));
         when(adminUserMapper.selectListByUsernames(List.of("A2020002", "A2020113"))).thenReturn(List.of(feedbackUser));
@@ -795,8 +776,8 @@ class ThirdPartyFeedbackImportServiceImplTest {
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
         assertEquals(1, result.getSheetCount());
-        assertEquals(1, result.getImportedCount());
-        assertEquals(0, result.getPendingCount());
+        assertEquals(2, result.getImportedCount());
+        assertEquals(1, result.getPendingCount());
         assertEquals(1, result.getSubmittedCount());
         assertEquals(1, result.getSkippedRows());
         assertEquals(List.of("FB-001"), result.getFeedbackCodes());
@@ -805,7 +786,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
     }
 
     @Test
-    void importDirectWorkReportWorkbook_shouldSkipRowsWhenEffectiveScheduleOrderMissing() throws Exception {
+    void importDirectWorkReportWorkbook_shouldKeepPendingRowsWhenEffectiveScheduleOrderMissing() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buildLiPingWorkbookWithMissingScheduleOrder());
         MesProWorkOrderDO validWorkOrder = MesProWorkOrderDO.builder()
@@ -847,7 +828,6 @@ class ThirdPartyFeedbackImportServiceImplTest {
         AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
         AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
 
-        when(importRecordMapper.selectBySourceFingerprint(any(), any(), any())).thenReturn(null);
         when(workOrderMapper.selectListByCodes(List.of("881MO093613", "MO000093759")))
                 .thenReturn(List.of(validWorkOrder, missingScheduleWorkOrder));
         when(itemMapper.selectListByIds(List.of(1000L))).thenReturn(List.of(item));
@@ -879,17 +859,17 @@ class ThirdPartyFeedbackImportServiceImplTest {
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
         assertEquals(1, result.getSheetCount());
-        assertEquals(1, result.getImportedCount());
-        assertEquals(0, result.getPendingCount());
+        assertEquals(2, result.getImportedCount());
+        assertEquals(1, result.getPendingCount());
         assertEquals(1, result.getSubmittedCount());
-        assertEquals(2, result.getSkippedRows());
+        assertEquals(1, result.getSkippedRows());
         assertEquals(List.of("FB-001"), result.getFeedbackCodes());
         verify(feedbackService, times(1)).createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class));
         verify(feedbackService).submitFeedback(900L, true);
     }
 
     @Test
-    void importDirectWorkReportWorkbook_shouldSkipRowsWhenScheduleRouteFlowDisabled() throws Exception {
+    void importDirectWorkReportWorkbook_shouldKeepPendingRowsWhenScheduleRouteFlowDisabled() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buildLiPingWorkbook());
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
@@ -933,10 +913,10 @@ class ThirdPartyFeedbackImportServiceImplTest {
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
         assertEquals(1, result.getSheetCount());
-        assertEquals(0, result.getImportedCount());
-        assertEquals(0, result.getPendingCount());
+        assertEquals(1, result.getImportedCount());
+        assertEquals(1, result.getPendingCount());
         assertEquals(0, result.getSubmittedCount());
-        assertEquals(2, result.getSkippedRows());
+        assertEquals(1, result.getSkippedRows());
         assertEquals(List.of(), result.getFeedbackCodes());
         verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
         verify(routeFlowProcessConfigMapper, never())
@@ -944,7 +924,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
     }
 
     @Test
-    void importDirectWorkReportWorkbook_shouldFallbackToStableTaskWhenScheduleProcessLinksMultipleTasks() throws Exception {
+    void importDirectWorkReportWorkbook_shouldRejectTextOnlyAttributionWhenScheduleProcessLinksMultipleTasks() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buildLiPingWorkbook());
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
@@ -965,7 +945,6 @@ class ThirdPartyFeedbackImportServiceImplTest {
                 .processName("外鞘管组件包装").enabled(true).reportedQuantity(BigDecimal.ZERO)
                 .remainingQuantity(new BigDecimal("300")).progressPercent(BigDecimal.ZERO).build();
         MesProProcessDO process = MesProProcessDO.builder().id(2000L).code("Z2570").name("外鞘管组件包装").build();
-        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder().id(400L).code("WS-400").name("棘突球囊扩张导管").build();
         AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
         AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
 
@@ -988,29 +967,16 @@ class ThirdPartyFeedbackImportServiceImplTest {
                         MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build(),
                         MesProTaskScheduleExtDO.builder().taskId(301L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L, 301L))).thenReturn(List.of(taskA, taskB));
-        when(workstationMapper.selectBatchIds(List.of(400L, 401L))).thenReturn(List.of(workstation));
-        when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
-        doAnswer(invocation -> {
-            MesProFeedbackImportRecordDO record = invocation.getArgument(0);
-            record.setId(700L);
-            return 1;
-        }).when(importRecordMapper).insert(any(MesProFeedbackImportRecordDO.class));
-        when(feedbackService.createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class))).thenReturn(900L);
-        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
 
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
         assertEquals(1, result.getSheetCount());
         assertEquals(1, result.getImportedCount());
-        assertEquals(0, result.getPendingCount());
-        assertEquals(1, result.getSubmittedCount());
+        assertEquals(1, result.getPendingCount());
+        assertEquals(0, result.getSubmittedCount());
         assertEquals(1, result.getSkippedRows());
-        assertEquals(List.of("FB-001"), result.getFeedbackCodes());
-        ArgumentCaptor<MesProFeedbackSaveReqVO> reqCaptor = ArgumentCaptor.forClass(MesProFeedbackSaveReqVO.class);
-        verify(feedbackService).createFeedbackWithScheduleSnapshot(reqCaptor.capture());
-        assertEquals(300L, reqCaptor.getValue().getTaskId());
-        assertEquals(400L, reqCaptor.getValue().getWorkstationId());
-        verify(feedbackService).submitFeedback(900L, true);
+        assertEquals(List.of(), result.getFeedbackCodes());
+        verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
     }
 
     @Test
