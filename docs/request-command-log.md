@@ -548,3 +548,9 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 修复：设备工序产能按正式身份去重；当同一设备同一正式工序同时存在旧别名与显式当前目标产能时，优先使用显式当前目标产能；同类冲突仍 fail fast，不吞异常、不默认取第一条。
 - 验证：定向 RED/GREEN、相关回归 19 tests PASS；本机 `int_main` 后端重启健康检查 `UP`；测试租户真实登录后同载荷接口验证不再返回系统异常或设备工序产能冲突。
 - 收尾：实现提交 `6c24fe905d`；`task-closeout-cleanup` preview/apply 均通过，当前为主工作区 `int_main`，无 linked worktree 需融合或删除。
+
+## 2026-07-11 DCC 类别删除同步清理矩阵与授权页
+- 用户反馈：类别列表删除黄框中的 3 个类别后，审阅矩阵、查看矩阵、目录授权三个 tab 仍显示对应 row。
+- 代码核对：当前后端 `deleteCategory` 已清理类别目录绑定、权限规则、查看矩阵规则、审阅矩阵路线与节点、分发规则、培训规则；前端类别页已有 `categoryRevision`，三个页签会在激活或类别修订变化后重载。
+- 处理：未改生产逻辑；补强 `DccFileCategoryAdminServiceImplTest`，把查看矩阵真实规则纳入类别删除回归，并修正查看矩阵测试夹具的生命周期阶段字段。
+- 验证：类别删除定向测试 PASS；DCC 类别/审阅矩阵/查看矩阵/目录管理相关回归 56 tests PASS；前端 `e2e:dcc:permission-deleted-category-sync:static` PASS。

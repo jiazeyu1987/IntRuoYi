@@ -248,6 +248,7 @@ class DccCategoryViewMatrixAdminServiceImplTest extends BaseDbUnitTest {
                 .sort(sort)
                 .source("LOCAL")
                 .description(name)
+                .lifecycleStage("PLAN")
                 .distributionRequired(Boolean.FALSE)
                 .trainingRequired(Boolean.FALSE)
                 .build();

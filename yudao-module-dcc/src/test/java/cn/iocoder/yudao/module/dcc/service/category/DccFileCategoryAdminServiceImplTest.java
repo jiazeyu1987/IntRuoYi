@@ -3,12 +3,14 @@ package cn.iocoder.yudao.module.dcc.service.category;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryViewMatrixRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDistributionRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryTrainingRuleDO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileCategorySaveReqVO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryViewMatrixRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryDistributionRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryDirectoryBindingSaveReqVO;
@@ -57,6 +59,8 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
     private DccFileCategoryMapper categoryMapper;
     @Resource
     private DccCategoryDirectoryBindingMapper bindingMapper;
+    @Resource
+    private DccCategoryViewMatrixRuleMapper viewMatrixRuleMapper;
     @Resource
     private DccFileCategoryPermissionRuleMapper permissionRuleMapper;
     @Resource
@@ -274,6 +278,17 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
                 .active(Boolean.TRUE)
                 .remark("seed")
                 .build());
+        viewMatrixRuleMapper.insert(DccCategoryViewMatrixRuleDO.builder()
+                .id(randomLongId())
+                .categoryId(category.getId())
+                .subjectLabel("查看矩阵主体")
+                .marker("▲")
+                .scopeType("ALL_MEMBERS")
+                .subjectType("USER")
+                .subjectId(199L)
+                .active(Boolean.TRUE)
+                .remark("seed")
+                .build());
         distributionRuleMapper.insert(DccFileCategoryDistributionRuleDO.builder()
                 .id(randomLongId())
                 .categoryId(category.getId())
@@ -317,6 +332,7 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
 
         assertEquals(0, categoryMapper.selectList(DccFileCategoryDO::getId, category.getId()).size());
         assertEquals(0, bindingMapper.selectList(DccCategoryDirectoryBindingDO::getCategoryId, category.getId()).size());
+        assertEquals(0, viewMatrixRuleMapper.selectList(DccCategoryViewMatrixRuleDO::getCategoryId, category.getId()).size());
         assertEquals(0, permissionRuleMapper.selectList(DccFileCategoryPermissionRuleDO::getCategoryId, category.getId()).size());
         assertEquals(0, distributionRuleMapper.selectList(DccFileCategoryDistributionRuleDO::getCategoryId, category.getId()).size());
         assertEquals(0, trainingRuleMapper.selectList(DccFileCategoryTrainingRuleDO::getCategoryId, category.getId()).size());
