@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.databind.TimestampLocalDateTimeDeserializer;
+import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditDetailReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditDetailRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditExportReqVO;
@@ -14,13 +15,22 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditSaveRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditVerifyReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditVerifyRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilityHistoryReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilityHistoryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilityExportReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilityExportRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilitySummaryReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilitySummaryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSignatureTimeReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditHashVerification;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditSaveResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionResponsibilityEvidenceStatus;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionResponsibilityValueOrigin;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.module.SimpleModule;
+import jakarta.validation.Valid;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
@@ -41,6 +51,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
@@ -263,6 +274,176 @@ class MesProBatchRecordExecutionFieldAuditControllerTest {
     }
 
     @Test
+    void responsibilitySummaryRejectsPageSizeOverTwoHundred() throws Exception {
+        Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
+        MesProBatchRecordExecutionFieldResponsibilitySummaryReqVO reqVO =
+                new MesProBatchRecordExecutionFieldResponsibilitySummaryReqVO().setExecutionId(10L);
+
+        assertEquals(1, reqVO.getPageNo());
+        assertEquals(50, reqVO.getPageSize());
+        assertEquals(0, validator.validate(reqVO).size());
+        assertEquals(0, validator.validate(reqVO.setPageSize(200)).size());
+        assertEquals(1, validator.validate(reqVO.setPageSize(201)).size());
+        assertEquals(1, validator.validate(reqVO.setPageSize(50).setPageNo(0)).size());
+        assertEquals(1, validator.validate(reqVO.setPageNo(1).setPageSize(0)).size());
+
+        assertMethod(MesProBatchRecordExecutionFieldAuditController.class, "getResponsibilitySummary",
+                new Class[]{MesProBatchRecordExecutionFieldResponsibilitySummaryReqVO.class},
+                GetMapping.class, "/responsibility-summary",
+                "mes:pro-batch-record-execution:field-audit-query");
+        Method method = MesProBatchRecordExecutionFieldAuditController.class.getDeclaredMethod(
+                "getResponsibilitySummary", MesProBatchRecordExecutionFieldResponsibilitySummaryReqVO.class);
+        assertNotNull(method.getParameters()[0].getAnnotation(Valid.class));
+
+        MesProBatchRecordExecutionFieldResponsibilitySummaryRespVO expected =
+                new MesProBatchRecordExecutionFieldResponsibilitySummaryRespVO()
+                        .setExecutionId(10L)
+                        .setOverallEvidenceStatus(MesProBatchRecordExecutionResponsibilityEvidenceStatus.BLOCKED)
+                        .setTotal(1L)
+                        .setList(List.of());
+        reqVO.setPageSize(50)
+                .setFieldKeyword("Temperature")
+                .setEvidenceStatus(MesProBatchRecordExecutionResponsibilityEvidenceStatus.COMPLETE)
+                .setValueOrigin(MesProBatchRecordExecutionResponsibilityValueOrigin.HUMAN)
+                .setActorId(101L);
+        when(fieldAuditService.getResponsibilitySummary(any())).thenReturn(expected);
+
+        @SuppressWarnings("unchecked")
+        CommonResult<MesProBatchRecordExecutionFieldResponsibilitySummaryRespVO> response =
+                (CommonResult<MesProBatchRecordExecutionFieldResponsibilitySummaryRespVO>)
+                        method.invoke(controller, reqVO);
+
+        assertSame(expected, response.getData());
+        ArgumentCaptor<MesProBatchRecordExecutionFieldResponsibilitySummaryReqVO> captor =
+                ArgumentCaptor.forClass(MesProBatchRecordExecutionFieldResponsibilitySummaryReqVO.class);
+        verify(fieldAuditService).getResponsibilitySummary(captor.capture());
+        assertSame(reqVO, captor.getValue());
+        assertEquals("Temperature", captor.getValue().getFieldKeyword());
+        assertEquals(MesProBatchRecordExecutionResponsibilityEvidenceStatus.COMPLETE,
+                captor.getValue().getEvidenceStatus());
+        assertEquals(MesProBatchRecordExecutionResponsibilityValueOrigin.HUMAN,
+                captor.getValue().getValueOrigin());
+        assertEquals(101L, captor.getValue().getActorId());
+    }
+
+    @Test
+    void responsibilityHistoryValidatesCompositeCursorAndDelegates() throws Exception {
+        Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
+        MesProBatchRecordExecutionFieldResponsibilityHistoryReqVO reqVO =
+                new MesProBatchRecordExecutionFieldResponsibilityHistoryReqVO()
+                        .setExecutionId(10L)
+                        .setFieldPath("sheet[0].rows[1].cells[1]")
+                        .setFieldKey("temperature")
+                        .setRowIndex(1)
+                        .setColumnIndex(1);
+
+        assertEquals(50, reqVO.getPageSize());
+        assertEquals(0, validator.validate(reqVO).size());
+        assertEquals(0, validator.validate(reqVO.setPageSize(200)).size());
+        assertEquals(1, validator.validate(reqVO.setPageSize(201)).size());
+        reqVO.setPageSize(50).setCursorFieldAuditRevision(9L).setCursorAuditItemId(null);
+        assertEquals(1, validator.validate(reqVO).size());
+        reqVO.setCursorFieldAuditRevision(null).setCursorAuditItemId(902L);
+        assertEquals(1, validator.validate(reqVO).size());
+        reqVO.setCursorFieldAuditRevision(9L).setCursorAuditItemId(902L);
+        assertEquals(0, validator.validate(reqVO).size());
+
+        assertMethod(MesProBatchRecordExecutionFieldAuditController.class, "getResponsibilityHistory",
+                new Class[]{MesProBatchRecordExecutionFieldResponsibilityHistoryReqVO.class},
+                GetMapping.class, "/responsibility-history",
+                "mes:pro-batch-record-execution:field-audit-query");
+        Method method = MesProBatchRecordExecutionFieldAuditController.class.getDeclaredMethod(
+                "getResponsibilityHistory", MesProBatchRecordExecutionFieldResponsibilityHistoryReqVO.class);
+        assertNotNull(method.getParameters()[0].getAnnotation(Valid.class));
+
+        MesProBatchRecordExecutionFieldResponsibilityHistoryRespVO expected =
+                new MesProBatchRecordExecutionFieldResponsibilityHistoryRespVO()
+                        .setExecutionId(10L)
+                        .setFieldPath(reqVO.getFieldPath())
+                        .setFieldKey(reqVO.getFieldKey())
+                        .setRowIndex(1)
+                        .setColumnIndex(1)
+                        .setList(List.of())
+                        .setHasMore(false);
+        when(fieldAuditService.getResponsibilityHistory(any())).thenReturn(expected);
+
+        @SuppressWarnings("unchecked")
+        CommonResult<MesProBatchRecordExecutionFieldResponsibilityHistoryRespVO> response =
+                (CommonResult<MesProBatchRecordExecutionFieldResponsibilityHistoryRespVO>)
+                        method.invoke(controller, reqVO);
+
+        assertSame(expected, response.getData());
+        ArgumentCaptor<MesProBatchRecordExecutionFieldResponsibilityHistoryReqVO> captor =
+                ArgumentCaptor.forClass(MesProBatchRecordExecutionFieldResponsibilityHistoryReqVO.class);
+        verify(fieldAuditService).getResponsibilityHistory(captor.capture());
+        assertSame(reqVO, captor.getValue());
+        assertEquals(9L, captor.getValue().getCursorFieldAuditRevision());
+        assertEquals(902L, captor.getValue().getCursorAuditItemId());
+    }
+
+    @Test
+    void responsibilityEndpointsKeepStaticQueryPermissionAndTenantInterceptor() throws Exception {
+        assertNull(MesProBatchRecordExecutionFieldAuditController.class.getAnnotation(TenantIgnore.class));
+
+        assertMethod(MesProBatchRecordExecutionFieldAuditController.class, "getResponsibilitySummary",
+                new Class[]{MesProBatchRecordExecutionFieldResponsibilitySummaryReqVO.class},
+                GetMapping.class, "/responsibility-summary",
+                "mes:pro-batch-record-execution:field-audit-query");
+        Method summary = MesProBatchRecordExecutionFieldAuditController.class.getDeclaredMethod(
+                "getResponsibilitySummary", MesProBatchRecordExecutionFieldResponsibilitySummaryReqVO.class);
+        assertNull(summary.getAnnotation(TenantIgnore.class));
+
+        assertMethod(MesProBatchRecordExecutionFieldAuditController.class, "getResponsibilityHistory",
+                new Class[]{MesProBatchRecordExecutionFieldResponsibilityHistoryReqVO.class},
+                GetMapping.class, "/responsibility-history",
+                "mes:pro-batch-record-execution:field-audit-query");
+        Method history = MesProBatchRecordExecutionFieldAuditController.class.getDeclaredMethod(
+                "getResponsibilityHistory", MesProBatchRecordExecutionFieldResponsibilityHistoryReqVO.class);
+        assertNull(history.getAnnotation(TenantIgnore.class));
+    }
+
+    @Test
+    void responsibilityExportUsesFixedEndpointPermissionValidationAndDelegation() throws Exception {
+        Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
+        MesProBatchRecordExecutionFieldResponsibilityExportReqVO reqVO =
+                new MesProBatchRecordExecutionFieldResponsibilityExportReqVO().setExecutionId(10L);
+        assertEquals("XLSX", reqVO.getFormat());
+        assertEquals(0, validator.validate(reqVO).size());
+        assertEquals(1, validator.validate(reqVO.setFormat("PDF")).size());
+        reqVO.setFormat("XLSX");
+
+        assertMethod(MesProBatchRecordExecutionFieldAuditController.class, "exportResponsibility",
+                new Class[]{MesProBatchRecordExecutionFieldResponsibilityExportReqVO.class},
+                GetMapping.class, "/responsibility-export",
+                "mes:pro-batch-record-execution:field-audit-export");
+        Method method = MesProBatchRecordExecutionFieldAuditController.class.getDeclaredMethod(
+                "exportResponsibility", MesProBatchRecordExecutionFieldResponsibilityExportReqVO.class);
+        assertNotNull(method.getParameters()[0].getAnnotation(Valid.class));
+        assertNull(method.getAnnotation(TenantIgnore.class));
+
+        MesProBatchRecordExecutionFieldResponsibilityExportRespVO expected =
+                new MesProBatchRecordExecutionFieldResponsibilityExportRespVO()
+                        .setFileName("field-responsibility-10.xlsx")
+                        .setFormat("XLSX")
+                        .setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                        .setContentBase64("UEsDBA==")
+                        .setSha256("sha256")
+                        .setRecordCount(3L);
+        when(fieldAuditService.exportResponsibility(any())).thenReturn(expected);
+
+        @SuppressWarnings("unchecked")
+        CommonResult<MesProBatchRecordExecutionFieldResponsibilityExportRespVO> response =
+                (CommonResult<MesProBatchRecordExecutionFieldResponsibilityExportRespVO>)
+                        method.invoke(controller, reqVO);
+
+        assertSame(expected, response.getData());
+        ArgumentCaptor<MesProBatchRecordExecutionFieldResponsibilityExportReqVO> captor =
+                ArgumentCaptor.forClass(MesProBatchRecordExecutionFieldResponsibilityExportReqVO.class);
+        verify(fieldAuditService).exportResponsibility(captor.capture());
+        assertSame(reqVO, captor.getValue());
+    }
+
+    @Test
     void mappingsAndPermissions_matchFrozenFieldAuditContract() throws Exception {
         assertMethod(MesProBatchRecordExecutionFieldAuditController.class, "saveChanges",
                 new Class[]{MesProBatchRecordExecutionFieldAuditSaveChangesReqVO.class},
@@ -337,6 +518,7 @@ class MesProBatchRecordExecutionFieldAuditControllerTest {
                                                                              String newValueDisplay) {
         return new MesProBatchRecordExecutionFieldAuditSaveChangesReqVO()
                 .setExecutionId(10L)
+                .setWorkTaskId(31L)
                 .setIdempotencyKey("idem-typed-null")
                 .setBaseCellValuesHash("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
                 .setBaseFieldAuditRevision(6L)

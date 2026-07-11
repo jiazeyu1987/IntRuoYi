@@ -17,6 +17,12 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditSignatureRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditVerifyReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditVerifyRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilityExportReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilityExportRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilityHistoryReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilityHistoryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilitySummaryReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilitySummaryRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionAttachmentDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionFieldAuditBatchDO;
@@ -132,6 +138,8 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
     private MesProEdhrOperationAuditService operationAuditService;
     @Resource
     private MesProEdhrPermissionGateService permissionGateService;
+    @Resource
+    private MesProBatchRecordExecutionFieldResponsibilityService responsibilityService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -567,6 +575,24 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                         "format", format,
                         "recordCount", items.size()))));
         return result;
+    }
+
+    @Override
+    public MesProBatchRecordExecutionFieldResponsibilitySummaryRespVO getResponsibilitySummary(
+            MesProBatchRecordExecutionFieldResponsibilitySummaryReqVO reqVO) {
+        return responsibilityService.getSummary(reqVO);
+    }
+
+    @Override
+    public MesProBatchRecordExecutionFieldResponsibilityHistoryRespVO getResponsibilityHistory(
+            MesProBatchRecordExecutionFieldResponsibilityHistoryReqVO reqVO) {
+        return responsibilityService.getHistory(reqVO);
+    }
+
+    @Override
+    public MesProBatchRecordExecutionFieldResponsibilityExportRespVO exportResponsibility(
+            MesProBatchRecordExecutionFieldResponsibilityExportReqVO reqVO) {
+        return responsibilityService.export(reqVO);
     }
 
     private LambdaQueryWrapperX<MesProBatchRecordExecutionFieldAuditItemDO> buildItemQuery(

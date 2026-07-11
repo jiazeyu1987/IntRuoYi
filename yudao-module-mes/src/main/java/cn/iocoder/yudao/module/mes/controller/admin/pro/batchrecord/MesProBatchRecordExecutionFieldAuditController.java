@@ -11,6 +11,12 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditSaveChangesReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditSaveRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilitySummaryReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilitySummaryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilityHistoryReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilityHistoryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilityExportReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilityExportRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSignatureTimeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditVerifyReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditVerifyRespVO;
@@ -63,6 +69,27 @@ public class MesProBatchRecordExecutionFieldAuditController {
     public CommonResult<MesProBatchRecordExecutionFieldAuditDetailRespVO> getDetail(
             @Valid MesProBatchRecordExecutionFieldAuditDetailReqVO reqVO) {
         return success(fieldAuditService.getDetail(reqVO));
+    }
+
+    @GetMapping("/responsibility-summary")
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-execution:field-audit-query')")
+    public CommonResult<MesProBatchRecordExecutionFieldResponsibilitySummaryRespVO> getResponsibilitySummary(
+            @Valid MesProBatchRecordExecutionFieldResponsibilitySummaryReqVO reqVO) {
+        return success(fieldAuditService.getResponsibilitySummary(reqVO));
+    }
+
+    @GetMapping("/responsibility-history")
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-execution:field-audit-query')")
+    public CommonResult<MesProBatchRecordExecutionFieldResponsibilityHistoryRespVO> getResponsibilityHistory(
+            @Valid MesProBatchRecordExecutionFieldResponsibilityHistoryReqVO reqVO) {
+        return success(fieldAuditService.getResponsibilityHistory(reqVO));
+    }
+
+    @GetMapping("/responsibility-export")
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-execution:field-audit-export')")
+    public CommonResult<MesProBatchRecordExecutionFieldResponsibilityExportRespVO> exportResponsibility(
+            @Valid MesProBatchRecordExecutionFieldResponsibilityExportReqVO reqVO) {
+        return success(fieldAuditService.exportResponsibility(reqVO));
     }
 
     @PostMapping("/verify-chain")

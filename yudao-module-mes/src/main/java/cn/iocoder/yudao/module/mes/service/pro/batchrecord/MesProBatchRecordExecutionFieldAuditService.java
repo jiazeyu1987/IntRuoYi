@@ -9,6 +9,12 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditVerifyReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditVerifyRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilityExportReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilityExportRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilityHistoryReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilityHistoryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilitySummaryReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldResponsibilitySummaryRespVO;
 
 public interface MesProBatchRecordExecutionFieldAuditService {
 
@@ -28,4 +34,13 @@ public interface MesProBatchRecordExecutionFieldAuditService {
 
     MesProBatchRecordExecutionFieldAuditExportRespVO export(
             MesProBatchRecordExecutionFieldAuditExportReqVO reqVO);
+
+    MesProBatchRecordExecutionFieldResponsibilitySummaryRespVO getResponsibilitySummary(
+            MesProBatchRecordExecutionFieldResponsibilitySummaryReqVO reqVO);
+
+    MesProBatchRecordExecutionFieldResponsibilityHistoryRespVO getResponsibilityHistory(
+            MesProBatchRecordExecutionFieldResponsibilityHistoryReqVO reqVO);
+
+    MesProBatchRecordExecutionFieldResponsibilityExportRespVO exportResponsibility(
+            MesProBatchRecordExecutionFieldResponsibilityExportReqVO reqVO);
 }
