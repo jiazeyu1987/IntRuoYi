@@ -119,6 +119,24 @@ public interface MesProBatchRecordExecutionMapper extends BaseMapperX<MesProBatc
                 .orderByDesc(MesProBatchRecordExecutionDO::getId));
     }
 
+    default MesProBatchRecordExecutionDO selectLatestByWorkOrderVersionBatchAndReport(Long workOrderId,
+                                                                                      Long batchRecordVersionId,
+                                                                                      String batchCode,
+                                                                                      String batchRecordReportId,
+                                                                                      Collection<Integer> activeStatuses) {
+        LambdaQueryWrapperX<MesProBatchRecordExecutionDO> query = new LambdaQueryWrapperX<MesProBatchRecordExecutionDO>()
+                .eq(MesProBatchRecordExecutionDO::getWorkOrderId, workOrderId)
+                .eq(MesProBatchRecordExecutionDO::getBatchCode, batchCode)
+                .eq(MesProBatchRecordExecutionDO::getBatchRecordReportId, batchRecordReportId)
+                .inIfPresent(MesProBatchRecordExecutionDO::getStatus, activeStatuses)
+                .orderByDesc(MesProBatchRecordExecutionDO::getUpdateTime)
+                .orderByDesc(MesProBatchRecordExecutionDO::getId);
+        if (batchRecordVersionId != null) {
+            query.eq(MesProBatchRecordExecutionDO::getBatchRecordVersionId, batchRecordVersionId);
+        }
+        return selectOne(query);
+    }
+
     default List<MesProBatchRecordExecutionDO> selectListByTaskIds(Collection<Long> taskIds) {
         if (taskIds == null || taskIds.isEmpty()) {
             return Collections.emptyList();
