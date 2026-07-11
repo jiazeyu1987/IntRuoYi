@@ -98,6 +98,7 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
     private static final int MAX_SIMULATED_FEEDBACK_QUANTITY = 10_000;
     private static final int MIN_SIMULATED_PROCESS_COUNT = 1;
     private static final int MAX_SIMULATED_PROCESS_COUNT = 20;
+    private static final String ATTRIBUTION_STATUS_SKIPPED = "SKIPPED";
 
     @Resource
     private ThirdPartyFeedbackExcelParser parser;
@@ -234,6 +235,7 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             return result;
         }
         Map<String, AdminUserDO> feedbackUserMap = loadFeedbackUsers(rows);
+        List<ThirdPartyFeedbackImportResult.DirectWorkReportDetail> directWorkReportDetails = new ArrayList<>();
         List<DirectWorkReportExcelRow> importableRows = rows;
         int skippedRows = parseResult.skippedRows();
         if (importableRows.isEmpty()) {
@@ -249,9 +251,15 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             return result;
         }
         Map<String, MesProWorkOrderDO> workOrderMap = loadUniqueWorkOrders(importableRows);
-        importableRows = importableRows.stream()
-                .filter(row -> workOrderMap.containsKey(row.workOrderCode()))
-                .toList();
+        importableRows = new ArrayList<>();
+        for (DirectWorkReportExcelRow row : rows) {
+            if (workOrderMap.containsKey(row.workOrderCode())) {
+                importableRows.add(row);
+                continue;
+            }
+            directWorkReportDetails.add(buildSkippedDirectWorkReportDetail(row,
+                    "未创建报工：未找到唯一生产工单或生产订单不可用"));
+        }
         skippedRows = parseResult.skippedRows() + rows.size() - importableRows.size();
         if (importableRows.isEmpty()) {
             ThirdPartyFeedbackImportResult result = new ThirdPartyFeedbackImportResult();
@@ -262,7 +270,7 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             result.setSkippedRows(skippedRows);
             result.setFeedbackCodes(List.of());
             result.setImportRecordIds(List.of());
-            result.setDirectWorkReportDetails(List.of());
+            result.setDirectWorkReportDetails(directWorkReportDetails);
             return result;
         }
         Map<Long, MesMdItemDO> itemMap = loadWorkOrderItems(workOrderMap);
@@ -280,13 +288,14 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
 
         List<Long> importRecordIds = new ArrayList<>();
         List<String> feedbackCodes = new ArrayList<>();
-        List<ThirdPartyFeedbackImportResult.DirectWorkReportDetail> directWorkReportDetails = new ArrayList<>();
         for (DirectWorkReportExcelRow row : importableRows) {
             Optional<DirectImportTarget> targetOptional = resolveDirectImportTarget(row, workOrderMap, feedbackUserMap,
                     approveUserMap, scheduleOrderMap, processMap, processDoMap, taskByScheduleProcessId, itemMap,
                     processIdentityMap);
             if (targetOptional.isEmpty()) {
                 skippedRows++;
+                directWorkReportDetails.add(buildSkippedDirectWorkReportDetail(row,
+                        "未创建报工：未找到唯一可用排产/任务/工序链路，或剩余数量、报工人、审批人不满足条件"));
                 continue;
             }
             DirectImportTarget target = targetOptional.get();
@@ -729,6 +738,27 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         detail.setProgressDeltaPercent(detail.getAfterProgressPercent().subtract(detail.getBeforeProgressPercent()));
         detail.setFeedbackCode(feedbackCode);
         detail.setImportRecordId(importRecordId);
+        return detail;
+    }
+
+    private ThirdPartyFeedbackImportResult.DirectWorkReportDetail buildSkippedDirectWorkReportDetail(DirectWorkReportExcelRow row,
+                                                                                                     String remark) {
+        ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail = new ThirdPartyFeedbackImportResult.DirectWorkReportDetail();
+        fillDirectWorkReportSourceDetail(detail, row);
+        detail.setAttributionStatus(ATTRIBUTION_STATUS_SKIPPED);
+        detail.setScheduleOrderCode(row.workOrderCode());
+        detail.setProductCode(row.itemCode());
+        detail.setProductName(row.itemName());
+        detail.setWorkstationCode("");
+        detail.setWorkstationName("");
+        detail.setFeedbackQuantity(row.feedbackQuantity());
+        detail.setBeforeReportedQuantity(BigDecimal.ZERO);
+        detail.setAfterReportedQuantity(BigDecimal.ZERO);
+        detail.setReportedQuantityDelta(BigDecimal.ZERO);
+        detail.setBeforeProgressPercent(BigDecimal.ZERO);
+        detail.setAfterProgressPercent(BigDecimal.ZERO);
+        detail.setProgressDeltaPercent(BigDecimal.ZERO);
+        detail.setRemark(remark);
         return detail;
     }
 
