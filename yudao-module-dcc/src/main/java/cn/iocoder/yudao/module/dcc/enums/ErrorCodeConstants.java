@@ -178,6 +178,8 @@ public interface ErrorCodeConstants {
             "Controlled file category lifecycle stage is invalid: {}");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");
     ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "Controlled file category cannot be deleted because DCC files still reference it");
+    ErrorCode FILE_CATEGORY_DELETE_RELATION_EXISTS = new ErrorCode(1_080_000_158,
+            "文件类别存在审阅矩阵、查看矩阵、目录授权、分发、培训或上传策略等关联关系，请先清理关联关系后再删除");
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID = new ErrorCode(1_080_000_052, "Submitted controlled file directory is invalid");
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_NOT_LEAF = new ErrorCode(1_080_000_053, "Submitted controlled file directory must be a leaf directory");
     ErrorCode INTAUTH_FILE_CATEGORY_SYNC_CONFIG_MISSING = new ErrorCode(1_080_000_029, "IntAuth file category sync config is missing");

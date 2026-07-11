@@ -6,12 +6,13 @@ import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileCategoryS
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryViewMatrixRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDistributionRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryTrainingRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileUploadPolicyDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteDO;
-import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteNodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryViewMatrixRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryDistributionRuleMapper;
@@ -21,8 +22,8 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryTrainingRul
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileUploadPolicyMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
-import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryLifecycleStageEnum;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -39,6 +40,7 @@ import java.util.stream.Collectors;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DELETE_CHILD_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DELETE_RELATION_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DELETE_REFERENCED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_LIFECYCLE_STAGE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
@@ -70,11 +72,11 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
     @Resource
     private DccCategoryApprovalRouteMapper routeMapper;
     @Resource
-    private DccCategoryApprovalRouteNodeMapper routeNodeMapper;
-    @Resource
     private DccControlledFileMapper controlledFileMapper;
     @Resource
     private DccControlledFileMasterMapper controlledFileMasterMapper;
+    @Resource
+    private DccControlledFileUploadPolicyMapper uploadPolicyMapper;
     @Resource
     private DccIntAuthFileCategoryClient intAuthFileCategoryClient;
 
@@ -103,16 +105,6 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
     public void deleteCategory(Long id) {
         validateCategoryExists(id);
         validateCategoryDeletable(id);
-        bindingMapper.deleteAllByCategoryIdForce(id);
-        permissionRuleMapper.delete(DccFileCategoryPermissionRuleDO::getCategoryId, id);
-        viewMatrixRuleMapper.delete(DccCategoryViewMatrixRuleDO::getCategoryId, id);
-        distributionRuleMapper.deleteByCategoryIdHard(id);
-        trainingRuleMapper.delete(DccFileCategoryTrainingRuleDO::getCategoryId, id);
-        List<Long> routeIds = routeMapper.selectList(DccCategoryApprovalRouteDO::getCategoryId, id).stream()
-                .map(DccCategoryApprovalRouteDO::getId)
-                .toList();
-        routeNodeMapper.deleteBatch(DccCategoryApprovalRouteNodeDO::getRouteId, routeIds);
-        routeMapper.delete(DccCategoryApprovalRouteDO::getCategoryId, id);
         categoryMapper.deleteById(id);
     }
 
@@ -217,6 +209,15 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
         if (controlledFileMapper.selectCount(DccControlledFileDO::getCategoryId, id) > 0
                 || controlledFileMasterMapper.selectCount(DccControlledFileMasterDO::getCategoryId, id) > 0) {
             throw exception(FILE_CATEGORY_DELETE_REFERENCED);
+        }
+        if (bindingMapper.selectCount(DccCategoryDirectoryBindingDO::getCategoryId, id) > 0
+                || permissionRuleMapper.selectCount(DccFileCategoryPermissionRuleDO::getCategoryId, id) > 0
+                || viewMatrixRuleMapper.selectCount(DccCategoryViewMatrixRuleDO::getCategoryId, id) > 0
+                || distributionRuleMapper.selectCount(DccFileCategoryDistributionRuleDO::getCategoryId, id) > 0
+                || trainingRuleMapper.selectCount(DccFileCategoryTrainingRuleDO::getCategoryId, id) > 0
+                || routeMapper.selectCount(DccCategoryApprovalRouteDO::getCategoryId, id) > 0
+                || uploadPolicyMapper.selectCount(DccControlledFileUploadPolicyDO::getCategoryId, id) > 0) {
+            throw exception(FILE_CATEGORY_DELETE_RELATION_EXISTS);
         }
     }
 

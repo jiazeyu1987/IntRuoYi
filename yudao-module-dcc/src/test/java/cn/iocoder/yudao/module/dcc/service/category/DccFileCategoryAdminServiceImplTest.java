@@ -40,6 +40,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DELETE_CHILD_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DELETE_RELATION_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DELETE_REFERENCED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_LIFECYCLE_STAGE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_FILE_CATEGORY_SYNC_AMBIGUOUS;
@@ -261,83 +262,12 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void deleteCategory_removesCategoryAndGovernanceRecords() {
+    void deleteCategory_whenNoRelations_removesCategory() {
         DccFileCategoryDO category = createCategory("LOCAL-SOP", "SOP", "LOCAL", true, 1);
-        bindingMapper.insert(DccCategoryDirectoryBindingDO.builder()
-                .id(randomLongId())
-                .categoryId(category.getId())
-                .directoryId(88L)
-                .active(Boolean.TRUE)
-                .build());
-        permissionRuleMapper.insert(DccFileCategoryPermissionRuleDO.builder()
-                .id(randomLongId())
-                .categoryId(category.getId())
-                .actionType("VIEW")
-                .subjectType("USER")
-                .subjectId(99L)
-                .active(Boolean.TRUE)
-                .remark("seed")
-                .build());
-        viewMatrixRuleMapper.insert(DccCategoryViewMatrixRuleDO.builder()
-                .id(randomLongId())
-                .categoryId(category.getId())
-                .subjectLabel("查看矩阵主体")
-                .marker("▲")
-                .scopeType("ALL_MEMBERS")
-                .subjectType("USER")
-                .subjectId(199L)
-                .active(Boolean.TRUE)
-                .remark("seed")
-                .build());
-        distributionRuleMapper.insert(DccFileCategoryDistributionRuleDO.builder()
-                .id(randomLongId())
-                .categoryId(category.getId())
-                .departmentId(100L)
-                .distributionMedium("PAPER")
-                .active(Boolean.TRUE)
-                .build());
-        trainingRuleMapper.insert(DccFileCategoryTrainingRuleDO.builder()
-                .id(randomLongId())
-                .categoryId(category.getId())
-                .departmentId(101L)
-                .active(Boolean.TRUE)
-                .build());
-        DccCategoryApprovalRouteDO route = DccCategoryApprovalRouteDO.builder()
-                .id(randomLongId())
-                .categoryId(category.getId())
-                .versionNo(1)
-                .active(Boolean.TRUE)
-                .effectiveTime(LocalDateTime.now())
-                .remark("seed")
-                .build();
-        routeMapper.insert(route);
-        routeNodeMapper.insert(DccCategoryApprovalRouteNodeDO.builder()
-                .id(randomLongId())
-                .routeId(route.getId())
-                .stageNo(2)
-                .stageCode("MATRIX_REVIEW")
-                .stageName("审核")
-                .stageOrder(2)
-                .candidateSourceType("POSITION")
-                .candidateSourceId(900001L)
-                .candidateSourceIds("900001")
-                .approveMethod("ALL")
-                .approveRatio(100)
-                .requireAllApprovals(Boolean.TRUE)
-                .required(Boolean.TRUE)
-                .sort(2)
-                .build());
 
         categoryAdminService.deleteCategory(category.getId());
 
         assertEquals(0, categoryMapper.selectList(DccFileCategoryDO::getId, category.getId()).size());
-        assertEquals(0, bindingMapper.selectList(DccCategoryDirectoryBindingDO::getCategoryId, category.getId()).size());
-        assertEquals(0, viewMatrixRuleMapper.selectList(DccCategoryViewMatrixRuleDO::getCategoryId, category.getId()).size());
-        assertEquals(0, permissionRuleMapper.selectList(DccFileCategoryPermissionRuleDO::getCategoryId, category.getId()).size());
-        assertEquals(0, distributionRuleMapper.selectList(DccFileCategoryDistributionRuleDO::getCategoryId, category.getId()).size());
-        assertEquals(0, trainingRuleMapper.selectList(DccFileCategoryTrainingRuleDO::getCategoryId, category.getId()).size());
-        assertEquals(0, routeMapper.selectList(DccCategoryApprovalRouteDO::getCategoryId, category.getId()).size());
-        assertEquals(0, routeNodeMapper.selectList(DccCategoryApprovalRouteNodeDO::getRouteId, route.getId()).size());
     }
 
     @Test
@@ -363,6 +293,25 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
 
         assertServiceException(() -> categoryAdminService.deleteCategory(category.getId()),
                 FILE_CATEGORY_DELETE_REFERENCED);
+    }
+
+    @Test
+    void deleteCategory_whenGovernanceRelationExists_failFast() {
+        DccFileCategoryDO category = createCategory("LOCAL-SOP", "SOP", "LOCAL", true, 1);
+        permissionRuleMapper.insert(DccFileCategoryPermissionRuleDO.builder()
+                .id(randomLongId())
+                .categoryId(category.getId())
+                .actionType("VIEW")
+                .subjectType("USER")
+                .subjectId(99L)
+                .active(Boolean.TRUE)
+                .build());
+
+        assertServiceException(() -> categoryAdminService.deleteCategory(category.getId()),
+                FILE_CATEGORY_DELETE_RELATION_EXISTS);
+        assertEquals(1, categoryMapper.selectList(DccFileCategoryDO::getId, category.getId()).size());
+        assertEquals(1, permissionRuleMapper.selectList(DccFileCategoryPermissionRuleDO::getCategoryId,
+                category.getId()).size());
     }
 
     private DccFileCategoryDO createCategory(String code, String name, String source, boolean active, int sort) {
