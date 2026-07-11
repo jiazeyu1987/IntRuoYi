@@ -37,23 +37,6 @@ ErrorCode PURCHASE_ORDER_ITEM_RETURN_FAIL_IN_EXCEED = new ErrorCode(1_030_101_00
     ErrorCode KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID = new ErrorCode(1_030_101_020, "Kingdee K3Cloud生产订单响应无效：{}");
     ErrorCode KINGDEE_PRODUCTION_ORDER_REQUEST_INVALID = new ErrorCode(1_030_101_021, "Kingdee K3Cloud生产订单请求无效：{}");
     ErrorCode KINGDEE_EXTERNAL_WRITE_DISABLED = new ErrorCode(1_030_101_022, "ERP写权限已关闭，禁止写入外部 ERP");
-    ErrorCode KINGDEE_VOUCHER_REQUEST_INVALID = new ErrorCode(1_030_101_023, "Kingdee K3Cloud凭证请求无效：{}");
-    ErrorCode KINGDEE_VOUCHER_REQUEST_REJECTED = new ErrorCode(1_030_101_024, "Kingdee K3Cloud凭证请求被拒绝：{}");
-    ErrorCode KINGDEE_VOUCHER_RESPONSE_INVALID = new ErrorCode(1_030_101_025, "Kingdee K3Cloud凭证响应无效：{}");
-    ErrorCode KINGDEE_VOUCHER_RESULT_UNKNOWN = new ErrorCode(1_030_101_026, "Kingdee K3Cloud凭证保存结果未知：{}");
-    ErrorCode KINGDEE_VOUCHER_MAPPING_INVALID = new ErrorCode(1_030_101_027, "Kingdee K3Cloud凭证映射无效：{}");
-    ErrorCode KINGDEE_VOUCHER_DUPLICATE = new ErrorCode(1_030_101_028, "Kingdee K3Cloud凭证已存在：{}");
-    ErrorCode KINGDEE_VOUCHER_IDEMPOTENCY_CONFLICT = new ErrorCode(1_030_101_029, "Kingdee K3Cloud凭证幂等冲突：{}");
-    ErrorCode KINGDEE_VOUCHER_PROCESS_BLOCKED = new ErrorCode(1_030_101_030, "Kingdee K3Cloud凭证处理已阻塞：{}");
-    ErrorCode KINGDEE_VOUCHER_PROCESS_NOT_FOUND = new ErrorCode(1_030_101_031, "Kingdee K3Cloud凭证处理记录不存在：{}");
-    ErrorCode KINGDEE_VOUCHER_CONFIG_MISSING = new ErrorCode(1_030_101_032, "Kingdee K3Cloud凭证映射配置缺失：{}");
-    ErrorCode KINGDEE_VOUCHER_CONFIG_INVALID = new ErrorCode(1_030_101_033, "Kingdee K3Cloud凭证映射配置无效：{}");
-    ErrorCode FENBEITONG_SOURCE_CONFIG_INVALID = new ErrorCode(1_030_101_034, "Fenbeitong OpenAPI config invalid: {}");
-    ErrorCode FENBEITONG_SOURCE_TOKEN_MISSING = new ErrorCode(1_030_101_035, "Fenbeitong access-token missing: {}");
-    ErrorCode FENBEITONG_SOURCE_REQUEST_FAILED = new ErrorCode(1_030_101_036, "Fenbeitong OpenAPI request failed: {}");
-    ErrorCode FENBEITONG_SOURCE_RESPONSE_INVALID = new ErrorCode(1_030_101_037, "Fenbeitong OpenAPI response invalid: {}");
-    ErrorCode FENBEITONG_SOURCE_AUTH_FAILED = new ErrorCode(1_030_101_038, "Fenbeitong OpenAPI auth failed: {}");
-    ErrorCode FENBEITONG_SOURCE_REQUEST_REJECTED = new ErrorCode(1_030_101_039, "Fenbeitong OpenAPI request rejected: {}");
 
     // ========== ERP Kingdee 事件回调（1-030-901-000） ==========
     ErrorCode KINGDEE_EVENT_CALLBACK_SECRET_MISSING = new ErrorCode(1_030_901_000, "Kingdee事件回调密钥未配置：{}");
