@@ -1386,6 +1386,82 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void deleteGeneratedReports_whenBoundAndForceUnbind_removesBindingsAndDeletesAllReports() {
+        MesProBatchRecordReportDO routeProcessBoundReport = TestBatchRecordFixtures.metadataReport(
+                13L, "batch-report-id-delete", 1, "bound-report-force-1", "EBR_FORCE_T01", "强制解绑表1", PILOT_FILE_NAME);
+        MesProBatchRecordReportDO routeFlowBoundReport = TestBatchRecordFixtures.metadataReport(
+                14L, "batch-report-id-delete", 2, "bound-report-force-2", "EBR_FORCE_T02", "强制解绑表2", PILOT_FILE_NAME);
+        MesProBatchRecordReportDO routeFlowConfigBoundReport = TestBatchRecordFixtures.metadataReport(
+                15L, "batch-report-id-delete", 3, "bound-report-force-3", "EBR_FORCE_T03", "强制解绑表3", PILOT_FILE_NAME);
+        MesProBatchRecordReportDO unboundReport = TestBatchRecordFixtures.metadataReport(
+                16L, "batch-report-id-delete", 4, "unbound-report-force-4", "EBR_FORCE_T04", "未绑定表4", PILOT_FILE_NAME);
+        reportMapper.insert(routeProcessBoundReport);
+        reportMapper.insert(routeFlowBoundReport);
+        reportMapper.insert(routeFlowConfigBoundReport);
+        reportMapper.insert(unboundReport);
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_route_process
+                (id, route_id, process_id, sort, next_process_id, link_type, prepare_time, wait_time, color_code,
+                 key_flag, check_flag, remark, batch_record_report_id, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                99111L, 99112L, 99113L, 1, null, 3, 0, 0, "#00AEF3",
+                false, false, "force-unbind-report-id-route-process", "bound-report-force-1", "tester", "tester",
+                false, 1L);
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_route_flow_process_batch_record
+                (id, route_flow_process_config_id, route_id, route_process_id, use_type, batch_record_report_id,
+                 form_slot_type, record_category, validation_profile, report_sort, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                99121L, 99122L, 99112L, 99111L, MesProRouteFlowConfigTypeEnum.BATCH.getType(),
+                "bound-report-force-2", MesProBatchRecordFormSlotType.MAIN.getType(), "BATCH_RECORD",
+                "CONTROLLED_BATCH", 1, "tester", "tester", false, 1L);
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_route_flow_process_config
+                (id, route_flow_config_id, route_id, route_process_id, use_type, enabled, execution_mode,
+                 batch_record_report_id, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                99131L, 99132L, 99112L, 99111L, MesProRouteFlowConfigTypeEnum.BATCH.getType(), true, "SEQUENTIAL",
+                "bound-report-force-3", "tester", "tester", false, 1L);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.deleteGeneratedReports(
+                        List.of("unbound-report-force-4", "bound-report-force-1", "bound-report-force-2",
+                                "bound-report-force-3"), false));
+        assertEquals(PRO_BATCH_RECORD_REPORT_BOUND_BY_ROUTE_PROCESS.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("bound-report-force-1"));
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_report WHERE report_id = ?",
+                "unbound-report-force-4"));
+        verify(jimuReportGateway, never()).deleteReport("unbound-report-force-4");
+        verify(jimuReportGateway, never()).deleteReport("bound-report-force-1");
+
+        BatchRecordReportDeleteAllRespVO result = reportService.deleteGeneratedReports(
+                List.of("unbound-report-force-4", "bound-report-force-1", "bound-report-force-2",
+                        "bound-report-force-3"), true);
+
+        assertEquals(4, result.getDeletedReportCount());
+        assertEquals(4, result.getDeletedMetadataCount());
+        assertEquals(0, result.getSkippedBoundReportCount());
+        assertEquals(1, result.getUnboundRouteProcessCount());
+        assertEquals(1, result.getDeletedRouteFlowBindingCount());
+        assertEquals(1, result.getUnboundRouteFlowProcessConfigCount());
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_report WHERE report_id IN (?, ?, ?, ?)",
+                "unbound-report-force-4", "bound-report-force-1", "bound-report-force-2", "bound-report-force-3"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_process WHERE batch_record_report_id IN (?, ?, ?)",
+                "bound-report-force-1", "bound-report-force-2", "bound-report-force-3"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_flow_process_batch_record WHERE batch_record_report_id IN (?, ?, ?)",
+                "bound-report-force-1", "bound-report-force-2", "bound-report-force-3"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_flow_process_config WHERE batch_record_report_id IN (?, ?, ?)",
+                "bound-report-force-1", "bound-report-force-2", "bound-report-force-3"));
+        verify(jimuReportGateway).deleteReport("unbound-report-force-4");
+        verify(jimuReportGateway).deleteReport("bound-report-force-1");
+        verify(jimuReportGateway).deleteReport("bound-report-force-2");
+        verify(jimuReportGateway).deleteReport("bound-report-force-3");
+    }
+
+    @Test
     void deleteExtraFormSlot_whenBoundByRouteFlowProcessBatchRecord_failsFast() {
         MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
                 12L, "sample-extra-bind", 1, "loss-report-1", "EBR_LOSS_T01", "生产过程损耗报告单", "loss.doc");
@@ -1395,7 +1471,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         reportMapper.insert(report);
         jdbcTemplate().update("""
                 INSERT INTO mes_pro_route_flow_process_batch_record
-                (id, route_use_process_config_id, route_id, route_process_id, use_type, batch_record_report_id,
+                (id, route_flow_process_config_id, route_id, route_process_id, use_type, batch_record_report_id,
                  form_slot_type, record_category, validation_profile, report_sort, creator, updater, deleted, tenant_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -1568,7 +1644,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 false, 1L);
         jdbcTemplate().update("""
                 INSERT INTO mes_pro_route_flow_process_batch_record
-                (id, route_use_process_config_id, route_id, route_process_id, use_type, batch_record_report_id,
+                (id, route_flow_process_config_id, route_id, route_process_id, use_type, batch_record_report_id,
                  form_slot_type, record_category, validation_profile, report_sort, creator, updater, deleted, tenant_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -1577,7 +1653,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "CONTROLLED_BATCH", 1, "tester", "tester", false, 1L);
         jdbcTemplate().update("""
                 INSERT INTO mes_pro_route_flow_process_config
-                (id, route_use_config_id, route_id, route_process_id, use_type, enabled, execution_mode,
+                (id, route_flow_config_id, route_id, route_process_id, use_type, enabled, execution_mode,
                  batch_record_report_id, creator, updater, deleted, tenant_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,

@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportBatchDeleteReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesRespVO;
@@ -113,6 +114,12 @@ class MesProBatchRecordReportControllerTest {
                         .setDeletedReportCount(2)
                         .setDeletedMetadataCount(2)
                         .setSkippedBoundReportCount(0));
+        when(reportService.deleteGeneratedReports(List.of("report-1", "report-2"), true))
+                .thenReturn(new BatchRecordReportDeleteAllRespVO()
+                        .setDeletedReportCount(2)
+                        .setDeletedMetadataCount(2)
+                        .setSkippedBoundReportCount(0)
+                        .setUnboundRouteProcessCount(1));
 
         CommonResult<BatchRecordReportImportRespVO> docResult = controller.importPilotDoc(docFile);
         CommonResult<BatchRecordReportImportRespVO> imageResult = controller.importImage(docFile);
@@ -131,6 +138,11 @@ class MesProBatchRecordReportControllerTest {
             setReportName("新名称");
         }});
         CommonResult<Boolean> deleteResult = controller.deleteGeneratedReport("report-1");
+        CommonResult<BatchRecordReportDeleteAllRespVO> batchDeleteResult =
+                controller.deleteGeneratedReports(new BatchRecordReportBatchDeleteReqVO() {{
+                    setReportIds(List.of("report-1", "report-2"));
+                    setForceUnbind(true);
+                }});
         CommonResult<BatchRecordReportDeleteAllRespVO> deleteByNameResult =
                 controller.deleteGeneratedReportsByBatchRecordName("测试批记录", false);
         CommonResult<BatchRecordReportDeleteAllRespVO> deleteAllResult = controller.deleteAllGeneratedReports("PROD");
@@ -163,6 +175,8 @@ class MesProBatchRecordReportControllerTest {
         assertEquals("/jmreport/index/report-1?tenantId=1", editPathResult.getData().getPath());
         assertTrue(renameResult.getData());
         assertTrue(deleteResult.getData());
+        assertEquals(2, batchDeleteResult.getData().getDeletedReportCount());
+        assertEquals(1, batchDeleteResult.getData().getUnboundRouteProcessCount());
         assertEquals(2, deleteByNameResult.getData().getDeletedReportCount());
         assertEquals(2, deleteByNameResult.getData().getDeletedMetadataCount());
         assertEquals(3, deleteAllResult.getData().getDeletedReportCount());
@@ -178,6 +192,7 @@ class MesProBatchRecordReportControllerTest {
         verify(reportService).getEditPath("report-1");
         verify(reportService).renameGeneratedReport("report-1", "新名称");
         verify(reportService).deleteGeneratedReport("report-1");
+        verify(reportService).deleteGeneratedReports(List.of("report-1", "report-2"), true);
         verify(reportService).deleteGeneratedReportsByBatchRecordName("测试批记录", false);
         verify(reportService).deleteAllGeneratedReports("PROD");
     }
@@ -201,6 +216,10 @@ class MesProBatchRecordReportControllerTest {
         Method deleteMethod = MesProBatchRecordReportController.class.getDeclaredMethod("deleteGeneratedReport",
                 String.class);
         assertArrayEquals(new String[]{"/delete"}, deleteMethod.getAnnotation(DeleteMapping.class).value());
+
+        Method batchDeleteMethod = MesProBatchRecordReportController.class.getDeclaredMethod("deleteGeneratedReports",
+                BatchRecordReportBatchDeleteReqVO.class);
+        assertArrayEquals(new String[]{"/delete-batch"}, batchDeleteMethod.getAnnotation(DeleteMapping.class).value());
 
         Method editPathMethod = MesProBatchRecordReportController.class.getDeclaredMethod("getEditPath",
                 String.class);

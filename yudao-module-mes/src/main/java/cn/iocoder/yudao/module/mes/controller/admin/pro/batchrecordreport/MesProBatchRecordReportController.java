@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportBatchDeleteReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesRespVO;
@@ -190,6 +191,13 @@ public class MesProBatchRecordReportController {
     public CommonResult<Boolean> deleteGeneratedReport(@RequestParam("reportId") String reportId) {
         batchRecordReportService.deleteGeneratedReport(reportId);
         return success(true);
+    }
+
+    @DeleteMapping("/delete-batch")
+    @Operation(summary = "批量删除电子批记录生成报表")
+    public CommonResult<BatchRecordReportDeleteAllRespVO> deleteGeneratedReports(
+            @Valid @RequestBody BatchRecordReportBatchDeleteReqVO reqVO) {
+        return success(batchRecordReportService.deleteGeneratedReports(reqVO.getReportIds(), reqVO.getForceUnbind()));
     }
 
     @DeleteMapping("/delete-extra-slot")

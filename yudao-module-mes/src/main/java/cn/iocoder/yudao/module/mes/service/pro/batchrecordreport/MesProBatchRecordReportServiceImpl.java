@@ -579,10 +579,16 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteGeneratedReport(String reportId) {
-        MesProBatchRecordReportDO report = requireMetadata(reportId);
-        validateReportNotBound(report.getReportId());
-        jimuReportGateway.deleteReport(report.getReportId());
-        reportMapper.deleteHardByReportId(report.getReportId());
+        deleteGeneratedReports(List.of(reportId), false);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public BatchRecordReportDeleteAllRespVO deleteGeneratedReports(List<String> reportIds, Boolean forceUnbind) {
+        List<MesProBatchRecordReportDO> reports = normalizeReportIds(reportIds).stream()
+                .map(this::requireMetadata)
+                .toList();
+        return deleteGeneratedReports(reports, Boolean.TRUE.equals(forceUnbind), false);
     }
 
     @Override
@@ -612,15 +618,25 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     public BatchRecordReportDeleteAllRespVO deleteGeneratedReportsByBatchRecordName(String batchRecordName,
                                                                                    Boolean forceUnbind) {
         String normalizedBatchRecordName = normalizeBatchRecordName(batchRecordName);
+        List<MesProBatchRecordReportDO> reports = reportMapper.selectList(MesProBatchRecordReportDO::getBatchRecordName,
+                normalizedBatchRecordName);
+        return deleteGeneratedReports(reports, Boolean.TRUE.equals(forceUnbind), true);
+    }
+
+    private BatchRecordReportDeleteAllRespVO deleteGeneratedReports(List<MesProBatchRecordReportDO> reports,
+                                                                    boolean forceUnbindEnabled,
+                                                                    boolean skipBoundReports) {
         int deletedReportCount = 0;
         int deletedMetadataCount = 0;
         int skippedBoundReportCount = 0;
-        List<MesProBatchRecordReportDO> reports = reportMapper.selectList(MesProBatchRecordReportDO::getBatchRecordName,
-                normalizedBatchRecordName);
-        boolean forceUnbindEnabled = Boolean.TRUE.equals(forceUnbind);
         int unboundRouteProcessCount = 0;
         int deletedRouteFlowBindingCount = 0;
         int unboundRouteFlowProcessConfigCount = 0;
+        if (!forceUnbindEnabled && !skipBoundReports) {
+            for (MesProBatchRecordReportDO report : reports) {
+                validateReportNotBound(report.getReportId());
+            }
+        }
         if (forceUnbindEnabled && !reports.isEmpty()) {
             List<String> reportIds = reports.stream()
                     .map(MesProBatchRecordReportDO::getReportId)
@@ -1707,6 +1723,14 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_NOT_EXISTS);
         }
         return report;
+    }
+
+    private List<String> normalizeReportIds(List<String> reportIds) {
+        return reportIds.stream()
+                .map(StrUtil::trim)
+                .filter(StrUtil::isNotBlank)
+                .distinct()
+                .toList();
     }
 
     private void validateReportNotBound(String reportId) {
