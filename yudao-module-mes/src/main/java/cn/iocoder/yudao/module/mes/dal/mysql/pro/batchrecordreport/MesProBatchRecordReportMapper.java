@@ -119,6 +119,15 @@ public interface MesProBatchRecordReportMapper extends BaseMapperX<MesProBatchRe
                         .isNull(MesProBatchRecordReportDO::getFormSlotType)));
     }
 
+    default Long countMainByDefinitionIdAndVersionId(Long definitionId, Long versionId, String mainFormSlotType) {
+        return selectCount(new LambdaQueryWrapperX<MesProBatchRecordReportDO>()
+                .eq(MesProBatchRecordReportDO::getBatchRecordDefinitionId, definitionId)
+                .eq(MesProBatchRecordReportDO::getBatchRecordVersionId, versionId)
+                .and(wrapper -> wrapper.eq(MesProBatchRecordReportDO::getFormSlotType, mainFormSlotType)
+                        .or()
+                        .isNull(MesProBatchRecordReportDO::getFormSlotType)));
+    }
+
     default List<MesProBatchRecordReportDO> selectListByReportIds(Collection<String> reportIds) {
         if (reportIds == null || reportIds.isEmpty()) {
             return List.of();

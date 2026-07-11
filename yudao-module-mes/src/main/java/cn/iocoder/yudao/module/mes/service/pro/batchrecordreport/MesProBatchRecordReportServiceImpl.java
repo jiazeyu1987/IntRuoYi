@@ -228,6 +228,10 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 normalizedBatchRecordName, normalizedRouteKey);
         MesProBatchRecordVersionDO currentVersion = definition == null || definition.getCurrentVersionId() == null
                 ? null : versionMapper.selectById(definition.getCurrentVersionId());
+        if (currentVersion != null && reportMapper.countMainByDefinitionIdAndVersionId(
+                definition.getId(), currentVersion.getId(), MesProBatchRecordFormSlotType.MAIN.getType()) <= 0) {
+            currentVersion = null;
+        }
         Long routeId = currentVersion == null ? null : currentVersion.getRouteId();
         MesProRouteDO route = routeId == null ? null : routeMapper.selectById(routeId);
         MesProRouteVersionDO routeVersion = routeId == null ? null : routeVersionMapper.selectActiveByRouteId(routeId);

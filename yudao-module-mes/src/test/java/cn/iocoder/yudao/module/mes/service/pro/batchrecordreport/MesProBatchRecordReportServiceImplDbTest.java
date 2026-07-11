@@ -629,6 +629,14 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 null, "preflight.doc", "sha-preflight", route.getId(), null);
         definition.setCurrentVersionId(version.getId());
         definitionMapper.updateById(definition);
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                null, "preflight-main", 1, "preflight-report-1", "EBR_PREFLIGHT_T01", "预检表1", "preflight.doc");
+        report.setBatchRecordName("预检批记录");
+        report.setRouteKey(MesProBatchRecordRecognitionRouteKeys.B);
+        report.setBatchRecordDefinitionId(definition.getId());
+        report.setBatchRecordVersionId(version.getId());
+        report.setFormSlotType(MesProBatchRecordFormSlotType.MAIN.getType());
+        reportMapper.insert(report);
 
         MesProBatchRecordImportPreflightResult result = reportService.preflightUploadedRoute(
                 MesProBatchRecordRecognitionRouteKeys.B, "预检批记录", List.of("球囊扩张压力泵"));
@@ -645,6 +653,49 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertTrue(result.routeProductOptions().get(0).existing());
         assertEquals("球囊扩张压力泵", result.routeProductOptions().get(0).productName());
         assertEquals("V3", result.routeProductOptions().get(0).routeVersionNo());
+    }
+
+    @Test
+    void preflightUploadedRoute_ignoresStaleVersionWhenNoCurrentMainReportOrProductBindingExists() {
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("无表单无产线批记录");
+        MesProRouteDO route = MesProRouteDO.builder()
+                .code("ROUTE-STALE-PREFLIGHT")
+                .name("无表单无产线批记录")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        routeMapper.insert(route);
+        MesProRouteVersionDO routeVersion = MesProRouteVersionDO.builder()
+                .routeId(route.getId())
+                .versionNo("V2")
+                .active(true)
+                .routeSnapshotJson("{}")
+                .remark("陈旧预检测试版本")
+                .build();
+        routeVersionMapper.insert(routeVersion);
+        Long unrelatedItemId = seedProductItem("历史产品", "BRP-STALE-OLD");
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .routeId(route.getId())
+                .itemId(unrelatedItemId)
+                .quantity(1)
+                .build());
+        MesProBatchRecordVersionDO version = insertVersion(definition.getId(), "V1.0", "APPROVED",
+                null, "stale-preflight.doc", "sha-stale-preflight", route.getId(), null);
+        definition.setCurrentVersionId(version.getId());
+        definitionMapper.updateById(definition);
+
+        MesProBatchRecordImportPreflightResult result = reportService.preflightUploadedRoute(
+                MesProBatchRecordRecognitionRouteKeys.B, "无表单无产线批记录", List.of("球囊扩张压力泵"));
+
+        assertEquals(definition.getId(), result.batchRecordDefinitionId());
+        assertNull(result.currentBatchRecordVersionId());
+        assertNull(result.currentBatchRecordVersionNo());
+        assertNull(result.currentRouteId());
+        assertNull(result.currentRouteVersionId());
+        assertNull(result.currentRouteVersionNo());
+        assertEquals(1, result.routeProductOptions().size());
+        assertFalse(result.routeProductOptions().get(0).existing());
+        assertEquals("球囊扩张压力泵", result.routeProductOptions().get(0).productName());
+        assertNull(result.routeProductOptions().get(0).routeVersionNo());
     }
 
     @Test
