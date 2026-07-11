@@ -23,6 +23,16 @@ public interface MesProBatchRecordReportService {
                                                          String batchRecordName, Boolean upgrade,
                                                          List<String> productNames);
 
+    MesProBatchRecordImportPreflightResult preflightUploadedRoute(String routeKey, String batchRecordName,
+                                                                  List<String> productNames);
+
+    MesProBatchRecordImportResult recognizeUploadedRoute(MultipartFile file, String routeKey,
+                                                         String batchRecordName, Boolean upgrade,
+                                                         List<String> productNames,
+                                                         Boolean rebuildBatchRecord,
+                                                         List<Long> selectedRouteProductIds,
+                                                         List<String> selectedProductNames);
+
     MesProBatchRecordVersionApprovalResult submitBatchRecordVersionApproval(Long versionId, Long actorUserId);
 
     MesProBatchRecordVersionApprovalResult handleBatchRecordVersionApprovalCallback(String approvalInstanceId,

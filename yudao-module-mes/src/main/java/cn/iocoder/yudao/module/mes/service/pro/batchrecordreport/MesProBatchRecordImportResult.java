@@ -17,6 +17,8 @@ public record MesProBatchRecordImportResult(
         Long routeId,
         String routeCode,
         String routeName,
+        Long routeVersionId,
+        String routeVersionNo,
         Integer routeProcessCount,
         Integer batchRecordRouteBindingCount,
         Integer boundProductNameCount,

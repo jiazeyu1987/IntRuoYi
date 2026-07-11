@@ -9,12 +9,15 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDesignerPathRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportImportRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportImportPreflightRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportImportRouteProductRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportRenameReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordImportResult;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordImportPreflightResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportView;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordVersionApprovalResult;
@@ -74,9 +77,23 @@ public class MesProBatchRecordReportController {
             @RequestParam("routeKey") String routeKey,
             @RequestParam("batchRecordName") String batchRecordName,
             @RequestParam("upgrade") Boolean upgrade,
-            @RequestParam("productNames") List<String> productNames) {
+            @RequestParam("productNames") List<String> productNames,
+            @RequestParam(value = "rebuildBatchRecord", defaultValue = "true") Boolean rebuildBatchRecord,
+            @RequestParam(value = "selectedRouteProductIds", required = false) List<Long> selectedRouteProductIds,
+            @RequestParam(value = "selectedProductNames", required = false) List<String> selectedProductNames) {
         return success(toImportRespVO(batchRecordReportService.recognizeUploadedRoute(
-                file, routeKey, batchRecordName, upgrade, productNames)));
+                file, routeKey, batchRecordName, upgrade, productNames,
+                rebuildBatchRecord, selectedRouteProductIds, selectedProductNames)));
+    }
+
+    @GetMapping("/recognize-uploaded/preflight")
+    @Operation(summary = "上传电子批记录 DOC 前预检当前批记录版本和工艺路线产品绑定")
+    public CommonResult<BatchRecordReportImportPreflightRespVO> preflightUploadedRoute(
+            @RequestParam("routeKey") String routeKey,
+            @RequestParam("batchRecordName") String batchRecordName,
+            @RequestParam("productNames") List<String> productNames) {
+        return success(toPreflightRespVO(batchRecordReportService.preflightUploadedRoute(
+                routeKey, batchRecordName, productNames)));
     }
 
     @PostMapping("/version-approval/submit")
@@ -240,12 +257,47 @@ public class MesProBatchRecordReportController {
         response.setRouteId(result.routeId());
         response.setRouteCode(result.routeCode());
         response.setRouteName(result.routeName());
+        response.setRouteVersionId(result.routeVersionId());
+        response.setRouteVersionNo(result.routeVersionNo());
         response.setRouteProcessCount(result.routeProcessCount());
         response.setBatchRecordRouteBindingCount(result.batchRecordRouteBindingCount());
         response.setBoundProductNameCount(result.boundProductNameCount());
         response.setBoundProductCodeCount(result.boundProductCodeCount());
         response.setSkippedProductNames(result.skippedProductNames());
         response.setReports(toRespVOList(result.reports()));
+        return response;
+    }
+
+    private BatchRecordReportImportPreflightRespVO toPreflightRespVO(MesProBatchRecordImportPreflightResult result) {
+        BatchRecordReportImportPreflightRespVO response = new BatchRecordReportImportPreflightRespVO();
+        response.setRouteKey(result.routeKey());
+        response.setBatchRecordName(result.batchRecordName());
+        response.setBatchRecordDefinitionId(result.batchRecordDefinitionId());
+        response.setCurrentBatchRecordVersionId(result.currentBatchRecordVersionId());
+        response.setCurrentBatchRecordVersionNo(result.currentBatchRecordVersionNo());
+        response.setCurrentBatchRecordVersionStatus(result.currentBatchRecordVersionStatus());
+        response.setCurrentRouteId(result.currentRouteId());
+        response.setCurrentRouteCode(result.currentRouteCode());
+        response.setCurrentRouteName(result.currentRouteName());
+        response.setCurrentRouteVersionId(result.currentRouteVersionId());
+        response.setCurrentRouteVersionNo(result.currentRouteVersionNo());
+        response.setCurrentRouteVersionActive(result.currentRouteVersionActive());
+        response.setRouteProductOptions(result.routeProductOptions() == null ? List.of()
+                : result.routeProductOptions().stream().map(option -> {
+                    BatchRecordReportImportRouteProductRespVO item = new BatchRecordReportImportRouteProductRespVO();
+                    item.setOptionKey(option.optionKey());
+                    item.setRouteProductId(option.routeProductId());
+                    item.setRouteId(option.routeId());
+                    item.setRouteCode(option.routeCode());
+                    item.setRouteName(option.routeName());
+                    item.setRouteVersionId(option.routeVersionId());
+                    item.setRouteVersionNo(option.routeVersionNo());
+                    item.setProductId(option.productId());
+                    item.setProductCode(option.productCode());
+                    item.setProductName(option.productName());
+                    item.setExisting(option.existing());
+                    return item;
+                }).toList());
         return response;
     }
 

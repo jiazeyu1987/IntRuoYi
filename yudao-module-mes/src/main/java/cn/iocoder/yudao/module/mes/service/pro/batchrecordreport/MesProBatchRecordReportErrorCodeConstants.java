@@ -86,4 +86,10 @@ public interface MesProBatchRecordReportErrorCodeConstants {
             new ErrorCode(1_040_509_053, "仅草稿、预检失败或驳回版本允许重新上传：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_RESET_BLOCKED =
             new ErrorCode(1_040_509_054, "批记录已无表单但仍有历史业务引用，不能按 V1.0 重新导入：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_IMPORT_SCOPE_EMPTY =
+            new ErrorCode(1_040_509_055, "导入 Word 至少需要选择重建批记录或一个产线项");
+    ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_REBUILD_VERSION_REQUIRED =
+            new ErrorCode(1_040_509_056, "仅重建产线需要已有批记录版本：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_SCOPE_INVALID =
+            new ErrorCode(1_040_509_057, "所选产线项不属于当前批记录路线：{}");
 }

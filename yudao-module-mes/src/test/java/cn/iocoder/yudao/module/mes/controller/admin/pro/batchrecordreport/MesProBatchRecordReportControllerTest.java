@@ -7,11 +7,14 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportImportRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportImportPreflightRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportRenameReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordImportResult;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordImportPreflightResult;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordImportRouteProductOption;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportView;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordVersionApprovalResult;
@@ -84,7 +87,8 @@ class MesProBatchRecordReportControllerTest {
         when(reportService.importPilotDoc(any())).thenReturn(importResult);
         when(reportService.importImage(any())).thenReturn(importResult);
         when(reportService.recognizeUploadedRoute(any(), eq("B"), eq("测试批记录"), eq(true),
-                eq(List.of("球囊扩张压力泵")))).thenReturn(importResult);
+                eq(List.of("球囊扩张压力泵")), eq(true), eq(List.of(101L)), eq(List.of("球囊扩张压力泵"))))
+                .thenReturn(importResult);
         when(reportService.existsBatchRecordName("B", "测试批记录")).thenReturn(true);
         when(reportService.getBatchRecordNameOptions()).thenReturn(List.of("测试批记录", "棘突球囊"));
         when(reportService.getGeneratedReportPage(any()))
@@ -124,7 +128,8 @@ class MesProBatchRecordReportControllerTest {
         CommonResult<BatchRecordReportImportRespVO> docResult = controller.importPilotDoc(docFile);
         CommonResult<BatchRecordReportImportRespVO> imageResult = controller.importImage(docFile);
         CommonResult<BatchRecordReportImportRespVO> uploadedRouteResult =
-                controller.recognizeUploadedRoute(docFile, "B", "测试批记录", true, List.of("球囊扩张压力泵"));
+                controller.recognizeUploadedRoute(docFile, "B", "测试批记录", true,
+                        List.of("球囊扩张压力泵"), true, List.of(101L), List.of("球囊扩张压力泵"));
         CommonResult<Boolean> existsResult = controller.existsBatchRecordName("B", "测试批记录");
         CommonResult<List<String>> namesResult = controller.getBatchRecordNameOptions();
         CommonResult<PageResult<BatchRecordReportRespVO>> pageResult =
@@ -184,7 +189,8 @@ class MesProBatchRecordReportControllerTest {
         assertEquals(1, deleteAllResult.getData().getSkippedBoundReportCount());
         verify(reportService).importPilotDoc(docFile);
         verify(reportService).importImage(docFile);
-        verify(reportService).recognizeUploadedRoute(docFile, "B", "测试批记录", true, List.of("球囊扩张压力泵"));
+        verify(reportService).recognizeUploadedRoute(docFile, "B", "测试批记录", true,
+                List.of("球囊扩张压力泵"), true, List.of(101L), List.of("球囊扩张压力泵"));
         verify(reportService).existsBatchRecordName("B", "测试批记录");
         verify(reportService).getBatchRecordNameOptions();
         verify(reportService).getGeneratedReportPage(any());
@@ -262,13 +268,26 @@ class MesProBatchRecordReportControllerTest {
     @Test
     void contractMappings_exposeUploadedRouteRecognitionEndpoint() throws Exception {
         Method recognizeMethod = MesProBatchRecordReportController.class.getDeclaredMethod(
-                "recognizeUploadedRoute", MultipartFile.class, String.class, String.class, Boolean.class, List.class);
+                "recognizeUploadedRoute", MultipartFile.class, String.class, String.class, Boolean.class, List.class,
+                Boolean.class, List.class, List.class);
         assertArrayEquals(new String[]{"/recognize-uploaded"}, recognizeMethod.getAnnotation(PostMapping.class).value());
         assertEquals("file", recognizeMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
         assertEquals("routeKey", recognizeMethod.getParameters()[1].getAnnotation(RequestParam.class).value());
         assertEquals("batchRecordName", recognizeMethod.getParameters()[2].getAnnotation(RequestParam.class).value());
         assertEquals("upgrade", recognizeMethod.getParameters()[3].getAnnotation(RequestParam.class).value());
         assertEquals("productNames", recognizeMethod.getParameters()[4].getAnnotation(RequestParam.class).value());
+        assertEquals("rebuildBatchRecord", recognizeMethod.getParameters()[5].getAnnotation(RequestParam.class).value());
+        assertEquals("true", recognizeMethod.getParameters()[5].getAnnotation(RequestParam.class).defaultValue());
+        assertEquals("selectedRouteProductIds", recognizeMethod.getParameters()[6].getAnnotation(RequestParam.class).value());
+        assertEquals("selectedProductNames", recognizeMethod.getParameters()[7].getAnnotation(RequestParam.class).value());
+
+        Method preflightMethod = MesProBatchRecordReportController.class.getDeclaredMethod(
+                "preflightUploadedRoute", String.class, String.class, List.class);
+        assertArrayEquals(new String[]{"/recognize-uploaded/preflight"},
+                preflightMethod.getAnnotation(GetMapping.class).value());
+        assertEquals("routeKey", preflightMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
+        assertEquals("batchRecordName", preflightMethod.getParameters()[1].getAnnotation(RequestParam.class).value());
+        assertEquals("productNames", preflightMethod.getParameters()[2].getAnnotation(RequestParam.class).value());
 
         Method existsMethod = MesProBatchRecordReportController.class.getDeclaredMethod(
                 "existsBatchRecordName", String.class, String.class);
@@ -358,11 +377,12 @@ class MesProBatchRecordReportControllerTest {
                 .reports(List.of())
                 .build();
         when(reportService.recognizeUploadedRoute(any(), eq("B"), eq("测试批记录"), eq(true),
-                eq(List.of("球囊扩张压力泵")))).thenReturn(importResult);
+                eq(List.of("球囊扩张压力泵")), eq(true), eq(List.of()), eq(List.of("球囊扩张压力泵"))))
+                .thenReturn(importResult);
 
         CommonResult<BatchRecordReportImportRespVO> importResponse = controller.recognizeUploadedRoute(
                 new MockMultipartFile("file", "phase-one.doc", "application/msword", new byte[]{1}),
-                "B", "测试批记录", true, List.of("球囊扩张压力泵"));
+                "B", "测试批记录", true, List.of("球囊扩张压力泵"), true, List.of(), List.of("球囊扩张压力泵"));
 
         assertTrue(importResponse.isSuccess());
         assertEquals(10L, importResponse.getData().getBatchRecordDefinitionId());
@@ -382,5 +402,48 @@ class MesProBatchRecordReportControllerTest {
         assertEquals(20L, approvalResult.versionId());
         assertEquals("PENDING_APPROVAL", approvalResult.versionStatus());
         assertEquals("SUBMITTED", approvalResult.processedResult());
+    }
+
+    @Test
+    void preflightUploadedRoute_returnsBatchAndRouteVersionContract() {
+        MesProBatchRecordImportPreflightResult preflight = MesProBatchRecordImportPreflightResult.builder()
+                .batchRecordName("测试批记录")
+                .routeKey("B")
+                .batchRecordDefinitionId(10L)
+                .currentBatchRecordVersionId(20L)
+                .currentBatchRecordVersionNo("V2.0")
+                .currentBatchRecordVersionStatus("APPROVED")
+                .currentRouteId(1001L)
+                .currentRouteCode("ROUTE-IMPORT-1")
+                .currentRouteName("测试批记录")
+                .currentRouteVersionId(2001L)
+                .currentRouteVersionNo("V3")
+                .routeProductOptions(List.of(MesProBatchRecordImportRouteProductOption.builder()
+                        .optionKey("ROUTE_PRODUCT:101")
+                        .routeProductId(101L)
+                        .routeId(1001L)
+                        .routeCode("ROUTE-IMPORT-1")
+                        .routeName("测试批记录")
+                        .routeVersionId(2001L)
+                        .routeVersionNo("V3")
+                        .productId(301L)
+                        .productCode("BRP-001")
+                        .productName("球囊扩张压力泵")
+                        .existing(true)
+                        .build()))
+                .build();
+        when(reportService.preflightUploadedRoute("B", "测试批记录", List.of("球囊扩张压力泵")))
+                .thenReturn(preflight);
+
+        CommonResult<BatchRecordReportImportPreflightRespVO> response =
+                controller.preflightUploadedRoute("B", "测试批记录", List.of("球囊扩张压力泵"));
+
+        assertTrue(response.isSuccess());
+        assertEquals("V2.0", response.getData().getCurrentBatchRecordVersionNo());
+        assertEquals("V3", response.getData().getCurrentRouteVersionNo());
+        assertEquals(1, response.getData().getRouteProductOptions().size());
+        assertEquals("ROUTE_PRODUCT:101", response.getData().getRouteProductOptions().get(0).getOptionKey());
+        assertEquals("球囊扩张压力泵", response.getData().getRouteProductOptions().get(0).getProductName());
+        verify(reportService).preflightUploadedRoute("B", "测试批记录", List.of("球囊扩张压力泵"));
     }
 }

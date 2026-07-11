@@ -42,6 +42,12 @@ public class BatchRecordReportImportRespVO {
     @Schema(description = "本次自动生成的工艺路线名称", example = "球囊扩张压力泵方案")
     private String routeName;
 
+    @Schema(description = "本次自动生成或维护的工艺路线版本 ID", example = "2001")
+    private Long routeVersionId;
+
+    @Schema(description = "本次自动生成或维护的工艺路线版本号", example = "V1")
+    private String routeVersionNo;
+
     @Schema(description = "本次自动生成的路线工序数", example = "14")
     private Integer routeProcessCount;
 

@@ -17,10 +17,16 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBa
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionMigrationItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordDefinitionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionMigrationItemMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
@@ -59,6 +65,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBa
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CATEGORY_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_DELETE_CONFIRM_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_EXTENSION_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMPORT_SCOPE_EMPTY;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_FILE_EXTENSION_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CELL_RULE_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_JSON_INVALID;
@@ -106,6 +113,12 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     @Resource
     private MesProBatchRecordVersionMigrationItemMapper migrationItemMapper;
     @Resource
+    private MesProRouteMapper routeMapper;
+    @Resource
+    private MesProRouteVersionMapper routeVersionMapper;
+    @Resource
+    private MesProRouteProductMapper routeProductMapper;
+    @Resource
     private DataSource dataSource;
     private long productItemIdSequence = 880000L;
     private long productWorkOrderIdSequence = 890000L;
@@ -132,6 +145,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         jdbcTemplate().execute("DELETE FROM mes_pro_route_flow_process_config");
         jdbcTemplate().execute("DELETE FROM mes_pro_route_flow_config");
         jdbcTemplate().execute("DELETE FROM mes_pro_route_product");
+        jdbcTemplate().execute("DELETE FROM mes_pro_route_version");
         jdbcTemplate().execute("DELETE FROM mes_pro_route_process");
         jdbcTemplate().execute("DELETE FROM mes_pro_route");
         jdbcTemplate().execute("DELETE FROM mes_pro_process");
@@ -557,6 +571,9 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 result.routeId(), firstItemId));
         assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route_product WHERE route_id = ? AND item_id = ?",
                 result.routeId(), secondItemId));
+        assertEquals("V1", result.routeVersionNo());
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route_version WHERE route_id = ? AND version_no = ? AND active = TRUE",
+                result.routeId(), "V1"));
         assertEquals(2, rawCount("SELECT COUNT(*) FROM mes_pro_route_process WHERE route_id = ?", result.routeId()));
         assertEquals(0, rawCount("""
                 SELECT COUNT(*) FROM mes_pro_route_process
@@ -583,6 +600,64 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                   AND required_policy = ? AND owner_role_key = ? AND archive_visibility = ? AND report_sort = 1
                 """, result.routeId(), useType, "BATCH_RECORD", "CONTROLLED_BATCH",
                 "REQUIRED", "PRODUCTION", "FINAL_DHR"));
+    }
+
+    @Test
+    void preflightUploadedRoute_returnsCurrentBatchRecordAndRouteVersionsWithProductOptions() {
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("预检批记录");
+        MesProRouteDO route = MesProRouteDO.builder()
+                .code("ROUTE-PREFLIGHT-1")
+                .name("预检批记录")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        routeMapper.insert(route);
+        MesProRouteVersionDO routeVersion = MesProRouteVersionDO.builder()
+                .routeId(route.getId())
+                .versionNo("V3")
+                .active(true)
+                .routeSnapshotJson("{}")
+                .remark("预检测试版本")
+                .build();
+        routeVersionMapper.insert(routeVersion);
+        Long itemId = seedProductItem("球囊扩张压力泵", "BRP-PREFLIGHT");
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .routeId(route.getId())
+                .itemId(itemId)
+                .quantity(1)
+                .build());
+        MesProBatchRecordVersionDO version = insertVersion(definition.getId(), "V2.0", "APPROVED",
+                null, "preflight.doc", "sha-preflight", route.getId(), null);
+        definition.setCurrentVersionId(version.getId());
+        definitionMapper.updateById(definition);
+
+        MesProBatchRecordImportPreflightResult result = reportService.preflightUploadedRoute(
+                MesProBatchRecordRecognitionRouteKeys.B, "预检批记录", List.of("球囊扩张压力泵"));
+
+        assertEquals(definition.getId(), result.batchRecordDefinitionId());
+        assertEquals(version.getId(), result.currentBatchRecordVersionId());
+        assertEquals("V2.0", result.currentBatchRecordVersionNo());
+        assertEquals("APPROVED", result.currentBatchRecordVersionStatus());
+        assertEquals(route.getId(), result.currentRouteId());
+        assertEquals("ROUTE-PREFLIGHT-1", result.currentRouteCode());
+        assertEquals(routeVersion.getId(), result.currentRouteVersionId());
+        assertEquals("V3", result.currentRouteVersionNo());
+        assertEquals(1, result.routeProductOptions().size());
+        assertTrue(result.routeProductOptions().get(0).existing());
+        assertEquals("球囊扩张压力泵", result.routeProductOptions().get(0).productName());
+        assertEquals("V3", result.routeProductOptions().get(0).routeVersionNo());
+    }
+
+    @Test
+    void recognizeUploadedRoute_rejectsWhenNoRebuildScopeSelected() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "empty-scope.doc", "application/msword",
+                "empty-scope-bytes".getBytes(StandardCharsets.UTF_8));
+
+        assertServiceException(() -> reportService.recognizeUploadedRoute(
+                        file, MesProBatchRecordRecognitionRouteKeys.B, "空范围批记录", false,
+                        List.of("球囊扩张压力泵"), false, List.of(), List.of()),
+                PRO_BATCH_RECORD_REPORT_IMPORT_SCOPE_EMPTY);
+        verifyNoInteractions(jimuReportGateway);
     }
 
     @Test

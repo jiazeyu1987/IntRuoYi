@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFl
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
@@ -23,6 +24,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
@@ -40,6 +42,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import com.alibaba.fastjson.JSONObject;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PROCESS_EMPTY;
@@ -86,6 +89,8 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
     private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Resource
     private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
+    @Resource
+    private MesProRouteVersionMapper routeVersionMapper;
 
     @Override
     public void validateUploadedWordRoute(List<MesProBatchRecordParsedTable> parsedTables) {
@@ -130,6 +135,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                 .remark("eDHR Word导入自动生成")
                 .build();
         routeMapper.insert(route);
+        MesProRouteVersionDO routeVersion = createActiveRouteVersion(route);
 
         List<MesProProcessDO> processes = new ArrayList<>(bindings.size());
         for (RouteProcessReportBinding binding : bindings) {
@@ -208,12 +214,31 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                 .routeId(route.getId())
                 .routeCode(route.getCode())
                 .routeName(route.getName())
+                .routeVersionId(routeVersion.getId())
+                .routeVersionNo(routeVersion.getVersionNo())
                 .routeProcessCount(bindings.size())
                 .batchRecordRouteBindingCount(bindingCount)
                 .boundProductNameCount(productBindingResult.boundProductNameCount())
                 .boundProductCodeCount(productBindingResult.boundProductCodeCount())
                 .skippedProductNames(productBindingResult.skippedProductNames())
                 .build();
+    }
+
+    private MesProRouteVersionDO createActiveRouteVersion(MesProRouteDO route) {
+        JSONObject snapshot = new JSONObject(true);
+        snapshot.put("routeId", route.getId());
+        snapshot.put("routeCode", route.getCode());
+        snapshot.put("routeName", route.getName());
+        snapshot.put("status", route.getStatus());
+        MesProRouteVersionDO routeVersion = MesProRouteVersionDO.builder()
+                .routeId(route.getId())
+                .versionNo("V1")
+                .active(true)
+                .routeSnapshotJson(snapshot.toJSONString())
+                .remark("eDHR Word导入自动生成路线版本")
+                .build();
+        routeVersionMapper.insert(routeVersion);
+        return routeVersion;
     }
 
     private List<String> normalizeProductNames(List<String> productNames) {
