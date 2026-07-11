@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -256,17 +257,13 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         }
         List<MesProProcessDO> targetProcesses =
                 processMapper.selectListByIdsIgnoreDeleted(distinctTargetIds);
-        Map<String, Long> targetIdByCode = new LinkedHashMap<>();
+        Map<String, List<Long>> targetIdsByCode = new LinkedHashMap<>();
         for (MesProProcessDO targetProcess : targetProcesses) {
             String code = StrUtil.trim(targetProcess.getCode());
             if (targetProcess.getId() == null || StrUtil.isBlank(code)) {
                 throw routeProcessIdentityNotFound(null, null, targetProcess.getId(), code);
             }
-            Long existingTargetId = targetIdByCode.putIfAbsent(code, targetProcess.getId());
-            if (existingTargetId != null && !existingTargetId.equals(targetProcess.getId())) {
-                throw exception(PRO_ROUTE_PROCESS_IDENTITY_AMBIGUOUS,
-                        null, targetProcess.getId(), code, List.of(existingTargetId, targetProcess.getId()));
-            }
+            targetIdsByCode.computeIfAbsent(code, key -> new ArrayList<>()).add(targetProcess.getId());
         }
         if (targetProcesses.size() != distinctTargetIds.size()) {
             List<Long> foundIds = targetProcesses.stream().map(MesProProcessDO::getId).toList();
@@ -275,14 +272,26 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         }
 
         Map<Long, Long> identityMap = new LinkedHashMap<>();
-        for (MesProProcessDO alias : processMapper.selectListByCodesIgnoreDeleted(targetIdByCode.keySet())) {
-            Long targetId = targetIdByCode.get(StrUtil.trim(alias.getCode()));
-            if (alias.getId() != null && targetId != null) {
-                identityMap.put(alias.getId(), targetId);
-            }
-        }
         for (Long targetId : distinctTargetIds) {
             identityMap.put(targetId, targetId);
+        }
+        for (MesProProcessDO alias : processMapper.selectListByCodesIgnoreDeleted(targetIdsByCode.keySet())) {
+            Long aliasId = alias.getId();
+            String aliasCode = StrUtil.trim(alias.getCode());
+            List<Long> targetIds = targetIdsByCode.get(aliasCode);
+            if (aliasId == null || targetIds == null) {
+                continue;
+            }
+            if (targetIds.contains(aliasId)) {
+                identityMap.put(aliasId, aliasId);
+                continue;
+            }
+            if (targetIds.size() == 1) {
+                identityMap.put(aliasId, targetIds.get(0));
+                continue;
+            }
+            throw exception(PRO_ROUTE_PROCESS_IDENTITY_AMBIGUOUS,
+                    null, aliasId, aliasCode, targetIds);
         }
         return identityMap;
     }

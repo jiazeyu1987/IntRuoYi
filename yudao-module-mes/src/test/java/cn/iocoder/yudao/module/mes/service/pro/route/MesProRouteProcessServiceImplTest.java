@@ -196,4 +196,42 @@ class MesProRouteProcessServiceImplTest {
 
         assertEquals(Map.of(22L, 23L, 23L, 23L), identityMap);
     }
+
+    @Test
+    void getProcessIdentityMap_shouldPreserveExplicitTargetsWhenTargetCodesDuplicate() {
+        MesProProcessDO historicalTarget = MesProProcessDO.builder()
+                .id(900394L).code("Z2630").name("历史吹球囊成型").build();
+        MesProProcessDO currentTarget = MesProProcessDO.builder()
+                .id(922894L).code("Z2630").name("当前吹球囊成型").build();
+        when(processMapper.selectListByIdsIgnoreDeleted(List.of(900394L, 922894L)))
+                .thenReturn(List.of(historicalTarget, currentTarget));
+        when(processMapper.selectListByCodesIgnoreDeleted(
+                argThat(codes -> codes.size() == 1 && codes.contains("Z2630"))))
+                .thenReturn(List.of(historicalTarget, currentTarget));
+
+        Map<Long, Long> identityMap =
+                routeProcessService.getProcessIdentityMap(List.of(900394L, 922894L));
+
+        assertEquals(Map.of(900394L, 900394L, 922894L, 922894L), identityMap);
+    }
+
+    @Test
+    void getProcessIdentityMap_shouldFailAliasMappingWhenTargetCodesDuplicate() {
+        MesProProcessDO historicalTarget = MesProProcessDO.builder()
+                .id(900394L).code("Z2630").name("历史吹球囊成型").build();
+        MesProProcessDO currentTarget = MesProProcessDO.builder()
+                .id(922894L).code("Z2630").name("当前吹球囊成型").build();
+        MesProProcessDO externalAlias = MesProProcessDO.builder()
+                .id(800001L).code("Z2630").name("外部绑定旧工序").build();
+        when(processMapper.selectListByIdsIgnoreDeleted(List.of(900394L, 922894L)))
+                .thenReturn(List.of(historicalTarget, currentTarget));
+        when(processMapper.selectListByCodesIgnoreDeleted(
+                argThat(codes -> codes.size() == 1 && codes.contains("Z2630"))))
+                .thenReturn(List.of(externalAlias, historicalTarget, currentTarget));
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> routeProcessService.getProcessIdentityMap(List.of(900394L, 922894L)));
+
+        assertEquals(PRO_ROUTE_PROCESS_IDENTITY_AMBIGUOUS.getCode(), ex.getCode());
+    }
 }
