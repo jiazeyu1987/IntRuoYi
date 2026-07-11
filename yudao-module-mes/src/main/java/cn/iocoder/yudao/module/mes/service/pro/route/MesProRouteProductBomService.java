@@ -39,6 +39,12 @@ public interface MesProRouteProductBomService {
     List<MesProRouteProductBomDO> getRouteProductBomList(Long routeId, Long processId, Long productId);
 
     /**
+     * 按工序业务身份查询路线 BOM，兼容同编码的历史工序编号。
+     */
+    List<MesProRouteProductBomDO> getRouteProductBomListByProcessIdentity(
+            Long routeId, Long processId, Long productId);
+
+    /**
      * 按工艺路线删除产品 BOM（级联删除使用）
      *
      * @param routeId 工艺路线编号

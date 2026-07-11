@@ -32,6 +32,9 @@ public class MesProRouteProductBomServiceImpl implements MesProRouteProductBomSe
 
     @Resource
     @Lazy
+    private MesProRouteProcessService routeProcessService;
+    @Resource
+    @Lazy
     private MesProRouteService routeService;
     @Resource
     private MesMdItemService itemService;
@@ -120,6 +123,13 @@ public class MesProRouteProductBomServiceImpl implements MesProRouteProductBomSe
     @Override
     public List<MesProRouteProductBomDO> getRouteProductBomList(Long routeId, Long processId, Long productId) {
         return routeProductBomMapper.selectList(routeId, processId, productId);
+    }
+
+    @Override
+    public List<MesProRouteProductBomDO> getRouteProductBomListByProcessIdentity(
+            Long routeId, Long processId, Long productId) {
+        return routeProductBomMapper.selectListByProcessIds(routeId,
+                routeProcessService.getProcessIdentityMap(List.of(processId)).keySet(), productId);
     }
 
     @Override

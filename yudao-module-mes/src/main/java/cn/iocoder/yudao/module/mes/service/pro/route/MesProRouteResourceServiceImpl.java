@@ -132,7 +132,8 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
         List<Long> machineryIds = distinct(machineBindings, MesMdWorkstationMachineDO::getMachineryId);
         Map<Long, MesDvMachineryDO> machineryMap = machineryService.getMachineryMap(machineryIds);
         Map<String, MesDvMachineryProcessDO> machineryProcessMap = buildMachineryProcessMap(
-                machineryProcessService.getMachineryProcessListByMachineryIds(machineryIds));
+                machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(
+                        machineryIds, processIds));
 
         List<MesProRouteResourceRespVO> rows = new ArrayList<>();
         for (MesProRouteProductDO routeProduct : routeProducts) {

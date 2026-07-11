@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrTrav
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.List;
+
 @Mapper
 public interface MesProEdhrTravelerTemplateMapper extends BaseMapperX<MesProEdhrTravelerTemplateDO> {
 
@@ -30,8 +32,8 @@ public interface MesProEdhrTravelerTemplateMapper extends BaseMapperX<MesProEdhr
         return selectOne(MesProEdhrTravelerTemplateDO::getTemplateCode, templateCode);
     }
 
-    default MesProEdhrTravelerTemplateDO selectActiveTemplate(String applicableProductCode, Long applicableRouteId,
-                                                             Long applicableProcessId) {
+    default List<MesProEdhrTravelerTemplateDO> selectActiveTemplatesByProductAndRoute(String applicableProductCode,
+                                                                                      Long applicableRouteId) {
         LambdaQueryWrapper<MesProEdhrTravelerTemplateDO> query = new LambdaQueryWrapper<>();
         query.eq(MesProEdhrTravelerTemplateDO::getStatus, STATUS_ACTIVE);
         if (StrUtil.isBlank(applicableProductCode)) {
@@ -44,12 +46,7 @@ public interface MesProEdhrTravelerTemplateMapper extends BaseMapperX<MesProEdhr
         } else {
             query.eq(MesProEdhrTravelerTemplateDO::getApplicableRouteId, applicableRouteId);
         }
-        if (applicableProcessId == null) {
-            query.isNull(MesProEdhrTravelerTemplateDO::getApplicableProcessId);
-        } else {
-            query.eq(MesProEdhrTravelerTemplateDO::getApplicableProcessId, applicableProcessId);
-        }
         query.orderByDesc(MesProEdhrTravelerTemplateDO::getActiveAt).orderByDesc(MesProEdhrTravelerTemplateDO::getId);
-        return selectOne(query);
+        return selectList(query);
     }
 }

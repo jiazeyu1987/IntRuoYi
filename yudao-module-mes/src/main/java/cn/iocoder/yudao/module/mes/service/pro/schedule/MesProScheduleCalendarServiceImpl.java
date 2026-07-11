@@ -57,6 +57,7 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachin
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import jakarta.annotation.Resource;
@@ -118,6 +119,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     private MesKingdeeProductionMaterialListMapper productionMaterialListMapper;
     @Resource
     private MesMdWorkstationMapper workstationMapper;
+    @Resource
+    private MesProRouteProcessService routeProcessService;
     @Resource
     private MesMdProductionLineMapper productionLineMapper;
     @Resource
@@ -660,8 +663,16 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .map(MesProTaskDO::getProcessId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new)));
+        Map<Long, Long> processIdentityMap = routeProcessService.getProcessIdentityMap(processMap.keySet());
         List<MesMdWorkstationDO> lineWorkstations = workstationMapper.selectListByProcessIds(
-                processMap.keySet(), cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus());
+                processIdentityMap.keySet(),
+                cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus());
+        lineWorkstations.forEach(workstation -> {
+            Long currentProcessId = processIdentityMap.get(workstation.getProcessId());
+            if (currentProcessId != null) {
+                workstation.setProcessId(currentProcessId);
+            }
+        });
         Map<String, CalendarProcessResourcePool> resourcePoolMap = buildCalendarProcessResourcePools(lineWorkstations, processMap);
         Map<Long, MesProTaskScheduleExtDO> extMap = ObjUtil.defaultIfNull(
                         taskScheduleExtMapper.selectListByTaskIds(tasks.stream()

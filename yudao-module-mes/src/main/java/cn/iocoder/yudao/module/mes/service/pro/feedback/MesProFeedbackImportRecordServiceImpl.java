@@ -572,7 +572,8 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         }
         Long feedbackUserId = resolveFeedbackUserId(importRecord, payload);
         Long approveUserId = resolveApproveUserId(importRecord, payload);
-        boolean checkFlag = resolveCheckFlag(task.getRouteId(), task.getProcessId());
+        boolean checkFlag = resolveCheckFlag(scheduleOrderProcess.getRouteProcessId(),
+                task.getRouteId(), task.getProcessId());
 
         String feedbackCode = autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode());
         MesProFeedbackSaveReqVO req = new MesProFeedbackSaveReqVO();
@@ -956,9 +957,10 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         return approvers.get(0).getId();
     }
 
-    private boolean resolveCheckFlag(Long routeId, Long processId) {
-        MesProRouteProcessDO routeProcess = routeProcessService.getRouteProcessByRouteIdAndProcessId(routeId, processId);
-        return routeProcess != null && Boolean.TRUE.equals(routeProcess.getCheckFlag());
+    private boolean resolveCheckFlag(Long routeProcessId, Long routeId, Long processId) {
+        MesProRouteProcessDO routeProcess =
+                routeProcessService.resolveCurrentRouteProcess(routeProcessId, routeId, processId);
+        return Boolean.TRUE.equals(routeProcess.getCheckFlag());
     }
 
     private MesProFeedbackImportRecordRespVO toImportRecordResp(MesProFeedbackImportRecordDO importRecord,

@@ -66,6 +66,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.batch.MesWmBatchMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
@@ -80,6 +81,7 @@ import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.AopTestUtils;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -115,6 +117,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -123,6 +126,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
@@ -189,9 +193,22 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     private DeptApi deptApi;
     @MockitoBean
     private PermissionApi permissionApi;
+    @MockitoBean
+    private MesProRouteProcessService routeProcessService;
 
     @BeforeEach
     void setUpFieldAuditVerification() {
+        lenient().when(routeProcessService.resolveCurrentRouteProcess(
+                        anyLong(), nullable(Long.class), nullable(Long.class)))
+                .thenAnswer(invocation -> {
+                    Long routeProcessId = invocation.getArgument(0);
+                    MesProRouteProcessDO direct = routeProcessMapper.selectById(routeProcessId);
+                    return direct != null ? direct : MesProRouteProcessDO.builder()
+                            .id(routeProcessId)
+                            .routeId(invocation.getArgument(1))
+                            .processId(invocation.getArgument(2))
+                            .build();
+                });
         lenient().when(fieldAuditService.verifyChain(anyLong()))
                 .thenReturn(MesProBatchRecordExecutionFieldAuditHashVerification.valid(
                         MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH,
@@ -208,6 +225,63 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         lenient().when(workTaskService.createApproveTaskAfterReview(any()))
                 .thenReturn(new MesProEdhrWorkTaskDO().setId(6201L));
         lenient().when(adminUserApi.getUserListByPostIds(any())).thenReturn(List.of(enabledReviewUser()));
+    }
+
+    @Test
+    void requireRouteProcess_deletedSnapshot_resolvesCurrentRouteProcess() throws Exception {
+        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
+                .id(101L)
+                .routeId(201L)
+                .processId(301L)
+                .build();
+        when(routeProcessService.resolveCurrentRouteProcess(100L, 200L, 300L))
+                .thenReturn(currentRouteProcess);
+        Method method = MesProBatchRecordExecutionServiceImpl.class.getDeclaredMethod(
+                "requireRouteProcess", Long.class, Long.class, Long.class);
+        method.setAccessible(true);
+        MesProBatchRecordExecutionServiceImpl target = AopTestUtils.getTargetObject(executionService);
+
+        Object result = method.invoke(target, 100L, 200L, 300L);
+
+        assertSame(currentRouteProcess, result);
+    }
+
+    @Test
+    void buildResp_deletedSnapshot_usesCurrentRouteProcessIdentity() throws Exception {
+        MesProRouteDO route = MesProRouteDO.builder()
+                .code("ROUTE-LEGACY-RESP")
+                .name("历史快照响应路线")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        routeMapper.insert(route);
+        MesProProcessDO process = MesProProcessDO.builder()
+                .code("PROCESS-LEGACY-RESP")
+                .name("当前工序")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        processMapper.insert(process);
+        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
+                .id(101L)
+                .routeId(route.getId())
+                .processId(process.getId())
+                .build();
+        when(routeProcessService.resolveCurrentRouteProcess(100L, route.getId(), null))
+                .thenReturn(currentRouteProcess);
+        MesProBatchRecordExecutionDO execution = new MesProBatchRecordExecutionDO()
+                .setRouteId(route.getId())
+                .setRouteProcessId(100L);
+        Method method = MesProBatchRecordExecutionServiceImpl.class.getDeclaredMethod(
+                "buildResp", MesProBatchRecordExecutionDO.class);
+        method.setAccessible(true);
+        MesProBatchRecordExecutionServiceImpl target = AopTestUtils.getTargetObject(executionService);
+
+        MesProBatchRecordExecutionRespVO result =
+                (MesProBatchRecordExecutionRespVO) method.invoke(target, execution);
+
+        assertEquals(route.getId(), result.getRouteId());
+        assertEquals(route.getName(), result.getRouteName());
+        assertEquals(process.getId(), result.getProcessId());
+        assertEquals(process.getName(), result.getProcessName());
     }
 
     @Test

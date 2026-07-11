@@ -51,7 +51,7 @@ class MesMdWorkstationCapacityServiceTest {
                         MesProWorkRecordDO.builder().workstationId(1L).build()));
         when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any()))
                 .thenReturn(List.of(MesMdWorkstationMachineDO.builder().workstationId(1L).machineryId(11L).quantity(2).build()));
-        when(machineryProcessService.getMachineryProcessListByMachineryIds(any()))
+        when(machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(any(), any()))
                 .thenReturn(List.of(MesDvMachineryProcessDO.builder()
                         .machineryId(11L).processId(101L)
                         .standardHourlyCapacity(new BigDecimal("20")).build()));

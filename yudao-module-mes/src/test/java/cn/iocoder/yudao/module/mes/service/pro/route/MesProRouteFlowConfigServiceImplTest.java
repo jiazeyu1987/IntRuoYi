@@ -61,6 +61,8 @@ class MesProRouteFlowConfigServiceImplTest {
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
     @Mock
+    private MesProRouteProcessService routeProcessService;
+    @Mock
     private MesProProcessMapper processMapper;
     @Mock
     private MesProRouteFlowConfigMapper routeFlowConfigMapper;
@@ -74,6 +76,85 @@ class MesProRouteFlowConfigServiceImplTest {
     private MesProEdhrOperationAuditService operationAuditService;
     @Mock
     private MesProEdhrPermissionGateService permissionGateService;
+
+    @Test
+    void getRouteFlowProcessConfigList_shouldUseHistoricalConfigForCurrentRouteProcess() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
+                .id(100L).routeId(10L).processId(1000L).sort(1).build();
+        MesProRouteFlowConfigDO flowConfig = MesProRouteFlowConfigDO.builder()
+                .id(800L).routeId(10L).useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                .enabled(Boolean.TRUE).build();
+        MesProRouteFlowProcessConfigDO historicalConfig = MesProRouteFlowProcessConfigDO.builder()
+                .id(901L)
+                .routeFlowConfigId(800L)
+                .routeId(10L)
+                .routeProcessId(99L)
+                .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                .enabled(Boolean.TRUE)
+                .productionQuantityFactor(BigDecimal.ONE)
+                .build();
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(currentRouteProcess));
+        doReturn(List.of(MesProProcessDO.builder().id(1000L).code("P1000").name("工序").build()))
+                .when(processMapper).selectBatchIds(anyCollection());
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(flowConfig);
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(List.of(historicalConfig));
+        when(routeProcessService.resolveCurrentRouteProcess(99L, 10L, null))
+                .thenReturn(currentRouteProcess);
+
+        List<MesProRouteFlowProcessConfigRespVO> result =
+                service.getRouteFlowProcessConfigList(10L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
+
+        assertEquals(1, result.size());
+        assertEquals(100L, result.get(0).getRouteProcessId());
+        assertEquals(Boolean.TRUE, result.get(0).getEnabled());
+    }
+
+    @Test
+    void saveRouteFlowConfig_shouldUpdateHistoricalProcessConfigInsteadOfInsertingDuplicate() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
+                .id(100L).routeId(10L).processId(1000L).sort(1).build();
+        MesProRouteFlowConfigDO flowConfig = MesProRouteFlowConfigDO.builder()
+                .id(800L).routeId(10L).useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                .enabled(Boolean.TRUE).build();
+        MesProRouteFlowProcessConfigDO historicalConfig = MesProRouteFlowProcessConfigDO.builder()
+                .id(901L)
+                .routeFlowConfigId(800L)
+                .routeId(10L)
+                .routeProcessId(99L)
+                .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                .enabled(Boolean.FALSE)
+                .build();
+        MesProRouteFlowProcessConfigSaveReqVO processConfig = new MesProRouteFlowProcessConfigSaveReqVO();
+        processConfig.setRouteProcessId(100L);
+        processConfig.setEnabled(Boolean.TRUE);
+        MesProRouteFlowConfigSaveReqVO reqVO = new MesProRouteFlowConfigSaveReqVO();
+        reqVO.setRouteId(10L);
+        reqVO.setUseType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
+        reqVO.setProcessConfigs(List.of(processConfig));
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(currentRouteProcess));
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(flowConfig);
+        when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(
+                100L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(null);
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(List.of(historicalConfig));
+        when(routeProcessService.resolveCurrentRouteProcess(99L, 10L, null))
+                .thenReturn(currentRouteProcess);
+
+        service.saveRouteFlowConfig(reqVO);
+
+        verify(routeFlowProcessConfigMapper, never()).insert(any(MesProRouteFlowProcessConfigDO.class));
+        verify(routeFlowProcessConfigMapper).updateById(argThat((MesProRouteFlowProcessConfigDO config) ->
+                Long.valueOf(901L).equals(config.getId())
+                        && Long.valueOf(100L).equals(config.getRouteProcessId())
+                        && Boolean.TRUE.equals(config.getEnabled())));
+    }
 
     @Test
     void updateRouteFlowConfigEnabled_shouldRejectEnableWhenBaseRouteDisabled() {

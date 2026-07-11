@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBa
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
@@ -94,6 +95,8 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
     private MesProRouteFlowConfigMapper routeFlowConfigMapper;
     @Resource
     private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
+    @Resource
+    private MesProRouteProcessService routeProcessService;
     @Resource
     private MesProEdhrPermissionScopeMapper permissionScopeMapper;
     @Resource
@@ -314,6 +317,8 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
         boolean hasPermissionRuleGap = false;
         boolean hasProcessFormRuleGap = false;
         for (MesProRouteFlowProcessBatchRecordDO record : records) {
+            Long currentRouteProcessId =
+                    resolveCurrentRouteProcessId(routeId, record.getRouteProcessId());
             MesProEdhrPermissionScopeDO scope = record.getPermissionScopeId() == null
                     ? null : permissionScopeMapper.selectById(record.getPermissionScopeId());
             if (scope == null) {
@@ -323,14 +328,16 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
             if (!checkTemplateReadiness(result, record)) {
                 return;
             }
-            if (!checkProcessFormFillRule(result, record, executorUserId)) {
+            if (!checkProcessFormFillRule(result, record, currentRouteProcessId, executorUserId)) {
                 hasProcessFormRuleGap = true;
             }
-            if (!checkRecordScopeAbilities(result, routeId, record, scope, executorUserId, "executor",
+            if (!checkRecordScopeAbilities(result, routeId, record, currentRouteProcessId,
+                    scope, executorUserId, "executor",
                     REQUIRED_EXECUTOR_RECORD_ABILITIES)) {
                 hasPermissionRuleGap = true;
             }
-            if (!checkRecordScopeAbilities(result, routeId, record, scope, approverUserId, "approver",
+            if (!checkRecordScopeAbilities(result, routeId, record, currentRouteProcessId,
+                    scope, approverUserId, "approver",
                     REQUIRED_APPROVER_RECORD_ABILITIES)) {
                 hasPermissionRuleGap = true;
             }
@@ -365,19 +372,24 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
 
     private boolean checkProcessFormFillRule(MesProEdhrRehearsalReadinessResult result,
                                              MesProRouteFlowProcessBatchRecordDO record,
+                                             Long currentRouteProcessId,
                                              Long executorUserId) {
         MesProEdhrProcessFormPermissionRuleDO fillRule = processFormPermissionRuleMapper.selectEnabledFillRule(
-                record.getRouteProcessId(), record.getBatchRecordReportId());
+                currentRouteProcessId, record.getBatchRecordReportId());
+        if (fillRule == null && !Objects.equals(currentRouteProcessId, record.getRouteProcessId())) {
+            fillRule = processFormPermissionRuleMapper.selectEnabledFillRule(
+                    record.getRouteProcessId(), record.getBatchRecordReportId());
+        }
         if (fillRule == null) {
             addBlocker(result, "PROCESS_FORM_FILL_RULE_MISSING", "executor", executorUserId,
-                    "工序表单未配置启用的填写权限规则：routeProcessId=" + record.getRouteProcessId()
+                    "工序表单未配置启用的填写权限规则：routeProcessId=" + currentRouteProcessId
                             + "，reportId=" + record.getBatchRecordReportId() + "。批次开始后无法生成可填写待办。",
                     "在工艺路线电子批记录页签为该工序表单配置填写权限/派工规则后再演练。");
             return false;
         }
         if (StrUtil.isBlank(fillRule.getCandidateSourceType()) || StrUtil.isBlank(fillRule.getCandidateSourceIds())) {
             addBlocker(result, "PROCESS_FORM_FILL_RULE_CANDIDATE_EMPTY", "executor", executorUserId,
-                    "工序表单填写权限规则缺少候选来源或候选对象：routeProcessId=" + record.getRouteProcessId()
+                    "工序表单填写权限规则缺少候选来源或候选对象：routeProcessId=" + currentRouteProcessId
                             + "，reportId=" + record.getBatchRecordReportId() + "。",
                     "在工艺路线电子批记录页签补齐填写权限的候选来源和候选对象后再演练。");
             return false;
@@ -388,6 +400,7 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
     private boolean checkRecordScopeAbilities(MesProEdhrRehearsalReadinessResult result,
                                               Long routeId,
                                               MesProRouteFlowProcessBatchRecordDO record,
+                                              Long currentRouteProcessId,
                                               MesProEdhrPermissionScopeDO scope,
                                               Long userId,
                                               String roleKey,
@@ -398,7 +411,7 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
                         .setObjectType(scope.getObjectType())
                         .setObjectId(scope.getObjectId())
                         .setRouteId(routeId)
-                        .setRouteProcessId(record.getRouteProcessId())
+                        .setRouteProcessId(currentRouteProcessId)
                         .setReportId(record.getBatchRecordReportId())
                         .setRecordCategory("BATCH_RECORD")
                         .setAbilities(requiredAbilities)
@@ -453,6 +466,10 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
             return false;
         }
         return true;
+    }
+
+    private Long resolveCurrentRouteProcessId(Long routeId, Long snapshotRouteProcessId) {
+        return routeProcessService.resolveCurrentRouteProcess(snapshotRouteProcessId, routeId, null).getId();
     }
 
     private boolean hasBlocker(MesProEdhrRehearsalReadinessResult result) {

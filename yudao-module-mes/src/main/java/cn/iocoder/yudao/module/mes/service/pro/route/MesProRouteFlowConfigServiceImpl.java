@@ -97,6 +97,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
+    private MesProRouteProcessService routeProcessService;
+    @Resource
     private MesProProcessMapper processMapper;
     @Resource
     private MesProRouteFlowConfigMapper routeFlowConfigMapper;
@@ -116,17 +118,28 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         MesProRouteFlowConfigTypeEnum flowConfigType = validateUseType(useType);
         validateRouteExists(routeId);
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(routeId);
+        Map<Long, MesProRouteProcessDO> routeProcessMap =
+                convertMap(routeProcesses, MesProRouteProcessDO::getId);
         Map<Long, MesProProcessDO> processMap = convertMap(
                 processMapper.selectBatchIds(convertSet(routeProcesses, MesProRouteProcessDO::getProcessId)),
                 MesProProcessDO::getId);
         MesProRouteFlowConfigDO flowConfig =
                 routeFlowConfigMapper.selectByRouteIdAndUseType(routeId, flowConfigType.getType());
-        Map<Long, MesProRouteFlowProcessConfigDO> flowProcessConfigMap = convertMap(
+        List<MesProRouteFlowProcessConfigDO> ownedProcessConfigs =
                 routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(routeId, flowConfigType.getType()).stream()
                         .filter(config -> MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
                                 flowConfig, config, routeId, flowConfigType.getType()))
-                        .toList(),
-                MesProRouteFlowProcessConfigDO::getRouteProcessId);
+                        .toList();
+        Map<Long, MesProRouteFlowProcessConfigDO> configBySnapshotRouteProcessId =
+                convertMap(ownedProcessConfigs, MesProRouteFlowProcessConfigDO::getRouteProcessId);
+        Map<Long, MesProRouteFlowProcessConfigDO> flowProcessConfigMap = new LinkedHashMap<>();
+        for (MesProRouteFlowProcessConfigDO config : ownedProcessConfigs) {
+            Long currentRouteProcessId = routeProcessMap.containsKey(config.getRouteProcessId())
+                    ? config.getRouteProcessId()
+                    : routeProcessService.resolveCurrentRouteProcess(
+                            config.getRouteProcessId(), routeId, null).getId();
+            flowProcessConfigMap.putIfAbsent(currentRouteProcessId, config);
+        }
         Boolean routeConfigEnabled = flowConfig != null && Boolean.TRUE.equals(flowConfig.getEnabled());
         List<MesProRouteFlowProcessBatchRecordDO> batchRecords =
                 flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH
@@ -134,10 +147,14 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                         : Collections.emptyList();
         batchRecords = batchRecords.stream()
                 .filter(record -> isOwnedByProcessConfig(
-                        record, flowProcessConfigMap.get(record.getRouteProcessId()), routeId, flowConfigType.getType()))
+                        record, configBySnapshotRouteProcessId.get(record.getRouteProcessId()),
+                        routeId, flowConfigType.getType()))
                 .toList();
         Map<Long, List<MesProRouteFlowProcessBatchRecordDO>> batchRecordMap = batchRecords.stream()
-                .collect(Collectors.groupingBy(MesProRouteFlowProcessBatchRecordDO::getRouteProcessId,
+                .collect(Collectors.groupingBy(record -> routeProcessMap.containsKey(record.getRouteProcessId())
+                                ? record.getRouteProcessId()
+                                : routeProcessService.resolveCurrentRouteProcess(
+                                        record.getRouteProcessId(), routeId, null).getId(),
                         LinkedHashMap::new, Collectors.toList()));
         Map<String, MesProBatchRecordReportDO> reportMap = loadReportMap(batchRecords.stream()
                 .map(MesProRouteFlowProcessBatchRecordDO::getBatchRecordReportId)
@@ -291,6 +308,10 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             MesProRouteFlowProcessConfigDO existingConfig =
                     routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(routeProcess.getId(), flowConfigType.getType());
             if (existingConfig == null) {
+                existingConfig = findHistoricalProcessConfig(
+                        flowConfig, route.getId(), routeProcess.getId(), flowConfigType.getType());
+            }
+            if (existingConfig == null) {
                 MesProRouteFlowProcessConfigDO newConfig = MesProRouteFlowProcessConfigDO.builder()
                         .routeFlowConfigId(flowConfig.getId())
                         .routeId(route.getId())
@@ -339,6 +360,19 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                 .setPermissionDecision("ALLOW")
                 .setResultStatus("SUCCESS")
                 .setMetadataJson("{\"processConfigCount\":" + saveReqVO.getProcessConfigs().size() + "}"));
+    }
+
+    private MesProRouteFlowProcessConfigDO findHistoricalProcessConfig(
+            MesProRouteFlowConfigDO flowConfig, Long routeId, Long currentRouteProcessId, String useType) {
+        return routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(routeId, useType).stream()
+                .filter(config -> MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
+                        flowConfig, config, routeId, useType))
+                .filter(config -> config.getRouteProcessId() != null)
+                .filter(config -> Objects.equals(currentRouteProcessId,
+                        routeProcessService.resolveCurrentRouteProcess(
+                                config.getRouteProcessId(), routeId, null).getId()))
+                .findFirst()
+                .orElse(null);
     }
 
     private Long currentUserId() {

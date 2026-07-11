@@ -143,7 +143,7 @@ public class MesWmItemConsumeServiceImplTest extends BaseDbUnitTest {
         MesProFeedbackDO feedback = buildFeedback();
         feedback.setRouteId(null);
         assertServiceException(() -> itemConsumeService.generateItemConsume(feedback), PRO_FEEDBACK_ROUTE_PROCESS_INVALID);
-        verify(routeProductBomService, never()).getRouteProductBomList(any(), any(), any());
+        verify(routeProductBomService, never()).getRouteProductBomListByProcessIdentity(any(), any(), any());
     }
 
     @Test
@@ -152,14 +152,14 @@ public class MesWmItemConsumeServiceImplTest extends BaseDbUnitTest {
         doThrow(ServiceExceptionUtil.exception(PRO_ROUTE_NOT_EXISTS)).when(routeService)
                 .validateRouteExists(feedback.getRouteId());
         assertServiceException(() -> itemConsumeService.generateItemConsume(feedback), PRO_ROUTE_NOT_EXISTS);
-        verify(routeProductBomService, never()).getRouteProductBomList(any(), any(), any());
+        verify(routeProductBomService, never()).getRouteProductBomListByProcessIdentity(any(), any(), any());
     }
 
     @Test
     public void testGenerateItemConsume_noBom() {
         // 准备
         MesProFeedbackDO feedback = buildFeedback();
-        when(routeProductBomService.getRouteProductBomList(
+        when(routeProductBomService.getRouteProductBomListByProcessIdentity(
                 feedback.getRouteId(), feedback.getProcessId(), feedback.getItemId()))
                 .thenReturn(Collections.emptyList());
 
@@ -180,7 +180,7 @@ public class MesWmItemConsumeServiceImplTest extends BaseDbUnitTest {
         MesProRouteProductBomDO bom = new MesProRouteProductBomDO();
         bom.setItemId(bomItemId);
         bom.setQuantity(new BigDecimal("2")); // 用料比例 = 2
-        when(routeProductBomService.getRouteProductBomList(any(), any(), any()))
+        when(routeProductBomService.getRouteProductBomListByProcessIdentity(any(), any(), any()))
                 .thenReturn(ListUtil.of(bom));
         when(materialStockService.getMaterialStockList(any(MesWmMaterialStockListReqVO.class)))
                 .thenReturn(Collections.emptyList());
@@ -228,7 +228,7 @@ public class MesWmItemConsumeServiceImplTest extends BaseDbUnitTest {
         MesProRouteProductBomDO bom = new MesProRouteProductBomDO();
         bom.setItemId(bomItemId);
         bom.setQuantity(new BigDecimal("3")); // 消耗 = 3 × 10 = 30
-        when(routeProductBomService.getRouteProductBomList(any(), any(), any()))
+        when(routeProductBomService.getRouteProductBomListByProcessIdentity(any(), any(), any()))
                 .thenReturn(ListUtil.of(bom));
 
         Long stockId = randomLongId();
@@ -267,7 +267,7 @@ public class MesWmItemConsumeServiceImplTest extends BaseDbUnitTest {
         MesProRouteProductBomDO bom = new MesProRouteProductBomDO();
         bom.setItemId(bomItemId);
         bom.setQuantity(new BigDecimal("3")); // 消耗 = 3 × 10 = 30
-        when(routeProductBomService.getRouteProductBomList(any(), any(), any()))
+        when(routeProductBomService.getRouteProductBomListByProcessIdentity(any(), any(), any()))
                 .thenReturn(ListUtil.of(bom));
 
         Long stockId1 = randomLongId();
@@ -320,7 +320,7 @@ public class MesWmItemConsumeServiceImplTest extends BaseDbUnitTest {
         MesProRouteProductBomDO bom = new MesProRouteProductBomDO();
         bom.setItemId(bomItemId);
         bom.setQuantity(new BigDecimal("3")); // 消耗 = 3 × 10 = 30
-        when(routeProductBomService.getRouteProductBomList(any(), any(), any()))
+        when(routeProductBomService.getRouteProductBomListByProcessIdentity(any(), any(), any()))
                 .thenReturn(ListUtil.of(bom));
 
         Long stockId = randomLongId();
@@ -370,7 +370,7 @@ public class MesWmItemConsumeServiceImplTest extends BaseDbUnitTest {
         bomB.setItemId(itemB);
         bomB.setQuantity(new BigDecimal("2")); // 消耗 = 2 × 10 = 20
 
-        when(routeProductBomService.getRouteProductBomList(any(), any(), any()))
+        when(routeProductBomService.getRouteProductBomListByProcessIdentity(any(), any(), any()))
                 .thenReturn(Arrays.asList(bomA, bomB));
 
         // 物料 A 有库存，物料 B 无库存

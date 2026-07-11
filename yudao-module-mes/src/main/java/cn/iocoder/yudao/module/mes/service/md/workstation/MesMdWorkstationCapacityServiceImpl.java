@@ -64,9 +64,15 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
                 .map(MesMdWorkstationMachineDO::getMachineryId)
                 .distinct()
                 .toList();
+        List<Long> processIds = workstations.stream()
+                .map(MesMdWorkstationDO::getProcessId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
         Map<String, MesDvMachineryProcessDO> machineryProcessMap = new java.util.LinkedHashMap<>();
         for (MesDvMachineryProcessDO machineryProcess
-                : machineryProcessService.getMachineryProcessListByMachineryIds(machineryIds)) {
+                : machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(
+                        machineryIds, processIds)) {
             String key = buildMachineryProcessKey(machineryProcess.getMachineryId(), machineryProcess.getProcessId());
             machineryProcessMap.merge(key, machineryProcess, this::pickProcessCapacityRow);
         }

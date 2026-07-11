@@ -45,6 +45,8 @@ public interface MesMdWorkstationService {
 
     List<MesMdWorkstationDO> getWorkstationListByProcessIds(Collection<Long> processIds);
 
+    List<MesMdWorkstationDO> getWorkstationListByProcessIds(Collection<Long> processIds, Integer status);
+
     default Map<Long, MesMdWorkstationDO> getWorkstationMap(Collection<Long> ids) {
         return convertMap(getWorkstationList(ids), MesMdWorkstationDO::getId);
     }

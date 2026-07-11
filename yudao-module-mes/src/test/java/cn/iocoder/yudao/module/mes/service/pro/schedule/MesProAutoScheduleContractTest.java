@@ -105,6 +105,8 @@ class MesProAutoScheduleContractTest {
     @Mock
     private MesProRouteProcessService routeProcessService;
     @Mock
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper routeFlowConfigMapper;
+    @Mock
     private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Mock
     private MesProScheduleOrderService scheduleOrderService;
@@ -155,6 +157,19 @@ class MesProAutoScheduleContractTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(routeProcessService.getProcessIdentityMap(
+                        org.mockito.ArgumentMatchers.anyCollection()))
+                .thenAnswer(invocation -> identityMap(invocation.getArgument(0)));
+        org.mockito.Mockito.lenient().when(routeFlowConfigMapper.selectByRouteIdAndUseType(
+                        org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.anyString()))
+                .thenAnswer(invocation -> cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO
+                        .builder()
+                        .id(invocation.getArgument(0))
+                        .routeId(invocation.getArgument(0))
+                        .useType(cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                        .enabled(Boolean.TRUE)
+                        .build());
         workOrder = MesProWorkOrderDO.builder()
                 .id(1L)
                 .code("WO-001")
@@ -234,6 +249,12 @@ class MesProAutoScheduleContractTest {
                         .configuredWorkerCount(1).currentWorkerCount(1).machineryStandardHourlyCapacity(BigDecimal.ZERO)
                         .todayCapacity(BigDecimal.ONE).build()));
         lenient().when(scheduleOrderService.preflight(any())).thenReturn(passPreflightResp());
+    }
+
+    private Map<Long, Long> identityMap(java.util.Collection<Long> processIds) {
+        Map<Long, Long> result = new java.util.LinkedHashMap<>();
+        processIds.stream().filter(java.util.Objects::nonNull).forEach(id -> result.put(id, id));
+        return result;
     }
 
     private MesProScheduleOrderPreflightRespVO passPreflightResp() {

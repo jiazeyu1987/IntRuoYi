@@ -47,6 +47,7 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachin
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import org.junit.jupiter.api.AfterEach;
@@ -106,6 +107,8 @@ class MesProScheduleCalendarServiceImplTest {
     @Mock
     private MesMdWorkstationMapper workstationMapper;
     @Mock
+    private MesProRouteProcessService routeProcessService;
+    @Mock
     private MesMdProductionLineMapper productionLineMapper;
     @Mock
     private MesWmMaterialStockMapper materialStockMapper;
@@ -133,6 +136,8 @@ class MesProScheduleCalendarServiceImplTest {
     @BeforeEach
     void setUp() {
         TenantContextHolder.setTenantId(1L);
+        lenient().when(routeProcessService.getProcessIdentityMap(anyCollection()))
+                .thenAnswer(invocation -> identityMap(invocation.getArgument(0)));
         lenient().when(routeService.getRouteMapIgnoreDeleted(anyCollection())).thenReturn(Collections.emptyMap());
         lenient().when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyList());
         lenient().when(feedbackMapper.selectListByTaskIds(anyCollection())).thenReturn(Collections.emptyList());
@@ -167,6 +172,12 @@ class MesProScheduleCalendarServiceImplTest {
             }
             return orders;
         });
+    }
+
+    private Map<Long, Long> identityMap(java.util.Collection<Long> processIds) {
+        Map<Long, Long> result = new java.util.LinkedHashMap<>();
+        processIds.stream().filter(java.util.Objects::nonNull).forEach(id -> result.put(id, id));
+        return result;
     }
 
     @AfterEach

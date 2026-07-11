@@ -76,7 +76,7 @@ public class MesWmItemConsumeServiceImpl implements MesWmItemConsumeService {
         }
         routeService.validateRouteExists(feedback.getRouteId());
         // 1.2 查询当前工序的 BOM 物料配置
-        List<MesProRouteProductBomDO> boms = routeProductBomService.getRouteProductBomList(
+        List<MesProRouteProductBomDO> boms = routeProductBomService.getRouteProductBomListByProcessIdentity(
                 feedback.getRouteId(), feedback.getProcessId(), feedback.getItemId());
         if (CollUtil.isEmpty(boms)) {
             return null;

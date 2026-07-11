@@ -13,7 +13,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfi
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
@@ -26,21 +25,26 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 import static java.util.Collections.emptyList;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -54,8 +58,6 @@ class MesProRouteServiceImplTest {
 
     @Mock
     private MesProRouteMapper routeMapper;
-    @Mock
-    private MesProRouteProcessMapper routeProcessMapper;
     @Mock
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
@@ -80,6 +82,17 @@ class MesProRouteServiceImplTest {
     private MesProSchedulerWorkbenchService schedulerWorkbenchService;
     @Mock
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
+
+    @BeforeEach
+    void stubCurrentRouteProcessIdentity() {
+        lenient().when(routeProcessService.resolveCurrentRouteProcess(
+                        anyLong(), nullable(Long.class), nullable(Long.class)))
+                .thenAnswer(invocation -> MesProRouteProcessDO.builder()
+                        .id(invocation.getArgument(0))
+                        .routeId(invocation.getArgument(1))
+                        .processId(invocation.getArgument(2))
+                        .build());
+    }
 
     @Test
     void updateRouteStatus_shouldEnableRouteEvenWithoutRouteProductBomConsumption() {
@@ -158,7 +171,7 @@ class MesProRouteServiceImplTest {
                         .id(5001L).routeId(routeId).active(Boolean.TRUE).versionNo("V1").build();
 
         when(routeMapper.selectById(routeId)).thenReturn(route);
-        when(routeProcessMapper.selectById(routeProcessId)).thenReturn(routeProcess);
+        when(routeProcessService.resolveCurrentRouteProcess(routeProcessId, routeId, null)).thenReturn(routeProcess);
         when(routeFlowConfigMapper.selectByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
                 .thenReturn(null);
         when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(routeProcessId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
@@ -247,7 +260,7 @@ class MesProRouteServiceImplTest {
                 .id(7002L).routeVersionId(routeVersion.getId()).routeProcessId(routeProcessId).build();
 
         when(routeMapper.selectById(routeId)).thenReturn(route);
-        when(routeProcessMapper.selectById(routeProcessId)).thenReturn(routeProcess);
+        when(routeProcessService.resolveCurrentRouteProcess(routeProcessId, routeId, null)).thenReturn(routeProcess);
         when(routeFlowConfigMapper.selectByRouteIdAndUseType(
                 routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(currentFlow);
         when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(
@@ -268,6 +281,145 @@ class MesProRouteServiceImplTest {
                         && MesProRouteFlowConfigTypeEnum.SCHEDULE.getType().equals(config.getUseType())));
         verify(routeFlowProcessConfigMapper, never()).insert(any(MesProRouteFlowProcessConfigDO.class));
         verify(routeScheduleConfigMapper, never()).insert(any(MesProRouteScheduleConfigDO.class));
+    }
+
+    @Test
+    void ensureDefaultScheduleArtifacts_shouldNormalizeHistoricalProcessConfigs() {
+        Long routeId = 2003L;
+        Long routeProcessId = 3003L;
+        Long historicalRouteProcessId = 2999L;
+        MesProRouteDO route = MesProRouteDO.builder().id(routeId).code("ROUTE-HISTORICAL").build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(routeProcessId).routeId(routeId).processId(4003L).sort(1).build();
+        MesProRouteFlowConfigDO currentFlow = MesProRouteFlowConfigDO.builder()
+                .id(6003L)
+                .routeId(routeId)
+                .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                .enabled(Boolean.TRUE)
+                .build();
+        MesProRouteFlowProcessConfigDO historicalProcessConfig = MesProRouteFlowProcessConfigDO.builder()
+                .id(6103L)
+                .routeFlowConfigId(currentFlow.getId())
+                .routeId(routeId)
+                .routeProcessId(historicalRouteProcessId)
+                .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                .enabled(Boolean.TRUE)
+                .build();
+        cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO routeVersion =
+                cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO.builder()
+                        .id(5003L).routeId(routeId).active(Boolean.TRUE).versionNo("V1").build();
+        MesProRouteScheduleConfigDO historicalScheduleConfig = MesProRouteScheduleConfigDO.builder()
+                .id(7003L)
+                .routeVersionId(routeVersion.getId())
+                .routeProcessId(historicalRouteProcessId)
+                .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                .hourlyCapacity(new BigDecimal("88"))
+                .build();
+
+        when(routeMapper.selectById(routeId)).thenReturn(route);
+        when(routeProcessService.resolveCurrentRouteProcess(routeProcessId, routeId, null)).thenReturn(routeProcess);
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(
+                routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(currentFlow);
+        when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(
+                routeProcessId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(null);
+        lenient().when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(List.of(historicalProcessConfig));
+        when(routeVersionMapper.selectActiveByRouteId(routeId)).thenReturn(routeVersion);
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(
+                routeVersion.getId(), routeProcessId)).thenReturn(null);
+        lenient().when(routeScheduleConfigMapper.selectListByRouteVersionId(routeVersion.getId()))
+                .thenReturn(List.of(historicalScheduleConfig));
+        lenient().when(routeProcessService.resolveCurrentRouteProcess(
+                historicalRouteProcessId, routeId, null)).thenReturn(routeProcess);
+        when(schedulerWorkbenchService.getPolicySettings()).thenReturn(defaultPolicySettings());
+        lenient().when(scheduleCalendarRuleMapper.selectByTenantId(1L))
+                .thenReturn(MesProScheduleCalendarRuleDO.builder().id(7004L).build());
+
+        TenantContextHolder.setTenantId(1L);
+        try {
+            routeService.ensureDefaultScheduleArtifacts(routeId, routeProcessId);
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(routeFlowProcessConfigMapper).updateById(
+                org.mockito.ArgumentMatchers.<MesProRouteFlowProcessConfigDO>argThat(config ->
+                        Long.valueOf(6103L).equals(config.getId())
+                                && routeProcessId.equals(config.getRouteProcessId())));
+        verify(routeFlowProcessConfigMapper, never()).insert(any(MesProRouteFlowProcessConfigDO.class));
+        verify(routeScheduleConfigMapper).updateById(
+                org.mockito.ArgumentMatchers.<MesProRouteScheduleConfigDO>argThat(config ->
+                        Long.valueOf(7003L).equals(config.getId())
+                                && routeProcessId.equals(config.getRouteProcessId())));
+        verify(routeScheduleConfigMapper, never()).insert(any(MesProRouteScheduleConfigDO.class));
+    }
+
+    @Test
+    void ensureDefaultScheduleArtifacts_shouldNormalizeHistoricalRequestedRouteProcess() {
+        Long routeId = 2004L;
+        Long historicalRouteProcessId = 2998L;
+        Long currentRouteProcessId = 3004L;
+        MesProRouteDO route = MesProRouteDO.builder().id(routeId).code("ROUTE-HISTORICAL-REQ").build();
+        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
+                .id(currentRouteProcessId).routeId(routeId).processId(4004L).sort(1).build();
+        MesProRouteFlowConfigDO currentFlow = MesProRouteFlowConfigDO.builder()
+                .id(6004L)
+                .routeId(routeId)
+                .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                .enabled(Boolean.TRUE)
+                .build();
+        cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO routeVersion =
+                cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO.builder()
+                        .id(5004L).routeId(routeId).active(Boolean.TRUE).versionNo("V1").build();
+
+        when(routeMapper.selectById(routeId)).thenReturn(route);
+        when(routeProcessService.resolveCurrentRouteProcess(historicalRouteProcessId, routeId, null))
+                .thenReturn(currentRouteProcess);
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(
+                routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(currentFlow);
+        when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(
+                currentRouteProcessId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(null);
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(List.of());
+        when(routeVersionMapper.selectActiveByRouteId(routeId)).thenReturn(routeVersion);
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(
+                routeVersion.getId(), currentRouteProcessId)).thenReturn(null);
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(routeVersion.getId())).thenReturn(List.of());
+        when(schedulerWorkbenchService.getPolicySettings()).thenReturn(defaultPolicySettings());
+        when(scheduleCalendarRuleMapper.selectByTenantId(1L))
+                .thenReturn(MesProScheduleCalendarRuleDO.builder().id(7005L).build());
+
+        TenantContextHolder.setTenantId(1L);
+        try {
+            routeService.ensureDefaultScheduleArtifacts(routeId, historicalRouteProcessId);
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(routeFlowProcessConfigMapper).insert(
+                org.mockito.ArgumentMatchers.<MesProRouteFlowProcessConfigDO>argThat(config ->
+                        currentRouteProcessId.equals(config.getRouteProcessId())));
+        verify(routeScheduleConfigMapper).insert(
+                org.mockito.ArgumentMatchers.<MesProRouteScheduleConfigDO>argThat(config ->
+                        currentRouteProcessId.equals(config.getRouteProcessId())));
+    }
+
+    @Test
+    void resolveCopiedRouteProcessId_shouldMapHistoricalSourceIdentity() {
+        Long routeId = 2100L;
+        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
+                .id(3100L)
+                .routeId(routeId)
+                .processId(4100L)
+                .build();
+        when(routeProcessService.resolveCurrentRouteProcess(3099L, routeId, null))
+                .thenReturn(currentRouteProcess);
+
+        Long result = ReflectionTestUtils.invokeMethod(
+                routeService, "resolveCopiedRouteProcessId", routeId, 3099L, Map.of(3100L, 3200L));
+
+        assertEquals(3200L, result);
     }
 
     private MesProSchedulerWorkbenchPolicySettingsRespVO defaultPolicySettings() {

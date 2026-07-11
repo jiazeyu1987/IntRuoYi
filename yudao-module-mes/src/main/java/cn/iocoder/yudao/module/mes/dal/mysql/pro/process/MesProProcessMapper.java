@@ -6,6 +6,8 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 import java.util.Collection;
 import java.util.List;
@@ -53,6 +55,32 @@ public interface MesProProcessMapper extends BaseMapperX<MesProProcessDO> {
     default MesProProcessDO selectByCode(String code) {
         return selectOne(MesProProcessDO::getCode, code);
     }
+
+    default List<MesProProcessDO> selectListByCode(String code) {
+        return selectList(new LambdaQueryWrapperX<MesProProcessDO>()
+                .eq(MesProProcessDO::getCode, code)
+                .orderByDesc(MesProProcessDO::getId));
+    }
+
+    @Select("SELECT * FROM mes_pro_process WHERE id = #{id} LIMIT 1")
+    MesProProcessDO selectByIdIgnoreDeleted(@Param("id") Long id);
+
+    @Select({
+            "<script>",
+            "SELECT * FROM mes_pro_process WHERE id IN ",
+            "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>",
+            "</script>"
+    })
+    List<MesProProcessDO> selectListByIdsIgnoreDeleted(@Param("ids") Collection<Long> ids);
+
+    @Select({
+            "<script>",
+            "SELECT * FROM mes_pro_process WHERE code IN ",
+            "<foreach collection='codes' item='code' open='(' separator=',' close=')'>#{code}</foreach>",
+            " ORDER BY id",
+            "</script>"
+    })
+    List<MesProProcessDO> selectListByCodesIgnoreDeleted(@Param("codes") Collection<String> codes);
 
     default MesProProcessDO selectByProductNameAndCode(String productName, String code) {
         LambdaQueryWrapperX<MesProProcessDO> wrapper = new LambdaQueryWrapperX<MesProProcessDO>()

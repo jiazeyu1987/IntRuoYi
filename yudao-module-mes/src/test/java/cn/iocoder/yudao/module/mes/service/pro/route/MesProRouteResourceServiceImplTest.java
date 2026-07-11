@@ -106,7 +106,8 @@ class MesProRouteResourceServiceImplTest {
                 MesMdWorkstationWorkerDO.builder().id(601L).workstationId(302L).quantity(5).build()));
         when(machineryService.getMachineryMap(List.of(501L))).thenReturn(Map.of(501L,
                 MesDvMachineryDO.builder().id(501L).code("M-1").name("设备一").build()));
-        when(machineryProcessService.getMachineryProcessListByMachineryIds(List.of(501L))).thenReturn(List.of(
+        when(machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(
+                List.of(501L), List.of(101L, 102L))).thenReturn(List.of(
                 MesDvMachineryProcessDO.builder().id(701L).machineryId(501L).processId(101L)
                         .standardHourlyCapacity(new BigDecimal("20")).build()));
 
@@ -154,7 +155,8 @@ class MesProRouteResourceServiceImplTest {
         when(machineryService.getMachineryMap(List.of(501L))).thenReturn(Map.of(501L,
                 MesDvMachineryDO.builder().id(501L).code("M-1").name("设备一")
                         .standardHourlyCapacity(new BigDecimal("99")).build()));
-        when(machineryProcessService.getMachineryProcessListByMachineryIds(List.of(501L))).thenReturn(List.of());
+        when(machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(
+                List.of(501L), List.of(101L))).thenReturn(List.of());
 
         PageResult<MesProRouteResourceRespVO> page = routeResourceService.getResourcePage(reqVO);
 

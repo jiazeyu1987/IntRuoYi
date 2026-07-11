@@ -37,6 +37,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedba
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.MesProFeedbackService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowContextMatcher;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
 import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
 import jakarta.annotation.Resource;
@@ -117,6 +118,8 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
     private MesProRouteFlowConfigMapper routeFlowConfigMapper;
     @Resource
     private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
+    @Resource
+    private MesProRouteProcessService routeProcessService;
     @Resource
     private MesProTaskScheduleExtMapper taskScheduleExtMapper;
     @Resource
@@ -266,6 +269,11 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         Map<Long, MesProScheduleOrderDO> scheduleOrderMap = loadUniqueScheduleOrders(importableRows, workOrderMap);
         Map<Long, List<MesProScheduleOrderProcessDO>> processMap = loadScheduleProcesses(scheduleOrderMap);
         Map<Long, MesProProcessDO> processDoMap = loadProcesses(processMap);
+        Map<Long, Long> processIdentityMap = routeProcessService.getProcessIdentityMap(processMap.values().stream()
+                .flatMap(List::stream)
+                .map(MesProScheduleOrderProcessDO::getProcessId)
+                .distinct()
+                .toList());
         Map<Long, List<MesProTaskDO>> taskByScheduleProcessId = loadTaskByScheduleProcessId(processMap);
         Map<Long, MesMdWorkstationDO> workstationMap = loadWorkstations(taskByScheduleProcessId);
 
@@ -274,7 +282,8 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         List<ThirdPartyFeedbackImportResult.DirectWorkReportDetail> directWorkReportDetails = new ArrayList<>();
         for (DirectWorkReportExcelRow row : importableRows) {
             Optional<DirectImportTarget> targetOptional = resolveDirectImportTarget(row, workOrderMap, feedbackUserMap,
-                    approveUserMap, scheduleOrderMap, processMap, processDoMap, taskByScheduleProcessId, itemMap);
+                    approveUserMap, scheduleOrderMap, processMap, processDoMap, taskByScheduleProcessId, itemMap,
+                    processIdentityMap);
             if (targetOptional.isEmpty()) {
                 skippedRows++;
                 continue;
@@ -728,7 +737,8 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                                                                     Map<Long, List<MesProScheduleOrderProcessDO>> processMap,
                                                                     Map<Long, MesProProcessDO> processDoMap,
                                                                     Map<Long, List<MesProTaskDO>> taskByScheduleProcessId,
-                                                                    Map<Long, MesMdItemDO> itemMap) {
+                                                                    Map<Long, MesMdItemDO> itemMap,
+                                                                    Map<Long, Long> processIdentityMap) {
         MesProWorkOrderDO workOrder = workOrderMap.get(row.workOrderCode());
         if (workOrder == null) {
             return Optional.empty();
@@ -753,7 +763,8 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             return Optional.empty();
         }
         MesProScheduleOrderProcessDO scheduleOrderProcess = candidates.get(0);
-        Optional<MesProTaskDO> rowTaskOptional = resolveUniqueTaskForScheduleProcess(row, workOrder, scheduleOrderProcess, taskByScheduleProcessId);
+        Optional<MesProTaskDO> rowTaskOptional = resolveUniqueTaskForScheduleProcess(row, workOrder, scheduleOrderProcess,
+                taskByScheduleProcessId, processIdentityMap);
         if (rowTaskOptional.isEmpty()) {
             return Optional.empty();
         }
@@ -768,7 +779,7 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         if (!Objects.equals(rowTask.getItemId(), workOrder.getProductId())) {
             return Optional.empty();
         }
-        if (!Objects.equals(rowTask.getProcessId(), scheduleOrderProcess.getProcessId())) {
+        if (!isSameProcessIdentity(rowTask.getProcessId(), scheduleOrderProcess.getProcessId(), processIdentityMap)) {
             return Optional.empty();
         }
         AdminUserDO feedbackUser = feedbackUserMap.get(row.feedbackUserCode());
@@ -793,21 +804,38 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                 routeFlowConfig, scheduleOrder.getRouteId(), MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())) {
             return false;
         }
+        Long currentRouteProcessId = routeProcessService.resolveCurrentRouteProcess(
+                scheduleOrderProcess.getRouteProcessId(), scheduleOrder.getRouteId(),
+                scheduleOrderProcess.getProcessId()).getId();
         MesProRouteFlowProcessConfigDO processConfig = routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(
-                scheduleOrderProcess.getRouteProcessId(), MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
+                currentRouteProcessId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
+        if (processConfig == null) {
+            processConfig = routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                            scheduleOrder.getRouteId(), MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).stream()
+                    .filter(config -> MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
+                            routeFlowConfig, config, scheduleOrder.getRouteId(),
+                            MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                    .filter(config -> config.getRouteProcessId() != null)
+                    .filter(config -> Objects.equals(currentRouteProcessId,
+                            routeProcessService.resolveCurrentRouteProcess(
+                                    config.getRouteProcessId(), scheduleOrder.getRouteId(), null).getId()))
+                    .findFirst()
+                    .orElse(null);
+        }
         return MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
                 routeFlowConfig, processConfig, scheduleOrder.getRouteId(),
-                scheduleOrderProcess.getRouteProcessId(), MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
                 && Boolean.TRUE.equals(processConfig.getEnabled());
     }
 
     private Optional<MesProTaskDO> resolveUniqueTaskForScheduleProcess(DirectWorkReportExcelRow row,
                                                                         MesProWorkOrderDO workOrder,
                                                                         MesProScheduleOrderProcessDO scheduleOrderProcess,
-                                                                        Map<Long, List<MesProTaskDO>> taskByScheduleProcessId) {
+                                                                        Map<Long, List<MesProTaskDO>> taskByScheduleProcessId,
+                                                                        Map<Long, Long> processIdentityMap) {
         List<MesProTaskDO> tasks = taskByScheduleProcessId.getOrDefault(scheduleOrderProcess.getId(), List.of()).stream()
                 .filter(task -> Objects.equals(task.getWorkOrderId(), workOrder.getId()))
-                .filter(task -> Objects.equals(task.getProcessId(), scheduleOrderProcess.getProcessId()))
+                .filter(task -> isSameProcessIdentity(task.getProcessId(), scheduleOrderProcess.getProcessId(), processIdentityMap))
                 .toList();
         if (tasks.isEmpty()) {
             return Optional.empty();
@@ -836,6 +864,15 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                 .findFirst();
     }
 
+    private boolean isSameProcessIdentity(Long sourceProcessId, Long targetProcessId, Map<Long, Long> processIdentityMap) {
+        if (sourceProcessId == null || targetProcessId == null) {
+            return false;
+        }
+        Long normalizedSourceProcessId = processIdentityMap.getOrDefault(sourceProcessId, sourceProcessId);
+        Long normalizedTargetProcessId = processIdentityMap.getOrDefault(targetProcessId, targetProcessId);
+        return Objects.equals(normalizedSourceProcessId, normalizedTargetProcessId);
+    }
+
     private MesProFeedbackSaveReqVO buildDirectFeedbackReq(DirectWorkReportExcelRow row,
                                                            DirectImportTarget target,
                                                            String feedbackCode,
@@ -848,7 +885,7 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         req.setType(MesProFeedbackTypeEnum.SELF.getType());
         req.setWorkstationId(target.task().getWorkstationId());
         req.setRouteId(target.task().getRouteId());
-        req.setProcessId(target.task().getProcessId());
+        req.setProcessId(target.scheduleOrderProcess().getProcessId());
         req.setWorkOrderId(target.task().getWorkOrderId());
         req.setTaskId(target.task().getId());
         req.setItemId(target.task().getItemId());

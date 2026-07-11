@@ -17,6 +17,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
@@ -149,6 +150,15 @@ class MesProAutoScheduleAlgorithmContractTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(routeProcessService.getProcessIdentityMap(
+                        org.mockito.ArgumentMatchers.anyCollection()))
+                .thenAnswer(invocation -> identityMap(invocation.getArgument(0)));
+        org.mockito.Mockito.lenient().when(routeProcessService.resolveCurrentRouteProcess(
+                        org.mockito.ArgumentMatchers.nullable(Long.class),
+                        org.mockito.ArgumentMatchers.nullable(Long.class),
+                        org.mockito.ArgumentMatchers.nullable(Long.class)))
+                .thenAnswer(invocation -> resolveRouteProcess(
+                        invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2)));
         urgentWorkOrder = MesProWorkOrderDO.builder().id(1L).code("WO-URGENT").productId(100L)
                 .quantity(new BigDecimal("10")).clientId(10L).build();
         laterWorkOrder = MesProWorkOrderDO.builder().id(2L).code("WO-LATER").productId(100L)
@@ -181,6 +191,24 @@ class MesProAutoScheduleAlgorithmContractTest {
                         .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
                         .enabled(true)
                         .build());
+        lenient().when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                200L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(List.of(
+                MesProRouteFlowProcessConfigDO.builder()
+                        .id(2101L)
+                        .routeFlowConfigId(21L)
+                        .routeId(200L)
+                        .routeProcessId(30L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                        .enabled(Boolean.TRUE)
+                        .build(),
+                MesProRouteFlowProcessConfigDO.builder()
+                        .id(2102L)
+                        .routeFlowConfigId(21L)
+                        .routeId(200L)
+                        .routeProcessId(31L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                        .enabled(Boolean.TRUE)
+                        .build()));
         lenient().when(itemService.getItemMap(any())).thenAnswer(invocation -> {
             Collection<Long> ids = invocation.getArgument(0);
             Map<Long, MesMdItemDO> map = new LinkedHashMap<>();
@@ -245,6 +273,37 @@ class MesProAutoScheduleAlgorithmContractTest {
                 801L, MesMdWorkstationCapacityMetrics.builder().configuredWorkerCount(1).currentWorkerCount(1).todayCapacity(BigDecimal.ONE).build()));
         lenient().when(autoCodeRecordService.generateAutoCode(any())).thenReturn("PT-AUTO");
         lenient().when(scheduleOrderService.preflight(any())).thenReturn(passPreflightResp());
+    }
+
+    private Map<Long, Long> identityMap(java.util.Collection<Long> processIds) {
+        Map<Long, Long> result = new java.util.LinkedHashMap<>();
+        processIds.stream().filter(java.util.Objects::nonNull).forEach(id -> result.put(id, id));
+        return result;
+    }
+
+    private MesProRouteProcessDO resolveRouteProcess(Long routeProcessId, Long routeId, Long processId) {
+        List<MesProRouteProcessDO> routeProcesses = routeProcessService.getRouteProcessListByRouteId(routeId);
+        if (routeProcesses != null) {
+            if (routeProcessId != null) {
+                for (MesProRouteProcessDO routeProcess : routeProcesses) {
+                    if (routeProcessId.equals(routeProcess.getId())) {
+                        return routeProcess;
+                    }
+                }
+            }
+            if (processId != null) {
+                for (MesProRouteProcessDO routeProcess : routeProcesses) {
+                    if (processId.equals(routeProcess.getProcessId())) {
+                        return routeProcess;
+                    }
+                }
+            }
+        }
+        return MesProRouteProcessDO.builder()
+                .id(routeProcessId)
+                .routeId(routeId)
+                .processId(processId)
+                .build();
     }
 
     @Test
@@ -757,12 +816,20 @@ class MesProAutoScheduleAlgorithmContractTest {
     private MesProScheduleOrderProcessDO scheduleOrderProcess(Long id, Long scheduleOrderId, Long processId, Integer sort,
             Long routeProcessId, String capacityMode, BigDecimal hourlyCapacity, BigDecimal quantityFactor,
             BigDecimal baseMinutes, Boolean nightShiftEnabled, Long calendarRuleId) {
+        Long resolvedRouteProcessId = routeProcessId != null ? routeProcessId : defaultRouteProcessId(sort);
         return MesProScheduleOrderProcessDO.builder()
-                .id(id).scheduleOrderId(scheduleOrderId).routeProcessId(routeProcessId).processId(processId).sort(sort).enabled(Boolean.TRUE)
+                .id(id).scheduleOrderId(scheduleOrderId).routeProcessId(resolvedRouteProcessId).processId(processId).sort(sort).enabled(Boolean.TRUE)
                 .capacityMode(capacityMode).hourlyCapacityTotal(hourlyCapacity)
                 .infiniteDurationQuantityFactor(quantityFactor).infiniteDurationBaseMinutes(baseMinutes)
                 .plannedQuantity(new BigDecimal("10")).remainingQuantity(new BigDecimal("10"))
                 .nightShiftEnabled(nightShiftEnabled).calendarRuleId(calendarRuleId).build();
+    }
+
+    private Long defaultRouteProcessId(Integer sort) {
+        if (sort == null) {
+            return null;
+        }
+        return 29L + sort;
     }
 
     private MesProScheduleCalendarRulesRespVO calendarRules() {

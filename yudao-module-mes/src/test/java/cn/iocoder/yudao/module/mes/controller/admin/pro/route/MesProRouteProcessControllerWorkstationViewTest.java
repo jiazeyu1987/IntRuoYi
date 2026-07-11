@@ -239,7 +239,7 @@ class MesProRouteProcessControllerWorkstationViewTest {
                 501L, MesDvMachineryDO.builder().id(501L).code("M-A").name("设备 A").build(),
                 502L, MesDvMachineryDO.builder().id(502L).code("M-B").name("设备 B").build(),
                 503L, MesDvMachineryDO.builder().id(503L).code("M-C").name("设备 C").build()));
-        when(machineryProcessService.getMachineryProcessListByMachineryIds(any()))
+        when(machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(any(), any()))
                 .thenReturn(List.of(
                         MesDvMachineryProcessDO.builder().machineryId(501L).processId(104L)
                                 .standardHourlyCapacity(new BigDecimal("12.50")).build(),
@@ -319,7 +319,7 @@ class MesProRouteProcessControllerWorkstationViewTest {
                         .machineryId(540L).quantity(1).build()));
         when(machineryService.getMachineryMap(any())).thenReturn(Map.of(
                 540L, MesDvMachineryDO.builder().id(540L).code("M-FINITE").name("有限联动设备").build()));
-        when(machineryProcessService.getMachineryProcessListByMachineryIds(any()))
+        when(machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(any(), any()))
                 .thenReturn(List.of(MesDvMachineryProcessDO.builder().machineryId(540L).processId(140L)
                         .standardHourlyCapacity(new BigDecimal("12.50")).build()));
         when(repairMapper.selectListByMachineryIdsAndStatuses(any(), any())).thenReturn(List.of());

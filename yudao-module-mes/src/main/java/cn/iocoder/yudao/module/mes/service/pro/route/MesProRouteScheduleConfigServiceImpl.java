@@ -51,6 +51,8 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
+    private MesProRouteProcessService routeProcessService;
+    @Resource
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Resource
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
@@ -65,19 +67,24 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
     @Transactional(rollbackFor = Exception.class)
     public Long saveConfig(MesProRouteScheduleConfigSaveReqVO reqVO) {
         MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(reqVO.getRouteVersionId());
-        MesProRouteProcessDO routeProcess = routeProcessMapper.selectById(reqVO.getRouteProcessId());
-        if (routeVersion == null || routeProcess == null || !routeVersion.getRouteId().equals(routeProcess.getRouteId())) {
+        if (routeVersion == null) {
+            throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
+        }
+        MesProRouteProcessDO routeProcess = routeProcessService.resolveCurrentRouteProcess(
+                reqVO.getRouteProcessId(), routeVersion.getRouteId(), null);
+        if (routeProcess == null || !routeVersion.getRouteId().equals(routeProcess.getRouteId())) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
         }
         validateCapacity(reqVO);
 
         MesProRouteScheduleConfigDO config = BeanUtils.toBean(reqVO, MesProRouteScheduleConfigDO.class);
         config.setItemId(null);
+        config.setRouteProcessId(routeProcess.getId());
         // Ignore caller-provided ids so create/update semantics are decided only by the
         // current tenant's routeVersionId + routeProcessId mapping.
         config.setId(null);
-        MesProRouteScheduleConfigDO existing = routeScheduleConfigMapper
-                .selectByRouteVersionIdAndRouteProcessId(reqVO.getRouteVersionId(), reqVO.getRouteProcessId());
+        MesProRouteScheduleConfigDO existing = findCurrentConfig(
+                routeVersion, routeProcess.getId());
         if (existing == null) {
             throw exception(PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED,
                     reqVO.getRouteVersionId(), reqVO.getRouteProcessId());
@@ -85,11 +92,27 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         normalizeConfig(config, existing);
         config.setId(existing.getId());
         routeScheduleConfigMapper.updateById(config);
-        syncActiveWipSnapshots(config);
+        syncActiveWipSnapshots(config, routeVersion.getRouteId());
         return existing.getId();
     }
 
-    private void syncActiveWipSnapshots(MesProRouteScheduleConfigDO config) {
+    private MesProRouteScheduleConfigDO findCurrentConfig(MesProRouteVersionDO routeVersion,
+                                                          Long routeProcessId) {
+        MesProRouteScheduleConfigDO direct = routeScheduleConfigMapper
+                .selectByRouteVersionIdAndRouteProcessId(routeVersion.getId(), routeProcessId);
+        if (direct != null) {
+            return direct;
+        }
+        return routeScheduleConfigMapper.selectListByRouteVersionId(routeVersion.getId()).stream()
+                .filter(item -> item.getRouteProcessId() != null)
+                .filter(item -> Objects.equals(routeProcessId,
+                        routeProcessService.resolveCurrentRouteProcess(
+                                item.getRouteProcessId(), routeVersion.getRouteId(), null).getId()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private void syncActiveWipSnapshots(MesProRouteScheduleConfigDO config, Long routeId) {
         List<MesProScheduleOrderDO> scheduleOrders = scheduleOrderMapper.selectListForProcessWip().stream()
                 .filter(order -> !Boolean.TRUE.equals(order.getManualFinished()))
                 .filter(order -> Objects.equals(order.getRouteVersionId(), config.getRouteVersionId()))
@@ -106,15 +129,21 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
             MesProScheduleOrderDO scheduleOrder = scheduleOrderMap.get(process.getScheduleOrderId());
             Long routeVersionId = process.getRouteVersionId() == null
                     ? scheduleOrder.getRouteVersionId() : process.getRouteVersionId();
+            MesProRouteProcessDO currentRouteProcess = process.getRouteProcessId() == null
+                    ? null : routeProcessService.resolveCurrentRouteProcess(
+                            process.getRouteProcessId(), routeId, process.getProcessId());
             if (!Boolean.TRUE.equals(process.getEnabled())
                     || (process.getProgressPercent() != null
                     && process.getProgressPercent().compareTo(new BigDecimal("100")) >= 0)
                     || !Objects.equals(routeVersionId, config.getRouteVersionId())
-                    || !Objects.equals(process.getRouteProcessId(), config.getRouteProcessId())) {
+                    || currentRouteProcess == null
+                    || !Objects.equals(currentRouteProcess.getId(), config.getRouteProcessId())) {
                 continue;
             }
             MesProScheduleOrderProcessDO updateObj = new MesProScheduleOrderProcessDO();
             updateObj.setId(process.getId());
+            updateObj.setRouteProcessId(currentRouteProcess.getId());
+            updateObj.setProcessId(currentRouteProcess.getProcessId());
             updateObj.setRouteScheduleConfigId(config.getId());
             updateObj.setCapacityMode(config.getCapacityMode());
             updateObj.setHourlyCapacityTotal(config.getHourlyCapacity());
@@ -137,7 +166,8 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         if (routeVersion == null) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
         }
-        return routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId);
+        return normalizeConfigRouteProcessIds(routeVersion,
+                routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId));
     }
 
     @Override
@@ -146,7 +176,8 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         if (routeVersion == null) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
         }
-        List<MesProRouteScheduleConfigDO> configs = routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId);
+        List<MesProRouteScheduleConfigDO> configs = normalizeConfigRouteProcessIds(routeVersion,
+                routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId));
         Map<Long, BigDecimal> shiftHoursMap = loadShiftHoursMap(routeVersion.getRouteId());
         return BeanUtils.toBean(configs, MesProRouteScheduleConfigRespVO.class, vo -> {
             BigDecimal shiftHours = shiftHoursMap.get(vo.getRouteProcessId());
@@ -157,6 +188,18 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
                 vo.setStandardShiftCapacity(vo.getHourlyCapacity().multiply(shiftHours));
             }
         });
+    }
+
+    private List<MesProRouteScheduleConfigDO> normalizeConfigRouteProcessIds(
+            MesProRouteVersionDO routeVersion, List<MesProRouteScheduleConfigDO> configs) {
+        for (MesProRouteScheduleConfigDO config : configs) {
+            if (config.getRouteProcessId() == null) {
+                continue;
+            }
+            config.setRouteProcessId(routeProcessService.resolveCurrentRouteProcess(
+                    config.getRouteProcessId(), routeVersion.getRouteId(), null).getId());
+        }
+        return configs;
     }
 
     private void validateCapacity(MesProRouteScheduleConfigSaveReqVO reqVO) {

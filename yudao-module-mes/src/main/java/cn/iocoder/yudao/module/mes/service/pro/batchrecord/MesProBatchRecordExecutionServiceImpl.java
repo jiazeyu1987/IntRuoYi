@@ -75,6 +75,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.batch.MesWmBatchMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordCellRuleSupport;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrCandidateResolver.MesProEdhrCandidateUser;
 import jakarta.annotation.Resource;
@@ -166,6 +167,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private MesProRouteMapper routeMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesProRouteProcessService routeProcessService;
     @Resource
     private MesProWorkOrderMapper workOrderMapper;
     @Resource
@@ -1124,7 +1127,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 || execution.getRouteProcessId() == null || StrUtil.isBlank(execution.getBatchCode())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
         }
-        MesProRouteProcessDO routeProcess = routeProcessMapper.selectById(execution.getRouteProcessId());
+        MesProRouteProcessDO routeProcess = resolveExecutionRouteProcess(execution);
         if (routeProcess == null || routeProcess.getProcessId() == null) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
         }
@@ -2004,8 +2007,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     }
 
     private MesProBatchRecordExecutionRespVO buildResp(MesProBatchRecordExecutionDO execution) {
-        MesProRouteProcessDO routeProcess = execution.getRouteProcessId() == null ? null
-                : routeProcessMapper.selectById(execution.getRouteProcessId());
+        MesProRouteProcessDO routeProcess = resolveExecutionRouteProcess(execution);
         MesProRouteDO route = routeProcess == null || routeProcess.getRouteId() == null
                 ? null : routeMapper.selectById(routeProcess.getRouteId());
         MesProProcessDO process = routeProcess == null || routeProcess.getProcessId() == null
@@ -2208,13 +2210,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     }
 
     private MesProRouteProcessDO requireRouteProcess(Long routeProcessId, Long routeId, Long processId) {
-        MesProRouteProcessDO routeProcess = routeProcessId != null
-                ? routeProcessMapper.selectById(routeProcessId)
-                : routeProcessMapper.selectByRouteIdAndProcessId(routeId, processId);
-        if (routeProcess == null) {
-            throw exception(PRO_BATCH_RECORD_EXECUTION_ROUTE_PROCESS_NOT_EXISTS);
-        }
-        return routeProcess;
+        return routeProcessService.resolveCurrentRouteProcess(routeProcessId, routeId, processId);
     }
 
     private String requireRequestedBatchRecordReportId(String requestedBatchRecordReportId) {
@@ -2268,14 +2264,22 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     }
 
     private Map<Long, MesProRouteProcessDO> getRouteProcessMap(List<MesProBatchRecordExecutionDO> executions) {
-        Set<Long> routeProcessIds = new LinkedHashSet<>();
-        executions.stream().map(MesProBatchRecordExecutionDO::getRouteProcessId)
-                .filter(id -> id != null).forEach(routeProcessIds::add);
-        if (routeProcessIds.isEmpty()) {
-            return Collections.emptyMap();
+        Map<Long, MesProRouteProcessDO> result = new LinkedHashMap<>();
+        for (MesProBatchRecordExecutionDO execution : executions) {
+            if (execution.getRouteProcessId() == null) {
+                continue;
+            }
+            result.put(execution.getRouteProcessId(), resolveExecutionRouteProcess(execution));
         }
-        return cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap(
-                routeProcessMapper.selectBatchIds(routeProcessIds), MesProRouteProcessDO::getId);
+        return result;
+    }
+
+    private MesProRouteProcessDO resolveExecutionRouteProcess(MesProBatchRecordExecutionDO execution) {
+        if (execution == null || execution.getRouteProcessId() == null) {
+            return null;
+        }
+        return routeProcessService.resolveCurrentRouteProcess(
+                execution.getRouteProcessId(), execution.getRouteId(), null);
     }
 
     private Map<Long, MesProRouteDO> getRouteMap(Collection<MesProRouteProcessDO> routeProcesses) {

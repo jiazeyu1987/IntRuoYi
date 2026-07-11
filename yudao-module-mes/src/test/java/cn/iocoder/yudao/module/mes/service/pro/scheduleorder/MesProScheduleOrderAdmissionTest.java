@@ -35,6 +35,7 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRouteStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -46,6 +47,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_REQUIRED;
@@ -78,6 +80,8 @@ class MesProScheduleOrderAdmissionTest {
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
     @Mock
+    private MesProRouteProcessService routeProcessService;
+    @Mock
     private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
     @Mock
     private MesProRouteVersionMapper routeVersionMapper;
@@ -99,6 +103,19 @@ class MesProScheduleOrderAdmissionTest {
     private MesDvMachineryProcessMapper machineryProcessMapper;
     @Mock
     private MesProProcessMapper processMapper;
+
+    @org.junit.jupiter.api.BeforeEach
+    void setUpProcessIdentity() {
+        org.mockito.Mockito.lenient().when(routeProcessService.getProcessIdentityMap(
+                        org.mockito.ArgumentMatchers.anyCollection()))
+                .thenAnswer(invocation -> identityMap(invocation.getArgument(0)));
+    }
+
+    private Map<Long, Long> identityMap(java.util.Collection<Long> processIds) {
+        Map<Long, Long> result = new java.util.LinkedHashMap<>();
+        processIds.stream().filter(java.util.Objects::nonNull).forEach(id -> result.put(id, id));
+        return result;
+    }
 
     @Test
     void createFromWorkOrder_shouldRejectMissingRouteWithFailFast() {

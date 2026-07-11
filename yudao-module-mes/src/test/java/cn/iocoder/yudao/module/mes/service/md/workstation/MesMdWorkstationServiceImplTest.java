@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.wm.warehouse.MesWmWarehouseDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.warehouse.MesWmWarehouseLocationDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.wm.barcode.MesWmBarcodeService;
 import cn.iocoder.yudao.module.mes.service.wm.warehouse.MesWmWarehouseAreaService;
 import cn.iocoder.yudao.module.mes.service.wm.warehouse.MesWmWarehouseLocationService;
@@ -20,6 +21,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -45,6 +48,8 @@ class MesMdWorkstationServiceImplTest extends BaseDbUnitTest {
     @MockitoBean
     private MesMdWorkshopService workshopService;
     @MockitoBean
+    private MesMdProductionLineService productionLineService;
+    @MockitoBean
     private MesWmWarehouseService warehouseService;
     @MockitoBean
     private MesWmWarehouseLocationService locationService;
@@ -54,6 +59,8 @@ class MesMdWorkstationServiceImplTest extends BaseDbUnitTest {
     private MesWmBarcodeService barcodeService;
     @MockitoBean
     private MesProProcessService processService;
+    @MockitoBean
+    private MesProRouteProcessService routeProcessService;
 
     @Test
     void createWorkstation_persistSingleStandardHourlyCapacity() {
@@ -84,5 +91,24 @@ class MesMdWorkstationServiceImplTest extends BaseDbUnitTest {
         assertNotNull(workstation);
         assertEquals(0, workstation.getSingleStandardHourlyCapacity().compareTo(new BigDecimal("16.5")));
         verify(barcodeService).autoGenerateBarcode(any(), any(), any(), any());
+    }
+
+    @Test
+    void getWorkstationListByProcessIds_mapsLegacyProcessBindingToCurrentIdentity() {
+        MesMdWorkstationDO legacyWorkstation = MesMdWorkstationDO.builder()
+                .code("WS-LEGACY-01")
+                .name("历史工序工作站")
+                .processId(900L)
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        workstationMapper.insert(legacyWorkstation);
+        when(routeProcessService.getProcessIdentityMap(List.of(901L)))
+                .thenReturn(Map.of(900L, 901L, 901L, 901L));
+
+        List<MesMdWorkstationDO> result = workstationService.getWorkstationListByProcessIds(List.of(901L));
+
+        assertEquals(1, result.size());
+        assertEquals(legacyWorkstation.getId(), result.get(0).getId());
+        assertEquals(901L, result.get(0).getProcessId());
     }
 }

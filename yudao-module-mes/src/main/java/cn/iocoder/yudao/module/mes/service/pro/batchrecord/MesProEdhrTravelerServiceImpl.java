@@ -27,8 +27,8 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrTravelerE
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrTravelerInstanceMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrTravelerTemplateMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.sn.MesWmSnMapper;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +36,7 @@ import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -78,7 +79,7 @@ public class MesProEdhrTravelerServiceImpl implements MesProEdhrTravelerService 
     @Resource
     private MesProEdhrBatchExecutionMapper batchExecutionMapper;
     @Resource
-    private MesProRouteProcessMapper routeProcessMapper;
+    private MesProRouteProcessService routeProcessService;
     @Resource
     private MesProProcessMapper processMapper;
     @Resource
@@ -103,7 +104,8 @@ public class MesProEdhrTravelerServiceImpl implements MesProEdhrTravelerService 
                 .setApplicableProductCode(StrUtil.emptyToNull(StrUtil.trim(reqVO.getApplicableProductCode())))
                 .setApplicableRouteId(reqVO.getApplicableRouteId())
                 .setApplicableRouteCode(StrUtil.emptyToNull(StrUtil.trim(reqVO.getApplicableRouteCode())))
-                .setApplicableProcessId(reqVO.getApplicableProcessId())
+                .setApplicableProcessId(normalizeApplicableProcessId(
+                        reqVO.getApplicableRouteId(), reqVO.getApplicableProcessId()))
                 .setApplicableProcessCode(StrUtil.emptyToNull(StrUtil.trim(reqVO.getApplicableProcessCode())))
                 .setApplicableProcessName(StrUtil.emptyToNull(StrUtil.trim(reqVO.getApplicableProcessName())))
                 .setRemark(reqVO.getRemark());
@@ -118,8 +120,15 @@ public class MesProEdhrTravelerServiceImpl implements MesProEdhrTravelerService 
         if (!TEMPLATE_STATUS_DRAFT.equals(template.getStatus()) && !TEMPLATE_STATUS_ACTIVE.equals(template.getStatus())) {
             throw exception(PRO_EDHR_TRAVELER_TEMPLATE_STATUS_INVALID);
         }
-        MesProEdhrTravelerTemplateDO active = templateMapper.selectActiveTemplate(
-                template.getApplicableProductCode(), template.getApplicableRouteId(), template.getApplicableProcessId());
+        template.setApplicableProcessId(normalizeApplicableProcessId(
+                template.getApplicableRouteId(), template.getApplicableProcessId()));
+        MesProEdhrTravelerTemplateDO active = templateMapper.selectActiveTemplatesByProductAndRoute(
+                        template.getApplicableProductCode(), template.getApplicableRouteId()).stream()
+                .filter(candidate -> !Objects.equals(candidate.getId(), template.getId()))
+                .filter(candidate -> isSameApplicableProcessScope(
+                        candidate.getApplicableProcessId(), template.getApplicableProcessId()))
+                .findFirst()
+                .orElse(null);
         if (active != null && !Objects.equals(active.getId(), template.getId())) {
             throw exception(PRO_EDHR_TRAVELER_ACTIVE_TEMPLATE_EXISTS);
         }
@@ -198,7 +207,11 @@ public class MesProEdhrTravelerServiceImpl implements MesProEdhrTravelerService 
     }
 
     private MesProRouteProcessDO requireRouteProcess(Long routeProcessId, Long batchRouteId) {
-        MesProRouteProcessDO routeProcess = routeProcessId == null ? null : routeProcessMapper.selectById(routeProcessId);
+        if (routeProcessId == null) {
+            throw exception(PRO_EDHR_TRAVELER_ROUTE_PROCESS_NOT_EXISTS);
+        }
+        MesProRouteProcessDO routeProcess =
+                routeProcessService.resolveCurrentRouteProcess(routeProcessId, batchRouteId, null);
         if (routeProcess == null) {
             throw exception(PRO_EDHR_TRAVELER_ROUTE_PROCESS_NOT_EXISTS);
         }
@@ -240,9 +253,38 @@ public class MesProEdhrTravelerServiceImpl implements MesProEdhrTravelerService 
         if (template.getApplicableRouteId() != null && !Objects.equals(template.getApplicableRouteId(), batch.getRouteId())) {
             throw exception(PRO_EDHR_TRAVELER_TEMPLATE_SCOPE_MISMATCH, "工艺路线");
         }
-        if (template.getApplicableProcessId() != null && !Objects.equals(template.getApplicableProcessId(), process.getId())) {
+        if (template.getApplicableProcessId() != null
+                && !isSameProcessIdentity(template.getApplicableProcessId(), process.getId())) {
             throw exception(PRO_EDHR_TRAVELER_TEMPLATE_SCOPE_MISMATCH, "工序");
         }
+    }
+
+    private Long normalizeApplicableProcessId(Long applicableRouteId, Long applicableProcessId) {
+        if (applicableProcessId == null || applicableRouteId == null) {
+            return applicableProcessId;
+        }
+        return routeProcessService.resolveCurrentRouteProcess(
+                null, applicableRouteId, applicableProcessId).getProcessId();
+    }
+
+    private boolean isSameApplicableProcessScope(Long leftProcessId, Long rightProcessId) {
+        if (leftProcessId == null || rightProcessId == null) {
+            return leftProcessId == null && rightProcessId == null;
+        }
+        return isSameProcessIdentity(leftProcessId, rightProcessId);
+    }
+
+    private boolean isSameProcessIdentity(Long sourceProcessId, Long targetProcessId) {
+        if (Objects.equals(sourceProcessId, targetProcessId)) {
+            return true;
+        }
+        if (sourceProcessId == null || targetProcessId == null) {
+            return false;
+        }
+        Map<Long, Long> processIdentityMap = routeProcessService.getProcessIdentityMap(List.of(targetProcessId));
+        Long normalizedSourceProcessId = processIdentityMap.getOrDefault(sourceProcessId, sourceProcessId);
+        Long normalizedTargetProcessId = processIdentityMap.getOrDefault(targetProcessId, targetProcessId);
+        return Objects.equals(normalizedSourceProcessId, normalizedTargetProcessId);
     }
 
     private MesProEdhrTravelerInstanceDO buildTraveler(MesProEdhrTravelerTemplateDO template,

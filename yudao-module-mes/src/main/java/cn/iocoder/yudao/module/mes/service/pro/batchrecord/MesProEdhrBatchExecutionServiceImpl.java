@@ -87,6 +87,7 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -265,6 +266,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private MesProRouteProductMapper routeProductMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesProRouteProcessService routeProcessService;
     @Resource
     private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
     @Resource
@@ -649,22 +652,21 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .filter(config -> config.getId() != null)
                 .collect(Collectors.toMap(MesProRouteFlowProcessConfigDO::getId, item -> item,
                         (left, right) -> left, LinkedHashMap::new));
-        Set<Long> enabledRouteProcessIds = enabledConfigs.stream()
-                .map(MesProRouteFlowProcessConfigDO::getRouteProcessId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
+        Map<Long, Long> currentRouteProcessIdBySnapshot =
+                resolveCurrentRouteProcessIdBySnapshot(routeId, routeProcessMap, enabledConfigs);
         List<MesProRouteFlowProcessBatchRecordDO> batchRecords =
                 routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(
-                                enabledRouteProcessIds, batchUseType).stream()
+                                currentRouteProcessIdBySnapshot.keySet(), batchUseType).stream()
                         .filter(record -> isOwnedByEnabledProcessConfig(record, enabledConfigMap, batchUseType))
                         .toList();
         Set<Long> boundRouteProcessIds = batchRecords.stream()
                 .filter(record -> StrUtil.isNotBlank(record.getBatchRecordReportId()))
                 .filter(record -> record.getReportSort() != null && record.getReportSort() > 0)
                 .map(MesProRouteFlowProcessBatchRecordDO::getRouteProcessId)
+                .map(currentRouteProcessIdBySnapshot::get)
+                .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        if (enabledConfigs.isEmpty() || batchRecords.isEmpty() || boundRouteProcessIds.isEmpty()
-                || !routeProcessMap.keySet().containsAll(enabledRouteProcessIds)) {
+        if (enabledConfigs.isEmpty() || batchRecords.isEmpty() || boundRouteProcessIds.isEmpty()) {
             missingItems.add("工序与批记录绑定");
             return null;
         }
@@ -1677,22 +1679,22 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (enabledConfigs.isEmpty()) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
         }
-        for (MesProRouteFlowProcessConfigDO config : enabledConfigs) {
-            if (!routeProcessMap.containsKey(config.getRouteProcessId())) {
-                throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
-            }
-        }
-        Map<Long, MesProRouteFlowProcessConfigDO> configMap = enabledConfigs.stream()
-                .collect(Collectors.toMap(MesProRouteFlowProcessConfigDO::getRouteProcessId, item -> item,
+        Map<Long, Long> currentRouteProcessIdBySnapshot =
+                resolveCurrentRouteProcessIdBySnapshot(route.getId(), routeProcessMap, enabledConfigs);
+        Map<Long, MesProRouteFlowProcessConfigDO> enabledConfigMap = enabledConfigs.stream()
+                .filter(config -> config.getId() != null)
+                .collect(Collectors.toMap(MesProRouteFlowProcessConfigDO::getId, item -> item,
                         (left, right) -> left, LinkedHashMap::new));
+        Map<Long, MesProRouteFlowProcessConfigDO> configMap =
+                buildCurrentRouteProcessConfigMap(enabledConfigs, currentRouteProcessIdBySnapshot);
         List<MesProRouteFlowProcessBatchRecordDO> batchRecords =
                 routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(
-                                configMap.keySet(), batchUseType).stream()
-                        .filter(record -> isOwnedByProcessConfig(
-                                record, configMap.get(record.getRouteProcessId()), batchUseType))
+                                currentRouteProcessIdBySnapshot.keySet(), batchUseType).stream()
+                        .filter(record -> isOwnedByEnabledProcessConfig(record, enabledConfigMap, batchUseType))
                         .toList();
         Map<Long, List<MesProRouteFlowProcessBatchRecordDO>> recordMap = batchRecords.stream()
-                .collect(Collectors.groupingBy(MesProRouteFlowProcessBatchRecordDO::getRouteProcessId,
+                .collect(Collectors.groupingBy(
+                        record -> currentRouteProcessIdBySnapshot.get(record.getRouteProcessId()),
                         LinkedHashMap::new, Collectors.toList()));
         Set<String> reportIds = batchRecords.stream()
                 .map(MesProRouteFlowProcessBatchRecordDO::getBatchRecordReportId)
@@ -1755,6 +1757,51 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
         }
         return taskConfigs;
+    }
+
+    private Map<Long, Long> resolveCurrentRouteProcessIdBySnapshot(
+            Long routeId,
+            Map<Long, MesProRouteProcessDO> currentRouteProcessMap,
+            List<MesProRouteFlowProcessConfigDO> processConfigs) {
+        Map<Long, Long> result = new LinkedHashMap<>();
+        for (MesProRouteFlowProcessConfigDO config : processConfigs) {
+            Long snapshotRouteProcessId = config.getRouteProcessId();
+            if (snapshotRouteProcessId == null) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+            }
+            MesProRouteProcessDO currentRouteProcess = currentRouteProcessMap.get(snapshotRouteProcessId);
+            if (currentRouteProcess == null) {
+                currentRouteProcess =
+                        routeProcessService.resolveCurrentRouteProcess(snapshotRouteProcessId, routeId, null);
+            }
+            if (currentRouteProcess == null
+                    || !Objects.equals(routeId, currentRouteProcess.getRouteId())
+                    || !currentRouteProcessMap.containsKey(currentRouteProcess.getId())) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+            }
+            Long previous = result.putIfAbsent(snapshotRouteProcessId, currentRouteProcess.getId());
+            if (previous != null && !Objects.equals(previous, currentRouteProcess.getId())) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+            }
+        }
+        return result;
+    }
+
+    private Map<Long, MesProRouteFlowProcessConfigDO> buildCurrentRouteProcessConfigMap(
+            List<MesProRouteFlowProcessConfigDO> processConfigs,
+            Map<Long, Long> currentRouteProcessIdBySnapshot) {
+        Map<Long, MesProRouteFlowProcessConfigDO> result = new LinkedHashMap<>();
+        for (MesProRouteFlowProcessConfigDO config : processConfigs) {
+            Long currentRouteProcessId = currentRouteProcessIdBySnapshot.get(config.getRouteProcessId());
+            if (currentRouteProcessId == null) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+            }
+            MesProRouteFlowProcessConfigDO previous = result.putIfAbsent(currentRouteProcessId, config);
+            if (previous != null && !Objects.equals(previous.getId(), config.getId())) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+            }
+        }
+        return result;
     }
 
     private void validateRouteFormBinding(MesProRouteFlowProcessBatchRecordDO record) {

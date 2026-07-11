@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPerm
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
@@ -25,6 +26,7 @@ import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -76,6 +78,8 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     private DeptApi deptApi;
     @MockitoBean
     private MesProEdhrOperationAuditService operationAuditService;
+    @MockitoBean
+    private MesProRouteProcessService routeProcessService;
 
     @BeforeEach
     void setTenant() {
@@ -344,6 +348,30 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
 
         assertEquals(PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_ROUTE_BINDING_MISSING.getCode(), exception.getCode());
         assertTrue(processFormPermissionRuleMapper.selectListByRouteProcessAndReport(5601L, "REPORT-050").isEmpty());
+    }
+
+    @Test
+    void getRule_resolvesHistoricalRouteProcessBinding() {
+        Long routeId = 8807L;
+        Long historicalRouteProcessId = 5699L;
+        Long currentRouteProcessId = 5701L;
+        Long permissionScopeId = 9907L;
+        insertRouteBatchRecord(routeId, historicalRouteProcessId, "REPORT-060", permissionScopeId);
+        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
+                .id(currentRouteProcessId)
+                .routeId(routeId)
+                .processId(6701L)
+                .build();
+        when(routeProcessService.resolveCurrentRouteProcess(currentRouteProcessId, null, null))
+                .thenReturn(currentRouteProcess);
+        when(routeProcessService.resolveCurrentRouteProcess(historicalRouteProcessId, routeId, null))
+                .thenReturn(currentRouteProcess);
+
+        MesProEdhrProcessFormPermissionRuleRespVO result =
+                processFormPermissionRuleService.getRule(currentRouteProcessId, "REPORT-060");
+
+        assertEquals(currentRouteProcessId, result.getRouteProcessId());
+        assertEquals(permissionScopeId, result.getPermissionScopeId());
     }
 
     private MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule candidateRule(String sourceType,

@@ -5,7 +5,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProScheduleResourceAdjustmentDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProScheduleResourceAdjustmentMapper;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -28,7 +27,7 @@ public class MesProScheduleResourceAdjustmentServiceImpl implements MesProSchedu
     @Resource
     private MesProRouteMapper routeMapper;
     @Resource
-    private MesProRouteProcessMapper routeProcessMapper;
+    private MesProRouteProcessService routeProcessService;
 
     @Override
     public List<MesProScheduleResourceAdjustmentDO> getAdjustmentList(Long routeId, LocalDate calendarDate) {
@@ -39,23 +38,26 @@ public class MesProScheduleResourceAdjustmentServiceImpl implements MesProSchedu
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void saveAdjustment(MesProScheduleResourceAdjustmentSaveReqVO saveReqVO) {
-        validateRouteAndProcess(saveReqVO.getRouteId(), saveReqVO.getRouteProcessId());
+        MesProRouteProcessDO currentRouteProcess =
+                validateRouteAndProcess(saveReqVO.getRouteId(), saveReqVO.getRouteProcessId());
+        Long routeProcessId = currentRouteProcess == null ? saveReqVO.getRouteProcessId() : currentRouteProcess.getId();
         MesProScheduleResourceAdjustmentDO existing = adjustmentMapper.selectAdjustment(
-                saveReqVO.getRouteProcessId(), saveReqVO.getCalendarDate(), saveReqVO.getResourceType(),
+                routeProcessId, saveReqVO.getCalendarDate(), saveReqVO.getResourceType(),
                 saveReqVO.getWorkstationMachineId(), saveReqVO.getMachineryId());
         if (existing == null) {
-            adjustmentMapper.insert(buildDO(saveReqVO));
+            adjustmentMapper.insert(buildDO(saveReqVO, routeProcessId));
             return;
         }
-        MesProScheduleResourceAdjustmentDO update = buildDO(saveReqVO);
+        MesProScheduleResourceAdjustmentDO update = buildDO(saveReqVO, routeProcessId);
         update.setId(existing.getId());
         adjustmentMapper.updateById(update);
     }
 
-    private MesProScheduleResourceAdjustmentDO buildDO(MesProScheduleResourceAdjustmentSaveReqVO saveReqVO) {
+    private MesProScheduleResourceAdjustmentDO buildDO(MesProScheduleResourceAdjustmentSaveReqVO saveReqVO,
+                                                       Long routeProcessId) {
         return MesProScheduleResourceAdjustmentDO.builder()
                 .routeId(saveReqVO.getRouteId())
-                .routeProcessId(saveReqVO.getRouteProcessId())
+                .routeProcessId(routeProcessId)
                 .calendarDate(saveReqVO.getCalendarDate())
                 .resourceType(saveReqVO.getResourceType())
                 .workstationId(saveReqVO.getWorkstationId())
@@ -69,18 +71,19 @@ public class MesProScheduleResourceAdjustmentServiceImpl implements MesProSchedu
                 .build();
     }
 
-    private void validateRouteAndProcess(Long routeId, Long routeProcessId) {
+    private MesProRouteProcessDO validateRouteAndProcess(Long routeId, Long routeProcessId) {
         MesProRouteDO route = routeMapper.selectById(routeId);
         if (route == null) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_ROUTE_REQUIRED);
         }
         if (routeProcessId == null) {
-            return;
+            return null;
         }
-        MesProRouteProcessDO routeProcess = routeProcessMapper.selectById(routeProcessId);
+        MesProRouteProcessDO routeProcess = routeProcessService.resolveCurrentRouteProcess(routeProcessId, routeId, null);
         if (routeProcess == null || !routeId.equals(routeProcess.getRouteId())) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
         }
+        return routeProcess;
     }
 
 }

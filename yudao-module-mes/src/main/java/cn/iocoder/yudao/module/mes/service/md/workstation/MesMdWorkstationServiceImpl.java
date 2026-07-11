@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.wm.warehouse.MesWmWarehouseLoc
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.enums.wm.BarcodeBizTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.wm.barcode.MesWmBarcodeService;
 import cn.iocoder.yudao.module.mes.service.wm.warehouse.MesWmWarehouseAreaService;
 import cn.iocoder.yudao.module.mes.service.wm.warehouse.MesWmWarehouseLocationService;
@@ -29,6 +30,7 @@ import org.springframework.validation.annotation.Validated;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.MD_WORKSHOP_NOT_EXISTS;
@@ -73,6 +75,8 @@ public class MesMdWorkstationServiceImpl implements MesMdWorkstationService {
     private MesWmBarcodeService barcodeService;
     @Resource
     private MesProProcessService processService;
+    @Resource
+    private MesProRouteProcessService routeProcessService;
 
     @Override
     public Long createWorkstation(MesMdWorkstationSaveReqVO createReqVO) {
@@ -259,9 +263,21 @@ public class MesMdWorkstationServiceImpl implements MesMdWorkstationService {
 
     @Override
     public List<MesMdWorkstationDO> getWorkstationListByProcessIds(Collection<Long> processIds) {
+        return getWorkstationListByProcessIds(processIds, null);
+    }
+
+    @Override
+    public List<MesMdWorkstationDO> getWorkstationListByProcessIds(Collection<Long> processIds, Integer status) {
         if (CollUtil.isEmpty(processIds)) {
             return Collections.emptyList();
         }
-        return workstationMapper.selectListByProcessIds(processIds);
+        Map<Long, Long> identityMap = routeProcessService.getProcessIdentityMap(processIds);
+        if (identityMap.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<MesMdWorkstationDO> workstations =
+                workstationMapper.selectListByProcessIds(identityMap.keySet(), status);
+        workstations.forEach(workstation -> workstation.setProcessId(identityMap.get(workstation.getProcessId())));
+        return workstations;
     }
 }

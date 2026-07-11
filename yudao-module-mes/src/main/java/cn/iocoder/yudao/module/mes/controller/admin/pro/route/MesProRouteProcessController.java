@@ -578,9 +578,11 @@ public class MesProRouteProcessController {
         Map<Long, List<MesMdWorkstationMachineDO>> machineBindingMap =
                 convertMultiMap(machineBindings, MesMdWorkstationMachineDO::getWorkstationId);
         Set<Long> machineryIds = convertSet(machineBindings, MesMdWorkstationMachineDO::getMachineryId);
+        Set<Long> processIds = convertSet(workstations, MesMdWorkstationDO::getProcessId);
         Map<Long, MesDvMachineryDO> machineryMap = machineryService.getMachineryMap(machineryIds);
         Map<String, MesDvMachineryProcessDO> machineryProcessMap = buildMachineryProcessMap(
-                machineryProcessService.getMachineryProcessListByMachineryIds(machineryIds));
+                machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(
+                        machineryIds, processIds));
         Map<Long, MesDvRepairDO> activeRepairMap = buildActiveRepairMap(machineryIds);
 
         Map<Long, List<MesProRouteProcessMachineryRespVO>> result = new LinkedHashMap<>();

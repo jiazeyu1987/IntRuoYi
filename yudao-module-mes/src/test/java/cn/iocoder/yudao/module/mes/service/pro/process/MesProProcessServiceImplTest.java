@@ -4,8 +4,11 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessMachineryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
@@ -30,6 +33,7 @@ import cn.iocoder.yudao.module.system.api.permission.dto.RoleRespDTO;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -37,8 +41,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_CODE_EXISTS;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -84,6 +90,43 @@ class MesProProcessServiceImplTest {
     private MesProRouteProcessService routeProcessService;
     @InjectMocks
     private MesProProcessServiceImpl processService;
+
+    @BeforeEach
+    void setUpProcessIdentity() {
+        org.mockito.Mockito.lenient().when(routeProcessService.getProcessIdentityMap(anyCollection()))
+                .thenAnswer(invocation -> {
+                    Map<Long, Long> result = new java.util.LinkedHashMap<>();
+                    java.util.Collection<Long> processIds = invocation.getArgument(0);
+                    processIds.stream().filter(java.util.Objects::nonNull).forEach(id -> result.put(id, id));
+                    return result;
+                });
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void buildMachineryRespMap_mapsLegacyProcessBindingToCurrentIdentity() throws Exception {
+        when(routeProcessService.getProcessIdentityMap(List.of(901L)))
+                .thenReturn(Map.of(900L, 901L, 901L, 901L));
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesDvMachineryProcessDO.builder()
+                        .machineryId(11L)
+                        .processId(900L)
+                        .tenHalfHourDailyCapacity(new BigDecimal("80"))
+                        .build()));
+        when(machineryMapper.selectBatchIds(Set.of(11L))).thenReturn(List.of(
+                MesDvMachineryDO.builder().id(11L).code("M-11").name("设备 11").status(0).build()));
+        when(repairMapper.selectListByMachineryIdsAndStatuses(anyCollection(), anyCollection()))
+                .thenReturn(List.of());
+        Method method = MesProProcessServiceImpl.class.getDeclaredMethod(
+                "buildMachineryRespMap", java.util.Collection.class);
+        method.setAccessible(true);
+
+        Map<Long, List<MesProProcessMachineryRespVO>> result =
+                (Map<Long, List<MesProProcessMachineryRespVO>>) method.invoke(processService, List.of(901L));
+
+        assertEquals(1, result.get(901L).size());
+        assertEquals(11L, result.get(901L).get(0).getMachineryId());
+    }
 
     @Test
     void createProcess_shouldAllowDuplicateNameWhenCodeIsUnique() {

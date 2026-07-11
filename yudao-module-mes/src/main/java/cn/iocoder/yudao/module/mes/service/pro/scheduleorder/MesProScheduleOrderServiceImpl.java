@@ -80,6 +80,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionO
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowContextMatcher;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleDailyCompareStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
@@ -197,6 +198,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private MesProRouteMapper routeMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesProRouteProcessService routeProcessService;
     @Resource
     private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
     @Resource
@@ -1278,6 +1281,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         validateScheduleOrderExists(scheduleOrderId);
         List<MesProScheduleOrderProcessDO> processes = scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrderId);
         List<MesProFeedbackDO> feedbackList = feedbackMapper.selectProgressListByScheduleOrderId(scheduleOrderId);
+        Map<Long, Long> processIdByScheduleOrderProcessId = processes.stream()
+                .filter(process -> process.getId() != null)
+                .collect(Collectors.toMap(MesProScheduleOrderProcessDO::getId,
+                        MesProScheduleOrderProcessDO::getProcessId, (left, right) -> left, LinkedHashMap::new));
         Map<DailyCompareKey, BigDecimal> plannedByKey = buildPlannedQuantityByDate(processes, startDate, endDate);
         Map<DailyCompareKey, BigDecimal> actualByKey = new LinkedHashMap<>();
         for (MesProFeedbackDO feedback : feedbackList) {
@@ -1291,8 +1298,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             if (outsideDateRange(feedbackDate, startDate, endDate)) {
                 continue;
             }
-            DailyCompareKey key = new DailyCompareKey(feedbackDate, feedback.getScheduleOrderProcessId(),
-                    feedback.getProcessId());
+            DailyCompareKey key = new DailyCompareKey(feedbackDate, feedback.getScheduleOrderProcessId());
             actualByKey.merge(key, normalizeQuantity(feedback.getFeedbackQuantity()), BigDecimal::add);
         }
 
@@ -1303,7 +1309,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .sorted(Comparator.comparing(DailyCompareKey::planDate)
                         .thenComparing(DailyCompareKey::scheduleOrderProcessId, Comparator.nullsLast(Long::compareTo)))
                 .map(key -> buildDailyCompare(scheduleOrderId, key, plannedByKey.getOrDefault(key, BigDecimal.ZERO),
-                        actualByKey.getOrDefault(key, BigDecimal.ZERO)))
+                        actualByKey.getOrDefault(key, BigDecimal.ZERO),
+                        processIdByScheduleOrderProcessId.get(key.scheduleOrderProcessId())))
                 .toList();
     }
 
@@ -1439,7 +1446,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .filter(this::isProcessWip)
                 .filter(process -> Objects.equals(resolveRouteVersionId(
                         process, scheduleOrderMap.get(process.getScheduleOrderId())), reqVO.getRouteVersionId()))
-                .filter(process -> Objects.equals(process.getRouteProcessId(), reqVO.getRouteProcessId()))
+                .filter(process -> matchesAndNormalizeCurrentRouteProcess(
+                        process, scheduleOrderMap.get(process.getScheduleOrderId()), reqVO.getRouteProcessId()))
                 .collect(Collectors.toCollection(ArrayList::new));
         if (CollUtil.isEmpty(targetProcesses)) {
             throw exception(PRO_SCHEDULE_ORDER_PROCESS_WIP_NOT_EXISTS, reqVO.getRouteProcessId());
@@ -1454,6 +1462,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             applyCurrentRouteScheduleConfig(process, routeConfig);
             MesProScheduleOrderProcessDO updateObj = new MesProScheduleOrderProcessDO();
             updateObj.setId(process.getId());
+            updateObj.setRouteProcessId(process.getRouteProcessId());
+            updateObj.setProcessId(process.getProcessId());
             updateObj.setRouteScheduleConfigId(routeConfig.getId());
             updateObj.setCapacityMode(routeConfig.getCapacityMode());
             updateObj.setHourlyCapacityTotal(routeConfig.getHourlyCapacity());
@@ -1478,6 +1488,23 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
     }
 
+    private boolean matchesAndNormalizeCurrentRouteProcess(MesProScheduleOrderProcessDO process,
+                                                           MesProScheduleOrderDO scheduleOrder,
+                                                           Long requestedRouteProcessId) {
+        if (process == null || scheduleOrder == null || scheduleOrder.getRouteId() == null
+                || process.getRouteProcessId() == null) {
+            return false;
+        }
+        MesProRouteProcessDO currentRouteProcess = routeProcessService.resolveCurrentRouteProcess(
+                process.getRouteProcessId(), scheduleOrder.getRouteId(), process.getProcessId());
+        if (!Objects.equals(currentRouteProcess.getId(), requestedRouteProcessId)) {
+            return false;
+        }
+        process.setRouteProcessId(currentRouteProcess.getId());
+        process.setProcessId(currentRouteProcess.getProcessId());
+        return true;
+    }
+
     private RouteProcessWipKey resolveRouteProcessWipKey(MesProScheduleOrderProcessDO process,
                                                          MesProScheduleOrderDO scheduleOrder) {
         Long routeVersionId = resolveRouteVersionId(process, scheduleOrder);
@@ -1485,7 +1512,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 || process == null || process.getRouteProcessId() == null) {
             throw exception(PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED);
         }
-        return new RouteProcessWipKey(scheduleOrder.getRouteId(), routeVersionId, process.getRouteProcessId());
+        Long currentRouteProcessId = routeProcessService.resolveCurrentRouteProcess(
+                process.getRouteProcessId(), scheduleOrder.getRouteId(), process.getProcessId()).getId();
+        return new RouteProcessWipKey(scheduleOrder.getRouteId(), routeVersionId, currentRouteProcessId);
     }
 
     private Long resolveRouteVersionId(MesProScheduleOrderProcessDO process, MesProScheduleOrderDO scheduleOrder) {
@@ -1499,6 +1528,18 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                                                                    Long processId) {
         MesProRouteScheduleConfigDO routeConfig = routeScheduleConfigMapper
                 .selectByRouteVersionIdAndRouteProcessId(routeVersionId, routeProcessId);
+        if (routeConfig == null) {
+            MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(routeVersionId);
+            if (routeVersion != null) {
+                routeConfig = routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId).stream()
+                        .filter(config -> config.getRouteProcessId() != null)
+                        .filter(config -> Objects.equals(routeProcessId,
+                                routeProcessService.resolveCurrentRouteProcess(
+                                        config.getRouteProcessId(), routeVersion.getRouteId(), null).getId()))
+                        .findFirst()
+                        .orElse(null);
+            }
+        }
         if (routeConfig == null) {
             throw exception(PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED, processId);
         }
@@ -1955,7 +1996,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             if (segmentMinutes > 0 && !outsideDateRange(cursor, startDate, endDate)) {
                 BigDecimal segmentQuantity = quantity.multiply(BigDecimal.valueOf(segmentMinutes))
                         .divide(BigDecimal.valueOf(totalMinutes), 6, RoundingMode.HALF_UP);
-                plannedByKey.merge(new DailyCompareKey(cursor, process.getId(), process.getProcessId()),
+                plannedByKey.merge(new DailyCompareKey(cursor, process.getId()),
                         segmentQuantity, BigDecimal::add);
             }
             cursor = cursor.plusDays(1);
@@ -1963,14 +2004,15 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private MesProScheduleOrderDailyCompareDO buildDailyCompare(Long scheduleOrderId, DailyCompareKey key,
-                                                               BigDecimal plannedQuantity, BigDecimal actualQuantity) {
+                                                               BigDecimal plannedQuantity, BigDecimal actualQuantity,
+                                                               Long processId) {
         BigDecimal planned = plannedQuantity.setScale(6);
         BigDecimal actual = actualQuantity.setScale(6);
         BigDecimal diff = actual.subtract(planned).setScale(6);
         return MesProScheduleOrderDailyCompareDO.builder()
                 .scheduleOrderId(scheduleOrderId)
                 .scheduleOrderProcessId(key.scheduleOrderProcessId())
-                .processId(key.processId())
+                .processId(processId)
                 .planDate(key.planDate())
                 .plannedQuantity(planned)
                 .actualQuantity(actual)
@@ -2219,7 +2261,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .filter(config -> MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
                         flowConfig, config, routeId, useType))
                 .filter(config -> config.getRouteProcessId() != null)
-                .collect(Collectors.toMap(MesProRouteFlowProcessConfigDO::getRouteProcessId,
+                .collect(Collectors.toMap(config -> routeProcessService.resolveCurrentRouteProcess(
+                                config.getRouteProcessId(), routeId, null).getId(),
                         config -> config, (left, right) -> left, LinkedHashMap::new));
     }
 
@@ -2357,7 +2400,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         return routeScheduleConfigMapper.selectListByRouteVersionId(activeRouteVersion.getId()).stream()
                 .filter(item -> item.getRouteProcessId() != null)
-                .collect(Collectors.toMap(MesProRouteScheduleConfigDO::getRouteProcessId, item -> item,
+                .collect(Collectors.toMap(item -> routeProcessService.resolveCurrentRouteProcess(
+                                item.getRouteProcessId(), activeRouteVersion.getRouteId(), null).getId(),
+                        item -> item,
                         (left, right) -> left, LinkedHashMap::new));
     }
 
@@ -2397,7 +2442,15 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         if (processIds.isEmpty()) {
             return ResourceSnapshotContext.empty();
         }
-        List<MesMdWorkstationDO> workstations = workstationMapper.selectListByProcessIds(processIds);
+        Map<Long, Long> processIdentityMap = routeProcessService.getProcessIdentityMap(processIds);
+        List<MesMdWorkstationDO> workstations =
+                workstationMapper.selectListByProcessIds(new ArrayList<>(processIdentityMap.keySet()));
+        workstations.forEach(workstation -> {
+            Long currentProcessId = processIdentityMap.get(workstation.getProcessId());
+            if (currentProcessId != null) {
+                workstation.setProcessId(currentProcessId);
+            }
+        });
         Map<Long, List<MesMdWorkstationDO>> workstationsByProcessId = workstations.stream()
                 .sorted(Comparator.comparing(MesMdWorkstationDO::getId, Comparator.nullsLast(Long::compareTo)))
                 .collect(Collectors.groupingBy(MesMdWorkstationDO::getProcessId, LinkedHashMap::new, Collectors.toList()));
@@ -2417,8 +2470,13 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         Map<Long, MesDvMachineryDO> machineryMap = machineryIds.isEmpty() ? Collections.emptyMap()
                 : machineryMapper.selectBatchIds(machineryIds).stream()
                 .collect(Collectors.toMap(MesDvMachineryDO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
+        List<MesDvMachineryProcessDO> machineryProcesses =
+                machineryProcessMapper.selectListByMachineryIds(machineryIds).stream()
+                        .filter(row -> processIdentityMap.containsKey(row.getProcessId()))
+                        .peek(row -> row.setProcessId(processIdentityMap.get(row.getProcessId())))
+                        .toList();
         Map<String, MesDvMachineryProcessDO> machineryProcessMap =
-                buildMachineryProcessMap(machineryProcessMapper.selectListByMachineryIds(machineryIds));
+                buildMachineryProcessMap(machineryProcesses);
 
         Map<Long, ResourceSnapshot> snapshotMap = new LinkedHashMap<>();
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
@@ -2587,7 +2645,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
     }
 
-    private record DailyCompareKey(LocalDate planDate, Long scheduleOrderProcessId, Long processId) {
+    private record DailyCompareKey(LocalDate planDate, Long scheduleOrderProcessId) {
     }
 
     private record ResourceSnapshot(String capacitySource, BigDecimal hourlyCapacityTotal, BigDecimal shiftHours,

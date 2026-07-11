@@ -37,6 +37,20 @@ public interface MesProRouteProcessMapper extends BaseMapperX<MesProRouteProcess
                 .eq(MesProRouteProcessDO::getProcessId, processId));
     }
 
+    default List<MesProRouteProcessDO> selectListByRouteIdAndProcessIds(Long routeId,
+                                                                        Collection<Long> processIds) {
+        if (processIds == null || processIds.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProRouteProcessDO>()
+                .eq(MesProRouteProcessDO::getRouteId, routeId)
+                .in(MesProRouteProcessDO::getProcessId, processIds)
+                .orderByAsc(MesProRouteProcessDO::getSort));
+    }
+
+    @Select("SELECT * FROM mes_pro_route_process WHERE id = #{id} LIMIT 1")
+    MesProRouteProcessDO selectByIdIgnoreDeleted(@Param("id") Long id);
+
     default MesProRouteProcessDO selectKeyProcessByRouteId(Long routeId) {
         return selectOne(new LambdaQueryWrapperX<MesProRouteProcessDO>()
                 .eq(MesProRouteProcessDO::getRouteId, routeId)

@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductBomDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -20,6 +21,19 @@ public interface MesProRouteProductBomMapper extends BaseMapperX<MesProRouteProd
                 .eqIfPresent(MesProRouteProductBomDO::getRouteId, routeId)
                 .eqIfPresent(MesProRouteProductBomDO::getProcessId, processId)
                 .eqIfPresent(MesProRouteProductBomDO::getProductId, productId));
+    }
+
+    default List<MesProRouteProductBomDO> selectListByProcessIds(Long routeId,
+                                                                 Collection<Long> processIds,
+                                                                 Long productId) {
+        if (processIds == null || processIds.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProRouteProductBomDO>()
+                .eq(MesProRouteProductBomDO::getRouteId, routeId)
+                .in(MesProRouteProductBomDO::getProcessId, processIds)
+                .eq(MesProRouteProductBomDO::getProductId, productId)
+                .orderByAsc(MesProRouteProductBomDO::getId));
     }
 
     default MesProRouteProductBomDO selectByUnique(Long itemId, Long processId, Long productId) {

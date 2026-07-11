@@ -18,10 +18,12 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendar
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigServiceImpl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -42,7 +44,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -59,6 +65,8 @@ class MesProRouteScheduleConfigServiceTest {
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
     @Mock
+    private MesProRouteProcessService routeProcessService;
+    @Mock
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Mock
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
@@ -69,6 +77,67 @@ class MesProRouteScheduleConfigServiceTest {
     @Mock
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
 
+    @BeforeEach
+    void stubCurrentRouteProcessIdentity() {
+        lenient().when(routeProcessService.resolveCurrentRouteProcess(
+                        anyLong(), nullable(Long.class), nullable(Long.class)))
+                .thenAnswer(invocation -> MesProRouteProcessDO.builder()
+                        .id(invocation.getArgument(0))
+                        .routeId(invocation.getArgument(1))
+                        .processId(invocation.getArgument(2))
+                        .build());
+    }
+
+    @Test
+    void getConfigListByRouteVersionId_shouldNormalizeHistoricalRouteProcessId() {
+        MesProRouteScheduleConfigDO historicalConfig = MesProRouteScheduleConfigDO.builder()
+                .id(700L)
+                .routeVersionId(100L)
+                .routeProcessId(199L)
+                .build();
+        when(routeVersionMapper.selectById(100L)).thenReturn(version());
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(100L))
+                .thenReturn(List.of(historicalConfig));
+        when(routeProcessService.resolveCurrentRouteProcess(199L, 10L, null))
+                .thenReturn(process());
+
+        List<MesProRouteScheduleConfigDO> result = service.getConfigListByRouteVersionId(100L);
+
+        assertEquals(1, result.size());
+        assertEquals(200L, result.get(0).getRouteProcessId());
+    }
+
+    @Test
+    void saveConfig_shouldUpdateHistoricalRouteProcessConfigInsteadOfRejectingIt() {
+        MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
+        reqVO.setCapacityMode("FINITE_HOURLY");
+        reqVO.setHourlyCapacity(new BigDecimal("12"));
+        MesProRouteScheduleConfigDO historicalConfig = MesProRouteScheduleConfigDO.builder()
+                .id(700L)
+                .routeVersionId(100L)
+                .routeProcessId(199L)
+                .capacityMode("FINITE_HOURLY")
+                .hourlyCapacity(new BigDecimal("10"))
+                .build();
+        when(routeVersionMapper.selectById(100L)).thenReturn(version());
+        when(routeProcessService.resolveCurrentRouteProcess(200L, 10L, null)).thenReturn(process());
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L))
+                .thenReturn(null);
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(100L))
+                .thenReturn(List.of(historicalConfig));
+        when(routeProcessService.resolveCurrentRouteProcess(199L, 10L, null))
+                .thenReturn(process());
+
+        Long result = service.saveConfig(reqVO);
+
+        assertEquals(700L, result);
+        ArgumentCaptor<MesProRouteScheduleConfigDO> captor =
+                ArgumentCaptor.forClass(MesProRouteScheduleConfigDO.class);
+        verify(routeScheduleConfigMapper).updateById(captor.capture());
+        assertEquals(700L, captor.getValue().getId());
+        assertEquals(200L, captor.getValue().getRouteProcessId());
+    }
+
     @Test
     void saveConfig_shouldRejectFiniteCapacityWhenHourlyCapacityIsNotPositive() {
         MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
@@ -76,7 +145,7 @@ class MesProRouteScheduleConfigServiceTest {
         reqVO.setHourlyCapacity(BigDecimal.ZERO);
 
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
-        when(routeProcessMapper.selectById(200L)).thenReturn(process());
+        when(routeProcessService.resolveCurrentRouteProcess(200L, 10L, null)).thenReturn(process());
 
         ServiceException ex = assertThrows(ServiceException.class, () -> service.saveConfig(reqVO));
 
@@ -92,7 +161,7 @@ class MesProRouteScheduleConfigServiceTest {
         reqVO.setInfiniteDurationBaseMinutes(new BigDecimal("5"));
 
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
-        when(routeProcessMapper.selectById(200L)).thenReturn(process());
+        when(routeProcessService.resolveCurrentRouteProcess(200L, 10L, null)).thenReturn(process());
 
         ServiceException ex = assertThrows(ServiceException.class, () -> service.saveConfig(reqVO));
 
@@ -111,7 +180,7 @@ class MesProRouteScheduleConfigServiceTest {
         reqVO.setNightShiftEnabled(Boolean.TRUE);
 
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
-        when(routeProcessMapper.selectById(200L)).thenReturn(process());
+        when(routeProcessService.resolveCurrentRouteProcess(200L, 10L, null)).thenReturn(process());
         when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L)).thenReturn(
                 MesProRouteScheduleConfigDO.builder()
                         .id(700L)
@@ -164,7 +233,7 @@ class MesProRouteScheduleConfigServiceTest {
                 .build();
 
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
-        when(routeProcessMapper.selectById(200L)).thenReturn(process());
+        when(routeProcessService.resolveCurrentRouteProcess(200L, 10L, null)).thenReturn(process());
         when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L))
                 .thenReturn(existing);
 
@@ -228,7 +297,7 @@ class MesProRouteScheduleConfigServiceTest {
                 .build();
 
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
-        when(routeProcessMapper.selectById(200L)).thenReturn(process());
+        when(routeProcessService.resolveCurrentRouteProcess(200L, 10L, null)).thenReturn(process());
         when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L))
                 .thenReturn(existing);
         when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(targetOrder, otherVersionOrder));
@@ -256,7 +325,7 @@ class MesProRouteScheduleConfigServiceTest {
         reqVO.setHourlyCapacity(new BigDecimal("12"));
 
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
-        when(routeProcessMapper.selectById(200L)).thenReturn(process());
+        when(routeProcessService.resolveCurrentRouteProcess(200L, 10L, null)).thenReturn(process());
         when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L)).thenReturn(
                 MesProRouteScheduleConfigDO.builder()
                         .id(701L)
@@ -281,7 +350,7 @@ class MesProRouteScheduleConfigServiceTest {
         reqVO.setHourlyCapacity(new BigDecimal("12"));
 
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
-        when(routeProcessMapper.selectById(200L)).thenReturn(process());
+        when(routeProcessService.resolveCurrentRouteProcess(200L, 10L, null)).thenReturn(process());
         when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L)).thenReturn(null);
 
         ServiceException ex = assertThrows(ServiceException.class, () -> service.saveConfig(reqVO));
@@ -298,7 +367,7 @@ class MesProRouteScheduleConfigServiceTest {
         reqVO.setNightShiftEnabled(Boolean.TRUE);
 
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
-        when(routeProcessMapper.selectById(200L)).thenReturn(process());
+        when(routeProcessService.resolveCurrentRouteProcess(200L, 10L, null)).thenReturn(process());
         when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L)).thenReturn(
                 MesProRouteScheduleConfigDO.builder()
                         .id(700L)

@@ -1,0 +1,51 @@
+package cn.iocoder.yudao.module.mes.service.dv.machinery;
+
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.lang.reflect.Method;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class MesDvMachineryProcessServiceImplTest {
+
+    @Mock
+    private MesDvMachineryProcessMapper machineryProcessMapper;
+    @Mock
+    private MesProRouteProcessService routeProcessService;
+    @InjectMocks
+    private MesDvMachineryProcessServiceImpl machineryProcessService;
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void getMachineryProcessListByMachineryIdsAndProcessIds_mapsLegacyBindingToCurrentIdentity()
+            throws Exception {
+        when(routeProcessService.getProcessIdentityMap(List.of(901L)))
+                .thenReturn(Map.of(900L, 901L, 901L, 901L));
+        when(machineryProcessMapper.selectListByMachineryIds(List.of(11L))).thenReturn(List.of(
+                MesDvMachineryProcessDO.builder()
+                        .id(1L)
+                        .machineryId(11L)
+                        .processId(900L)
+                        .build()));
+
+        Method method = MesDvMachineryProcessServiceImpl.class.getMethod(
+                "getMachineryProcessListByMachineryIdsAndProcessIds", Collection.class, Collection.class);
+        List<MesDvMachineryProcessDO> result = (List<MesDvMachineryProcessDO>) method.invoke(
+                machineryProcessService, List.of(11L), List.of(901L));
+
+        assertEquals(1, result.size());
+        assertEquals(901L, result.get(0).getProcessId());
+    }
+}

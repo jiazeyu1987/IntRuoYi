@@ -609,10 +609,18 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         if (CollUtil.isEmpty(processIds)) {
             return Collections.emptyMap();
         }
-        List<MesDvMachineryProcessDO> processRows = machineryProcessMapper.selectListByProcessIds(processIds);
+        Map<Long, Long> identityMap = routeProcessService.getProcessIdentityMap(processIds);
+        List<MesDvMachineryProcessDO> processRows =
+                machineryProcessMapper.selectListByProcessIds(new ArrayList<>(identityMap.keySet()));
         if (CollUtil.isEmpty(processRows)) {
             return Collections.emptyMap();
         }
+        processRows.forEach(row -> {
+            Long currentProcessId = identityMap.get(row.getProcessId());
+            if (currentProcessId != null) {
+                row.setProcessId(currentProcessId);
+            }
+        });
         Set<Long> machineryIds = processRows.stream()
                 .map(MesDvMachineryProcessDO::getMachineryId)
                 .filter(ObjUtil::isNotNull)

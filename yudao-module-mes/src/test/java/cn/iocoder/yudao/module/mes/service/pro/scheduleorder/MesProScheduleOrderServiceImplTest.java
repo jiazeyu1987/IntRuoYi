@@ -71,6 +71,7 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -78,6 +79,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.MockedStatic;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -136,6 +138,8 @@ class MesProScheduleOrderServiceImplTest {
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
     @Mock
+    private MesProRouteProcessService routeProcessService;
+    @Mock
     private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
     @Mock
     private MesProRouteVersionMapper routeVersionMapper;
@@ -162,6 +166,9 @@ class MesProScheduleOrderServiceImplTest {
 
     @org.junit.jupiter.api.BeforeEach
     void setUpRouteFlowContext() {
+        org.mockito.Mockito.lenient().when(routeProcessService.getProcessIdentityMap(
+                        org.mockito.ArgumentMatchers.anyCollection()))
+                .thenAnswer(invocation -> identityMap(invocation.getArgument(0)));
         org.mockito.Mockito.lenient().when(routeFlowConfigMapper.selectByRouteIdAndUseType(
                         org.mockito.ArgumentMatchers.anyLong(),
                         org.mockito.ArgumentMatchers.eq(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())))
@@ -175,6 +182,100 @@ class MesProScheduleOrderServiceImplTest {
                             .build();
                 });
     }
+
+    private Map<Long, Long> identityMap(java.util.Collection<Long> processIds) {
+        Map<Long, Long> result = new LinkedHashMap<>();
+        processIds.stream().filter(java.util.Objects::nonNull).forEach(id -> result.put(id, id));
+        return result;
+    }
+
+    @Test
+    void buildScheduleConfigMap_shouldNormalizeHistoricalRouteProcessId() {
+        MesProRouteVersionDO routeVersion = MesProRouteVersionDO.builder()
+                .id(600101L)
+                .routeId(500101L)
+                .build();
+        MesProRouteScheduleConfigDO historicalConfig = MesProRouteScheduleConfigDO.builder()
+                .id(750101L)
+                .routeVersionId(600101L)
+                .routeProcessId(710100L)
+                .build();
+        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
+                .id(710101L)
+                .routeId(500101L)
+                .processId(700101L)
+                .build();
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(600101L))
+                .thenReturn(List.of(historicalConfig));
+        when(routeProcessService.resolveCurrentRouteProcess(710100L, 500101L, null))
+                .thenReturn(currentRouteProcess);
+
+        @SuppressWarnings("unchecked")
+        Map<Long, MesProRouteScheduleConfigDO> result = ReflectionTestUtils.invokeMethod(
+                scheduleOrderService, "buildScheduleConfigMap", routeVersion);
+
+        assertNotNull(result);
+        assertEquals(historicalConfig, result.get(710101L));
+    }
+
+    @Test
+    void resolveScheduleRouteFlowConfigMap_shouldNormalizeHistoricalRouteProcessId() {
+        MesProRouteFlowProcessConfigDO historicalConfig = MesProRouteFlowProcessConfigDO.builder()
+                .id(760101L)
+                .routeFlowConfigId(500101L)
+                .routeId(500101L)
+                .routeProcessId(710100L)
+                .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                .enabled(Boolean.TRUE)
+                .build();
+        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
+                .id(710101L)
+                .routeId(500101L)
+                .processId(700101L)
+                .build();
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                500101L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(List.of(historicalConfig));
+        when(routeProcessService.resolveCurrentRouteProcess(710100L, 500101L, null))
+                .thenReturn(currentRouteProcess);
+
+        @SuppressWarnings("unchecked")
+        Map<Long, MesProRouteFlowProcessConfigDO> result = ReflectionTestUtils.invokeMethod(
+                scheduleOrderService, "resolveScheduleRouteFlowConfigMap", 500101L);
+
+        assertNotNull(result);
+        assertEquals(historicalConfig, result.get(710101L));
+    }
+
+    @Test
+    void resolveRouteProcessWipKey_shouldNormalizeHistoricalRouteProcessId() {
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(900101L)
+                .routeId(500101L)
+                .routeVersionId(600101L)
+                .build();
+        MesProScheduleOrderProcessDO historicalProcess = MesProScheduleOrderProcessDO.builder()
+                .id(800101L)
+                .scheduleOrderId(900101L)
+                .routeVersionId(600101L)
+                .routeProcessId(710100L)
+                .processId(700100L)
+                .build();
+        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
+                .id(710101L)
+                .routeId(500101L)
+                .processId(700101L)
+                .build();
+        when(routeProcessService.resolveCurrentRouteProcess(710100L, 500101L, 700100L))
+                .thenReturn(currentRouteProcess);
+
+        Object key = ReflectionTestUtils.invokeMethod(scheduleOrderService,
+                "resolveRouteProcessWipKey", historicalProcess, scheduleOrder);
+
+        assertNotNull(key);
+        assertEquals(710101L, ReflectionTestUtils.getField(key, "routeProcessId"));
+    }
+
     @Mock
     private MesKingdeeProductionOrderSyncRecordMapper syncRecordMapper;
 
@@ -854,6 +955,48 @@ class MesProScheduleOrderServiceImplTest {
                 .allMatch(log -> log.getAfterSnapshotJson().contains("7")));
         assertTrue(logCaptor.getAllValues().stream()
                 .allMatch(log -> log.getAfterSnapshotJson().contains("15")));
+    }
+
+    @Test
+    void saveProcessWipSettings_shouldMatchHistoricalRouteProcessSnapshot() {
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(900703L)
+                .code("SCH-703")
+                .routeId(500703L)
+                .routeVersionId(600703L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO historicalProcess = MesProScheduleOrderProcessDO.builder()
+                .id(800703L)
+                .scheduleOrderId(900703L)
+                .routeVersionId(600703L)
+                .routeProcessId(710700L)
+                .processId(700700L)
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("30"))
+                .build();
+        MesProScheduleOrderProcessWipSettingsReqVO reqVO = new MesProScheduleOrderProcessWipSettingsReqVO();
+        reqVO.setRouteVersionId(600703L);
+        reqVO.setRouteProcessId(710703L);
+        reqVO.setNightShiftEnabled(Boolean.FALSE);
+        reqVO.setReason("修复旧工序快照");
+        when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(scheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900703L)))
+                .thenReturn(List.of(historicalProcess));
+        when(routeProcessService.resolveCurrentRouteProcess(710700L, 500703L, 700700L))
+                .thenReturn(MesProRouteProcessDO.builder()
+                        .id(710703L).routeId(500703L).processId(700703L).build());
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(600703L, 710703L))
+                .thenReturn(routeConfig(750703L, 600703L, 710703L, false));
+
+        scheduleOrderService.saveProcessWipSettings(reqVO);
+
+        ArgumentCaptor<MesProScheduleOrderProcessDO> captor =
+                ArgumentCaptor.forClass(MesProScheduleOrderProcessDO.class);
+        verify(scheduleOrderProcessMapper).updateById(captor.capture());
+        assertEquals(800703L, captor.getValue().getId());
+        verify(scheduleOrderOperationLogMapper).insert(any(MesProScheduleOrderOperationLogDO.class));
     }
 
     @Test

@@ -79,6 +79,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.InOrder;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.annotation.Transactional;
@@ -202,6 +203,15 @@ class MesProAutoScheduleServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(routeProcessService.getProcessIdentityMap(
+                        org.mockito.ArgumentMatchers.anyCollection()))
+                .thenAnswer(invocation -> identityMap(invocation.getArgument(0)));
+        org.mockito.Mockito.lenient().when(routeProcessService.resolveCurrentRouteProcess(
+                        org.mockito.ArgumentMatchers.nullable(Long.class),
+                        org.mockito.ArgumentMatchers.nullable(Long.class),
+                        org.mockito.ArgumentMatchers.nullable(Long.class)))
+                .thenAnswer(invocation -> resolveRouteProcess(
+                        invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2)));
         workOrder = MesProWorkOrderDO.builder()
                 .id(1L)
                 .code("WO-001")
@@ -342,6 +352,114 @@ class MesProAutoScheduleServiceImplTest {
         lenient().when(workstationCapacityService.getCapacityMetrics(any(), any()))
                 .thenReturn(Map.of(30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE)));
         lenient().when(scheduleOrderService.preflight(any())).thenReturn(passPreflightResp());
+    }
+
+    private Map<Long, Long> identityMap(java.util.Collection<Long> processIds) {
+        Map<Long, Long> result = new java.util.LinkedHashMap<>();
+        processIds.stream().filter(java.util.Objects::nonNull).forEach(id -> result.put(id, id));
+        return result;
+    }
+
+    private MesProRouteProcessDO resolveRouteProcess(Long routeProcessId, Long routeId, Long processId) {
+        List<MesProRouteProcessDO> routeProcesses = routeProcessService.getRouteProcessListByRouteId(routeId);
+        if (routeProcesses != null) {
+            if (routeProcessId != null) {
+                for (MesProRouteProcessDO routeProcess : routeProcesses) {
+                    if (routeProcessId.equals(routeProcess.getId())) {
+                        return routeProcess;
+                    }
+                }
+            }
+            if (processId != null) {
+                for (MesProRouteProcessDO routeProcess : routeProcesses) {
+                    if (processId.equals(routeProcess.getProcessId())) {
+                        return routeProcess;
+                    }
+                }
+            }
+        }
+        return MesProRouteProcessDO.builder()
+                .id(routeProcessId)
+                .routeId(routeId)
+                .processId(processId)
+                .build();
+    }
+
+    private MesProScheduleOrderProcessDO buildScheduleOrderProcessSnapshot(Long id, Long routeProcessId,
+                                                                            Long processId, Integer sort) {
+        return MesProScheduleOrderProcessDO.builder()
+                .id(id)
+                .scheduleOrderId(scheduleOrder.getId())
+                .routeVersionId(scheduleOrder.getRouteVersionId())
+                .routeProcessId(routeProcessId)
+                .predecessorRouteProcessId(null)
+                .rootProcessFlag(null)
+                .processId(processId)
+                .sort(sort)
+                .enabled(Boolean.TRUE)
+                .plannedQuantity(workOrder.getQuantity())
+                .remainingQuantity(workOrder.getQuantity())
+                .reportedQuantity(BigDecimal.ZERO)
+                .build();
+    }
+
+    private void stubScheduleOrderProcessesWithoutTopology(MesProScheduleOrderProcessDO... additionalProcesses) {
+        scheduleOrderProcess.setRootProcessFlag(null);
+        scheduleOrderProcess.setPredecessorRouteProcessId(null);
+        scheduleOrderProcess.setEnabled(Boolean.TRUE);
+        scheduleOrderProcess.setPlannedQuantity(workOrder.getQuantity());
+        scheduleOrderProcess.setRemainingQuantity(workOrder.getQuantity());
+        scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
+        List<MesProScheduleOrderProcessDO> processes = new ArrayList<>();
+        processes.add(scheduleOrderProcess);
+        Collections.addAll(processes, additionalProcesses);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(anyLong())).thenReturn(processes);
+    }
+
+    @Test
+    void refreshScheduleOrderProcessesFromRouteConfig_shouldNormalizeHistoricalProcessIdentity() {
+        MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                .id(501L)
+                .routeId(20L)
+                .routeVersionId(700L)
+                .build();
+        MesProScheduleOrderProcessDO first = MesProScheduleOrderProcessDO.builder()
+                .id(601L)
+                .scheduleOrderId(501L)
+                .routeProcessId(3L)
+                .processId(300L)
+                .rootProcessFlag(Boolean.TRUE)
+                .build();
+        MesProScheduleOrderProcessDO second = MesProScheduleOrderProcessDO.builder()
+                .id(602L)
+                .scheduleOrderId(501L)
+                .routeProcessId(4L)
+                .predecessorRouteProcessId(3L)
+                .processId(301L)
+                .rootProcessFlag(Boolean.FALSE)
+                .build();
+        doReturn(MesProRouteProcessDO.builder().id(30L).routeId(20L).processId(3300L).build())
+                .when(routeProcessService).resolveCurrentRouteProcess(3L, 20L, 300L);
+        doReturn(MesProRouteProcessDO.builder().id(31L).routeId(20L).processId(3301L).build())
+                .when(routeProcessService).resolveCurrentRouteProcess(4L, 20L, 301L);
+        doReturn(MesProRouteProcessDO.builder().id(30L).routeId(20L).processId(3300L).build())
+                .when(routeProcessService).resolveCurrentRouteProcess(3L, 20L, null);
+        doReturn(MesProRouteProcessDO.builder().id(31L).routeId(20L).processId(3301L).build())
+                .when(routeProcessService).resolveCurrentRouteProcess(4L, 20L, null);
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(700L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder().id(701L).routeVersionId(700L).routeProcessId(3L).build(),
+                MesProRouteScheduleConfigDO.builder().id(702L).routeVersionId(700L).routeProcessId(4L).build()));
+
+        @SuppressWarnings("unchecked")
+        List<MesProScheduleOrderProcessDO> result = ReflectionTestUtils.invokeMethod(autoScheduleService,
+                "refreshScheduleOrderProcessesFromRouteConfig", order, List.of(first, second), false);
+
+        assertNotNull(result);
+        assertEquals(30L, first.getRouteProcessId());
+        assertEquals(3300L, first.getProcessId());
+        assertEquals(31L, second.getRouteProcessId());
+        assertEquals(30L, second.getPredecessorRouteProcessId());
+        assertEquals(3301L, second.getProcessId());
     }
 
     @Test
@@ -633,6 +751,7 @@ class MesProAutoScheduleServiceImplTest {
                 .thenReturn(Map.of(
                         30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE),
                         31L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE)));
+        stubScheduleOrderProcessesWithoutTopology(buildScheduleOrderProcessSnapshot(602L, 4L, 301L, 2));
         when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan,
                 MesProCapacityPlanDO.builder()
                         .id(71L)
@@ -1870,6 +1989,7 @@ class MesProAutoScheduleServiceImplTest {
                 32L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, new BigDecimal("99")),
                 33L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, new BigDecimal("99"))
         ));
+        stubScheduleOrderProcessesWithoutTopology(buildScheduleOrderProcessSnapshot(602L, 4L, 301L, 2));
 
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
 
@@ -1930,6 +2050,7 @@ class MesProAutoScheduleServiceImplTest {
                 31L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, new BigDecimal("49")),
                 32L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, new BigDecimal("25"))
         ));
+        stubScheduleOrderProcessesWithoutTopology(buildScheduleOrderProcessSnapshot(602L, 4L, 301L, 2));
 
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
 
@@ -1979,6 +2100,7 @@ class MesProAutoScheduleServiceImplTest {
                 30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE),
                 31L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE)
         ));
+        stubScheduleOrderProcessesWithoutTopology(buildScheduleOrderProcessSnapshot(602L, 4L, 301L, 2));
 
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
 
@@ -2207,7 +2329,7 @@ class MesProAutoScheduleServiceImplTest {
 
     @Test
     void replanPreview_shouldKeepChronologicalOrderWhenNightShiftEnabled() {
-        workOrder.setQuantity(new BigDecimal("13"));
+        workOrder.setQuantity(new BigDecimal("12"));
         shift.setSort(1);
         MesCalPlanShiftDO middleShift = MesCalPlanShiftDO.builder()
                 .id(12L)
@@ -2242,7 +2364,7 @@ class MesProAutoScheduleServiceImplTest {
                 .enabled(Boolean.TRUE)
                 .build();
         scheduleOrderProcess.setNightShiftEnabled(Boolean.TRUE);
-        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("13"));
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("12"));
 
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
@@ -2258,13 +2380,13 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(0, preview.getSummary().getBlockingIssueCount());
         assertTrue(preview.getTasks().stream()
                 .filter(task -> readRequiredStringField(task, "id").contains("_preview_"))
-                .anyMatch(task -> LocalDateTime.of(2026, 5, 14, 8, 0).equals(
+                .anyMatch(task -> LocalDateTime.of(2026, 5, 14, 20, 0).equals(
                         readRequiredField(task, "startDate", LocalDateTime.class))));
     }
 
     @Test
     void replanPreview_shouldRefreshNightShiftFromRouteConfigWhenScheduleOrderSnapshotIsStale() {
-        workOrder.setQuantity(new BigDecimal("13"));
+        workOrder.setQuantity(new BigDecimal("12"));
         shift.setSort(1);
         MesCalPlanShiftDO middleShift = MesCalPlanShiftDO.builder()
                 .id(12L)
@@ -2301,7 +2423,7 @@ class MesProAutoScheduleServiceImplTest {
         scheduleOrder.setRouteVersionId(null);
         scheduleOrderProcess.setRouteVersionId(null);
         scheduleOrderProcess.setNightShiftEnabled(Boolean.FALSE);
-        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("13"));
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("12"));
         when(routeVersionMapper.selectByRouteIdAndVersionNo(20L, "V1")).thenReturn(MesProRouteVersionDO.builder()
                 .id(700L)
                 .routeId(20L)
@@ -2342,7 +2464,7 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(0, preview.getSummary().getBlockingIssueCount());
         assertTrue(preview.getTasks().stream()
                 .filter(task -> readRequiredStringField(task, "id").contains("_preview_"))
-                .anyMatch(task -> LocalDateTime.of(2026, 5, 14, 8, 0).equals(
+                .anyMatch(task -> LocalDateTime.of(2026, 5, 14, 20, 0).equals(
                         readRequiredField(task, "startDate", LocalDateTime.class))));
     }
 

@@ -10,4 +10,7 @@ public interface MesDvMachineryProcessService {
     List<MesDvMachineryProcessDO> getMachineryProcessListByMachineryId(Long machineryId);
 
     List<MesDvMachineryProcessDO> getMachineryProcessListByMachineryIds(Collection<Long> machineryIds);
+
+    List<MesDvMachineryProcessDO> getMachineryProcessListByMachineryIdsAndProcessIds(
+            Collection<Long> machineryIds, Collection<Long> processIds);
 }

@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
@@ -25,6 +26,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskA
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
@@ -95,6 +97,8 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     private DeptApi deptApi;
     @Resource
     private MesProEdhrCandidateResolver candidateResolver;
+    @Resource
+    private MesProRouteProcessService routeProcessService;
 
     @Override
     public PageResult<MesProEdhrWorkTaskRespVO> getMyPage(MesProEdhrWorkTaskPageReqVO reqVO) {
@@ -849,7 +853,8 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
             throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
         }
         MesProEdhrBatchExecutionTaskDO batchTask = batchTaskMapper.selectById(workTask.getBatchTaskId());
-        MesProEdhrProcessFormPermissionRuleDO processFormRule = findProcessFormFillRule(batchTask);
+        MesProEdhrProcessFormPermissionRuleDO processFormRule =
+                findProcessFormFillRule(workTask.getRouteId(), batchTask);
         if (processFormRule == null || !hasProcessFormCandidateSource(processFormRule)) {
             throw exception(PRO_EDHR_WORK_TASK_ASSIGNMENT_RULE_MISSING);
         }
@@ -946,7 +951,8 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (existing != null) {
             return existing;
         }
-        MesProEdhrWorkTaskAssignmentRuleDO rule = requireRule(reviewTask.getRouteProcessId(), TASK_TYPE_APPROVE);
+        MesProEdhrWorkTaskAssignmentRuleDO rule = requireRule(reviewTask.getRouteId(), reviewTask.getRouteProcessId(),
+                reviewTask.getProcessId(), TASK_TYPE_APPROVE);
         MesProEdhrCandidateContract candidate = candidateResolver.resolveAssignmentRule(rule);
         MesProEdhrWorkTaskDO task = new MesProEdhrWorkTaskDO()
                 .setTaskType(TASK_TYPE_APPROVE)
@@ -1029,7 +1035,8 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     @Transactional(rollbackFor = Exception.class)
     public Long requireReworkAssigneeUserId(Long workTaskId, Long executionId) {
         MesProEdhrWorkTaskDO reviewTask = validateWritableTask(workTaskId, executionId, TASK_TYPE_REVIEW);
-        MesProEdhrWorkTaskAssignmentRuleDO fillRule = requireRule(reviewTask.getRouteProcessId(), TASK_TYPE_FILL);
+        MesProEdhrWorkTaskAssignmentRuleDO fillRule = requireRule(reviewTask.getRouteId(), reviewTask.getRouteProcessId(),
+                reviewTask.getProcessId(), TASK_TYPE_FILL);
         return fillRule.getAssigneeUserId();
     }
 
@@ -1038,7 +1045,8 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     public MesProEdhrWorkTaskDO completeReviewAndCreateRework(Long workTaskId, Long rejectedExecutionId,
                                                               Long revisionExecutionId, String reason) {
         MesProEdhrWorkTaskDO reviewTask = validateWritableTask(workTaskId, rejectedExecutionId, TASK_TYPE_REVIEW);
-        MesProEdhrWorkTaskAssignmentRuleDO fillRule = requireRule(reviewTask.getRouteProcessId(), TASK_TYPE_FILL);
+        MesProEdhrWorkTaskAssignmentRuleDO fillRule = requireRule(reviewTask.getRouteId(), reviewTask.getRouteProcessId(),
+                reviewTask.getProcessId(), TASK_TYPE_FILL);
         completeTask(reviewTask);
         cancelPendingReviewTasks(rejectedExecutionId, reviewTask.getId(), reason);
         return createTask(TASK_TYPE_REWORK, reviewTask, revisionExecutionId, rejectedExecutionId,
@@ -1103,9 +1111,12 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
 
     private void createFillTask(MesProEdhrBatchExecutionDO batch, MesProEdhrBatchExecutionTaskDO batchTask,
                                 Long sourceUserId, String requiredSignatureCellKey) {
-        MesProEdhrProcessFormPermissionRuleDO processFormRule = findProcessFormFillRule(batchTask);
+        MesProRouteProcessDO currentRouteProcess = resolveCurrentRouteProcess(batch == null ? null : batch.getRouteId(),
+                batchTask == null ? null : batchTask.getRouteProcessId(),
+                batchTask == null ? null : batchTask.getProcessId());
+        MesProEdhrProcessFormPermissionRuleDO processFormRule = findProcessFormFillRule(currentRouteProcess, batchTask);
         MesProEdhrWorkTaskAssignmentRuleDO rule = processFormRule == null
-                ? findRule(batchTask.getRouteProcessId(), TASK_TYPE_FILL) : null;
+                ? findRule(currentRouteProcess, TASK_TYPE_FILL) : null;
         validateAdvancePrerequisites(batch, batchTask, processFormRule, rule, requiredSignatureCellKey);
         MesProEdhrCandidateContract candidate = processFormRule == null
                 ? candidateResolver.resolveAssignmentRule(rule) : candidateResolver.resolveProcessFormRule(processFormRule);
@@ -1117,8 +1128,8 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 .setWorkOrderCode(batch.getWorkOrderCode())
                 .setBatchCode(batch.getBatchCode())
                 .setRouteId(batch.getRouteId())
-                .setRouteProcessId(batchTask.getRouteProcessId())
-                .setProcessId(batchTask.getProcessId())
+                .setRouteProcessId(currentRouteProcess.getId())
+                .setProcessId(currentRouteProcess.getProcessId())
                 .setProcessName(batchTask.getProcessName())
                 .setAssigneeUserId(processFormRule == null
                         ? resolveCandidateAssigneeUserId(candidate, rule.getAssigneeUserId())
@@ -1264,8 +1275,9 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 .setCompletedAt(LocalDateTime.now()));
     }
 
-    private MesProEdhrWorkTaskAssignmentRuleDO requireRule(Long routeProcessId, String taskType) {
-        MesProEdhrWorkTaskAssignmentRuleDO rule = findRule(routeProcessId, taskType);
+    private MesProEdhrWorkTaskAssignmentRuleDO requireRule(Long routeId, Long routeProcessId, Long processId,
+                                                           String taskType) {
+        MesProEdhrWorkTaskAssignmentRuleDO rule = findRule(routeId, routeProcessId, processId, taskType);
         if (rule == null || !hasCandidateSource(rule)) {
             throw exception(PRO_EDHR_WORK_TASK_ASSIGNMENT_RULE_MISSING);
         }
@@ -1273,17 +1285,43 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         return rule;
     }
 
-    private MesProEdhrWorkTaskAssignmentRuleDO findRule(Long routeProcessId, String taskType) {
-        return assignmentRuleMapper.selectEnabledByRouteProcessAndType(routeProcessId, taskType);
+    private MesProEdhrWorkTaskAssignmentRuleDO findRule(Long routeId, Long routeProcessId, Long processId,
+                                                        String taskType) {
+        return findRule(resolveCurrentRouteProcess(routeId, routeProcessId, processId), taskType);
     }
 
-    private MesProEdhrProcessFormPermissionRuleDO findProcessFormFillRule(MesProEdhrBatchExecutionTaskDO batchTask) {
-        if (batchTask == null || batchTask.getRouteProcessId() == null
-                || StrUtil.isBlank(batchTask.getBatchRecordReportId())) {
+    private MesProEdhrWorkTaskAssignmentRuleDO findRule(MesProRouteProcessDO currentRouteProcess, String taskType) {
+        if (currentRouteProcess == null || currentRouteProcess.getId() == null) {
+            return null;
+        }
+        return assignmentRuleMapper.selectEnabledByRouteProcessAndType(currentRouteProcess.getId(), taskType);
+    }
+
+    private MesProEdhrProcessFormPermissionRuleDO findProcessFormFillRule(Long routeId,
+                                                                          MesProEdhrBatchExecutionTaskDO batchTask) {
+        return findProcessFormFillRule(resolveCurrentRouteProcess(routeId,
+                batchTask == null ? null : batchTask.getRouteProcessId(),
+                batchTask == null ? null : batchTask.getProcessId()), batchTask);
+    }
+
+    private MesProEdhrProcessFormPermissionRuleDO findProcessFormFillRule(MesProRouteProcessDO currentRouteProcess,
+                                                                          MesProEdhrBatchExecutionTaskDO batchTask) {
+        if (currentRouteProcess == null || currentRouteProcess.getId() == null
+                || batchTask == null || StrUtil.isBlank(batchTask.getBatchRecordReportId())) {
             return null;
         }
         return processFormPermissionRuleMapper.selectEnabledFillRule(
-                batchTask.getRouteProcessId(), batchTask.getBatchRecordReportId());
+                currentRouteProcess.getId(), batchTask.getBatchRecordReportId());
+    }
+
+    private MesProRouteProcessDO resolveCurrentRouteProcess(Long routeId, Long routeProcessId, Long processId) {
+        if (routeProcessId == null && processId == null) {
+            return null;
+        }
+        if (routeId == null) {
+            return null;
+        }
+        return routeProcessService.resolveCurrentRouteProcess(routeProcessId, routeId, processId);
     }
 
     private boolean hasProcessFormCandidateSource(MesProEdhrProcessFormPermissionRuleDO rule) {
@@ -1386,7 +1424,8 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     private LocalDateTime calculateDueTime(MesProEdhrWorkTaskDO task) {
         if (TASK_TYPE_FILL.equals(task.getTaskType())) {
             MesProEdhrBatchExecutionTaskDO batchTask = batchTaskMapper.selectById(task.getBatchTaskId());
-            MesProEdhrProcessFormPermissionRuleDO processFormRule = findProcessFormFillRule(batchTask);
+            MesProEdhrProcessFormPermissionRuleDO processFormRule =
+                    findProcessFormFillRule(task.getRouteId(), batchTask);
             if (processFormRule != null) {
                 if (processFormRule.getDueMinutes() == null || processFormRule.getDueMinutes() <= 0) {
                     throw exception(PRO_EDHR_WORK_TASK_DUE_RULE_MISSING);
@@ -1396,7 +1435,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         }
         MesProEdhrWorkTaskAssignmentRuleDO rule = TASK_TYPE_ARCHIVE.equals(task.getTaskType())
                 ? requireRouteRule(task.getRouteId(), task.getTaskType())
-                : requireRule(task.getRouteProcessId(), task.getTaskType());
+                : requireRule(task.getRouteId(), task.getRouteProcessId(), task.getProcessId(), task.getTaskType());
         if (rule.getDueMinutes() == null || rule.getDueMinutes() <= 0) {
             throw exception(PRO_EDHR_WORK_TASK_DUE_RULE_MISSING);
         }

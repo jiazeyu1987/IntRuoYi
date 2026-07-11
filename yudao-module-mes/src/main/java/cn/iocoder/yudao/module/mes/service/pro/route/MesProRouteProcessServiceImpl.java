@@ -1,10 +1,13 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import jakarta.annotation.Resource;
@@ -15,7 +18,10 @@ import org.springframework.validation.annotation.Validated;
 
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
@@ -31,6 +37,8 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
 
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesProProcessMapper processMapper;
 
     @Resource
     @Lazy
@@ -172,6 +180,111 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
     @Override
     public MesProRouteProcessDO getRouteProcessByRouteIdAndProcessId(Long routeId, Long processId) {
         return routeProcessMapper.selectByRouteIdAndProcessId(routeId, processId);
+    }
+
+    @Override
+    public MesProRouteProcessDO resolveCurrentRouteProcess(Long routeProcessId, Long routeId, Long sourceProcessId) {
+        Long identityProcessId = sourceProcessId;
+        Long effectiveRouteId = routeId;
+        if (routeProcessId != null) {
+            MesProRouteProcessDO currentSnapshotRelation = routeProcessMapper.selectById(routeProcessId);
+            if (currentSnapshotRelation != null) {
+                if (effectiveRouteId != null && !Objects.equals(effectiveRouteId, currentSnapshotRelation.getRouteId())) {
+                    throw routeProcessIdentityNotFound(routeProcessId, routeId, sourceProcessId, null);
+                }
+                return currentSnapshotRelation;
+            }
+            MesProRouteProcessDO historicalSnapshotRelation =
+                    routeProcessMapper.selectByIdIgnoreDeleted(routeProcessId);
+            if (historicalSnapshotRelation == null
+                    || (effectiveRouteId != null && !Objects.equals(effectiveRouteId, historicalSnapshotRelation.getRouteId()))) {
+                throw routeProcessIdentityNotFound(routeProcessId, routeId, sourceProcessId, null);
+            }
+            effectiveRouteId = historicalSnapshotRelation.getRouteId();
+            identityProcessId = historicalSnapshotRelation.getProcessId();
+        }
+
+        if (effectiveRouteId == null || identityProcessId == null) {
+            throw routeProcessIdentityNotFound(routeProcessId, effectiveRouteId, identityProcessId, null);
+        }
+        MesProRouteProcessDO directRelation =
+                routeProcessMapper.selectByRouteIdAndProcessId(effectiveRouteId, identityProcessId);
+        if (directRelation != null) {
+            return directRelation;
+        }
+
+        MesProProcessDO sourceProcess = processMapper.selectByIdIgnoreDeleted(identityProcessId);
+        String processCode = sourceProcess == null ? null : StrUtil.trim(sourceProcess.getCode());
+        if (StrUtil.isBlank(processCode)) {
+            throw routeProcessIdentityNotFound(routeProcessId, effectiveRouteId, identityProcessId, processCode);
+        }
+        List<Long> currentProcessIds = processMapper.selectListByCode(processCode).stream()
+                .map(MesProProcessDO::getId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        List<MesProRouteProcessDO> candidates =
+                routeProcessMapper.selectListByRouteIdAndProcessIds(effectiveRouteId, currentProcessIds);
+        if (candidates.size() == 1) {
+            return candidates.get(0);
+        }
+        if (candidates.isEmpty()) {
+            throw routeProcessIdentityNotFound(routeProcessId, effectiveRouteId, identityProcessId, processCode);
+        }
+        throw exception(PRO_ROUTE_PROCESS_IDENTITY_AMBIGUOUS,
+                effectiveRouteId, identityProcessId, processCode,
+                candidates.stream().map(MesProRouteProcessDO::getId).toList());
+    }
+
+    private RuntimeException routeProcessIdentityNotFound(Long routeProcessId, Long routeId,
+                                                          Long sourceProcessId, String processCode) {
+        return exception(PRO_ROUTE_PROCESS_IDENTITY_NOT_FOUND,
+                routeId, sourceProcessId, routeProcessId, processCode);
+    }
+
+    @Override
+    public Map<Long, Long> getProcessIdentityMap(Collection<Long> targetProcessIds) {
+        if (CollUtil.isEmpty(targetProcessIds)) {
+            return Collections.emptyMap();
+        }
+        List<Long> distinctTargetIds = targetProcessIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (distinctTargetIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<MesProProcessDO> targetProcesses =
+                processMapper.selectListByIdsIgnoreDeleted(distinctTargetIds);
+        Map<String, Long> targetIdByCode = new LinkedHashMap<>();
+        for (MesProProcessDO targetProcess : targetProcesses) {
+            String code = StrUtil.trim(targetProcess.getCode());
+            if (targetProcess.getId() == null || StrUtil.isBlank(code)) {
+                throw routeProcessIdentityNotFound(null, null, targetProcess.getId(), code);
+            }
+            Long existingTargetId = targetIdByCode.putIfAbsent(code, targetProcess.getId());
+            if (existingTargetId != null && !existingTargetId.equals(targetProcess.getId())) {
+                throw exception(PRO_ROUTE_PROCESS_IDENTITY_AMBIGUOUS,
+                        null, targetProcess.getId(), code, List.of(existingTargetId, targetProcess.getId()));
+            }
+        }
+        if (targetProcesses.size() != distinctTargetIds.size()) {
+            List<Long> foundIds = targetProcesses.stream().map(MesProProcessDO::getId).toList();
+            Long missingId = distinctTargetIds.stream().filter(id -> !foundIds.contains(id)).findFirst().orElse(null);
+            throw routeProcessIdentityNotFound(null, null, missingId, null);
+        }
+
+        Map<Long, Long> identityMap = new LinkedHashMap<>();
+        for (MesProProcessDO alias : processMapper.selectListByCodesIgnoreDeleted(targetIdByCode.keySet())) {
+            Long targetId = targetIdByCode.get(StrUtil.trim(alias.getCode()));
+            if (alias.getId() != null && targetId != null) {
+                identityMap.put(alias.getId(), targetId);
+            }
+        }
+        for (Long targetId : distinctTargetIds) {
+            identityMap.put(targetId, targetId);
+        }
+        return identityMap;
     }
 
     @Override

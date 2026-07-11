@@ -6,8 +6,10 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -43,6 +45,8 @@ public class MesProEdhrBatchTaskVisibilityService {
     private MesProEdhrWorkTaskMapper workTaskMapper;
     @Resource
     private MesProEdhrWorkTaskAssignmentRuleMapper assignmentRuleMapper;
+    @Resource
+    private MesProRouteProcessService routeProcessService;
 
     public VisibilityScope resolve(MesProEdhrBatchExecutionDO batch,
                                    List<MesProEdhrBatchExecutionTaskDO> tasks,
@@ -60,13 +64,14 @@ public class MesProEdhrBatchTaskVisibilityService {
                 : assignmentRuleMapper.selectEnabledByScopeAndType(
                 RULE_SCOPE_TYPE_ROUTE, batch.getRouteId(), WORK_TASK_TYPE_CLOSE);
         List<MesProEdhrBatchExecutionTaskDO> visibleTasks = safeTasks.stream()
-                .filter(task -> isVisible(task, currentUserId,
+                .filter(task -> isVisible(batch, task, currentUserId,
                         workTasksByBatchTask.getOrDefault(task.getId(), List.of()), closeRule))
                 .toList();
         return VisibilityScope.assigned(visibleTasks);
     }
 
-    private boolean isVisible(MesProEdhrBatchExecutionTaskDO task,
+    private boolean isVisible(MesProEdhrBatchExecutionDO batch,
+                              MesProEdhrBatchExecutionTaskDO task,
                               Long currentUserId,
                               List<MesProEdhrWorkTaskDO> historicalWorkTasks,
                               MesProEdhrWorkTaskAssignmentRuleDO closeRule) {
@@ -76,10 +81,11 @@ public class MesProEdhrBatchTaskVisibilityService {
         if (historicalWorkTasks.stream().anyMatch(workTask -> isAssignedOrCandidate(workTask, currentUserId))) {
             return true;
         }
-        if (task.getRouteProcessId() != null) {
+        MesProRouteProcessDO currentRouteProcess = resolveCurrentRouteProcess(batch, task);
+        if (currentRouteProcess != null && currentRouteProcess.getId() != null) {
             MesProEdhrWorkTaskAssignmentRuleDO fillRule =
                     assignmentRuleMapper.selectEnabledByRouteProcessAndType(
-                            task.getRouteProcessId(), WORK_TASK_TYPE_FILL);
+                            currentRouteProcess.getId(), WORK_TASK_TYPE_FILL);
             if (matchesRule(fillRule, currentUserId)) {
                 return true;
             }
@@ -134,6 +140,16 @@ public class MesProEdhrBatchTaskVisibilityService {
         }
         throw new IllegalStateException("EDHR_VISIBILITY_RULE_SOURCE_INVALID: ruleId=" + rule.getId()
                 + ", sourceType=" + sourceType);
+    }
+
+    private MesProRouteProcessDO resolveCurrentRouteProcess(MesProEdhrBatchExecutionDO batch,
+                                                            MesProEdhrBatchExecutionTaskDO task) {
+        if (batch == null || batch.getRouteId() == null || task == null
+                || (task.getRouteProcessId() == null && task.getProcessId() == null)) {
+            return null;
+        }
+        return routeProcessService.resolveCurrentRouteProcess(
+                task.getRouteProcessId(), batch.getRouteId(), task.getProcessId());
     }
 
     public record VisibilityScope(String mode,

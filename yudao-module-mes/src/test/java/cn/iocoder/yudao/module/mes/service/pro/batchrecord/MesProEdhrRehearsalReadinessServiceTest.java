@@ -14,12 +14,14 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBa
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.notify.NotifyTemplateDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleMenuDO;
@@ -30,10 +32,13 @@ import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMenuMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.UserRoleMapper;
 import jakarta.annotation.Resource;
 import org.flowable.engine.repository.ProcessDefinition;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -43,7 +48,10 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -115,6 +123,35 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     private MesProBatchRecordJimuReportGateway jimuReportGateway;
     @MockitoBean
     private MesProEdhrPermissionScopeService permissionScopeService;
+    @MockitoBean
+    private MesProRouteProcessService routeProcessService;
+
+    @BeforeEach
+    void stubCurrentRouteProcessIdentity() {
+        lenient().when(routeProcessService.resolveCurrentRouteProcess(anyLong(), anyLong(), isNull()))
+                .thenAnswer(invocation -> MesProRouteProcessDO.builder()
+                        .id(invocation.getArgument(0))
+                        .routeId(invocation.getArgument(1))
+                        .build());
+    }
+
+    @Test
+    void resolveCurrentRouteProcessId_shouldNormalizeHistoricalIdentity() {
+        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
+                .id(1002L)
+                .routeId(ROUTE_ID)
+                .processId(2002L)
+                .build();
+        when(routeProcessService.resolveCurrentRouteProcess(1001L, ROUTE_ID, null))
+                .thenReturn(currentRouteProcess);
+        MesProEdhrRehearsalReadinessServiceImpl target =
+                AopTestUtils.getTargetObject((MesProEdhrRehearsalReadinessServiceImpl) readinessService);
+
+        Long result = ReflectionTestUtils.invokeMethod(
+                target, "resolveCurrentRouteProcessId", ROUTE_ID, 1001L);
+
+        assertEquals(1002L, result);
+    }
 
     @Test
     void preflight_passesWhenAllRehearsalPrerequisitesArePresent() {

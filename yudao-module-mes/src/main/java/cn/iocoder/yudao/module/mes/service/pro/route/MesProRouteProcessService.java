@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 /**
  * MES 工艺路线工序 Service 接口
@@ -63,6 +64,27 @@ public interface MesProRouteProcessService {
      * @return 工艺路线工序
      */
     MesProRouteProcessDO getRouteProcessByRouteIdAndProcessId(Long routeId, Long processId);
+
+    /**
+     * 将历史工序身份解析为指定路线当前有效的路线工序。
+     *
+     * <p>优先使用有效的路线工序快照关系；快照关系已删除或未提供时，
+     * 通过历史工序编码在指定路线中查找唯一当前工序。缺失或歧义均明确失败。</p>
+     *
+     * @param routeProcessId 历史路线工序编号，可为空
+     * @param routeId 工艺路线编号
+     * @param sourceProcessId 来源工序编号
+     * @return 当前有效路线工序
+     */
+    MesProRouteProcessDO resolveCurrentRouteProcess(Long routeProcessId, Long routeId, Long sourceProcessId);
+
+    /**
+     * 按工序编码建立历史/当前工序编号到指定目标工序编号的身份映射。
+     *
+     * @param targetProcessIds 业务上下文中使用的目标工序编号
+     * @return key 为所有同编码历史/当前工序编号，value 为对应目标工序编号
+     */
+    Map<Long, Long> getProcessIdentityMap(Collection<Long> targetProcessIds);
 
     /**
      * 按产品获得工序列表

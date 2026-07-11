@@ -37,6 +37,7 @@ import java.math.BigDecimal;
 
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomPojo;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -253,7 +254,8 @@ public class MesQcIpqcServiceImplTest extends BaseDbUnitTest {
         Long workstationId = randomLongId();
         Long workOrderId = randomLongId();
         Long productId = randomLongId();
-        Long processId = randomLongId();
+        Long legacyProcessId = randomLongId();
+        Long currentProcessId = randomLongId();
         Long routeId = randomLongId();
         Long templateId = randomLongId();
 
@@ -266,7 +268,7 @@ public class MesQcIpqcServiceImplTest extends BaseDbUnitTest {
         // mock 工位返回有工序
         MesMdWorkstationDO workstation = new MesMdWorkstationDO();
         workstation.setId(workstationId);
-        workstation.setProcessId(processId);
+        workstation.setProcessId(legacyProcessId);
         when(workstationService.validateWorkstationExists(workstationId)).thenReturn(workstation);
         // mock 工单
         MesProWorkOrderDO workOrder = new MesProWorkOrderDO();
@@ -283,15 +285,16 @@ public class MesQcIpqcServiceImplTest extends BaseDbUnitTest {
         routeProduct.setRouteId(routeId);
         when(routeProductService.getRouteProductByItemId(productId)).thenReturn(routeProduct);
         // mock 工序在路线中
-        when(routeProcessService.getRouteProcessByRouteIdAndProcessId(routeId, processId))
-                .thenReturn(new MesProRouteProcessDO());
+        when(routeProcessService.resolveCurrentRouteProcess(null, routeId, legacyProcessId))
+                .thenReturn(MesProRouteProcessDO.builder()
+                        .routeId(routeId).processId(currentProcessId).build());
 
         // 调用
         Long ipqcId = ipqcService.createIpqc(reqVO);
 
         // 断言：processId 应该是工位工序
         MesQcIpqcDO ipqc = ipqcMapper.selectById(ipqcId);
-        assertEquals(processId, ipqc.getProcessId());
+        assertEquals(currentProcessId, ipqc.getProcessId());
     }
 
     /**
@@ -386,15 +389,12 @@ public class MesQcIpqcServiceImplTest extends BaseDbUnitTest {
         routeProduct.setRouteId(routeId);
         when(routeProductService.getRouteProductByItemId(productId)).thenReturn(routeProduct);
         // mock 工序不在路线中
-        when(routeProcessService.getRouteProcessByRouteIdAndProcessId(routeId, processId))
-                .thenReturn(null);
+        when(routeProcessService.resolveCurrentRouteProcess(null, routeId, processId))
+                .thenThrow(exception(PRO_ROUTE_PROCESS_IDENTITY_NOT_FOUND,
+                        routeId, processId, null, null));
 
-        // 调用
-        Long ipqcId = ipqcService.createIpqc(reqVO);
-
-        // 断言：processId 应该是 null
-        MesQcIpqcDO ipqc = ipqcMapper.selectById(ipqcId);
-        assertNull(ipqc.getProcessId());
+        ServiceException ex = assertThrows(ServiceException.class, () -> ipqcService.createIpqc(reqVO));
+        assertEquals(PRO_ROUTE_PROCESS_IDENTITY_NOT_FOUND.getCode(), ex.getCode());
     }
 
     // ==================== sourceLineId 校验测试 ====================

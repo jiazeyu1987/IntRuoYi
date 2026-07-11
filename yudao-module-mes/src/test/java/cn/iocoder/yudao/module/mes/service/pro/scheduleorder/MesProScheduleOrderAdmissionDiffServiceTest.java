@@ -36,6 +36,7 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteServiceImpl;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -44,6 +45,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -75,6 +77,10 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
     @Mock
+    private MesProRouteProcessService routeProcessService;
+    @Mock
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper routeFlowConfigMapper;
+    @Mock
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
@@ -92,6 +98,38 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
     private MesDvMachineryProcessMapper machineryProcessMapper;
     @Mock
     private MesProProcessMapper processMapper;
+
+    @org.junit.jupiter.api.BeforeEach
+    void setUpProcessIdentity() {
+        org.mockito.Mockito.lenient().when(routeProcessService.getProcessIdentityMap(
+                        org.mockito.ArgumentMatchers.anyCollection()))
+                .thenAnswer(invocation -> identityMap(invocation.getArgument(0)));
+        org.mockito.Mockito.lenient().when(routeProcessService.resolveCurrentRouteProcess(
+                        org.mockito.ArgumentMatchers.nullable(Long.class),
+                        org.mockito.ArgumentMatchers.nullable(Long.class),
+                        org.mockito.ArgumentMatchers.nullable(Long.class)))
+                .thenAnswer(invocation -> MesProRouteProcessDO.builder()
+                        .id(invocation.getArgument(0))
+                        .routeId(invocation.getArgument(1))
+                        .processId(invocation.getArgument(2))
+                        .build());
+        org.mockito.Mockito.lenient().when(routeFlowConfigMapper.selectByRouteIdAndUseType(
+                        org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.anyString()))
+                .thenAnswer(invocation -> cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO
+                        .builder()
+                        .id(invocation.getArgument(0))
+                        .routeId(invocation.getArgument(0))
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                        .enabled(Boolean.TRUE)
+                        .build());
+    }
+
+    private Map<Long, Long> identityMap(java.util.Collection<Long> processIds) {
+        Map<Long, Long> result = new java.util.LinkedHashMap<>();
+        processIds.stream().filter(java.util.Objects::nonNull).forEach(id -> result.put(id, id));
+        return result;
+    }
 
     @Test
     void getAdmissionDiff_shouldClassifyReadyAlreadyAdmittedMissingRouteAndFrozenRows() {
@@ -133,6 +171,7 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
                 .build()));
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(201L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
                 .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder()
+                        .routeFlowConfigId(201L)
                         .routeId(201L)
                         .routeProcessId(401L)
                         .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
@@ -220,6 +259,7 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
                 .build()));
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(204L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
                 .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder()
+                        .routeFlowConfigId(204L)
                         .routeId(204L)
                         .routeProcessId(404L)
                         .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
@@ -310,6 +350,7 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
                 .build()));
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(205L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
                 .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder()
+                        .routeFlowConfigId(205L)
                         .routeId(205L)
                         .routeProcessId(405L)
                         .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
@@ -393,6 +434,7 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
                 .build()));
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
                 .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder()
+                        .routeFlowConfigId(routeId)
                         .routeId(routeId)
                         .routeProcessId(routeProcessId)
                         .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())

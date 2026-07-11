@@ -325,12 +325,9 @@ public class MesQcIpqcServiceImpl implements MesQcIpqcService {
         if (routeProduct == null) {
             return null;
         }
-        // 2. 校验工位的工序是否在该路线中
-        if (routeProcessService.getRouteProcessByRouteIdAndProcessId(
-                routeProduct.getRouteId(), workstationProcessId) == null) {
-            return null;
-        }
-        return workstationProcessId;
+        // 2. 将工位保存的历史工序身份解析为当前路线工序
+        return routeProcessService.resolveCurrentRouteProcess(
+                null, routeProduct.getRouteId(), workstationProcessId).getProcessId();
     }
 
     @Override

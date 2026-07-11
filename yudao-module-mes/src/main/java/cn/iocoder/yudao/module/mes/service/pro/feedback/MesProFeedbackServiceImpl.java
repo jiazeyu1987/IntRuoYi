@@ -175,10 +175,11 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
         taskService.validateTaskNotFinished(feedback.getTaskId());
 
         // 2.1 查询工序的关键工序标识 + 检验标识（需在 uncheckQuantity 校验之前，因为质检工序允许 uncheckQuantity > 0）
-        MesProRouteProcessDO routeProcess = routeProcessService.getRouteProcessByRouteIdAndProcessId(
-                feedback.getRouteId(), feedback.getProcessId());
-        boolean keyFlag = routeProcess != null && Boolean.TRUE.equals(routeProcess.getKeyFlag());
-        boolean checkFlag = routeProcess != null && Boolean.TRUE.equals(routeProcess.getCheckFlag());
+        MesProRouteProcessDO routeProcess = resolveCurrentRouteProcess(feedback);
+        boolean keyFlag = Boolean.TRUE.equals(routeProcess.getKeyFlag());
+        boolean checkFlag = Boolean.TRUE.equals(routeProcess.getCheckFlag());
+        feedback.setRouteId(routeProcess.getRouteId());
+        feedback.setProcessId(routeProcess.getProcessId());
         // 2.2 非质检工序：仍有待检数量时不能审批（质检工序的 uncheckQuantity > 0 是正常状态，不做拦截）
         if (!checkFlag
                 && feedback.getUncheckQuantity() != null
@@ -328,12 +329,13 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
         if (!keepProvidedScheduleSnapshot
                 || reqVO.getScheduleOrderId() == null
                 || reqVO.getScheduleOrderProcessId() == null) {
-            MesProRouteProcessDO routeProcess = routeProcessService.getRouteProcessByRouteIdAndProcessId(
-                    reqVO.getRouteId(), reqVO.getProcessId());
-            if (routeProcess == null) {
-                throw exception(PRO_FEEDBACK_ROUTE_PROCESS_INVALID);
-            }
-            return new FeedbackRouteContext(routeProcess, reqVO.getRouteId(), reqVO.getProcessId());
+            Long relationRouteId = reqVO.getRouteId();
+            Long relationProcessId = reqVO.getProcessId();
+            MesProRouteProcessDO routeProcess =
+                    routeProcessService.resolveCurrentRouteProcess(null, relationRouteId, relationProcessId);
+            reqVO.setRouteId(routeProcess.getRouteId());
+            reqVO.setProcessId(routeProcess.getProcessId());
+            return new FeedbackRouteContext(routeProcess, relationRouteId, relationProcessId);
         }
 
         MesProScheduleOrderDO scheduleOrder = scheduleOrderMapper.selectById(reqVO.getScheduleOrderId());
@@ -345,21 +347,30 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
                 || ObjUtil.notEqual(scheduleOrderProcess.getScheduleOrderId(), scheduleOrder.getId())
                 || ObjUtil.notEqual(reqVO.getRouteId(), scheduleOrder.getRouteId())
                 || ObjUtil.notEqual(reqVO.getProcessId(), scheduleOrderProcess.getProcessId())
-                || scheduleOrderProcess.getRouteProcessId() == null
                 || !Boolean.TRUE.equals(scheduleOrderProcess.getEnabled())) {
             throw exception(PRO_FEEDBACK_ROUTE_PROCESS_INVALID);
         }
-        MesProRouteProcessDO routeProcess =
-                routeProcessService.getRouteProcess(scheduleOrderProcess.getRouteProcessId());
-        if (routeProcess == null
-                || ObjUtil.notEqual(routeProcess.getRouteId(), scheduleOrder.getRouteId())
-                || routeProcess.getProcessId() == null) {
-            throw exception(PRO_FEEDBACK_ROUTE_PROCESS_INVALID);
-        }
+        MesProRouteProcessDO routeProcess = routeProcessService.resolveCurrentRouteProcess(
+                scheduleOrderProcess.getRouteProcessId(), scheduleOrder.getRouteId(),
+                scheduleOrderProcess.getProcessId());
 
         reqVO.setRouteId(routeProcess.getRouteId());
         reqVO.setProcessId(routeProcess.getProcessId());
         return new FeedbackRouteContext(routeProcess, scheduleOrder.getRouteId(), scheduleOrderProcess.getProcessId());
+    }
+
+    private MesProRouteProcessDO resolveCurrentRouteProcess(MesProFeedbackDO feedback) {
+        Long routeProcessId = null;
+        if (feedback.getScheduleOrderProcessId() != null) {
+            MesProScheduleOrderProcessDO scheduleOrderProcess =
+                    scheduleOrderProcessMapper.selectById(feedback.getScheduleOrderProcessId());
+            if (scheduleOrderProcess == null) {
+                throw exception(PRO_FEEDBACK_ROUTE_PROCESS_INVALID);
+            }
+            routeProcessId = scheduleOrderProcess.getRouteProcessId();
+        }
+        return routeProcessService.resolveCurrentRouteProcess(
+                routeProcessId, feedback.getRouteId(), feedback.getProcessId());
     }
 
     private void validateTaskRelation(MesProTaskDO task, MesMdWorkstationDO workstation,
