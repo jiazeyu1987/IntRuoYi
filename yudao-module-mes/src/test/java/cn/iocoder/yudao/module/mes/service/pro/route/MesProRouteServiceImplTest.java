@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.test.core.util.AssertUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchPolicySettingsRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
@@ -92,6 +93,81 @@ class MesProRouteServiceImplTest {
                         .routeId(invocation.getArgument(1))
                         .processId(invocation.getArgument(2))
                         .build());
+    }
+
+    @Test
+    void createRoute_shouldRejectDuplicateNameAndSkipCreate() {
+        MesProRouteSaveReqVO reqVO = new MesProRouteSaveReqVO();
+        reqVO.setCode("ROUTE-DUP-NAME");
+        reqVO.setName("重复工艺路线");
+
+        when(routeMapper.selectByCode(reqVO.getCode())).thenReturn(null);
+        when(routeMapper.selectByName(reqVO.getName())).thenReturn(MesProRouteDO.builder()
+                .id(9001L)
+                .code("ROUTE-EXISTING")
+                .name(reqVO.getName())
+                .build());
+
+        AssertUtils.assertServiceException(
+                () -> routeService.createRoute(reqVO),
+                ErrorCodeConstants.PRO_ROUTE_NAME_DUPLICATE
+        );
+
+        verify(routeMapper, never()).insert(any(MesProRouteDO.class));
+        verify(routeVersionMapper, never()).insert(any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO.class));
+    }
+
+    @Test
+    void updateRoute_shouldRejectDuplicateNameAndSkipUpdate() {
+        MesProRouteSaveReqVO reqVO = new MesProRouteSaveReqVO();
+        reqVO.setId(9002L);
+        reqVO.setCode("ROUTE-UPDATE");
+        reqVO.setName("重复工艺路线");
+
+        when(routeMapper.selectById(reqVO.getId())).thenReturn(MesProRouteDO.builder()
+                .id(reqVO.getId())
+                .code(reqVO.getCode())
+                .name("原工艺路线")
+                .build());
+        when(routeMapper.selectByName(reqVO.getName())).thenReturn(MesProRouteDO.builder()
+                .id(9003L)
+                .code("ROUTE-EXISTING")
+                .name(reqVO.getName())
+                .build());
+
+        AssertUtils.assertServiceException(
+                () -> routeService.updateRoute(reqVO),
+                ErrorCodeConstants.PRO_ROUTE_NAME_DUPLICATE
+        );
+
+        verify(routeMapper, never()).updateById(any(MesProRouteDO.class));
+        verify(routeVersionMapper, never()).insert(any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO.class));
+    }
+
+    @Test
+    void copyRoute_shouldRejectDuplicateNameAndSkipCreate() {
+        Long sourceRouteId = 9004L;
+        String targetCode = "ROUTE-COPY";
+        String targetName = "重复工艺路线";
+
+        when(routeMapper.selectById(sourceRouteId)).thenReturn(MesProRouteDO.builder()
+                .id(sourceRouteId)
+                .code("ROUTE-SOURCE")
+                .name("源工艺路线")
+                .build());
+        when(routeMapper.selectByName(targetName)).thenReturn(MesProRouteDO.builder()
+                .id(9005L)
+                .code("ROUTE-EXISTING")
+                .name(targetName)
+                .build());
+
+        AssertUtils.assertServiceException(
+                () -> routeService.copyRoute(sourceRouteId, targetCode, targetName),
+                ErrorCodeConstants.PRO_ROUTE_NAME_DUPLICATE
+        );
+
+        verify(routeMapper, never()).insert(any(MesProRouteDO.class));
+        verify(routeVersionMapper, never()).insert(any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO.class));
     }
 
     @Test

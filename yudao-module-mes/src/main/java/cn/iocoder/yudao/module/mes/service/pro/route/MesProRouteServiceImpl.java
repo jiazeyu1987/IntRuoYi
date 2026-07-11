@@ -128,6 +128,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     public Long createRoute(MesProRouteSaveReqVO createReqVO) {
         // 1. 校验编码唯一性
         validateRouteCodeUnique(null, createReqVO.getCode());
+        validateRouteNameUnique(null, createReqVO.getName());
         // 2. 插入
         MesProRouteDO route = BeanUtils.toBean(createReqVO, MesProRouteDO.class);
         route.setRemark(buildRouteRemark(createReqVO.getRemark(), createReqVO.getOwnerName()));
@@ -144,6 +145,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         MesProRouteDO oldRoute = validateRouteExists(updateReqVO.getId());
         // 1.2 校验编码唯一性
         validateRouteCodeUnique(updateReqVO.getId(), updateReqVO.getCode());
+        validateRouteNameUnique(updateReqVO.getId(), updateReqVO.getName());
 
         // 2. 更新
         MesProRouteDO updateObj = BeanUtils.toBean(updateReqVO, MesProRouteDO.class);
@@ -157,6 +159,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     public Long copyRoute(Long sourceRouteId, String targetCode, String targetName) {
         MesProRouteDO sourceRoute = validateRouteExists(sourceRouteId);
         validateRouteCodeUnique(null, targetCode);
+        validateRouteNameUnique(null, targetName);
 
         MesProRouteDO targetRoute = MesProRouteDO.builder()
                 .code(targetCode)
@@ -312,6 +315,16 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         }
         if (ObjUtil.notEqual(route.getId(), id)) {
             throw exception(PRO_ROUTE_CODE_DUPLICATE);
+        }
+    }
+
+    private void validateRouteNameUnique(Long id, String name) {
+        MesProRouteDO route = routeMapper.selectByName(name);
+        if (route == null) {
+            return;
+        }
+        if (ObjUtil.notEqual(route.getId(), id)) {
+            throw exception(PRO_ROUTE_NAME_DUPLICATE);
         }
     }
 
