@@ -44,6 +44,8 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUpl
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadTemporaryCleanupReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadTemporaryStatusRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWithdrawReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccBrowserExtensionBlacklistRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccBrowserExtensionBlacklistSaveReqVO;
 import cn.iocoder.yudao.module.dcc.service.audit.DccAccessBoundaryLogCreateCommand;
 import cn.iocoder.yudao.module.dcc.service.audit.DccControlledFileAccessAuditService;
 import cn.iocoder.yudao.module.dcc.service.file.DccApprovalPrintRenderedWord;
@@ -53,6 +55,7 @@ import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileFinalizationSer
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMetadataUpdateService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileObsoleteService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileBrowserSettingsService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMessageReplayService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMetadataImportExportService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileBatchRecognitionService;
@@ -122,6 +125,8 @@ public class DccControlledFileController {
     private DccControlledFileFinalizationService finalizationService;
     @Resource
     private DccControlledFileQueryService queryService;
+    @Resource
+    private DccControlledFileBrowserSettingsService browserSettingsService;
     @Resource
     private DccControlledFileMetadataUpdateService metadataUpdateService;
     @Resource
@@ -327,6 +332,22 @@ public class DccControlledFileController {
     public CommonResult<PageResult<DccControlledFileRespVO>> getControlledFileBrowserPage(
             @Valid DccControlledFilePageReqVO reqVO) {
         return success(queryService.getControlledFileBrowserPage(getLoginUserId(), reqVO));
+    }
+
+    @GetMapping("/browser-extension-blacklist")
+    @Operation(summary = "Get controlled file browser extension blacklist")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public CommonResult<DccBrowserExtensionBlacklistRespVO> getBrowserExtensionBlacklist() {
+        return success(browserSettingsService.getExtensionBlacklist());
+    }
+
+    @PutMapping("/browser-extension-blacklist")
+    @Operation(summary = "Save controlled file browser extension blacklist")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public CommonResult<Boolean> saveBrowserExtensionBlacklist(
+            @Valid @RequestBody DccBrowserExtensionBlacklistSaveReqVO reqVO) {
+        browserSettingsService.saveExtensionBlacklist(reqVO);
+        return success(true);
     }
 
     @GetMapping("/{id:\\d+}")

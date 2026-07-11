@@ -218,5 +218,7 @@ public interface ErrorCodeConstants {
             "DCC project-code associated file is already categorized");
     ErrorCode PROJECT_CODE_ASSOCIATED_FILE_CONCURRENT_MODIFICATION = new ErrorCode(1_080_000_157,
             "DCC project-code associated file was modified concurrently");
+    ErrorCode DCC_BROWSER_EXTENSION_BLACKLIST_INVALID = new ErrorCode(1_080_000_159,
+            "DCC browser extension blacklist pattern is invalid: {}");
 
 }

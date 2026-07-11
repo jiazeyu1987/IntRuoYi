@@ -191,6 +191,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private DccOnlyOfficePreviewTokenService onlyOfficePreviewTokenService;
     @Resource
     private DccDownloadPolicyService downloadPolicyService;
+    @Resource
+    private DccControlledFileBrowserSettingsService browserSettingsService;
 
     @Override
     public PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO) {
@@ -225,17 +227,26 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
 
     @Override
     public PageResult<DccControlledFileRespVO> getControlledFileBrowserPage(Long userId, DccControlledFilePageReqVO reqVO) {
-        List<DccControlledFileDO> visibleFiles = listControlledFileBrowserCandidates(userId, reqVO);
+        List<String> blacklistedExtensionPatterns = browserSettingsService.getBlacklistedExtensionPatterns();
+        List<DccControlledFileDO> visibleFiles = listControlledFileBrowserCandidates(userId, reqVO,
+                blacklistedExtensionPatterns);
         long total = visibleFiles.size();
+        boolean hasDirectoryManagementPermission = directoryAccessPermissionService.hasDirectoryManagementPermission(userId);
         List<DccControlledFileRespVO> visibleRows = sliceRows(reqVO, visibleFiles).stream()
-                .map(file -> toBrowserRespVO(userId, file,
-                        directoryAccessPermissionService.hasDirectoryManagementPermission(userId)))
+                .map(file -> toBrowserRespVO(userId, file, hasDirectoryManagementPermission,
+                        blacklistedExtensionPatterns))
                 .toList();
         return new PageResult<>(visibleRows, total);
     }
 
     @Override
     public List<DccControlledFileDO> listControlledFileBrowserCandidates(Long userId, DccControlledFilePageReqVO reqVO) {
+        return listControlledFileBrowserCandidates(userId, reqVO,
+                browserSettingsService.getBlacklistedExtensionPatterns());
+    }
+
+    private List<DccControlledFileDO> listControlledFileBrowserCandidates(Long userId, DccControlledFilePageReqVO reqVO,
+                                                                          List<String> blacklistedExtensionPatterns) {
         Set<Long> requestedDirectoryIds = resolveRequestedDirectoryIds(reqVO);
         DccControlledFilePageReqVO candidateReqVO = buildCandidateReqForWorkflowSearch(reqVO);
         boolean hasDirectoryManagementPermission = directoryAccessPermissionService.hasDirectoryManagementPermission(userId);
@@ -250,6 +261,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         }
         List<DccControlledFileDO> visibleFiles = candidates.stream()
                 .filter(file -> canAccessQuery(userId, file, reqVO, hasDirectoryManagementPermission))
+                .filter(file -> !isBlacklistedBrowserExtension(file, blacklistedExtensionPatterns))
                 .toList();
         visibleFiles = aggregateLatestVisibleFiles(visibleFiles);
         visibleFiles = filterByKeyword(visibleFiles, reqVO.getKeyword());
@@ -1024,6 +1036,40 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         return value != null && value.toLowerCase(Locale.ROOT).contains(lowerKeyword);
     }
 
+    private boolean isBlacklistedBrowserExtension(DccControlledFileDO file, List<String> blacklistedExtensionPatterns) {
+        if (file == null || blacklistedExtensionPatterns == null || blacklistedExtensionPatterns.isEmpty()) {
+            return false;
+        }
+        String fileName = StrUtil.blankToDefault(file.getFileName(), file.getTitle());
+        String extension = resolveFileExtension(fileName);
+        return extension != null && blacklistedExtensionPatterns.stream()
+                .map(this::normalizeExtensionPatternForMatch)
+                .anyMatch(extension::equals);
+    }
+
+    private String resolveFileExtension(String fileName) {
+        if (StrUtil.isBlank(fileName)) {
+            return null;
+        }
+        String normalizedFileName = fileName.trim().toLowerCase(Locale.ROOT);
+        int dotIndex = normalizedFileName.lastIndexOf('.');
+        if (dotIndex < 0 || dotIndex == normalizedFileName.length() - 1) {
+            return null;
+        }
+        return normalizedFileName.substring(dotIndex);
+    }
+
+    private String normalizeExtensionPatternForMatch(String pattern) {
+        if (pattern == null) {
+            return "";
+        }
+        String normalized = pattern.trim().toLowerCase(Locale.ROOT);
+        if (normalized.startsWith("*")) {
+            normalized = normalized.substring(1);
+        }
+        return normalized.startsWith(".") ? normalized : "." + normalized;
+    }
+
     private String normalizeKeyword(String keyword) {
         if (keyword == null) {
             return null;
@@ -1199,6 +1245,13 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
 
     private DccControlledFileRespVO toBrowserRespVO(Long userId, DccControlledFileDO file,
                                                     boolean hasDirectoryManagementPermission) {
+        return toBrowserRespVO(userId, file, hasDirectoryManagementPermission,
+                browserSettingsService.getBlacklistedExtensionPatterns());
+    }
+
+    private DccControlledFileRespVO toBrowserRespVO(Long userId, DccControlledFileDO file,
+                                                    boolean hasDirectoryManagementPermission,
+                                                    List<String> blacklistedExtensionPatterns) {
         DccControlledFileRespVO respVO = new DccControlledFileRespVO();
         respVO.setId(file.getId());
         respVO.setMasterId(file.getMasterId());
@@ -1238,7 +1291,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setSystemRecordDownloadOpen(Boolean.FALSE);
         List<DccControlledFileDO> chainFiles = file.getMasterId() == null
                 ? List.of()
-                : controlledFileMapper.selectListByMasterId(file.getMasterId());
+                : controlledFileMapper.selectListByMasterId(file.getMasterId()).stream()
+                .filter(history -> !isBlacklistedBrowserExtension(history, blacklistedExtensionPatterns))
+                .toList();
         respVO.setCurrentActiveVersionNo(resolveCurrentActiveVersionNo(file, chainFiles));
         respVO.setModifying(isActiveFileBeingModified(file, chainFiles));
         respVO.setVersionHistory(buildVersionHistory(userId, file, chainFiles, hasDirectoryManagementPermission));

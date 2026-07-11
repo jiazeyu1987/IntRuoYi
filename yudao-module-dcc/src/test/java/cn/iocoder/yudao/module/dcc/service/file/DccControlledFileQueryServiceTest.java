@@ -193,6 +193,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     private DccControlledFileWatermarkTraceMapper watermarkTraceMapper;
     @Mock
     private PlatformTransactionManager transactionManager;
+    @Mock
+    private DccControlledFileBrowserSettingsService browserSettingsService;
     @Spy
     private DccDownloadPolicyService downloadPolicyService = new DccDownloadPolicyService();
 
@@ -208,6 +210,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .thenReturn(Set.of(20L));
         lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.DOWNLOAD))
                 .thenReturn(Set.of(20L));
+        lenient().when(browserSettingsService.getBlacklistedExtensionPatterns()).thenReturn(List.of());
         lenient().when(viewMatrixAccessService.canAccessCurrentViewMatrix(eq(99L), any(DccControlledFileDO.class)))
                 .thenReturn(true);
         lenient().when(previewAccessService.prepareAccess(any(DccPreviewAccessRequest.class)))
@@ -1757,6 +1760,71 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         ArgumentCaptor<DccControlledFilePageReqVO> reqCaptor = ArgumentCaptor.forClass(DccControlledFilePageReqVO.class);
         verify(controlledFileMapper).selectBrowserSummaryList(reqCaptor.capture());
         assertNull(reqCaptor.getValue().getDirectoryId());
+    }
+
+    @Test
+    void getControlledFileBrowserPage_filtersConfiguredExtensionBlacklistForEveryUser() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setDirectoryId(20L);
+        reqVO.setLatestVersionOnly(Boolean.TRUE);
+        DccControlledFileDO pdfFile = DccControlledFileDO.builder()
+                .id(970L)
+                .masterId(770L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(11L)
+                .publishedFileId(570L)
+                .title("公开文件.pdf")
+                .fileName("公开文件.pdf")
+                .fileNumber("FI-970")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .effectiveDate(LocalDate.of(2026, 7, 11))
+                .build();
+        DccControlledFileDO dbFile = DccControlledFileDO.builder()
+                .id(971L)
+                .masterId(771L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(12L)
+                .publishedFileId(571L)
+                .title("数据库.db")
+                .fileName("数据库.DB")
+                .fileNumber("FI-971")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .effectiveDate(LocalDate.of(2026, 7, 11))
+                .build();
+        DccControlledFileDO pycFile = DccControlledFileDO.builder()
+                .id(972L)
+                .masterId(772L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(13L)
+                .publishedFileId(572L)
+                .title("缓存.pyc")
+                .fileName("缓存.pyc")
+                .fileNumber("FI-972")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .effectiveDate(LocalDate.of(2026, 7, 11))
+                .build();
+        when(browserSettingsService.getBlacklistedExtensionPatterns()).thenReturn(List.of("*.db", "*.pyc"));
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
+        when(controlledFileMapper.selectWorkflowList(any(DccControlledFilePageReqVO.class), eq(Set.of(20L))))
+                .thenReturn(List.of(pdfFile, dbFile, pycFile));
+        when(viewMatrixAccessService.canAccessCurrentViewMatrix(eq(99L), any(DccControlledFileDO.class))).thenReturn(true);
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
+                .thenReturn(true);
+        when(controlledFileMapper.selectListByMasterId(770L)).thenReturn(List.of(pdfFile));
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFileBrowserPage(99L, reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(List.of(970L), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
+        verify(browserSettingsService, atLeastOnce()).getBlacklistedExtensionPatterns();
     }
 
     @Test

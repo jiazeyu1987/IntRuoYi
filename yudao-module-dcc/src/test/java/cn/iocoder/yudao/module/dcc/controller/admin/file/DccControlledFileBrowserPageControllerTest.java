@@ -4,7 +4,10 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccBrowserExtensionBlacklistRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccBrowserExtensionBlacklistSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileBrowserSettingsService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
@@ -12,6 +15,7 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 import java.lang.annotation.Annotation;
@@ -33,6 +37,8 @@ class DccControlledFileBrowserPageControllerTest extends BaseMockitoUnitTest {
 
     @Mock
     private DccControlledFileQueryService queryService;
+    @Mock
+    private DccControlledFileBrowserSettingsService browserSettingsService;
 
     @InjectMocks
     private DccControlledFileController controller;
@@ -61,6 +67,35 @@ class DccControlledFileBrowserPageControllerTest extends BaseMockitoUnitTest {
         assertTrue(Boolean.TRUE.equals(result.isSuccess()));
         assertEquals(pageResult, result.getData());
         verify(queryService).getControlledFileBrowserPage(99L, reqVO);
+    }
+
+    @Test
+    void browserExtensionBlacklistEndpoints_requireDocControlRole() throws Exception {
+        Method getMethod = findMappedMethod(GetMapping.class, "/dcc/controlled-files/browser-extension-blacklist");
+        PreAuthorize getPreAuthorize = getMethod.getAnnotation(PreAuthorize.class);
+        assertNotNull(getPreAuthorize, "Missing @PreAuthorize on browser extension blacklist get endpoint");
+        assertTrue(getPreAuthorize.value().contains("@ss.hasRole('doc_control')"));
+        DccBrowserExtensionBlacklistRespVO respVO = new DccBrowserExtensionBlacklistRespVO();
+        respVO.setExtensionPatterns(List.of("*.db", "*.pyc"));
+        when(browserSettingsService.getExtensionBlacklist()).thenReturn(respVO);
+
+        CommonResult<?> getResult = (CommonResult<?>) getMethod.invoke(controller);
+
+        assertTrue(Boolean.TRUE.equals(getResult.isSuccess()));
+        assertEquals(respVO, getResult.getData());
+        verify(browserSettingsService).getExtensionBlacklist();
+
+        Method saveMethod = findMappedMethod(PutMapping.class, "/dcc/controlled-files/browser-extension-blacklist");
+        PreAuthorize savePreAuthorize = saveMethod.getAnnotation(PreAuthorize.class);
+        assertNotNull(savePreAuthorize, "Missing @PreAuthorize on browser extension blacklist save endpoint");
+        assertTrue(savePreAuthorize.value().contains("@ss.hasRole('doc_control')"));
+        DccBrowserExtensionBlacklistSaveReqVO reqVO = new DccBrowserExtensionBlacklistSaveReqVO();
+        reqVO.setExtensionPatterns(List.of("*.db", "*.pyc"));
+
+        CommonResult<?> saveResult = (CommonResult<?>) saveMethod.invoke(controller, reqVO);
+
+        assertTrue(Boolean.TRUE.equals(saveResult.isSuccess()));
+        verify(browserSettingsService).saveExtensionBlacklist(reqVO);
     }
 
     private Method findMappedMethod(Class<? extends Annotation> mappingAnnotationType, String expectedFullPath) {
