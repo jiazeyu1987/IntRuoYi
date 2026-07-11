@@ -69,6 +69,10 @@ class MesProBatchRecordReportControllerTest {
                         .batchRecordName("测试批记录")
                         .batchRecordDefinitionId(10L)
                         .batchRecordVersionId(20L)
+                        .productName("球囊扩张压力泵")
+                        .versionNo("V2.0")
+                        .versionStatus("APPROVED")
+                        .formSlotType("MAIN")
                         .sourceTableIndex(1)
                         .reportId("report-1")
                         .reportCode("CODE-1")
@@ -87,6 +91,10 @@ class MesProBatchRecordReportControllerTest {
                         .batchRecordName("测试批记录")
                         .batchRecordDefinitionId(10L)
                         .batchRecordVersionId(20L)
+                        .productName("球囊扩张压力泵")
+                        .versionNo("V2.0")
+                        .versionStatus("APPROVED")
+                        .formSlotType("MAIN")
                         .sourceTableIndex(1)
                         .reportId("report-1")
                         .reportCode("CODE-1")
@@ -147,6 +155,10 @@ class MesProBatchRecordReportControllerTest {
         assertEquals("测试批记录", pageResult.getData().getList().get(0).getBatchRecordName());
         assertEquals(10L, pageResult.getData().getList().get(0).getBatchRecordDefinitionId());
         assertEquals(20L, pageResult.getData().getList().get(0).getBatchRecordVersionId());
+        assertEquals("球囊扩张压力泵", pageResult.getData().getList().get(0).getProductName());
+        assertEquals("V2.0", pageResult.getData().getList().get(0).getVersionNo());
+        assertEquals("APPROVED", pageResult.getData().getList().get(0).getVersionStatus());
+        assertEquals("MAIN", pageResult.getData().getList().get(0).getFormSlotType());
         assertEquals("/jmreport/view/report-1?tenantId=1", designerPathResult.getData().getPath());
         assertEquals("/jmreport/index/report-1?tenantId=1", editPathResult.getData().getPath());
         assertTrue(renameResult.getData());

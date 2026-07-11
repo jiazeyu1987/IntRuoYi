@@ -18,6 +18,15 @@ public class BatchRecordReportRespVO {
     @Schema(description = "批记录版本 ID")
     private Long batchRecordVersionId;
 
+    @Schema(description = "表单对应的产品名称")
+    private String productName;
+
+    @Schema(description = "批记录版本号")
+    private String versionNo;
+
+    @Schema(description = "批记录版本状态")
+    private String versionStatus;
+
     @Schema(description = "表单槽位类型：MAIN/LOSS_REPORT/PROCESS_INSPECTION/PARAMETER_RECORD")
     private String formSlotType;
 

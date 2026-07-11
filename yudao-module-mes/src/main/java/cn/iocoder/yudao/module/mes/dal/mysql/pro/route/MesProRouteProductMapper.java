@@ -48,7 +48,9 @@ public interface MesProRouteProductMapper extends BaseMapperX<MesProRouteProduct
             return Collections.emptyList();
         }
         return selectList(new LambdaQueryWrapperX<MesProRouteProductDO>()
-                .in(MesProRouteProductDO::getRouteId, routeIds));
+                .in(MesProRouteProductDO::getRouteId, routeIds)
+                .orderByAsc(MesProRouteProductDO::getRouteId)
+                .orderByAsc(MesProRouteProductDO::getId));
     }
 
     default void deleteByRouteId(Long routeId) {

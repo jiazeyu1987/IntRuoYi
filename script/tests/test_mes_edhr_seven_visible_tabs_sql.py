@@ -8,6 +8,7 @@ SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260702_mes_edhr_seven_visible_tabs.s
 
 EDHR_VISIBLE_TABS = (
     (900002, "模板与配置", "mes:pro-batch-record-template:query", "/mes/pro/batch-record-template"),
+    (900365, "批记录表单", "mes:pro-batch-record-template:query", "/mes/pro/batch-record-form-list"),
     (900033, "批次执行", "mes:pro-edhr-batch-execution:query", "/mes/pro/feedback/edhr-batch-execution"),
     (900025, "审计与追溯", "mes:pro-batch-record-execution:track", "/mes/pro/feedback/edhr-tracking"),
     (900235, "变更与异常", "mes:pro-edhr-change:query", "/mes/pro/feedback/edhr-change"),
@@ -60,14 +61,14 @@ def test_edhr_visible_tabs_sql_declares_release_metadata_and_guards() -> None:
     assert "SIGNAL SQLSTATE '45000'" in text
 
 
-def test_edhr_batch_processing_declares_exactly_five_visible_tabs() -> None:
+def test_edhr_batch_processing_declares_exactly_six_visible_tabs() -> None:
     text = read_sql()
 
     assert "CREATE TEMPORARY TABLE `tmp_mes_edhr_visible_tabs`" in text
     assert "CREATE TEMPORARY TABLE `tmp_mes_edhr_hidden_retained_tabs`" in text
     assert "SELECT COUNT(*) FROM `tmp_mes_edhr_visible_tabs`" in text
-    assert "<> 5" in text
-    assert "eDHR batch processing visible tab contract must declare exactly five tabs" in text
+    assert "<> 6" in text
+    assert "eDHR batch processing visible tab contract must declare exactly six tabs" in text
 
     for menu_id, name, permission, path in EDHR_VISIBLE_TABS:
         assert f"SELECT {menu_id} AS `id`, '{name}' AS `name`" in text

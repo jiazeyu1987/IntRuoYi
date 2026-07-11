@@ -19,6 +19,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBa
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionApprovalEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionMigrationItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordDefinitionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionApprovalEventMapper;
@@ -27,6 +29,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRe
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import jakarta.annotation.Resource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -89,6 +92,10 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     private MesProBatchRecordVersionApprovalEventMapper approvalEventMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesProRouteProductMapper routeProductMapper;
+    @Resource
+    private MesMdItemMapper itemMapper;
     @Resource
     private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Resource
@@ -437,7 +444,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
 
     @Override
     public PageResult<MesProBatchRecordReportView> getGeneratedReportPage(BatchRecordReportPageReqVO pageReqVO) {
-        List<MesProBatchRecordReportView> allReports = reportMapper.selectList()
+        List<MesProBatchRecordReportView> baseReports = reportMapper.selectList()
                 .stream()
                 .map(this::toVisibleReportView)
                 .filter(Objects::nonNull)
@@ -449,6 +456,11 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .sorted(Comparator.comparing(MesProBatchRecordReportView::lastImportTime,
                                 Comparator.nullsLast(Comparator.reverseOrder()))
                         .thenComparing(MesProBatchRecordReportView::sourceTableIndex))
+                .toList();
+        List<MesProBatchRecordReportView> allReports = expandReportsByVersionProducts(baseReports)
+                .stream()
+                .filter(report -> filterByProductName(report, pageReqVO.getProductName()))
+                .filter(report -> filterByVersionNo(report, pageReqVO.getVersionNo()))
                 .toList();
         int fromIndex = Math.max((pageReqVO.getPageNo() - 1) * pageReqVO.getPageSize(), 0);
         int toIndex = Math.min(fromIndex + pageReqVO.getPageSize(), allReports.size());
@@ -1035,6 +1047,80 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .build();
     }
 
+    private List<MesProBatchRecordReportView> expandReportsByVersionProducts(List<MesProBatchRecordReportView> reports) {
+        if (reports.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> versionIds = reports.stream()
+                .map(MesProBatchRecordReportView::batchRecordVersionId)
+                .filter(Objects::nonNull)
+                .collect(LinkedHashSet::new, Set::add, Set::addAll);
+        Map<Long, MesProBatchRecordVersionDO> versionMap = versionIds.isEmpty() ? Map.of()
+                : versionMapper.selectBatchIds(versionIds)
+                .stream()
+                .collect(LinkedHashMap::new, (map, version) -> map.put(version.getId(), version), Map::putAll);
+        Set<Long> routeIds = versionMap.values().stream()
+                .map(MesProBatchRecordVersionDO::getRouteId)
+                .filter(Objects::nonNull)
+                .collect(LinkedHashSet::new, Set::add, Set::addAll);
+        List<MesProRouteProductDO> routeProducts = routeProductMapper.selectListByRouteIds(routeIds);
+        Set<Long> itemIds = routeProducts.stream()
+                .map(MesProRouteProductDO::getItemId)
+                .filter(Objects::nonNull)
+                .collect(LinkedHashSet::new, Set::add, Set::addAll);
+        Map<Long, String> itemNameMap = itemIds.isEmpty() ? Map.of()
+                : itemMapper.selectListByIds(itemIds)
+                .stream()
+                .collect(LinkedHashMap::new, (map, item) -> map.put(item.getId(), item.getName()), Map::putAll);
+        Map<Long, List<String>> productNamesByRouteId = new LinkedHashMap<>();
+        for (MesProRouteProductDO routeProduct : routeProducts) {
+            String productName = itemNameMap.get(routeProduct.getItemId());
+            if (StrUtil.isBlank(productName)) {
+                continue;
+            }
+            productNamesByRouteId
+                    .computeIfAbsent(routeProduct.getRouteId(), key -> new ArrayList<>())
+                    .add(productName);
+        }
+        List<MesProBatchRecordReportView> expandedReports = new ArrayList<>();
+        for (MesProBatchRecordReportView report : reports) {
+            MesProBatchRecordVersionDO version = report.batchRecordVersionId() == null
+                    ? null : versionMap.get(report.batchRecordVersionId());
+            List<String> productNames = version == null ? List.of() : productNamesByRouteId.get(version.getRouteId());
+            if (productNames == null || productNames.isEmpty()) {
+                expandedReports.add(copyReportWithVersionProduct(report, version, null));
+                continue;
+            }
+            productNames.stream()
+                    .distinct()
+                    .forEach(productName -> expandedReports.add(copyReportWithVersionProduct(report, version, productName)));
+        }
+        return expandedReports;
+    }
+
+    private MesProBatchRecordReportView copyReportWithVersionProduct(MesProBatchRecordReportView report,
+                                                                     MesProBatchRecordVersionDO version,
+                                                                     String productName) {
+        return MesProBatchRecordReportView.builder()
+                .batchRecordName(report.batchRecordName())
+                .batchRecordDefinitionId(report.batchRecordDefinitionId())
+                .batchRecordVersionId(report.batchRecordVersionId())
+                .productName(productName)
+                .versionNo(version == null ? null : version.getVersionNo())
+                .versionStatus(version == null ? null : version.getStatus())
+                .formSlotType(report.formSlotType())
+                .routeKey(report.routeKey())
+                .sourceTableIndex(report.sourceTableIndex())
+                .tableTitle(report.tableTitle())
+                .reportId(report.reportId())
+                .reportCode(report.reportCode())
+                .reportName(report.reportName())
+                .sourceFileName(report.sourceFileName())
+                .lastImportTime(report.lastImportTime())
+                .updateTime(report.updateTime())
+                .build();
+    }
+
     private boolean filterByName(MesProBatchRecordReportView report, String name) {
         if (StrUtil.isBlank(name)) {
             return true;
@@ -1072,6 +1158,20 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             return true;
         }
         return Objects.equals(report.routeKey(), MesProBatchRecordRecognitionRouteKeys.normalize(routeKey));
+    }
+
+    private boolean filterByProductName(MesProBatchRecordReportView report, String productName) {
+        if (StrUtil.isBlank(productName)) {
+            return true;
+        }
+        return StrUtil.containsIgnoreCase(report.productName(), StrUtil.trim(productName));
+    }
+
+    private boolean filterByVersionNo(MesProBatchRecordReportView report, String versionNo) {
+        if (StrUtil.isBlank(versionNo)) {
+            return true;
+        }
+        return Objects.equals(report.versionNo(), StrUtil.trim(versionNo));
     }
 
     private String normalizeFormSlotType(String formSlotType) {

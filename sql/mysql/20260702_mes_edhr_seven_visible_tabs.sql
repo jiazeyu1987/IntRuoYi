@@ -65,29 +65,34 @@ BEGIN
          'mes/pro/batchrecordtemplate/index' AS `component`, 'MesProBatchRecordTemplate' AS `component_name`,
          '电子批记录模板、Word 导入、签名位和单元格规则配置' AS `remark`
   UNION ALL
-  SELECT 900033 AS `id`, '批次执行' AS `name`, 'mes:pro-edhr-batch-execution:query' AS `permission`, 1 AS `sort`,
+  SELECT 900365 AS `id`, '批记录表单' AS `name`, 'mes:pro-batch-record-template:query' AS `permission`, 1 AS `sort`,
+         '/mes/pro/batch-record-form-list' AS `path`, 'ep:tickets' AS `icon`,
+         'mes/pro/batchrecordformlist/index' AS `component`, 'MesProBatchRecordFormList' AS `component_name`,
+         '按产品拆行展示批记录、损耗单、过程检验单和参数记录表模板并预览真实表单' AS `remark`
+  UNION ALL
+  SELECT 900033 AS `id`, '批次执行' AS `name`, 'mes:pro-edhr-batch-execution:query' AS `permission`, 2 AS `sort`,
          '/mes/pro/feedback/edhr-batch-execution' AS `path`, 'ep:document-checked' AS `icon`,
          'mes/pro/edhr-batch/BatchExecutionListPage' AS `component`, 'MesProEdhrBatchExecutionListPage' AS `component_name`,
          'eDHR 批次打开、执行、关闭、归档和历史入口' AS `remark`
   UNION ALL
-  SELECT 900025 AS `id`, '审计与追溯' AS `name`, 'mes:pro-batch-record-execution:track' AS `permission`, 2 AS `sort`,
+  SELECT 900025 AS `id`, '审计与追溯' AS `name`, 'mes:pro-batch-record-execution:track' AS `permission`, 3 AS `sort`,
          '/mes/pro/feedback/edhr-tracking' AS `path`, 'ep:position' AS `icon`,
          'mes/pro/edhr/TrackingPage' AS `component`, 'MesProFeedbackEdhrTracking' AS `component_name`,
          '执行追踪、字段审计链、主数据追溯和操作审计从详情入口承接' AS `remark`
   UNION ALL
-  SELECT 900235 AS `id`, '变更与异常' AS `name`, 'mes:pro-edhr-change:query' AS `permission`, 3 AS `sort`,
+  SELECT 900235 AS `id`, '变更与异常' AS `name`, 'mes:pro-edhr-change:query' AS `permission`, 4 AS `sort`,
          '/mes/pro/feedback/edhr-change' AS `path`, 'ep:document' AS `icon`,
          'mes/pro/edhr/RecordChangePage' AS `component`, 'MesProFeedbackEdhrRecordChange' AS `component_name`,
          '重开、作废、补录、返工和异常处理统一入口' AS `remark`
   UNION ALL
-  SELECT 900260 AS `id`, '放行与归档' AS `name`, 'mes:pro-edhr-release:query' AS `permission`, 4 AS `sort`,
+  SELECT 900260 AS `id`, '放行与归档' AS `name`, 'mes:pro-edhr-release:query' AS `permission`, 5 AS `sort`,
          '/mes/pro/feedback/edhr-release' AS `path`, 'ep:finished' AS `icon`,
          'mes/pro/edhr-release/ReleasePage' AS `component`, 'MesProEdhrReleasePage' AS `component_name`,
          '放行预检、提交放行、批准/驳回、最终归档和下载' AS `remark`;
 
-  IF (SELECT COUNT(*) FROM `tmp_mes_edhr_visible_tabs`) <> 5 THEN
+  IF (SELECT COUNT(*) FROM `tmp_mes_edhr_visible_tabs`) <> 6 THEN
     SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'eDHR batch processing visible tab contract must declare exactly five tabs';
+      SET MESSAGE_TEXT = 'eDHR batch processing visible tab contract must declare exactly six tabs';
   END IF;
 
   INSERT INTO `system_menu` (
@@ -224,6 +229,15 @@ BEGIN
       `package`.`update_time` = NOW()
   WHERE JSON_VALID(`package`.`menu_ids`)
     AND NOT JSON_CONTAINS(CAST(`package`.`menu_ids` AS JSON), CAST('900002' AS JSON), '$');
+
+  UPDATE `system_tenant_package` AS `package`
+  JOIN `tmp_mes_edhr_target_packages` AS `target`
+    ON `target`.`package_id` = `package`.`id`
+  SET `package`.`menu_ids` = CAST(JSON_ARRAY_APPEND(CAST(`package`.`menu_ids` AS JSON), '$', 900365) AS CHAR),
+      `package`.`updater` = 'edhr-seven-visible-tabs',
+      `package`.`update_time` = NOW()
+  WHERE JSON_VALID(`package`.`menu_ids`)
+    AND NOT JSON_CONTAINS(CAST(`package`.`menu_ids` AS JSON), CAST('900365' AS JSON), '$');
 
   UPDATE `system_tenant_package` AS `package`
   JOIN `tmp_mes_edhr_target_packages` AS `target`
