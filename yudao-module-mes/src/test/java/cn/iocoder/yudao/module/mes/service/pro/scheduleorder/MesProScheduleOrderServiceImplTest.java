@@ -72,6 +72,7 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleDefaultCompatibilityPolicy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -79,6 +80,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.MockedStatic;
+import org.mockito.Spy;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
@@ -118,6 +120,9 @@ class MesProScheduleOrderServiceImplTest {
 
     @InjectMocks
     private MesProScheduleOrderServiceImpl scheduleOrderService;
+
+    @Spy
+    private ScheduleDefaultCompatibilityPolicy scheduleDefaultCompatibilityPolicy = new ScheduleDefaultCompatibilityPolicy();
 
     @Mock
     private MesProScheduleOrderMapper scheduleOrderMapper;
@@ -169,6 +174,15 @@ class MesProScheduleOrderServiceImplTest {
         org.mockito.Mockito.lenient().when(routeProcessService.getProcessIdentityMap(
                         org.mockito.ArgumentMatchers.anyCollection()))
                 .thenAnswer(invocation -> identityMap(invocation.getArgument(0)));
+        org.mockito.Mockito.lenient().when(routeProcessService.resolveCurrentRouteProcess(
+                        org.mockito.ArgumentMatchers.nullable(Long.class),
+                        org.mockito.ArgumentMatchers.nullable(Long.class),
+                        org.mockito.ArgumentMatchers.nullable(Long.class)))
+                .thenAnswer(invocation -> MesProRouteProcessDO.builder()
+                        .id(invocation.getArgument(0) == null ? invocation.getArgument(2) : invocation.getArgument(0))
+                        .routeId(invocation.getArgument(1))
+                        .processId(invocation.getArgument(2))
+                        .build());
         org.mockito.Mockito.lenient().when(routeFlowConfigMapper.selectByRouteIdAndUseType(
                         org.mockito.ArgumentMatchers.anyLong(),
                         org.mockito.ArgumentMatchers.eq(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())))

@@ -9,7 +9,10 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrOperation
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.lang.reflect.Method;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -101,6 +104,16 @@ class MesProEdhrOperationAuditServiceTest extends BaseDbUnitTest {
                         .setPermissionDecision("ALLOW")
                         .setResultStatus("SUCCESS")),
                 PRO_EDHR_OPERATION_AUDIT_CONTEXT_MISSING);
+    }
+
+    @Test
+    void record_usesIndependentWritableTransactionForReadOnlyQueryCallers() throws Exception {
+        Method method = MesProEdhrOperationAuditServiceImpl.class.getDeclaredMethod("record",
+                MesProEdhrOperationAuditCommand.class);
+        Transactional transactional = method.getAnnotation(Transactional.class);
+
+        assertNotNull(transactional);
+        assertEquals(Propagation.REQUIRES_NEW, transactional.propagation());
     }
 
     private MesProEdhrOperationAuditCommand newCommand(String operationType, String resultStatus) {

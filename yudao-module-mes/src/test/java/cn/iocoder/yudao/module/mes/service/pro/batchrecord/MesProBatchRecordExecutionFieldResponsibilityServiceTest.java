@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
@@ -34,6 +35,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -213,6 +215,37 @@ class MesProBatchRecordExecutionFieldResponsibilityServiceTest extends BaseDbUni
         assertEquals(List.of("temperature"), actor.getList().stream()
                 .map(MesProBatchRecordExecutionFieldResponsibilityItemRespVO::getFieldKey).toList());
         assertBlockedOverallFromCompleteUniverse(actor);
+    }
+
+    @Test
+    void export_keepsBlockedEvidencePackageWithReasonCodesInsteadOfFailing() {
+        TenantContextHolder.setTenantId(122L);
+        ResponsibilityFixture fixture = responsibilityFixture();
+        when(executionMapper.selectById(1001L)).thenReturn(fixture.execution());
+        when(permissionScopeService.evaluate(any())).thenReturn(new MesProEdhrPermissionEvaluateResult()
+                .setDecisions(Map.of("AUDIT_VIEW", "ALLOW")));
+        when(itemMapper.selectResponsibilityProjectionList(1001L)).thenReturn(List.of(fixture.audit()));
+        when(batchMapper.selectListByExecutionId(1001L)).thenReturn(List.of(fixture.batch()));
+        when(signatureMapper.selectResponsibilityListByIds(Set.of(501L)))
+                .thenReturn(List.of(fixture.signature()));
+        when(workTaskMapper.selectTimelineListByExecutionId(1001L)).thenReturn(List.of(
+                new MesProEdhrWorkTaskDO().setId(701L).setExecutionId(1001L)
+                        .setAssigneeUserId(999L).setCandidateUserSnapshot("998,999")));
+
+        MesProBatchRecordExecutionFieldResponsibilityExportRespVO export = responsibilityService.export(
+                new MesProBatchRecordExecutionFieldResponsibilityExportReqVO().setExecutionId(1001L));
+
+        assertEquals("field-responsibility-1001.xlsx", export.getFileName());
+        assertEquals("XLSX", export.getFormat());
+        assertEquals(MesProBatchRecordExecutionResponsibilityEvidenceStatus.BLOCKED, export.getEvidenceStatus());
+        assertEquals(List.of(MesProBatchRecordExecutionResponsibilityReasonCode.FIELD_IDENTITY_AMBIGUOUS),
+                export.getReasonCodes());
+        assertEquals(List.of(MesProBatchRecordExecutionResponsibilityContextWarning.VERSION_CONTEXT_MISSING),
+                export.getContextWarnings());
+        assertEquals(5L, export.getRecordCount());
+        byte[] content = Base64.getDecoder().decode(export.getContentBase64());
+        assertTrue(content.length > 0);
+        assertEquals(DigestUtil.sha256Hex(content), export.getSha256());
     }
 
     @Test

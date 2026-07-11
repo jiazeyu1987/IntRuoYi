@@ -56,6 +56,8 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
     private MesProScheduleOrderMapper scheduleOrderMapper;
     @Resource
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
+    @Resource
+    private FeedbackScheduleLinkageGuard feedbackScheduleLinkageGuard;
 
     @Resource
     private MesProWorkOrderService workOrderService;
@@ -425,6 +427,9 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
         if (keepProvidedScheduleSnapshot
                 && feedback.getScheduleOrderId() != null
                 && feedback.getScheduleOrderProcessId() != null) {
+            MesProScheduleOrderProcessDO scheduleOrderProcess = scheduleOrderProcessMapper
+                    .selectById(feedback.getScheduleOrderProcessId());
+            feedbackScheduleLinkageGuard.validateProvidedSnapshotRemaining(feedback, scheduleOrderProcess);
             return;
         }
         MesProScheduleOrderDO scheduleOrder = scheduleOrderMapper.selectEffectiveByWorkOrderId(feedback.getWorkOrderId());
@@ -438,16 +443,7 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
                 .orElseThrow(() -> exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_NOT_EXISTS));
         feedback.setScheduleOrderId(scheduleOrder.getId());
         feedback.setScheduleOrderProcessId(scheduleOrderProcess.getId());
-        validateScheduleOrderProcessRemaining(feedback, scheduleOrderProcess);
-    }
-
-    private void validateScheduleOrderProcessRemaining(MesProFeedbackDO feedback,
-                                                       MesProScheduleOrderProcessDO scheduleOrderProcess) {
-        BigDecimal feedbackQuantity = ObjectUtil.defaultIfNull(feedback.getFeedbackQuantity(), BigDecimal.ZERO);
-        BigDecimal remainingQuantity = ObjectUtil.defaultIfNull(scheduleOrderProcess.getRemainingQuantity(), BigDecimal.ZERO);
-        if (feedbackQuantity.compareTo(remainingQuantity) > 0) {
-            throw exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH);
-        }
+        feedbackScheduleLinkageGuard.validateProvidedSnapshotRemaining(feedback, scheduleOrderProcess);
     }
 
     private void syncScheduleOrderProgressIfLinked(MesProFeedbackDO feedback) {

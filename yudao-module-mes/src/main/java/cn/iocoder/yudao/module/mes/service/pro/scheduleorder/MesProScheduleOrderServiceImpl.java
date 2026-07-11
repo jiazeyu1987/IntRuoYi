@@ -89,7 +89,8 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRiskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRouteStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
-import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteServiceImpl;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleDefaultCompatibilityPolicy;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.identity.RouteProcessIdentity;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -171,9 +172,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private static final String PERMISSION_CALENDAR_UPDATE = "mes:pro-schedule-calendar:update";
     private static final BigDecimal DEFAULT_PRODUCTION_QUANTITY_FACTOR = new BigDecimal("1.000000");
 
-    private record RouteProcessWipKey(Long routeId, Long routeVersionId, Long routeProcessId) {
-    }
-
     @Resource
     private MesProScheduleOrderMapper scheduleOrderMapper;
     @Resource
@@ -224,6 +222,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private MesDvMachineryProcessMapper machineryProcessMapper;
     @Resource
     private MesProProcessMapper processMapper;
+    @Resource
+    private ScheduleDefaultCompatibilityPolicy scheduleDefaultCompatibilityPolicy;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -1126,21 +1126,11 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private boolean isDefaultScheduleConfig(MesProRouteScheduleConfigDO scheduleConfig) {
-        return scheduleConfig != null
-                && MesProRouteServiceImpl.DEFAULT_SCHEDULE_CONFIG_VERSION.equals(scheduleConfig.getConfigVersion());
+        return scheduleDefaultCompatibilityPolicy.warnDefaultRouteScheduleConfig(scheduleConfig);
     }
 
-    @SuppressWarnings("unchecked")
     private boolean isDefaultScheduleProcess(MesProScheduleOrderProcessDO process) {
-        if (process == null || StrUtil.isBlank(process.getResourceSnapshotJson())) {
-            return false;
-        }
-        Map<String, Object> payload = JsonUtils.parseObject(process.getResourceSnapshotJson(), Map.class);
-        if (payload == null) {
-            return false;
-        }
-        Object configVersion = payload.get("configVersion");
-        return MesProRouteServiceImpl.DEFAULT_SCHEDULE_CONFIG_VERSION.equals(configVersion);
+        return scheduleDefaultCompatibilityPolicy.warnDefaultResourceSnapshot(process);
     }
 
     private MesProScheduleOrderIssueActionRespVO routeAction(Long productId, Long routeId, String label) {
@@ -1334,23 +1324,23 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         if (CollUtil.isEmpty(wipProcesses)) {
             return Collections.emptyList();
         }
-        Map<Long, RouteProcessWipKey> keyByScheduleOrderProcessId = new LinkedHashMap<>();
-        Map<RouteProcessWipKey, List<MesProScheduleOrderProcessDO>> wipProcessesByRouteProcess =
+        Map<Long, RouteProcessIdentity> keyByScheduleOrderProcessId = new LinkedHashMap<>();
+        Map<RouteProcessIdentity, List<MesProScheduleOrderProcessDO>> wipProcessesByRouteProcess =
                 new LinkedHashMap<>();
         for (MesProScheduleOrderProcessDO process : wipProcesses) {
-            RouteProcessWipKey key = resolveRouteProcessWipKey(process, scheduleOrderMap.get(process.getScheduleOrderId()));
+            RouteProcessIdentity key = resolveRouteProcessWipKey(process, scheduleOrderMap.get(process.getScheduleOrderId()));
             wipProcessesByRouteProcess.computeIfAbsent(key, ignored -> new ArrayList<>()).add(process);
             keyByScheduleOrderProcessId.put(process.getId(), key);
         }
         Set<Long> routeIds = wipProcessesByRouteProcess.keySet().stream()
-                .map(RouteProcessWipKey::routeId)
+                .map(RouteProcessIdentity::routeId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         List<MesProRouteDO> routes = routeMapper.selectBatchIds(routeIds);
         Map<Long, MesProRouteDO> routeMap = CollUtil.isEmpty(routes) ? Collections.emptyMap()
                 : routes.stream().collect(Collectors.toMap(MesProRouteDO::getId, item -> item,
                 (left, right) -> left, LinkedHashMap::new));
         Set<Long> routeProcessIds = wipProcessesByRouteProcess.keySet().stream()
-                .map(RouteProcessWipKey::routeProcessId)
+                .map(RouteProcessIdentity::routeProcessId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         List<MesProRouteProcessDO> currentRouteProcesses = routeProcessMapper.selectBatchIds(routeProcessIds);
         Map<Long, MesProRouteProcessDO> currentRouteProcessMap = CollUtil.isEmpty(currentRouteProcesses)
@@ -1367,11 +1357,11 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 ? Collections.emptyMap()
                 : currentProcesses.stream().collect(Collectors.toMap(MesProProcessDO::getId, item -> item,
                 (left, right) -> left, LinkedHashMap::new));
-        Map<RouteProcessWipKey, BigDecimal> todayFeedbackQuantityByRouteProcess =
+        Map<RouteProcessIdentity, BigDecimal> todayFeedbackQuantityByRouteProcess =
                 sumTodayFinishedFeedbackByRouteProcess(wipProcesses, keyByScheduleOrderProcessId);
         return wipProcessesByRouteProcess.entrySet().stream()
                 .map(entry -> {
-                    RouteProcessWipKey key = entry.getKey();
+                    RouteProcessIdentity key = entry.getKey();
                     List<MesProScheduleOrderProcessDO> processRows = entry.getValue();
                     MesProRouteProcessDO currentRouteProcess = currentRouteProcessMap.get(key.routeProcessId());
                     if (currentRouteProcess == null) {
@@ -1505,8 +1495,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return true;
     }
 
-    private RouteProcessWipKey resolveRouteProcessWipKey(MesProScheduleOrderProcessDO process,
-                                                         MesProScheduleOrderDO scheduleOrder) {
+    private RouteProcessIdentity resolveRouteProcessWipKey(MesProScheduleOrderProcessDO process,
+                                                           MesProScheduleOrderDO scheduleOrder) {
         Long routeVersionId = resolveRouteVersionId(process, scheduleOrder);
         if (scheduleOrder == null || scheduleOrder.getRouteId() == null || routeVersionId == null
                 || process == null || process.getRouteProcessId() == null) {
@@ -1514,7 +1504,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         Long currentRouteProcessId = routeProcessService.resolveCurrentRouteProcess(
                 process.getRouteProcessId(), scheduleOrder.getRouteId(), process.getProcessId()).getId();
-        return new RouteProcessWipKey(scheduleOrder.getRouteId(), routeVersionId, currentRouteProcessId);
+        return RouteProcessIdentity.of(scheduleOrder.getRouteId(), routeVersionId, currentRouteProcessId);
     }
 
     private Long resolveRouteVersionId(MesProScheduleOrderProcessDO process, MesProScheduleOrderDO scheduleOrder) {
@@ -1594,9 +1584,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         process.setCalendarRuleId(currentConfig.getCalendarRuleId());
     }
 
-    private Map<RouteProcessWipKey, BigDecimal> sumTodayFinishedFeedbackByRouteProcess(
+    private Map<RouteProcessIdentity, BigDecimal> sumTodayFinishedFeedbackByRouteProcess(
             List<MesProScheduleOrderProcessDO> wipProcesses,
-            Map<Long, RouteProcessWipKey> keyByScheduleOrderProcessId) {
+            Map<Long, RouteProcessIdentity> keyByScheduleOrderProcessId) {
         if (CollUtil.isEmpty(wipProcesses)) {
             return Collections.emptyMap();
         }
@@ -1609,9 +1599,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         List<MesProFeedbackDO> feedbackList = feedbackMapper.selectFinishedListByScheduleOrderProcessIdsToday(
                 scheduleOrderProcessIds, LocalDate.now());
-        Map<RouteProcessWipKey, BigDecimal> result = new LinkedHashMap<>();
+        Map<RouteProcessIdentity, BigDecimal> result = new LinkedHashMap<>();
         for (MesProFeedbackDO feedback : feedbackList) {
-            RouteProcessWipKey key = keyByScheduleOrderProcessId.get(feedback.getScheduleOrderProcessId());
+            RouteProcessIdentity key = keyByScheduleOrderProcessId.get(feedback.getScheduleOrderProcessId());
             if (key == null) {
                 continue;
             }

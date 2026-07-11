@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrOper
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrOperationAuditEventMapper;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
@@ -32,7 +33,7 @@ public class MesProEdhrOperationAuditServiceImpl implements MesProEdhrOperationA
     private MesProEdhrOperationAuditEventMapper auditEventMapper;
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public MesProEdhrOperationAuditRespVO record(MesProEdhrOperationAuditCommand command) {
         validateCommand(command);
         LocalDateTime occurredAt = command.getOccurredAt() == null
