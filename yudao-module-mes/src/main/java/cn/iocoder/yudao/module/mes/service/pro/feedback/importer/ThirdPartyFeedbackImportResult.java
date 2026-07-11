@@ -24,6 +24,8 @@ public class ThirdPartyFeedbackImportResult {
 
     private List<DirectWorkReportDetail> directWorkReportDetails;
 
+    private List<DirectWorkReportSkipWarning> directWorkReportSkipWarnings;
+
     @Data
     public static class DirectWorkReportDetail {
 
@@ -74,5 +76,43 @@ public class ThirdPartyFeedbackImportResult {
         private Long importRecordId;
 
         private String remark;
+    }
+
+    @Data
+    public static class DirectWorkReportSkipWarning {
+
+        private String sheetName;
+
+        private Integer rowNo;
+
+        private String workOrderCode;
+
+        private String scheduleOrderCode;
+
+        private String productCode;
+
+        private String productName;
+
+        private String processCode;
+
+        private String processName;
+
+        private String feedbackUserCode;
+
+        private String feedbackUserName;
+
+        private String approverName;
+
+        private BigDecimal feedbackQuantity;
+
+        private BigDecimal reportedQuantity;
+
+        private BigDecimal remainingQuantity;
+
+        private BigDecimal progressPercent;
+
+        private String reasonCode;
+
+        private String reason;
     }
 }

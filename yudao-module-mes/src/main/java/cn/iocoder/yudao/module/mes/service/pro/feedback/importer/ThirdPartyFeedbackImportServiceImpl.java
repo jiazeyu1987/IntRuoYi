@@ -230,6 +230,7 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             result.setFeedbackCodes(List.of());
             result.setImportRecordIds(List.of());
             result.setDirectWorkReportDetails(List.of());
+            result.setDirectWorkReportSkipWarnings(List.of());
             return result;
         }
         Map<String, AdminUserDO> feedbackUserMap = loadFeedbackUsers(rows);
@@ -247,6 +248,7 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             result.setFeedbackCodes(List.of());
             result.setImportRecordIds(List.of());
             result.setDirectWorkReportDetails(List.of());
+            result.setDirectWorkReportSkipWarnings(List.of());
             return result;
         }
         Map<String, MesProWorkOrderDO> workOrderMap = loadUniqueWorkOrders(importableRows);
@@ -264,6 +266,7 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             result.setFeedbackCodes(List.of());
             result.setImportRecordIds(List.of());
             result.setDirectWorkReportDetails(List.of());
+            result.setDirectWorkReportSkipWarnings(List.of());
             return result;
         }
         Map<Long, MesMdItemDO> itemMap = loadWorkOrderItems(workOrderMap);
@@ -282,15 +285,19 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         List<Long> importRecordIds = new ArrayList<>();
         List<String> feedbackCodes = new ArrayList<>();
         List<ThirdPartyFeedbackImportResult.DirectWorkReportDetail> directWorkReportDetails = new ArrayList<>();
+        List<ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning> directWorkReportSkipWarnings = new ArrayList<>();
         for (DirectWorkReportExcelRow row : importableRows) {
-            Optional<DirectImportTarget> targetOptional = resolveDirectImportTarget(row, workOrderMap, feedbackUserMap,
+            DirectImportResolution resolution = resolveDirectImportTarget(row, workOrderMap, feedbackUserMap,
                     approveUserMap, scheduleOrderMap, processMap, processDoMap, taskByScheduleProcessId, itemMap,
                     processIdentityMap);
-            if (targetOptional.isEmpty()) {
+            if (resolution.target() == null) {
                 skippedRows++;
+                if (resolution.skipWarning() != null) {
+                    directWorkReportSkipWarnings.add(resolution.skipWarning());
+                }
                 continue;
             }
-            DirectImportTarget target = targetOptional.get();
+            DirectImportTarget target = resolution.target();
             MesProScheduleOrderProcessDO beforeProgress = target.scheduleOrderProcess();
             MesMdWorkstationDO workstation = workstationMap.get(target.task().getWorkstationId());
             if (workstation == null) {
@@ -338,6 +345,7 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         result.setFeedbackCodes(feedbackCodes);
         result.setImportRecordIds(importRecordIds);
         result.setDirectWorkReportDetails(directWorkReportDetails);
+        result.setDirectWorkReportSkipWarnings(directWorkReportSkipWarnings);
         return result;
     }
 
@@ -745,8 +753,41 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         detail.setApproverName(row.approverName());
     }
 
+    private ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning buildFullyReportedSkipWarning(
+            DirectWorkReportExcelRow row,
+            MesProWorkOrderDO workOrder,
+            MesProScheduleOrderDO scheduleOrder,
+            MesProScheduleOrderProcessDO scheduleOrderProcess,
+            Map<Long, MesMdItemDO> itemMap) {
+        MesMdItemDO item = itemMap.get(workOrder.getProductId());
+        ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning warning = new ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning();
+        warning.setSheetName(row.sheetName());
+        warning.setRowNo(row.rowNo());
+        warning.setWorkOrderCode(workOrder.getCode());
+        warning.setScheduleOrderCode(scheduleOrder.getCode());
+        warning.setProductCode(item == null ? row.itemCode() : item.getCode());
+        warning.setProductName(item == null ? row.itemName() : item.getName());
+        warning.setProcessCode(StrUtil.blankToDefault(scheduleOrderProcess.getProcessCode(), row.processCode()));
+        warning.setProcessName(StrUtil.blankToDefault(scheduleOrderProcess.getProcessName(), row.processName()));
+        warning.setFeedbackUserCode(row.feedbackUserCode());
+        warning.setFeedbackUserName(row.feedbackUserName());
+        warning.setApproverName(row.approverName());
+        warning.setFeedbackQuantity(row.feedbackQuantity());
+        warning.setReportedQuantity(defaultZero(scheduleOrderProcess.getReportedQuantity()));
+        warning.setRemainingQuantity(defaultZero(scheduleOrderProcess.getRemainingQuantity()));
+        warning.setProgressPercent(clampProgressPercent(scheduleOrderProcess.getProgressPercent()));
+        warning.setReasonCode("FULLY_REPORTED");
+        warning.setReason("已报满，当前工序剩余数量为 0，本行未创建报工。");
+        return warning;
+    }
+
     private BigDecimal defaultZero(BigDecimal value) {
         return value == null ? BigDecimal.ZERO : value;
+    }
+
+    private boolean isFullyReported(MesProScheduleOrderProcessDO scheduleOrderProcess) {
+        return defaultZero(scheduleOrderProcess.getRemainingQuantity()).compareTo(BigDecimal.ZERO) <= 0
+                || clampProgressPercent(scheduleOrderProcess.getProgressPercent()).compareTo(new BigDecimal("100.000000")) >= 0;
     }
 
     private BigDecimal clampProgressPercent(BigDecimal value) {
@@ -761,23 +802,23 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         return progressPercent;
     }
 
-    private Optional<DirectImportTarget> resolveDirectImportTarget(DirectWorkReportExcelRow row,
-                                                                    Map<String, MesProWorkOrderDO> workOrderMap,
-                                                                    Map<String, AdminUserDO> feedbackUserMap,
-                                                                    Map<String, AdminUserDO> approveUserMap,
-                                                                    Map<Long, MesProScheduleOrderDO> scheduleOrderMap,
-                                                                    Map<Long, List<MesProScheduleOrderProcessDO>> processMap,
-                                                                    Map<Long, MesProProcessDO> processDoMap,
-                                                                    Map<Long, List<MesProTaskDO>> taskByScheduleProcessId,
-                                                                    Map<Long, MesMdItemDO> itemMap,
-                                                                    Map<Long, Long> processIdentityMap) {
+    private DirectImportResolution resolveDirectImportTarget(DirectWorkReportExcelRow row,
+                                                             Map<String, MesProWorkOrderDO> workOrderMap,
+                                                             Map<String, AdminUserDO> feedbackUserMap,
+                                                             Map<String, AdminUserDO> approveUserMap,
+                                                             Map<Long, MesProScheduleOrderDO> scheduleOrderMap,
+                                                             Map<Long, List<MesProScheduleOrderProcessDO>> processMap,
+                                                             Map<Long, MesProProcessDO> processDoMap,
+                                                             Map<Long, List<MesProTaskDO>> taskByScheduleProcessId,
+                                                             Map<Long, MesMdItemDO> itemMap,
+                                                             Map<Long, Long> processIdentityMap) {
         MesProWorkOrderDO workOrder = workOrderMap.get(row.workOrderCode());
         if (workOrder == null) {
-            return Optional.empty();
+            return DirectImportResolution.empty();
         }
         MesProScheduleOrderDO scheduleOrder = scheduleOrderMap.get(workOrder.getId());
         if (scheduleOrder == null) {
-            return Optional.empty();
+            return DirectImportResolution.empty();
         }
         List<MesProScheduleOrderProcessDO> candidates = processMap.getOrDefault(scheduleOrder.getId(), List.of()).stream()
                 .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
@@ -789,44 +830,49 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                 .filter(process -> isEnabledScheduleRouteProcess(scheduleOrder, process))
                 .toList();
         if (candidates.isEmpty()) {
-            return Optional.empty();
+            return DirectImportResolution.empty();
         }
         if (candidates.size() > 1) {
-            return Optional.empty();
+            return DirectImportResolution.empty();
         }
         MesProScheduleOrderProcessDO scheduleOrderProcess = candidates.get(0);
         Optional<MesProTaskDO> rowTaskOptional = resolveUniqueTaskForScheduleProcess(row, workOrder, scheduleOrderProcess,
                 taskByScheduleProcessId, processIdentityMap);
         if (rowTaskOptional.isEmpty()) {
-            return Optional.empty();
+            return DirectImportResolution.empty();
         }
         MesProTaskDO rowTask = rowTaskOptional.get();
         MesMdItemDO workOrderItem = itemMap.get(workOrder.getProductId());
         if (workOrder.getProductId() == null || workOrderItem == null) {
-            return Optional.empty();
+            return DirectImportResolution.empty();
         }
         if (!StrUtil.equals(row.itemCode(), workOrderItem.getCode())) {
-            return Optional.empty();
+            return DirectImportResolution.empty();
         }
         if (!Objects.equals(rowTask.getItemId(), workOrder.getProductId())) {
-            return Optional.empty();
+            return DirectImportResolution.empty();
         }
         if (!isSameProcessIdentity(rowTask.getProcessId(), scheduleOrderProcess.getProcessId(), processIdentityMap)) {
-            return Optional.empty();
+            return DirectImportResolution.empty();
         }
         if (!feedbackScheduleLinkageGuard.validateDirectImportAttributionChain(workOrder, rowTask,
                 scheduleOrder, scheduleOrderProcess, row.feedbackQuantity())) {
-            return Optional.empty();
+            if (isFullyReported(scheduleOrderProcess)) {
+                return DirectImportResolution.skip(buildFullyReportedSkipWarning(row, workOrder, scheduleOrder,
+                        scheduleOrderProcess, itemMap));
+            }
+            return DirectImportResolution.empty();
         }
         AdminUserDO feedbackUser = feedbackUserMap.get(row.feedbackUserCode());
         AdminUserDO approveUser = approveUserMap.get(row.approverName());
         if (feedbackUser == null || approveUser == null) {
-            return Optional.empty();
+            return DirectImportResolution.empty();
         }
         if (row.feedbackQuantity() == null || row.feedbackQuantity().compareTo(BigDecimal.ZERO) <= 0) {
-            return Optional.empty();
+            return DirectImportResolution.empty();
         }
-        return Optional.of(new DirectImportTarget(workOrder, rowTask, scheduleOrder, scheduleOrderProcess, feedbackUser, approveUser));
+        return DirectImportResolution.target(
+                new DirectImportTarget(workOrder, rowTask, scheduleOrder, scheduleOrderProcess, feedbackUser, approveUser));
     }
 
     private boolean isEnabledScheduleRouteProcess(MesProScheduleOrderDO scheduleOrder,
@@ -956,5 +1002,21 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                                       MesProScheduleOrderProcessDO scheduleOrderProcess,
                                       AdminUserDO feedbackUser,
                                       AdminUserDO approveUser) {
+    }
+
+    private record DirectImportResolution(DirectImportTarget target,
+                                          ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning skipWarning) {
+
+        private static DirectImportResolution empty() {
+            return new DirectImportResolution(null, null);
+        }
+
+        private static DirectImportResolution target(DirectImportTarget target) {
+            return new DirectImportResolution(target, null);
+        }
+
+        private static DirectImportResolution skip(ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning warning) {
+            return new DirectImportResolution(null, warning);
+        }
     }
 }

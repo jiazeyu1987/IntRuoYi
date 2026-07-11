@@ -615,6 +615,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
         assertEquals(List.of(), result.getFeedbackCodes());
         assertEquals(List.of(), result.getImportRecordIds());
         assertEquals(List.of(), result.getDirectWorkReportDetails());
+        assertEquals(List.of(), result.getDirectWorkReportSkipWarnings());
         verify(importRecordMapper, never()).insert(any(MesProFeedbackImportRecordDO.class));
         verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
     }
@@ -702,6 +703,16 @@ class ThirdPartyFeedbackImportServiceImplTest {
         assertEquals(List.of(), result.getFeedbackCodes());
         assertEquals(List.of(), result.getImportRecordIds());
         assertEquals(List.of(), result.getDirectWorkReportDetails());
+        assertEquals(1, result.getDirectWorkReportSkipWarnings().size());
+        ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning warning = result.getDirectWorkReportSkipWarnings().get(0);
+        assertEquals("FULLY_REPORTED", warning.getReasonCode());
+        assertEquals("881MO093613", warning.getWorkOrderCode());
+        assertEquals("Z2570", warning.getProcessCode());
+        assertEquals(new BigDecimal("100"), warning.getFeedbackQuantity());
+        assertEquals(new BigDecimal("1100"), warning.getReportedQuantity());
+        assertEquals(BigDecimal.ZERO.setScale(6), warning.getRemainingQuantity());
+        assertEquals(new BigDecimal("100.000000"), warning.getProgressPercent());
+        assertTrue(warning.getReason().contains("已报满"));
         verify(importRecordMapper, never()).insert(any(MesProFeedbackImportRecordDO.class));
         verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
     }
