@@ -1605,16 +1605,16 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void replanApply_shouldWarnAndKeepExistingTaskWhenRouteCalendarCapacityIsInsufficient() {
-        workOrder.setQuantity(new BigDecimal("1000"));
-        routeProduct.setQuantity(1000);
+    void replanPreview_shouldScheduleRouteProcessBeyondInitialWindowWhenRouteCapacityExists() {
+        workOrder.setQuantity(new BigDecimal("91"));
+        routeProduct.setQuantity(91);
         scheduleOrderProcess.setEnabled(Boolean.TRUE);
         scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
         scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
         scheduleOrderProcess.setShiftHours(BigDecimal.ONE);
-        scheduleOrderProcess.setPlannedQuantity(new BigDecimal("1000"));
+        scheduleOrderProcess.setPlannedQuantity(new BigDecimal("91"));
         scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
-        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("1000"));
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("91"));
         MesProTaskDO existingTask = MesProTaskDO.builder()
                 .id(60L)
                 .code("PT-KEEP-CAPACITY-WARN")
@@ -1622,7 +1622,7 @@ class MesProAutoScheduleServiceImplTest {
                 .routeId(20L)
                 .processId(300L)
                 .itemId(100L)
-                .quantity(new BigDecimal("1000"))
+                .quantity(new BigDecimal("91"))
                 .startTime(LocalDateTime.of(2026, 5, 14, 8, 0))
                 .endTime(LocalDateTime.of(2026, 5, 20, 16, 0))
                 .status(0)
@@ -1652,19 +1652,11 @@ class MesProAutoScheduleServiceImplTest {
         MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(reqVO);
 
         assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
-        assertTrue(preview.getIssues().stream().anyMatch(issue ->
+        assertFalse(preview.getIssues().stream().anyMatch(issue ->
                 "CAPACITY".equals(issue.getIssueType())
-                        && "WARNING".equals(issue.getSeverity())
                         && "路线工序可用日历产能不足".equals(issue.getMessage())));
-        assertEquals(0, preview.getSummary().getGeneratedTaskCount());
-
-        reqVO.setCalendarContextToken(preview.getCalendarContextToken());
-        var response = autoScheduleService.replanApply(reqVO);
-
-        assertTrue(response.getApplied());
-        assertTrue(response.getDeletedTaskIds().isEmpty());
-        verify(taskMapper, never()).deleteById(eq(60L));
-        verify(taskDependencyMapper, never()).deleteByTaskIds(argThat(ids -> ids.contains(60L)));
+        assertEquals(91, preview.getSummary().getGeneratedTaskCount());
+        assertTrue(preview.getTasks().stream().anyMatch(task -> "301_1".equals(task.getParent())));
     }
 
     @Test

@@ -144,7 +144,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
     private static final String CAPACITY_SOURCE_WORKER = "WORKER";
     private static final String CAPACITY_SOURCE_ROUTE_PROCESS = "ROUTE_PROCESS";
-    private static final int ROUTE_PROCESS_WINDOW_DAYS = 90;
     private static final String OPERATION_AUTO_APPLY = "AUTO_APPLY";
     private static final String OPERATION_REPLAN_APPLY = "REPLAN_APPLY";
     private static final String REPLAN_TRIGGER_MANUAL = "MANUAL";
@@ -2274,14 +2273,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         List<ShiftWindow> windows = new ArrayList<>();
         LocalDate startDate = availableFrom.toLocalDate();
         int remainingMinutes = requiredMinutes;
-        boolean nightShiftEnabled = scheduleOrderProcess != null && Boolean.TRUE.equals(scheduleOrderProcess.getNightShiftEnabled());
-        for (int dayOffset = 0; dayOffset < ROUTE_PROCESS_WINDOW_DAYS
-                && (remainingMinutes > 0 || windows.isEmpty()); dayOffset++) {
+        for (int dayOffset = 0; remainingMinutes > 0 || windows.isEmpty(); dayOffset++) {
             LocalDate date = startDate.plusDays(dayOffset);
-            if (!isWindowAllowedByCalendarMode(resolveCalendarShiftMode(computation, date, scheduleOrderProcess),
-                    routeProcessShift, nightShiftEnabled)) {
-                continue;
-            }
             LocalDateTime windowStart = buildShiftDateTime(date, routeProcessShift.getStartTime());
             LocalDateTime windowEnd = windowStart.plusMinutes(windowMinutes);
             if (!windowEnd.isAfter(windowStart)) {
@@ -3079,7 +3072,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 }
                 LocalDateTime routeWindowStart = computation.requestStartTime == null ? step.startTime : computation.requestStartTime;
                 List<ShiftWindow> routeWindows = buildRouteProcessShiftWindows(computation, scheduleOrderProcess,
-                        routeWindowStart, routeWindowMinutes * ROUTE_PROCESS_WINDOW_DAYS);
+                        routeWindowStart, plannedMinutes);
                 cursor = consumeBackwardWindows(cursor, plannedMinutes, routeWindows);
                 continue;
             }
