@@ -281,18 +281,12 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         List<Long> importRecordIds = new ArrayList<>();
         List<String> feedbackCodes = new ArrayList<>();
         List<ThirdPartyFeedbackImportResult.DirectWorkReportDetail> directWorkReportDetails = new ArrayList<>();
-        int pendingCount = 0;
         for (DirectWorkReportExcelRow row : importableRows) {
             Optional<DirectImportTarget> targetOptional = resolveDirectImportTarget(row, workOrderMap, feedbackUserMap,
                     approveUserMap, scheduleOrderMap, processMap, processDoMap, taskByScheduleProcessId, itemMap,
                     processIdentityMap);
             if (targetOptional.isEmpty()) {
-                MesProFeedbackImportRecordDO pendingRecord = buildDirectImportRecord(sourceFileName, sourceFileSha256,
-                        row, null, null, 0, buildFailedTraceRemark(row));
-                importRecordMapper.insert(pendingRecord);
-                importRecordIds.add(pendingRecord.getId());
-                directWorkReportDetails.add(buildPendingDirectWorkReportDetail(row, pendingRecord));
-                pendingCount++;
+                skippedRows++;
                 continue;
             }
             DirectImportTarget target = targetOptional.get();
@@ -337,35 +331,13 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         ThirdPartyFeedbackImportResult result = new ThirdPartyFeedbackImportResult();
         result.setSheetCount(parseResult.sheetCount());
         result.setImportedCount(importRecordIds.size());
-        result.setPendingCount(pendingCount);
+        result.setPendingCount(0);
         result.setSubmittedCount(feedbackCodes.size());
         result.setSkippedRows(skippedRows);
         result.setFeedbackCodes(feedbackCodes);
         result.setImportRecordIds(importRecordIds);
         result.setDirectWorkReportDetails(directWorkReportDetails);
         return result;
-    }
-
-    private ThirdPartyFeedbackImportResult.DirectWorkReportDetail buildPendingDirectWorkReportDetail(
-            DirectWorkReportExcelRow row,
-            MesProFeedbackImportRecordDO record) {
-        ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail = new ThirdPartyFeedbackImportResult.DirectWorkReportDetail();
-        fillDirectWorkReportSourceDetail(detail, row);
-        detail.setAttributionStatus(ATTRIBUTION_STATUS_PENDING);
-        detail.setProductCode(row.itemCode());
-        detail.setProductName(row.itemName());
-        detail.setProcessCode(row.processCode());
-        detail.setProcessName(row.processName());
-        detail.setFeedbackQuantity(defaultZero(row.feedbackQuantity()));
-        detail.setBeforeReportedQuantity(BigDecimal.ZERO);
-        detail.setAfterReportedQuantity(BigDecimal.ZERO);
-        detail.setReportedQuantityDelta(BigDecimal.ZERO);
-        detail.setBeforeProgressPercent(BigDecimal.ZERO);
-        detail.setAfterProgressPercent(BigDecimal.ZERO);
-        detail.setProgressDeltaPercent(BigDecimal.ZERO);
-        detail.setImportRecordId(record.getId());
-        detail.setRemark(record.getRemark());
-        return detail;
     }
 
     private MesProFeedbackImportRecordDO buildDirectImportRecord(String sourceFileName,

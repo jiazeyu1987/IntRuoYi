@@ -533,7 +533,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
     }
 
     @Test
-    void importDirectWorkReportWorkbook_shouldKeepOverRemainingRowPendingWhenReportedQuantityExceedsPlan() throws Exception {
+    void importDirectWorkReportWorkbook_shouldSkipOverRemainingRowWhenReportedQuantityExceedsPlan() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 buildLiPingWorkbookWithOutputQuantity(200));
@@ -608,22 +608,19 @@ class ThirdPartyFeedbackImportServiceImplTest {
 
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
-        assertEquals(1, result.getImportedCount());
-        assertEquals(1, result.getPendingCount());
+        assertEquals(0, result.getImportedCount());
+        assertEquals(0, result.getPendingCount());
         assertEquals(0, result.getSubmittedCount());
-        assertEquals(1, result.getSkippedRows());
-        assertEquals(1, result.getDirectWorkReportDetails().size());
-        ThirdPartyFeedbackImportResult.DirectWorkReportDetail pendingDetail = result.getDirectWorkReportDetails().get(0);
-        assertEquals(MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_PENDING, pendingDetail.getAttributionStatus());
-        assertEquals("881MO093613", pendingDetail.getWorkOrderCode());
-        assertEquals("Z2570", pendingDetail.getProcessCode());
-        assertEquals("A2020002", pendingDetail.getFeedbackUserCode());
-        assertTrue(pendingDetail.getRemark().contains("归属失败"));
+        assertEquals(2, result.getSkippedRows());
+        assertEquals(List.of(), result.getFeedbackCodes());
+        assertEquals(List.of(), result.getImportRecordIds());
+        assertEquals(List.of(), result.getDirectWorkReportDetails());
+        verify(importRecordMapper, never()).insert(any(MesProFeedbackImportRecordDO.class));
         verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
     }
 
     @Test
-    void importDirectWorkReportWorkbook_shouldKeepAlreadyFullyReportedRowPending() throws Exception {
+    void importDirectWorkReportWorkbook_shouldSkipAlreadyFullyReportedRow() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 buildLiPingWorkbookWithOutputQuantity(100));
@@ -698,17 +695,14 @@ class ThirdPartyFeedbackImportServiceImplTest {
 
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
-        assertEquals(1, result.getImportedCount());
-        assertEquals(1, result.getPendingCount());
+        assertEquals(0, result.getImportedCount());
+        assertEquals(0, result.getPendingCount());
         assertEquals(0, result.getSubmittedCount());
-        assertEquals(1, result.getSkippedRows());
-        assertEquals(1, result.getDirectWorkReportDetails().size());
-        ThirdPartyFeedbackImportResult.DirectWorkReportDetail pendingDetail = result.getDirectWorkReportDetails().get(0);
-        assertEquals(MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_PENDING, pendingDetail.getAttributionStatus());
-        assertEquals("881MO093613", pendingDetail.getWorkOrderCode());
-        assertEquals("Z2570", pendingDetail.getProcessCode());
-        assertEquals("A2020002", pendingDetail.getFeedbackUserCode());
-        assertTrue(pendingDetail.getRemark().contains("归属失败"));
+        assertEquals(2, result.getSkippedRows());
+        assertEquals(List.of(), result.getFeedbackCodes());
+        assertEquals(List.of(), result.getImportRecordIds());
+        assertEquals(List.of(), result.getDirectWorkReportDetails());
+        verify(importRecordMapper, never()).insert(any(MesProFeedbackImportRecordDO.class));
         verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
     }
 
@@ -793,7 +787,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
     }
 
     @Test
-    void importDirectWorkReportWorkbook_shouldKeepPendingRowsWhenFeedbackUserMissing() throws Exception {
+    void importDirectWorkReportWorkbook_shouldSkipRowsWhenFeedbackUserMissing() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buildLiPingWorkbookWithMissingFeedbackUser());
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
@@ -863,17 +857,17 @@ class ThirdPartyFeedbackImportServiceImplTest {
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
         assertEquals(1, result.getSheetCount());
-        assertEquals(2, result.getImportedCount());
-        assertEquals(1, result.getPendingCount());
+        assertEquals(1, result.getImportedCount());
+        assertEquals(0, result.getPendingCount());
         assertEquals(1, result.getSubmittedCount());
-        assertEquals(1, result.getSkippedRows());
+        assertEquals(2, result.getSkippedRows());
         assertEquals(List.of("FB-001"), result.getFeedbackCodes());
         verify(feedbackService, times(1)).createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class));
         verify(feedbackService).submitFeedback(900L, true);
     }
 
     @Test
-    void importDirectWorkReportWorkbook_shouldKeepPendingRowsWhenEffectiveScheduleOrderMissing() throws Exception {
+    void importDirectWorkReportWorkbook_shouldSkipRowsWhenEffectiveScheduleOrderMissing() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buildLiPingWorkbookWithMissingScheduleOrder());
         MesProWorkOrderDO validWorkOrder = MesProWorkOrderDO.builder()
@@ -946,17 +940,17 @@ class ThirdPartyFeedbackImportServiceImplTest {
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
         assertEquals(1, result.getSheetCount());
-        assertEquals(2, result.getImportedCount());
-        assertEquals(1, result.getPendingCount());
+        assertEquals(1, result.getImportedCount());
+        assertEquals(0, result.getPendingCount());
         assertEquals(1, result.getSubmittedCount());
-        assertEquals(1, result.getSkippedRows());
+        assertEquals(2, result.getSkippedRows());
         assertEquals(List.of("FB-001"), result.getFeedbackCodes());
         verify(feedbackService, times(1)).createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class));
         verify(feedbackService).submitFeedback(900L, true);
     }
 
     @Test
-    void importDirectWorkReportWorkbook_shouldKeepPendingRowsWhenScheduleRouteFlowDisabled() throws Exception {
+    void importDirectWorkReportWorkbook_shouldSkipRowsWhenScheduleRouteFlowDisabled() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buildLiPingWorkbook());
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
@@ -1000,23 +994,14 @@ class ThirdPartyFeedbackImportServiceImplTest {
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
         assertEquals(1, result.getSheetCount());
-        assertEquals(1, result.getImportedCount());
-        assertEquals(1, result.getPendingCount());
+        assertEquals(0, result.getImportedCount());
+        assertEquals(0, result.getPendingCount());
         assertEquals(0, result.getSubmittedCount());
-        assertEquals(1, result.getSkippedRows());
+        assertEquals(2, result.getSkippedRows());
         assertEquals(List.of(), result.getFeedbackCodes());
-        assertEquals(1, result.getDirectWorkReportDetails().size());
-        ThirdPartyFeedbackImportResult.DirectWorkReportDetail pendingDetail = result.getDirectWorkReportDetails().get(0);
-        assertEquals(MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_PENDING, pendingDetail.getAttributionStatus());
-        assertEquals("李萍报工单", pendingDetail.getSheetName());
-        assertEquals(3, pendingDetail.getRowNo());
-        assertEquals("881MO093613", pendingDetail.getWorkOrderCode());
-        assertEquals("3020110069", pendingDetail.getProductCode());
-        assertEquals("Z2570", pendingDetail.getProcessCode());
-        assertEquals("A2020002", pendingDetail.getFeedbackUserCode());
-        assertEquals("李萍", pendingDetail.getApproverName());
-        assertTrue(pendingDetail.getRemark().contains("归属失败"));
-        assertTrue(pendingDetail.getRemark().contains("唯一可用"));
+        assertEquals(List.of(), result.getImportRecordIds());
+        assertEquals(List.of(), result.getDirectWorkReportDetails());
+        verify(importRecordMapper, never()).insert(any(MesProFeedbackImportRecordDO.class));
         verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
         verify(routeFlowProcessConfigMapper, never())
                 .selectByRouteProcessIdAndUseType(600L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
@@ -1070,11 +1055,14 @@ class ThirdPartyFeedbackImportServiceImplTest {
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
         assertEquals(1, result.getSheetCount());
-        assertEquals(1, result.getImportedCount());
-        assertEquals(1, result.getPendingCount());
+        assertEquals(0, result.getImportedCount());
+        assertEquals(0, result.getPendingCount());
         assertEquals(0, result.getSubmittedCount());
-        assertEquals(1, result.getSkippedRows());
+        assertEquals(2, result.getSkippedRows());
         assertEquals(List.of(), result.getFeedbackCodes());
+        assertEquals(List.of(), result.getImportRecordIds());
+        assertEquals(List.of(), result.getDirectWorkReportDetails());
+        verify(importRecordMapper, never()).insert(any(MesProFeedbackImportRecordDO.class));
         verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
     }
 
