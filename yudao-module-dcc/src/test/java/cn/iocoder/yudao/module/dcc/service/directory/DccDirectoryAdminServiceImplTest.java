@@ -213,6 +213,22 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void searchVisibleDirectories_forManager_returnsMatchedDirectoriesWithPathAndHasChildren() {
+        DccFileDirectoryDO root = insertDirectory("SEARCH_ROOT", "根目录", null);
+        DccFileDirectoryDO child = insertDirectory("SEARCH_DRAWING", "图纸目录", root.getId());
+        insertDirectory("SEARCH_DRAWING_GRAND", "图纸子目录", child.getId());
+        insertDirectory("SEARCH_OTHER", "其他目录", root.getId());
+        when(accessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+
+        List<DccVisibleDirectoryNode> result = directoryAdminService.searchVisibleDirectories(99L, "图纸目录", 50);
+
+        assertEquals(1, result.size());
+        assertEquals(child.getId(), result.get(0).directory().getId());
+        assertEquals(Boolean.TRUE, result.get(0).hasChildren());
+        assertEquals("根目录/图纸目录", result.get(0).directoryPath());
+    }
+
+    @Test
     void listVisibleChildDirectories_andSearchForOrdinaryUser_doNotLeakUnauthorizedDirectories() {
         DccFileDirectoryDO root = insertDirectory("VISIBLE_ROOT", "可见父目录", null);
         DccFileDirectoryDO visibleChild = insertDirectory("VISIBLE_CHILD", "可见图纸", root.getId());

@@ -201,6 +201,9 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
 
     @Override
     public List<DccVisibleDirectoryNode> listVisibleChildDirectories(Long userId, Long parentId) {
+        if (accessPermissionService.hasDirectoryManagementPermission(userId)) {
+            return listManagedChildDirectories(parentId);
+        }
         List<DccFileDirectoryDO> directories = directoryMapper.selectEnabledList();
         if (!isRootParentId(parentId) && directories.stream().noneMatch(item -> Objects.equals(item.getId(), parentId))) {
             throw exception(FILE_DIRECTORY_NOT_EXISTS);
@@ -223,6 +226,9 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
             return List.of();
         }
         int normalizedLimit = normalizeSearchLimit(limit);
+        if (accessPermissionService.hasDirectoryManagementPermission(userId)) {
+            return searchManagedDirectories(normalizedKeyword, normalizedLimit);
+        }
         List<DccFileDirectoryDO> directories = directoryMapper.selectEnabledList();
         VisibleDirectoryContext context = buildVisibleDirectoryContext(userId, directories);
         return directories.stream()
@@ -639,6 +645,63 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
                 .filter(item -> item.getParentId() != null)
                 .collect(Collectors.groupingBy(DccFileDirectoryDO::getParentId, LinkedHashMap::new, Collectors.toList()));
         return new VisibleDirectoryContext(keepIds, directoryMap, childrenByParentId);
+    }
+
+    private List<DccVisibleDirectoryNode> listManagedChildDirectories(Long parentId) {
+        String parentPath = "";
+        if (!isRootParentId(parentId)) {
+            DccFileDirectoryDO parent = validateActiveDirectoryExists(parentId);
+            parentPath = buildManagedDirectoryPath(parent);
+        }
+        List<DccFileDirectoryDO> children = directoryMapper.selectEnabledListByParentId(parentId);
+        Set<Long> childIdsWithChildren = listEnabledParentIds(children);
+        String resolvedParentPath = parentPath;
+        return children.stream()
+                .map(child -> new DccVisibleDirectoryNode(child, childIdsWithChildren.contains(child.getId()),
+                        resolvedParentPath.isEmpty() ? child.getName() : resolvedParentPath + "/" + child.getName()))
+                .toList();
+    }
+
+    private List<DccVisibleDirectoryNode> searchManagedDirectories(String keyword, int limit) {
+        List<DccFileDirectoryDO> matches = directoryMapper.selectEnabledListByKeyword(keyword, limit);
+        Set<Long> idsWithChildren = listEnabledParentIds(matches);
+        return matches.stream()
+                .map(directory -> new DccVisibleDirectoryNode(directory, idsWithChildren.contains(directory.getId()),
+                        buildManagedDirectoryPath(directory)))
+                .toList();
+    }
+
+    private Set<Long> listEnabledParentIds(List<DccFileDirectoryDO> directories) {
+        Set<Long> childIds = directories.stream()
+                .map(DccFileDirectoryDO::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        return new HashSet<>(directoryMapper.selectEnabledParentIdsByParentIds(childIds));
+    }
+
+    private DccFileDirectoryDO validateActiveDirectoryExists(Long id) {
+        DccFileDirectoryDO directory = directoryMapper.selectById(id);
+        if (directory == null || !Boolean.TRUE.equals(directory.getActive())) {
+            throw exception(FILE_DIRECTORY_NOT_EXISTS);
+        }
+        return directory;
+    }
+
+    private String buildManagedDirectoryPath(DccFileDirectoryDO directory) {
+        List<String> segments = new ArrayList<>();
+        DccFileDirectoryDO current = directory;
+        while (current != null) {
+            if (!Boolean.TRUE.equals(current.getActive())) {
+                throw exception(FILE_DIRECTORY_NOT_EXISTS);
+            }
+            segments.add(current.getName());
+            current = isRootParentId(current.getParentId()) ? null : directoryMapper.selectById(current.getParentId());
+            if (current != null && current.getId() == null) {
+                throw exception(FILE_DIRECTORY_NOT_EXISTS);
+            }
+        }
+        java.util.Collections.reverse(segments);
+        return String.join("/", segments);
     }
 
     private DccVisibleDirectoryNode toVisibleDirectoryNode(DccFileDirectoryDO directory,
