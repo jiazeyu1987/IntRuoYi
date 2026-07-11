@@ -60,4 +60,15 @@ GREEN: mvn -q -pl yudao-module-mes -Dtest=legacy-process-focused-regression -Dsk
 
 ## Current Status
 
-代码修复、静态审计、目标回归和真实前端导入旧工序错误验证已完成；状态进入 `ready_for_closeout`，剩余提交、清理、融合和最终收尾记录。
+代码修复、静态审计、目标回归和真实前端导入旧工序错误验证已完成。
+
+- `GREEN: implementation-commit -> PASS`：提交 `1b39bb04c0`（rebase 后为 `4df739059d`）记录实现改动。
+- `GREEN: closeout-record-commit -> PASS`：提交 `73d503cb83`（rebase 后为 `f731d56427`）记录收尾文档。
+- `GREEN: rebase-int_main -> PASS`：任务分支成功 rebase 到 `int_main`。
+- `GREEN: post-rebase-focused-regression -> PASS`：rebase 后旧工序目标回归 Maven 命令通过。
+- `GREEN: fast-forward-merge -> PASS`：`codex/legacy-process-id-eradication` 已快进融合到主工作区 `int_main`。
+- `GREEN: merged-result-focused-regression -> PASS`：融合结果上旧工序目标回归 Maven 命令通过。
+- `GREEN: merged-result-diff-check -> PASS`：融合结果任务相关路径 `git diff --check` 通过。
+- `GREEN: worktree-cleanup -> PASS`：任务专用 worktree 已清理。
+
+最终状态：`completed`。
