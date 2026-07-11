@@ -291,6 +291,7 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                         row, null, null, 0, buildFailedTraceRemark(row));
                 importRecordMapper.insert(pendingRecord);
                 importRecordIds.add(pendingRecord.getId());
+                directWorkReportDetails.add(buildPendingDirectWorkReportDetail(row, pendingRecord));
                 pendingCount++;
                 continue;
             }
@@ -343,6 +344,28 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         result.setImportRecordIds(importRecordIds);
         result.setDirectWorkReportDetails(directWorkReportDetails);
         return result;
+    }
+
+    private ThirdPartyFeedbackImportResult.DirectWorkReportDetail buildPendingDirectWorkReportDetail(
+            DirectWorkReportExcelRow row,
+            MesProFeedbackImportRecordDO record) {
+        ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail = new ThirdPartyFeedbackImportResult.DirectWorkReportDetail();
+        fillDirectWorkReportSourceDetail(detail, row);
+        detail.setAttributionStatus(ATTRIBUTION_STATUS_PENDING);
+        detail.setProductCode(row.itemCode());
+        detail.setProductName(row.itemName());
+        detail.setProcessCode(row.processCode());
+        detail.setProcessName(row.processName());
+        detail.setFeedbackQuantity(defaultZero(row.feedbackQuantity()));
+        detail.setBeforeReportedQuantity(BigDecimal.ZERO);
+        detail.setAfterReportedQuantity(BigDecimal.ZERO);
+        detail.setReportedQuantityDelta(BigDecimal.ZERO);
+        detail.setBeforeProgressPercent(BigDecimal.ZERO);
+        detail.setAfterProgressPercent(BigDecimal.ZERO);
+        detail.setProgressDeltaPercent(BigDecimal.ZERO);
+        detail.setImportRecordId(record.getId());
+        detail.setRemark(record.getRemark());
+        return detail;
     }
 
     private MesProFeedbackImportRecordDO buildDirectImportRecord(String sourceFileName,
@@ -723,6 +746,8 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         detail.setWorkstationName(workstation.getName());
         detail.setProcessCode(StrUtil.blankToDefault(beforeProgress.getProcessCode(), row.processCode()));
         detail.setProcessName(StrUtil.blankToDefault(beforeProgress.getProcessName(), row.processName()));
+        fillDirectWorkReportSourceDetail(detail, row);
+        detail.setAttributionStatus(ATTRIBUTION_STATUS_ATTRIBUTED);
         detail.setFeedbackQuantity(row.feedbackQuantity());
         detail.setBeforeReportedQuantity(defaultZero(beforeProgress.getReportedQuantity()));
         detail.setAfterReportedQuantity(defaultZero(afterProgress.getReportedQuantity()));
@@ -733,6 +758,18 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         detail.setFeedbackCode(feedbackCode);
         detail.setImportRecordId(importRecordId);
         return detail;
+    }
+
+    private void fillDirectWorkReportSourceDetail(ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail,
+                                                  DirectWorkReportExcelRow row) {
+        detail.setSheetName(row.sheetName());
+        detail.setRowNo(row.rowNo());
+        detail.setWorkOrderCode(row.workOrderCode());
+        detail.setProcessCode(row.processCode());
+        detail.setProcessName(row.processName());
+        detail.setFeedbackUserCode(row.feedbackUserCode());
+        detail.setFeedbackUserName(row.feedbackUserName());
+        detail.setApproverName(row.approverName());
     }
 
     private BigDecimal defaultZero(BigDecimal value) {

@@ -612,7 +612,13 @@ class ThirdPartyFeedbackImportServiceImplTest {
         assertEquals(1, result.getPendingCount());
         assertEquals(0, result.getSubmittedCount());
         assertEquals(1, result.getSkippedRows());
-        assertEquals(List.of(), result.getDirectWorkReportDetails());
+        assertEquals(1, result.getDirectWorkReportDetails().size());
+        ThirdPartyFeedbackImportResult.DirectWorkReportDetail pendingDetail = result.getDirectWorkReportDetails().get(0);
+        assertEquals(MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_PENDING, pendingDetail.getAttributionStatus());
+        assertEquals("881MO093613", pendingDetail.getWorkOrderCode());
+        assertEquals("Z2570", pendingDetail.getProcessCode());
+        assertEquals("A2020002", pendingDetail.getFeedbackUserCode());
+        assertTrue(pendingDetail.getRemark().contains("归属失败"));
         verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
     }
 
@@ -696,7 +702,13 @@ class ThirdPartyFeedbackImportServiceImplTest {
         assertEquals(1, result.getPendingCount());
         assertEquals(0, result.getSubmittedCount());
         assertEquals(1, result.getSkippedRows());
-        assertEquals(List.of(), result.getDirectWorkReportDetails());
+        assertEquals(1, result.getDirectWorkReportDetails().size());
+        ThirdPartyFeedbackImportResult.DirectWorkReportDetail pendingDetail = result.getDirectWorkReportDetails().get(0);
+        assertEquals(MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_PENDING, pendingDetail.getAttributionStatus());
+        assertEquals("881MO093613", pendingDetail.getWorkOrderCode());
+        assertEquals("Z2570", pendingDetail.getProcessCode());
+        assertEquals("A2020002", pendingDetail.getFeedbackUserCode());
+        assertTrue(pendingDetail.getRemark().contains("归属失败"));
         verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
     }
 
@@ -993,6 +1005,18 @@ class ThirdPartyFeedbackImportServiceImplTest {
         assertEquals(0, result.getSubmittedCount());
         assertEquals(1, result.getSkippedRows());
         assertEquals(List.of(), result.getFeedbackCodes());
+        assertEquals(1, result.getDirectWorkReportDetails().size());
+        ThirdPartyFeedbackImportResult.DirectWorkReportDetail pendingDetail = result.getDirectWorkReportDetails().get(0);
+        assertEquals(MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_PENDING, pendingDetail.getAttributionStatus());
+        assertEquals("李萍报工单", pendingDetail.getSheetName());
+        assertEquals(3, pendingDetail.getRowNo());
+        assertEquals("881MO093613", pendingDetail.getWorkOrderCode());
+        assertEquals("3020110069", pendingDetail.getProductCode());
+        assertEquals("Z2570", pendingDetail.getProcessCode());
+        assertEquals("A2020002", pendingDetail.getFeedbackUserCode());
+        assertEquals("李萍", pendingDetail.getApproverName());
+        assertTrue(pendingDetail.getRemark().contains("归属失败"));
+        assertTrue(pendingDetail.getRemark().contains("唯一可用"));
         verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
         verify(routeFlowProcessConfigMapper, never())
                 .selectByRouteProcessIdAndUseType(600L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
@@ -1117,6 +1141,12 @@ class ThirdPartyFeedbackImportServiceImplTest {
         assertEquals(1, result.getSubmittedCount());
         assertEquals(1, result.getSkippedRows());
         assertEquals(List.of("FB-001"), result.getFeedbackCodes());
+        assertEquals(1, result.getDirectWorkReportDetails().size());
+        ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail = result.getDirectWorkReportDetails().get(0);
+        assertEquals(MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_ATTRIBUTED, detail.getAttributionStatus());
+        assertEquals("FB-001", detail.getFeedbackCode());
+        assertEquals("A2020002", detail.getFeedbackUserCode());
+        assertEquals("李萍", detail.getApproverName());
         ArgumentCaptor<MesProFeedbackSaveReqVO> reqCaptor = ArgumentCaptor.forClass(MesProFeedbackSaveReqVO.class);
         verify(feedbackService).createFeedbackWithScheduleSnapshot(reqCaptor.capture());
         assertEquals(300L, reqCaptor.getValue().getTaskId());

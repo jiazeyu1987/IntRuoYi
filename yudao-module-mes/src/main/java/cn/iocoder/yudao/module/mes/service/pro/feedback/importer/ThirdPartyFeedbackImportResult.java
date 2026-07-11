@@ -27,6 +27,12 @@ public class ThirdPartyFeedbackImportResult {
     @Data
     public static class DirectWorkReportDetail {
 
+        private String sheetName;
+
+        private Integer rowNo;
+
+        private String attributionStatus;
+
         private String workOrderCode;
 
         private String scheduleOrderCode;
@@ -42,6 +48,12 @@ public class ThirdPartyFeedbackImportResult {
         private String processCode;
 
         private String processName;
+
+        private String feedbackUserCode;
+
+        private String feedbackUserName;
+
+        private String approverName;
 
         private BigDecimal feedbackQuantity;
 
@@ -60,5 +72,7 @@ public class ThirdPartyFeedbackImportResult {
         private String feedbackCode;
 
         private Long importRecordId;
+
+        private String remark;
     }
 }
