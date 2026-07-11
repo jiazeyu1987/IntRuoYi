@@ -98,8 +98,6 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
     private static final int MAX_SIMULATED_FEEDBACK_QUANTITY = 10_000;
     private static final int MIN_SIMULATED_PROCESS_COUNT = 1;
     private static final int MAX_SIMULATED_PROCESS_COUNT = 20;
-    private static final String ATTRIBUTION_STATUS_SKIPPED = "SKIPPED";
-
     @Resource
     private ThirdPartyFeedbackExcelParser parser;
     @Resource
@@ -235,9 +233,10 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             return result;
         }
         Map<String, AdminUserDO> feedbackUserMap = loadFeedbackUsers(rows);
-        List<ThirdPartyFeedbackImportResult.DirectWorkReportDetail> directWorkReportDetails = new ArrayList<>();
-        List<DirectWorkReportExcelRow> importableRows = rows;
-        int skippedRows = parseResult.skippedRows();
+        List<DirectWorkReportExcelRow> importableRows = rows.stream()
+                .filter(row -> feedbackUserMap.containsKey(row.feedbackUserCode()))
+                .toList();
+        int skippedRows = parseResult.skippedRows() + rows.size() - importableRows.size();
         if (importableRows.isEmpty()) {
             ThirdPartyFeedbackImportResult result = new ThirdPartyFeedbackImportResult();
             result.setSheetCount(parseResult.sheetCount());
@@ -251,15 +250,9 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             return result;
         }
         Map<String, MesProWorkOrderDO> workOrderMap = loadUniqueWorkOrders(importableRows);
-        importableRows = new ArrayList<>();
-        for (DirectWorkReportExcelRow row : rows) {
-            if (workOrderMap.containsKey(row.workOrderCode())) {
-                importableRows.add(row);
-                continue;
-            }
-            directWorkReportDetails.add(buildSkippedDirectWorkReportDetail(row,
-                    "未创建报工：未找到唯一生产工单或生产订单不可用"));
-        }
+        importableRows = importableRows.stream()
+                .filter(row -> workOrderMap.containsKey(row.workOrderCode()))
+                .toList();
         skippedRows = parseResult.skippedRows() + rows.size() - importableRows.size();
         if (importableRows.isEmpty()) {
             ThirdPartyFeedbackImportResult result = new ThirdPartyFeedbackImportResult();
@@ -270,7 +263,7 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             result.setSkippedRows(skippedRows);
             result.setFeedbackCodes(List.of());
             result.setImportRecordIds(List.of());
-            result.setDirectWorkReportDetails(directWorkReportDetails);
+            result.setDirectWorkReportDetails(List.of());
             return result;
         }
         Map<Long, MesMdItemDO> itemMap = loadWorkOrderItems(workOrderMap);
@@ -288,14 +281,13 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
 
         List<Long> importRecordIds = new ArrayList<>();
         List<String> feedbackCodes = new ArrayList<>();
+        List<ThirdPartyFeedbackImportResult.DirectWorkReportDetail> directWorkReportDetails = new ArrayList<>();
         for (DirectWorkReportExcelRow row : importableRows) {
             Optional<DirectImportTarget> targetOptional = resolveDirectImportTarget(row, workOrderMap, feedbackUserMap,
                     approveUserMap, scheduleOrderMap, processMap, processDoMap, taskByScheduleProcessId, itemMap,
                     processIdentityMap);
             if (targetOptional.isEmpty()) {
                 skippedRows++;
-                directWorkReportDetails.add(buildSkippedDirectWorkReportDetail(row,
-                        "未创建报工：未找到唯一可用排产/任务/工序链路，或剩余数量、报工人、审批人不满足条件"));
                 continue;
             }
             DirectImportTarget target = targetOptional.get();
@@ -741,27 +733,6 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         return detail;
     }
 
-    private ThirdPartyFeedbackImportResult.DirectWorkReportDetail buildSkippedDirectWorkReportDetail(DirectWorkReportExcelRow row,
-                                                                                                     String remark) {
-        ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail = new ThirdPartyFeedbackImportResult.DirectWorkReportDetail();
-        fillDirectWorkReportSourceDetail(detail, row);
-        detail.setAttributionStatus(ATTRIBUTION_STATUS_SKIPPED);
-        detail.setScheduleOrderCode(row.workOrderCode());
-        detail.setProductCode(row.itemCode());
-        detail.setProductName(row.itemName());
-        detail.setWorkstationCode("");
-        detail.setWorkstationName("");
-        detail.setFeedbackQuantity(row.feedbackQuantity());
-        detail.setBeforeReportedQuantity(BigDecimal.ZERO);
-        detail.setAfterReportedQuantity(BigDecimal.ZERO);
-        detail.setReportedQuantityDelta(BigDecimal.ZERO);
-        detail.setBeforeProgressPercent(BigDecimal.ZERO);
-        detail.setAfterProgressPercent(BigDecimal.ZERO);
-        detail.setProgressDeltaPercent(BigDecimal.ZERO);
-        detail.setRemark(remark);
-        return detail;
-    }
-
     private void fillDirectWorkReportSourceDetail(ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail,
                                                   DirectWorkReportExcelRow row) {
         detail.setSheetName(row.sheetName());
@@ -914,7 +885,19 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         if (taskCodeMatches.size() > 1) {
             return Optional.empty();
         }
-        return tasks.size() == 1 ? Optional.of(tasks.get(0)) : Optional.empty();
+        return tasks.stream()
+                .sorted((left, right) -> {
+                    BigDecimal leftQuantity = left.getQuantity() == null ? BigDecimal.ZERO : left.getQuantity();
+                    BigDecimal rightQuantity = right.getQuantity() == null ? BigDecimal.ZERO : right.getQuantity();
+                    int quantityCompare = rightQuantity.compareTo(leftQuantity);
+                    if (quantityCompare != 0) {
+                        return quantityCompare;
+                    }
+                    Long leftId = left.getId() == null ? Long.MAX_VALUE : left.getId();
+                    Long rightId = right.getId() == null ? Long.MAX_VALUE : right.getId();
+                    return leftId.compareTo(rightId);
+                })
+                .findFirst();
     }
 
     private boolean isSameProcessIdentity(Long sourceProcessId, Long targetProcessId, Map<Long, Long> processIdentityMap) {

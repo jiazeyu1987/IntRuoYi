@@ -614,13 +614,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
         assertEquals(2, result.getSkippedRows());
         assertEquals(List.of(), result.getFeedbackCodes());
         assertEquals(List.of(), result.getImportRecordIds());
-        assertEquals(1, result.getDirectWorkReportDetails().size());
-        ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail = result.getDirectWorkReportDetails().get(0);
-        assertEquals("SKIPPED", detail.getAttributionStatus());
-        assertEquals("881MO093613", detail.getWorkOrderCode());
-        assertEquals("Z2570", detail.getProcessCode());
-        assertEquals(new BigDecimal("200"), detail.getFeedbackQuantity());
-        assertTrue(detail.getRemark().contains("未创建报工"));
+        assertEquals(List.of(), result.getDirectWorkReportDetails());
         verify(importRecordMapper, never()).insert(any(MesProFeedbackImportRecordDO.class));
         verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
     }
@@ -707,12 +701,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
         assertEquals(2, result.getSkippedRows());
         assertEquals(List.of(), result.getFeedbackCodes());
         assertEquals(List.of(), result.getImportRecordIds());
-        assertEquals(1, result.getDirectWorkReportDetails().size());
-        ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail = result.getDirectWorkReportDetails().get(0);
-        assertEquals("SKIPPED", detail.getAttributionStatus());
-        assertEquals("881MO093613", detail.getWorkOrderCode());
-        assertEquals("Z2570", detail.getProcessCode());
-        assertTrue(detail.getRemark().contains("未创建报工"));
+        assertEquals(List.of(), result.getDirectWorkReportDetails());
         verify(importRecordMapper, never()).insert(any(MesProFeedbackImportRecordDO.class));
         verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
     }
@@ -1011,12 +1000,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
         assertEquals(2, result.getSkippedRows());
         assertEquals(List.of(), result.getFeedbackCodes());
         assertEquals(List.of(), result.getImportRecordIds());
-        assertEquals(1, result.getDirectWorkReportDetails().size());
-        ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail = result.getDirectWorkReportDetails().get(0);
-        assertEquals("SKIPPED", detail.getAttributionStatus());
-        assertEquals("881MO093613", detail.getWorkOrderCode());
-        assertEquals("Z2570", detail.getProcessCode());
-        assertTrue(detail.getRemark().contains("未创建报工"));
+        assertEquals(List.of(), result.getDirectWorkReportDetails());
         verify(importRecordMapper, never()).insert(any(MesProFeedbackImportRecordDO.class));
         verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
         verify(routeFlowProcessConfigMapper, never())
@@ -1024,7 +1008,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
     }
 
     @Test
-    void importDirectWorkReportWorkbook_shouldRejectTextOnlyAttributionWhenScheduleProcessLinksMultipleTasks() throws Exception {
+    void importDirectWorkReportWorkbook_shouldUseHistoricalTaskSelectionWhenExternalTaskCodeDoesNotMatchMesTaskCode() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buildLiPingWorkbook());
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
@@ -1045,6 +1029,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
                 .processName("外鞘管组件包装").enabled(true).reportedQuantity(BigDecimal.ZERO)
                 .remainingQuantity(new BigDecimal("300")).progressPercent(BigDecimal.ZERO).build();
         MesProProcessDO process = MesProProcessDO.builder().id(2000L).code("Z2570").name("外鞘管组件包装").build();
+        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder().id(400L).code("WS-400").name("棘突球囊扩张导管").build();
         AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
         AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
 
@@ -1067,24 +1052,36 @@ class ThirdPartyFeedbackImportServiceImplTest {
                         MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build(),
                         MesProTaskScheduleExtDO.builder().taskId(301L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L, 301L))).thenReturn(List.of(taskA, taskB));
+        when(workstationMapper.selectBatchIds(List.of(400L, 401L))).thenReturn(List.of(workstation));
+        when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
+        doAnswer(invocation -> {
+            MesProFeedbackImportRecordDO record = invocation.getArgument(0);
+            record.setId(700L);
+            return 1;
+        }).when(importRecordMapper).insert(any(MesProFeedbackImportRecordDO.class));
+        when(feedbackService.createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class))).thenReturn(900L);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
 
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
         assertEquals(1, result.getSheetCount());
-        assertEquals(0, result.getImportedCount());
+        assertEquals(1, result.getImportedCount());
         assertEquals(0, result.getPendingCount());
-        assertEquals(0, result.getSubmittedCount());
-        assertEquals(2, result.getSkippedRows());
-        assertEquals(List.of(), result.getFeedbackCodes());
-        assertEquals(List.of(), result.getImportRecordIds());
+        assertEquals(1, result.getSubmittedCount());
+        assertEquals(1, result.getSkippedRows());
+        assertEquals(List.of("FB-001"), result.getFeedbackCodes());
+        assertEquals(List.of(700L), result.getImportRecordIds());
         assertEquals(1, result.getDirectWorkReportDetails().size());
         ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail = result.getDirectWorkReportDetails().get(0);
-        assertEquals("SKIPPED", detail.getAttributionStatus());
-        assertEquals("881MO093613", detail.getWorkOrderCode());
-        assertEquals("Z2570", detail.getProcessCode());
-        assertTrue(detail.getRemark().contains("未创建报工"));
-        verify(importRecordMapper, never()).insert(any(MesProFeedbackImportRecordDO.class));
-        verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
+        assertEquals(MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_ATTRIBUTED, detail.getAttributionStatus());
+        assertEquals("FB-001", detail.getFeedbackCode());
+        assertEquals("A2020002", detail.getFeedbackUserCode());
+        assertEquals("李萍", detail.getApproverName());
+        ArgumentCaptor<MesProFeedbackSaveReqVO> reqCaptor = ArgumentCaptor.forClass(MesProFeedbackSaveReqVO.class);
+        verify(feedbackService).createFeedbackWithScheduleSnapshot(reqCaptor.capture());
+        assertEquals(300L, reqCaptor.getValue().getTaskId());
+        assertEquals(400L, reqCaptor.getValue().getWorkstationId());
+        verify(feedbackService).submitFeedback(900L, true);
     }
 
     @Test
