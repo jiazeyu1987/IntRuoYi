@@ -535,3 +535,9 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 验证结果：RED 定向测试复现用户报错；GREEN 定向测试通过；`MesProRouteProcessServiceImplTest` 11 tests PASS；排产身份 Python 契约 5 tests PASS。
 - 合并结果：后端 `int_main` 合并提交 `ef19a2d1f3`；合并后排产身份 Python 契约 5 tests PASS，`MesProRouteProcessServiceImplTest` 11 tests PASS。
 - 边界说明：未访问远程服务器，未修改前端，未记录密码、token、私钥或连接串。
+
+## 2026-07-11 预览重排 Z3710 同编码快照工序别名归属
+- 用户反馈：预览重排仍报 `工艺路线工序身份不唯一，routeId=null，sourceProcessId=900400，processCode=Z3710，candidateRouteProcessIds=[922864, 922895]`。
+- 根因：`getProcessIdentityMap` 在同一编码目标同时包含已删除快照目标和唯一当前有效目标时，把外部旧工序别名误判为不可解析歧义。
+- 修复：显式目标工序保留自身身份；外部旧别名仅在同编码目标中存在唯一 `deleted=false` 目标时归属该当前有效目标；多个当前有效目标仍 fail fast。
+- 验证：定向 RED/GREEN、`MesProRouteProcessServiceImplTest` 12 tests PASS、排产身份 Python 契约 5 tests PASS。

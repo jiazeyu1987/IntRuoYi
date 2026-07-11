@@ -257,13 +257,13 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         }
         List<MesProProcessDO> targetProcesses =
                 processMapper.selectListByIdsIgnoreDeleted(distinctTargetIds);
-        Map<String, List<Long>> targetIdsByCode = new LinkedHashMap<>();
+        Map<String, List<MesProProcessDO>> targetProcessesByCode = new LinkedHashMap<>();
         for (MesProProcessDO targetProcess : targetProcesses) {
             String code = StrUtil.trim(targetProcess.getCode());
             if (targetProcess.getId() == null || StrUtil.isBlank(code)) {
                 throw routeProcessIdentityNotFound(null, null, targetProcess.getId(), code);
             }
-            targetIdsByCode.computeIfAbsent(code, key -> new ArrayList<>()).add(targetProcess.getId());
+            targetProcessesByCode.computeIfAbsent(code, key -> new ArrayList<>()).add(targetProcess);
         }
         if (targetProcesses.size() != distinctTargetIds.size()) {
             List<Long> foundIds = targetProcesses.stream().map(MesProProcessDO::getId).toList();
@@ -275,19 +275,33 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         for (Long targetId : distinctTargetIds) {
             identityMap.put(targetId, targetId);
         }
-        for (MesProProcessDO alias : processMapper.selectListByCodesIgnoreDeleted(targetIdsByCode.keySet())) {
+        for (MesProProcessDO alias : processMapper.selectListByCodesIgnoreDeleted(targetProcessesByCode.keySet())) {
             Long aliasId = alias.getId();
             String aliasCode = StrUtil.trim(alias.getCode());
-            List<Long> targetIds = targetIdsByCode.get(aliasCode);
-            if (aliasId == null || targetIds == null) {
+            List<MesProProcessDO> codeTargets = targetProcessesByCode.get(aliasCode);
+            if (aliasId == null || codeTargets == null) {
                 continue;
             }
+            List<Long> targetIds = codeTargets.stream()
+                    .map(MesProProcessDO::getId)
+                    .filter(Objects::nonNull)
+                    .toList();
             if (targetIds.contains(aliasId)) {
                 identityMap.put(aliasId, aliasId);
                 continue;
             }
             if (targetIds.size() == 1) {
                 identityMap.put(aliasId, targetIds.get(0));
+                continue;
+            }
+            List<Long> activeTargetIds = codeTargets.stream()
+                    .filter(target -> Boolean.FALSE.equals(target.getDeleted()))
+                    .map(MesProProcessDO::getId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            if (activeTargetIds.size() == 1) {
+                identityMap.put(aliasId, activeTargetIds.get(0));
                 continue;
             }
             throw exception(PRO_ROUTE_PROCESS_IDENTITY_AMBIGUOUS,
