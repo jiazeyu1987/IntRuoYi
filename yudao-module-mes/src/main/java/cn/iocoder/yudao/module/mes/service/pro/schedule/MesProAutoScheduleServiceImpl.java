@@ -60,6 +60,9 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesTimeUnitTypeEnum;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.identity.LineProcessIdentity;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.identity.RouteProcessIdentity;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.identity.ScheduleOrderProcessIdentity;
 import cn.iocoder.yudao.module.mes.service.cal.holiday.MesCalHolidayService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanShiftService;
@@ -3051,7 +3054,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     }
 
     private String lineProcessKey(Long lineId, Long processId) {
-        return lineId + "_" + processId;
+        return LineProcessIdentity.availabilityKey(lineId, processId);
     }
 
     private String resolveAvailabilityKey(ProcessLineCandidate processCandidate,
@@ -3070,11 +3073,11 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             routeProcessId = scheduleOrderProcess.getRouteProcessId();
         }
         if (routeProcessId != null) {
-            return "ROUTE_PROCESS_" + routeProcessId;
+            return RouteProcessIdentity.availabilityKey(routeProcessId);
         }
         Long routeId = routeProcess == null ? null : routeProcess.getRouteId();
         Long processId = routeProcess == null ? null : routeProcess.getProcessId();
-        return "ROUTE_PROCESS_" + routeId + "_" + processId;
+        return RouteProcessIdentity.legacyAvailabilityKey(routeId, processId);
     }
 
     private String resolveItemCode(MesMdItemDO item) {
@@ -3881,11 +3884,11 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     }
 
     private String taskKey(Long workOrderId, Long processId) {
-        return workOrderId + "_" + processId;
+        return ScheduleOrderProcessIdentity.workOrderProcessKey(workOrderId, processId);
     }
 
     private String scheduleOrderProcessTaskKey(Long workOrderId, Long scheduleOrderProcessId) {
-        return workOrderId + "_SOP_" + scheduleOrderProcessId;
+        return ScheduleOrderProcessIdentity.scheduleOrderProcessTaskKey(workOrderId, scheduleOrderProcessId);
     }
 
     private Long resolveScheduleOrderId(Map<String, MesProScheduleOrderDO> scheduleOrderByWorkOrderId, Long workOrderId) {

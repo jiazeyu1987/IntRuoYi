@@ -528,6 +528,8 @@ class MesProAutoScheduleServiceImplTest {
                 .scheduleOrderId(502L)
                 .routeVersionId(701L)
                 .routeProcessId(4L)
+                .predecessorRouteProcessId(null)
+                .rootProcessFlag(Boolean.TRUE)
                 .processId(300L)
                 .processName("吹球囊成型")
                 .sort(1)
@@ -623,7 +625,19 @@ class MesProAutoScheduleServiceImplTest {
                 .status(0)
                 .workshopId(60L)
                 .build();
+        MesProScheduleOrderProcessDO secondScheduleProcess = MesProScheduleOrderProcessDO.builder()
+                .id(602L)
+                .scheduleOrderId(501L)
+                .routeVersionId(700L)
+                .routeProcessId(4L)
+                .predecessorRouteProcessId(3L)
+                .rootProcessFlag(Boolean.FALSE)
+                .processId(301L)
+                .sort(2)
+                .build();
         when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(routeProcess, secondRouteProcess));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L))
+                .thenReturn(List.of(scheduleOrderProcess, secondScheduleProcess));
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation, secondWorkstation));
         when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine, 41L, secondLine));
@@ -1825,6 +1839,16 @@ class MesProAutoScheduleServiceImplTest {
                 .waitTime(0)
                 .colorCode("#52c41a")
                 .build();
+        MesProScheduleOrderProcessDO secondScheduleProcess = MesProScheduleOrderProcessDO.builder()
+                .id(602L)
+                .scheduleOrderId(501L)
+                .routeVersionId(700L)
+                .routeProcessId(4L)
+                .predecessorRouteProcessId(3L)
+                .rootProcessFlag(Boolean.FALSE)
+                .processId(301L)
+                .sort(2)
+                .build();
         MesMdWorkstationDO line1Process1 = MesMdWorkstationDO.builder().id(30L).name("L1-P1").processId(300L).productionLineId(40L).status(0).build();
         MesMdWorkstationDO line1Process2 = MesMdWorkstationDO.builder().id(31L).name("L1-P2").processId(301L).productionLineId(40L).status(0).build();
         MesMdWorkstationDO line2Process1 = MesMdWorkstationDO.builder().id(32L).name("L2-P1").processId(300L).productionLineId(41L).status(0).build();
@@ -1853,6 +1877,8 @@ class MesProAutoScheduleServiceImplTest {
                 .build();
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(routeProcess, secondProcess));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L))
+                .thenReturn(List.of(scheduleOrderProcess, secondScheduleProcess));
         when(processService.getProcessMap(any())).thenReturn(Map.of(
                 300L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder().id(300L).name("P1").build(),
                 301L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder().id(301L).name("P2").build()
@@ -1907,6 +1933,16 @@ class MesProAutoScheduleServiceImplTest {
                 .waitTime(0)
                 .colorCode("#52c41a")
                 .build();
+        MesProScheduleOrderProcessDO secondScheduleProcess = MesProScheduleOrderProcessDO.builder()
+                .id(602L)
+                .scheduleOrderId(501L)
+                .routeVersionId(700L)
+                .routeProcessId(4L)
+                .predecessorRouteProcessId(3L)
+                .rootProcessFlag(Boolean.FALSE)
+                .processId(301L)
+                .sort(2)
+                .build();
         MesMdWorkstationDO line1Process1a = MesMdWorkstationDO.builder()
                 .id(30L).name("L1-P1-A").processId(300L).productionLineId(40L).status(0).singleStandardHourlyCapacity(new BigDecimal("50")).build();
         MesMdWorkstationDO line1Process1b = MesMdWorkstationDO.builder()
@@ -1915,6 +1951,8 @@ class MesProAutoScheduleServiceImplTest {
                 .id(32L).name("L1-P2").processId(301L).productionLineId(40L).status(0).singleStandardHourlyCapacity(new BigDecimal("25")).build();
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(routeProcess, secondProcess));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L))
+                .thenReturn(List.of(scheduleOrderProcess, secondScheduleProcess));
         when(processService.getProcessMap(any())).thenReturn(Map.of(
                 300L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder().id(300L).name("P1").build(),
                 301L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder().id(301L).name("P2").build()
@@ -1939,9 +1977,9 @@ class MesProAutoScheduleServiceImplTest {
                 .toList();
         assertEquals(2, generatedTasks.size());
         assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), generatedTasks.get(0).getStartDate());
-        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), generatedTasks.get(1).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 9, 0), generatedTasks.get(1).getStartDate());
         assertEquals(LocalDateTime.of(2026, 5, 14, 9, 0), generatedTasks.get(0).getEndDate());
-        assertEquals(LocalDateTime.of(2026, 5, 14, 11, 58), generatedTasks.get(1).getEndDate());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 12, 58), generatedTasks.get(1).getEndDate());
 
         @SuppressWarnings("unchecked")
         List<Object> analyses = readRequiredField(preview, "workOrderAnalyses", List.class);
@@ -1959,12 +1997,24 @@ class MesProAutoScheduleServiceImplTest {
                 .waitTime(0)
                 .colorCode("#52c41a")
                 .build();
+        MesProScheduleOrderProcessDO secondScheduleProcess = MesProScheduleOrderProcessDO.builder()
+                .id(602L)
+                .scheduleOrderId(501L)
+                .routeVersionId(700L)
+                .routeProcessId(4L)
+                .predecessorRouteProcessId(3L)
+                .rootProcessFlag(Boolean.FALSE)
+                .processId(301L)
+                .sort(2)
+                .build();
         MesMdWorkstationDO processOneStation = MesMdWorkstationDO.builder()
                 .id(30L).name("L1-P1").processId(300L).productionLineId(40L).status(0).build();
         MesMdWorkstationDO processTwoStation = MesMdWorkstationDO.builder()
                 .id(31L).name("L1-P2").processId(301L).productionLineId(40L).status(0).build();
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(routeProcess, secondProcess));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L))
+                .thenReturn(List.of(scheduleOrderProcess, secondScheduleProcess));
         when(processService.getProcessMap(any())).thenReturn(Map.of(
                 300L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder().id(300L).name("P1").build(),
                 301L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder().id(301L).name("P2").build()
@@ -1996,13 +2046,13 @@ class MesProAutoScheduleServiceImplTest {
                 .orElseThrow();
         assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0),
                 readRequiredField(firstProcessTask, "startDate", LocalDateTime.class));
-        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0),
+        assertEquals(LocalDateTime.of(2026, 5, 14, 9, 0),
                 readRequiredField(secondProcessTask, "startDate", LocalDateTime.class));
         assertEquals(LocalDateTime.of(2026, 5, 14, 9, 0),
                 readRequiredField(firstProcessTask, "endDate", LocalDateTime.class));
-        assertEquals(LocalDateTime.of(2026, 5, 14, 9, 0),
+        assertEquals(LocalDateTime.of(2026, 5, 14, 10, 0),
                 readRequiredField(secondProcessTask, "endDate", LocalDateTime.class));
-        assertTrue(preview.getLinks().isEmpty());
+        assertEquals(1, preview.getLinks().size());
     }
 
     @Test
@@ -2676,6 +2726,10 @@ class MesProAutoScheduleServiceImplTest {
         MesProScheduleOrderProcessDO deferredProcess = MesProScheduleOrderProcessDO.builder()
                 .id(602L)
                 .scheduleOrderId(502L)
+                .routeVersionId(700L)
+                .routeProcessId(3L)
+                .predecessorRouteProcessId(null)
+                .rootProcessFlag(Boolean.TRUE)
                 .processId(300L)
                 .sort(1)
                 .remainingQuantity(BigDecimal.ONE)
@@ -2757,6 +2811,10 @@ class MesProAutoScheduleServiceImplTest {
         MesProScheduleOrderProcessDO deferredProcess = MesProScheduleOrderProcessDO.builder()
                 .id(602L)
                 .scheduleOrderId(502L)
+                .routeVersionId(700L)
+                .routeProcessId(3L)
+                .predecessorRouteProcessId(null)
+                .rootProcessFlag(Boolean.TRUE)
                 .processId(300L)
                 .sort(1)
                 .remainingQuantity(BigDecimal.ONE)
