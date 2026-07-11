@@ -21,6 +21,23 @@ AUTO_SCHEDULE_SERVICE = (
     / "schedule"
     / "MesProAutoScheduleServiceImpl.java"
 )
+SCHEDULE_TOPOLOGY_RESOLVER = (
+    REPO_ROOT
+    / "yudao-module-mes"
+    / "src"
+    / "main"
+    / "java"
+    / "cn"
+    / "iocoder"
+    / "yudao"
+    / "module"
+    / "mes"
+    / "service"
+    / "pro"
+    / "schedule"
+    / "component"
+    / "ScheduleTopologyResolver.java"
+)
 SCHEDULE_ORDER_SERVICE = (
     REPO_ROOT
     / "yudao-module-mes"
@@ -119,12 +136,14 @@ def test_mes_scheduling_domain_glossary_declares_identity_matrix() -> None:
 
 def test_mes_scheduling_core_keeps_source_guardrail_patterns() -> None:
     auto_schedule_text = read_text(AUTO_SCHEDULE_SERVICE)
+    topology_text = read_text(SCHEDULE_TOPOLOGY_RESOLVER)
+    auto_schedule_and_components_text = auto_schedule_text + "\n" + topology_text
     schedule_order_text = read_text(SCHEDULE_ORDER_SERVICE)
     route_config_text = read_text(ROUTE_CONFIG_SERVICE)
 
     auto_schedule_snippets = [
-        "validateApplyCalendarContextTokenProvided(reqVO);",
-        "validateCalendarContextToken(reqVO, computation);",
+        "scheduleApplyGuard.validateCalendarContextTokenProvided(reqVO.getCalendarContextToken());",
+        "scheduleApplyGuard.validateCalendarContextToken(reqVO.getCalendarContextToken(),",
         "buildLinkPlans(computation);",
         "predecessorRouteProcessId",
         "dependencyAvailableFrom",
@@ -150,7 +169,7 @@ def test_mes_scheduling_core_keeps_source_guardrail_patterns() -> None:
     ]
 
     for snippet in auto_schedule_snippets:
-        assert snippet in auto_schedule_text
+        assert snippet in auto_schedule_and_components_text
     for snippet in schedule_order_snippets:
         assert snippet in schedule_order_text
     for snippet in route_config_snippets:

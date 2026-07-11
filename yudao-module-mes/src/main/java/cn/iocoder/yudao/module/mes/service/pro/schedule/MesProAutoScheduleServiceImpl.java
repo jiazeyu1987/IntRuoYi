@@ -60,6 +60,8 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesTimeUnitTypeEnum;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleApplyGuard;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleTopologyResolver;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.identity.LineProcessIdentity;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.identity.RouteProcessIdentity;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.identity.ScheduleOrderProcessIdentity;
@@ -221,6 +223,10 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private MesProEdhrBatchExecutionService edhrBatchExecutionService;
     @Resource
     private MesKingdeeProductionMaterialListSyncService productionMaterialListSyncService;
+    @Resource
+    private ScheduleTopologyResolver scheduleTopologyResolver;
+    @Resource
+    private ScheduleApplyGuard scheduleApplyGuard;
 
     @Override
     public MesProAutoSchedulePreviewRespVO preview(MesProAutoSchedulePreviewReqVO reqVO) {
@@ -243,10 +249,11 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private MesProAutoScheduleApplyRespVO applyInternal(MesProAutoSchedulePreviewReqVO reqVO, String operationType,
                                                         String replanTriggerSource) {
         prepareApplyReason(reqVO, operationType);
-        validateApplyCalendarContextTokenProvided(reqVO);
+        scheduleApplyGuard.validateCalendarContextTokenProvided(reqVO.getCalendarContextToken());
         ScheduleComputation computation = computeSchedule(reqVO, true);
         validateNoFrozenWorkOrders(reqVO.getWorkOrderIds());
-        validateCalendarContextToken(reqVO, computation);
+        scheduleApplyGuard.validateCalendarContextToken(reqVO.getCalendarContextToken(),
+                computation.calendarContext == null ? null : computation.calendarContext.token);
         validateApplyPreflight(reqVO);
         if (hasBlockingIssues(computation.issues)) {
             throwBlockingIssue(computation, reqVO.getCapacityMode(), computation.issues);
@@ -2405,54 +2412,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             ScheduleComputation computation,
             Long workOrderId,
             List<MesProRouteProcessDO> routeProcesses) {
-        String topologyValidationError =
-                validateRouteProcessTopologySnapshot(computation, workOrderId, routeProcesses);
-        if (topologyValidationError != null) {
-            throw new IllegalStateException(topologyValidationError);
-        }
-        MesProScheduleOrderDO scheduleOrder = computation.scheduleOrders.stream()
-                .filter(item -> Objects.equals(item.getWorkOrderId(), workOrderId))
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("工单缺少排产快照，workOrderId=" + workOrderId));
-        Map<Long, MesProScheduleOrderProcessDO> snapshotMap =
-                computation.scheduleOrderProcessesByOrderId
-                        .getOrDefault(scheduleOrder.getId(), Collections.emptyList()).stream()
-                        .collect(Collectors.toMap(MesProScheduleOrderProcessDO::getRouteProcessId,
-                                item -> item, (left, right) -> left, LinkedHashMap::new));
-        Map<Long, MesProRouteProcessDO> routeProcessMap = routeProcesses.stream()
-                .collect(Collectors.toMap(MesProRouteProcessDO::getId,
-                        item -> item, (left, right) -> left, LinkedHashMap::new));
-        List<MesProScheduleOrderProcessDO> roots = snapshotMap.values().stream()
-                .filter(item -> Boolean.TRUE.equals(item.getRootProcessFlag()))
-                .filter(item -> item.getPredecessorRouteProcessId() == null)
-                .toList();
-        if (roots.size() != 1 || snapshotMap.size() != routeProcessMap.size()) {
-            throw new IllegalStateException("排产工序拓扑快照无效，scheduleOrderId=" + scheduleOrder.getId());
-        }
-        Map<Long, List<MesProScheduleOrderProcessDO>> children = snapshotMap.values().stream()
-                .filter(item -> item.getPredecessorRouteProcessId() != null)
-                .collect(Collectors.groupingBy(MesProScheduleOrderProcessDO::getPredecessorRouteProcessId,
-                        LinkedHashMap::new, Collectors.toList()));
-        List<MesProRouteProcessDO> ordered = new ArrayList<>();
-        Queue<Long> pending = new ArrayDeque<>();
-        pending.add(roots.get(0).getRouteProcessId());
-        while (!pending.isEmpty()) {
-            Long routeProcessId = pending.remove();
-            MesProRouteProcessDO routeProcess = routeProcessMap.get(routeProcessId);
-            if (routeProcess == null) {
-                throw new IllegalStateException("排产拓扑引用不存在的路线工序，routeProcessId=" + routeProcessId);
-            }
-            ordered.add(routeProcess);
-            children.getOrDefault(routeProcessId, Collections.emptyList()).stream()
-                    .sorted(Comparator.comparing(MesProScheduleOrderProcessDO::getSort,
-                            Comparator.nullsLast(Integer::compareTo)))
-                    .map(MesProScheduleOrderProcessDO::getRouteProcessId)
-                    .forEach(pending::add);
-        }
-        if (ordered.size() != routeProcesses.size()) {
-            throw new IllegalStateException("排产工序拓扑快照存在断点或循环，scheduleOrderId=" + scheduleOrder.getId());
-        }
-        return ordered;
+        MesProScheduleOrderDO scheduleOrder = findScheduleOrderByWorkOrderId(computation, workOrderId);
+        List<MesProScheduleOrderProcessDO> snapshotProcesses = scheduleOrder == null
+                ? Collections.emptyList()
+                : computation.scheduleOrderProcessesByOrderId
+                .getOrDefault(scheduleOrder.getId(), Collections.emptyList());
+        return scheduleTopologyResolver.orderRouteProcessesByDependency(
+                scheduleOrder, workOrderId, snapshotProcesses, routeProcesses);
     }
 
     private String validateRouteProcessTopologySnapshot(
@@ -2460,60 +2426,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             Long workOrderId,
             List<MesProRouteProcessDO> routeProcesses) {
         MesProScheduleOrderDO scheduleOrder = findScheduleOrderByWorkOrderId(computation, workOrderId);
-        if (scheduleOrder == null) {
-            return "工单缺少排产快照，workOrderId=" + workOrderId;
-        }
         List<MesProScheduleOrderProcessDO> snapshotProcesses =
-                computation.scheduleOrderProcessesByOrderId
+                scheduleOrder == null ? Collections.emptyList()
+                        : computation.scheduleOrderProcessesByOrderId
                         .getOrDefault(scheduleOrder.getId(), Collections.emptyList());
-        Set<Long> routeProcessIds = routeProcesses.stream()
-                .map(MesProRouteProcessDO::getId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        Set<Long> snapshotRouteProcessIds = snapshotProcesses.stream()
-                .map(MesProScheduleOrderProcessDO::getRouteProcessId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        if (routeProcessIds.size() != routeProcesses.size()
-                || snapshotRouteProcessIds.size() != snapshotProcesses.size()
-                || !routeProcessIds.equals(snapshotRouteProcessIds)) {
-            return "排产工序拓扑快照无效，scheduleOrderId=" + scheduleOrder.getId();
-        }
-        List<MesProScheduleOrderProcessDO> roots = snapshotProcesses.stream()
-                .filter(item -> Boolean.TRUE.equals(item.getRootProcessFlag()))
-                .filter(item -> item.getPredecessorRouteProcessId() == null)
-                .toList();
-        boolean rootFlagsConsistent = snapshotProcesses.stream().allMatch(item ->
-                Boolean.TRUE.equals(item.getRootProcessFlag()) == (item.getPredecessorRouteProcessId() == null));
-        if (roots.size() != 1 || !rootFlagsConsistent) {
-            return "排产工序拓扑快照无效，scheduleOrderId=" + scheduleOrder.getId();
-        }
-        for (MesProScheduleOrderProcessDO process : snapshotProcesses) {
-            Long predecessorRouteProcessId = process.getPredecessorRouteProcessId();
-            if (predecessorRouteProcessId != null && !snapshotRouteProcessIds.contains(predecessorRouteProcessId)) {
-                return "排产工序直接前置快照不存在，scheduleOrderId="
-                        + scheduleOrder.getId() + ", routeProcessId=" + process.getRouteProcessId();
-            }
-        }
-        Map<Long, List<Long>> children = snapshotProcesses.stream()
-                .filter(item -> item.getPredecessorRouteProcessId() != null)
-                .collect(Collectors.groupingBy(MesProScheduleOrderProcessDO::getPredecessorRouteProcessId,
-                        LinkedHashMap::new,
-                        Collectors.mapping(MesProScheduleOrderProcessDO::getRouteProcessId, Collectors.toList())));
-        Set<Long> visited = new LinkedHashSet<>();
-        Queue<Long> pending = new ArrayDeque<>();
-        pending.add(roots.get(0).getRouteProcessId());
-        while (!pending.isEmpty()) {
-            Long routeProcessId = pending.remove();
-            if (!visited.add(routeProcessId)) {
-                return "排产工序拓扑快照存在断点或循环，scheduleOrderId=" + scheduleOrder.getId();
-            }
-            pending.addAll(children.getOrDefault(routeProcessId, Collections.emptyList()));
-        }
-        if (visited.size() != routeProcessIds.size()) {
-            return "排产工序拓扑快照存在断点或循环，scheduleOrderId=" + scheduleOrder.getId();
-        }
-        return null;
+        return scheduleTopologyResolver.validateRouteProcessTopologySnapshot(
+                scheduleOrder, workOrderId, snapshotProcesses, routeProcesses);
     }
 
     private void hydrateMissingProductionMaterialLists(ScheduleComputation computation) {
@@ -3334,19 +3252,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         plan.plannedDurationMinutes = plannedDurationMinutes;
         plan.segmentIndex = 1;
         return plan;
-    }
-
-    private void validateApplyCalendarContextTokenProvided(MesProAutoSchedulePreviewReqVO reqVO) {
-        if (reqVO.getCalendarContextToken() == null || reqVO.getCalendarContextToken().isBlank()) {
-            throw exception(PRO_AUTO_SCHEDULE_CALENDAR_CONTEXT_REQUIRED);
-        }
-    }
-
-    private void validateCalendarContextToken(MesProAutoSchedulePreviewReqVO reqVO, ScheduleComputation computation) {
-        String expectedToken = computation.calendarContext == null ? null : computation.calendarContext.token;
-        if (expectedToken == null || !Objects.equals(expectedToken, reqVO.getCalendarContextToken())) {
-            throw exception(PRO_AUTO_SCHEDULE_CALENDAR_CONTEXT_CHANGED);
-        }
     }
 
     private LocalDateTime normalizeRequestStartTime(LocalDateTime requestStartTime, boolean replanMode) {
