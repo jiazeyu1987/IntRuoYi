@@ -116,7 +116,8 @@ def test_stage_1_routes_high_risk_keys_through_identity_objects() -> None:
         "import cn.iocoder.yudao.module.mes.service.pro.schedule.identity.RouteProcessIdentity;",
         "Map<RouteProcessIdentity, List<MesProScheduleOrderProcessDO>> wipProcessesByRouteProcess",
         "private RouteProcessIdentity resolveRouteProcessWipKey",
-        "return RouteProcessIdentity.of(scheduleOrder.getRouteId(), routeVersionId, process.getRouteProcessId());",
+        "Long currentRouteProcessId = routeProcessService.resolveCurrentRouteProcess(",
+        "return RouteProcessIdentity.of(scheduleOrder.getRouteId(), routeVersionId, currentRouteProcessId);",
     ]
     forbidden_snippets = [
         "private record RouteProcessWipKey",

@@ -528,3 +528,9 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - GREEN：旧工序 ID 目标回归与自动排程相关回归 Maven 命令均通过；`git diff --check` 通过。
 - GREEN：测试租户真实前端导入 `李萍.xlsx` 返回成功弹窗，未再出现“未找到对应的工艺工序配置”。
 - 限制：测试租户没有该文件匹配的工单/任务，导入统计为创建报工 0、提交审批 0、跳过杂务行 70；未通过 SQL 或接口造数绕过真实路径。
+## 2026-07-11 预览重排路线工序身份歧义修复
+
+- 用户意图：修复预览重排时报错 `工艺路线工序身份不唯一，routeId=null，sourceProcessId=922894，processCode=Z2630，candidateRouteProcessIds=[900394, 922894]`。
+- 执行摘要：在独立后端 worktree `replan_identity_20260711` 中修复 `getProcessIdentityMap`，允许同一上下文内多个显式目标工序共用编码时保留自身身份，同时保留外部别名无法唯一映射时的 fail fast。
+- 验证结果：RED 定向测试复现用户报错；GREEN 定向测试通过；`MesProRouteProcessServiceImplTest` 11 tests PASS；排产身份 Python 契约 5 tests PASS。
+- 边界说明：未访问远程服务器，未修改前端，未记录密码、token、私钥或连接串。
