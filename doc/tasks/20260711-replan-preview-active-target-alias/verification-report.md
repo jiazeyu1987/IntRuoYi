@@ -1,7 +1,7 @@
 # Verification Report
 
 ## Status
-Ready For Closeout
+Completed
 
 ## Evidence
 - RED：`mvn -pl yudao-module-mes -Dtest=MesProRouteProcessServiceImplTest#getProcessIdentityMap_shouldMapExternalAliasToOnlyActiveTargetWhenDuplicateCodeContainsDeletedSnapshot test` 失败，复现 `routeId=null，sourceProcessId=900400，processCode=Z3710，candidateRouteProcessIds=[922864, 922895]`。
@@ -12,4 +12,6 @@ Ready For Closeout
 - RUNTIME：`http://127.0.0.1:48081/actuator/health` 返回 `{"status":"UP"}`。
 - RUNTIME：运行 jar 内 `MesProRouteProcessServiceImpl.class` 与本地编译 class SHA256 一致：`18B1C40263C088662E5091DF2E0805C6565471AAB75494F32D1416BAE6E83E63`。
 - RUNTIME：最新运行日志已启动成功，未发现新增 `sourceProcessId=900400`、`processCode=Z3710`、`candidateRouteProcessIds=[922864, 922895]` 歧义标记。
+- COMMIT：实现变更已提交为 `2de996340c 任务: 修复预览重排快照工序别名归属`。
+- CLOSEOUT：`task-closeout-cleanup` preview/apply 均通过；当前仓库为主 worktree，未执行融合或 worktree 删除，未删除任何文件。
 - 风险：本次不引入 fallback；如果同编码目标中存在多个当前有效目标，仍按歧义 fail fast。
