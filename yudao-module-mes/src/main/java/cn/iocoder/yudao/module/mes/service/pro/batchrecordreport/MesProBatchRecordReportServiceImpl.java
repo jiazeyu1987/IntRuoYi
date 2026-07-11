@@ -229,7 +229,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         MesProBatchRecordVersionDO currentVersion = definition == null || definition.getCurrentVersionId() == null
                 ? null : versionMapper.selectById(definition.getCurrentVersionId());
         if (currentVersion != null && reportMapper.countMainByDefinitionIdAndVersionId(
-                definition.getId(), currentVersion.getId(), MesProBatchRecordFormSlotType.MAIN.getType()) <= 0) {
+                definition.getId(), currentVersion.getId(), MesProBatchRecordFormSlotType.MAIN.getType()) <= 0
+                && StrUtil.isBlank(findVersionResetBlocker(List.of(currentVersion)))) {
             currentVersion = null;
         }
         Long routeId = currentVersion == null ? null : currentVersion.getRouteId();
@@ -274,7 +275,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         if (!rebuildRecord && !routeRebuildRequested) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMPORT_SCOPE_EMPTY);
         }
-        if (rebuildRecord && existsBatchRecordName(normalizedRouteKey, normalizedBatchRecordName)
+        if (rebuildRecord && existsBatchRecordImportContext(normalizedRouteKey, normalizedBatchRecordName)
                 && !Boolean.TRUE.equals(upgrade)) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_BATCH_NAME_EXISTS,
                     normalizedBatchRecordName, normalizedRouteKey);
@@ -1121,7 +1122,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         if (definition == null || hasVisibleMainReports(definition.getId())) {
             return;
         }
-        cleanupDefinitionVersionsIfNoReports(definition, true);
+        cleanupDefinitionVersionsIfNoReports(definition, !hasAnyVersionResetBlocker(definition));
     }
 
     private boolean cleanupDefinitionVersionsIfNoReports(MesProBatchRecordDefinitionDO definition, boolean failOnBlocker) {
@@ -1166,6 +1167,19 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             }
         }
         return null;
+    }
+
+    private boolean hasAnyVersionResetBlocker(MesProBatchRecordDefinitionDO definition) {
+        return definition != null && StrUtil.isNotBlank(
+                findVersionResetBlocker(versionMapper.selectListByDefinitionId(definition.getId())));
+    }
+
+    private boolean existsBatchRecordImportContext(String routeKey, String batchRecordName) {
+        if (existsBatchRecordName(routeKey, batchRecordName)) {
+            return true;
+        }
+        MesProBatchRecordDefinitionDO definition = definitionMapper.selectByNameAndRouteKey(batchRecordName, routeKey);
+        return hasAnyVersionResetBlocker(definition);
     }
 
     private MesProBatchRecordVersionDO createPrecheckVersion(MesProBatchRecordDefinitionDO definition,

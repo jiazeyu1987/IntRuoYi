@@ -699,6 +699,29 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void preflightUploadedRoute_keepsStaleVersionWhenBusinessReferenceExists() {
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("无表单有执行批记录");
+        MesProBatchRecordVersionDO version = insertVersion(definition.getId(), "V1.0", "APPROVED",
+                null, "stale-execution.doc", "sha-stale-execution", null, null);
+        definition.setCurrentVersionId(version.getId());
+        definitionMapper.updateById(definition);
+        insertBatchRecordExecution(definition.getId(), version.getId(), "EXEC-STALE-PREFLIGHT");
+
+        MesProBatchRecordImportPreflightResult result = reportService.preflightUploadedRoute(
+                MesProBatchRecordRecognitionRouteKeys.B, "无表单有执行批记录", List.of("球囊扩张压力泵"));
+
+        assertEquals(definition.getId(), result.batchRecordDefinitionId());
+        assertEquals(version.getId(), result.currentBatchRecordVersionId());
+        assertEquals("V1.0", result.currentBatchRecordVersionNo());
+        assertEquals("APPROVED", result.currentBatchRecordVersionStatus());
+        assertNull(result.currentRouteId());
+        assertNull(result.currentRouteVersionNo());
+        assertEquals(1, result.routeProductOptions().size());
+        assertFalse(result.routeProductOptions().get(0).existing());
+        assertNull(result.routeProductOptions().get(0).routeVersionNo());
+    }
+
+    @Test
     void recognizeUploadedRoute_rejectsWhenNoRebuildScopeSelected() {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "empty-scope.doc", "application/msword",
@@ -1852,7 +1875,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
-    void recognizeUploadedRoute_whenOrphanDefinitionStillBound_rejectsVersionReset() {
+    void recognizeUploadedRoute_whenOrphanDefinitionStillBoundWithoutUpgrade_rejectsAsExistingBatchRecord() {
         MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("引用残留批记录");
         MesProBatchRecordVersionDO version = insertVersion(definition.getId(), "V2.0", "APPROVED",
                 null, "old.doc", "blocked-orphan-sha", 990101L, null);
@@ -1876,12 +1899,78 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                                 "blocked-orphan".getBytes(StandardCharsets.UTF_8)),
                         MesProBatchRecordRecognitionRouteKeys.B, "引用残留批记录", false, List.of("球囊扩张压力泵")));
 
-        assertEquals(PRO_BATCH_RECORD_REPORT_VERSION_RESET_BLOCKED.getCode(), exception.getCode());
+        assertEquals(PRO_BATCH_RECORD_REPORT_BATCH_NAME_EXISTS.getCode(), exception.getCode());
         assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_definition WHERE id = ?",
                 definition.getId()));
         assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_version WHERE id = ?",
                 version.getId()));
         verifyNoInteractions(jimuReportGateway);
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenNoMainReportsButExecutionExistsWithoutUpgrade_rejectsAsExistingBatchRecord() {
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("无表单有执行未升版批记录");
+        MesProBatchRecordVersionDO version = insertVersion(definition.getId(), "V1.0", "APPROVED",
+                null, "old-execution.doc", "old-execution-sha", null, null);
+        definition.setCurrentVersionId(version.getId());
+        definitionMapper.updateById(definition);
+        insertBatchRecordExecution(definition.getId(), version.getId(), "EXEC-STALE-NO-UPGRADE");
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.recognizeUploadedRoute(
+                        new MockMultipartFile("file", "stale-no-upgrade.doc", "application/msword",
+                                "stale-no-upgrade".getBytes(StandardCharsets.UTF_8)),
+                        MesProBatchRecordRecognitionRouteKeys.B, "无表单有执行未升版批记录", false,
+                        List.of("球囊扩张压力泵")));
+
+        assertEquals(PRO_BATCH_RECORD_REPORT_BATCH_NAME_EXISTS.getCode(), exception.getCode());
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_definition WHERE id = ?",
+                definition.getId()));
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_version WHERE id = ?",
+                version.getId()));
+        verifyNoInteractions(jimuReportGateway);
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenNoMainReportsButExecutionExists_importsNextVersion() {
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("无表单有执行升版批记录");
+        MesProBatchRecordVersionDO currentVersion = insertVersion(definition.getId(), "V1.0", "APPROVED",
+                null, "old-execution.doc", "old-execution-sha", null, null);
+        definition.setCurrentVersionId(currentVersion.getId());
+        definitionMapper.updateById(definition);
+        insertBatchRecordExecution(definition.getId(), currentVersion.getId(), "EXEC-STALE-UPGRADE");
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "粗洗工序"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        AtomicInteger reportCounter = new AtomicInteger();
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            return TestBatchRecordFixtures.generatedReport(
+                    "stale-execution-upgrade-report-" + reportCounter.incrementAndGet(),
+                    saveReq.reportCode(), saveReq.reportName());
+        });
+        seedWorkOrderProduct("球囊扩张压力泵", "BRP-STALE-EXEC");
+
+        MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
+                new MockMultipartFile("file", "stale-execution-upgrade.doc", "application/msword",
+                        "stale-execution-upgrade".getBytes(StandardCharsets.UTF_8)),
+                MesProBatchRecordRecognitionRouteKeys.B, "无表单有执行升版批记录", true,
+                List.of("球囊扩张压力泵"));
+
+        assertEquals(currentVersion.getId(), result.sourceBatchRecordVersionId());
+        assertEquals("V2.0", result.versionNo());
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_definition WHERE id = ?",
+                definition.getId()));
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_version WHERE id = ?",
+                currentVersion.getId()));
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_execution WHERE batch_record_version_id = ?",
+                currentVersion.getId()));
+        assertEquals(2, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_batch_record_report
+                WHERE batch_record_definition_id = ? AND batch_record_version_id = ?
+                """, definition.getId(), result.batchRecordVersionId()));
     }
 
     @Test
@@ -2687,6 +2776,19 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 .build();
         versionMapper.insert(version);
         return version;
+    }
+
+    private void insertBatchRecordExecution(Long definitionId, Long versionId, String executionCode) {
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_batch_record_execution
+                (execution_code, work_order_id, work_order_code, batch_record_definition_id,
+                 batch_record_version_id, form_slot_type, record_category, validation_profile,
+                 batch_code, status, sheet_layout_json, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                executionCode, 990001L, "WO-" + executionCode, definitionId, versionId,
+                MesProBatchRecordFormSlotType.MAIN.getType(), "BATCH_RECORD", "CONTROLLED_BATCH",
+                "BATCH-" + executionCode, 0, "{\"rows\":{}}", "tester", "tester", false, 1L);
     }
 
     private String sampleCellRuleReportJson() {
