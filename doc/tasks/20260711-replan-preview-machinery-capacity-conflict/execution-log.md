@@ -17,3 +17,7 @@ GREEN: runtime-class-hash -> PASS，运行态 `MesDvMachineryProcessServiceImpl.
 GREEN: real-login-preflight -> PASS，通过测试租户真实登录进入 `/mes/pro/scheduleorder`，Playwright 复用官方登录预检路径，未使用 mock。
 
 GREEN: replan-preview-api-runtime -> PASS，测试租户真实登录 token 调用 `/admin-api/mes/pro/auto-schedule/replan/preview`，同用户报错载荷返回业务校验 `code=1040250018`，未返回 `系统异常`，未出现 `设备工序产能存在冲突`；该载荷中的工单 ID 属于其他租户数据，因此测试租户只验证运行态异常已消除，不跨租户写入或绕过数据权限。
+
+GREEN: task-closeout-cleanup-preview -> PASS，保留 `task.md`、`execution-log.md`、`verification-report.md`，无删除项，无阻塞项。
+
+GREEN: task-closeout-cleanup-apply -> PASS，当前仓库为主工作区 `int_main`，无 linked worktree 融合或删除动作；清理结果无删除项、无阻塞项。

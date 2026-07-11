@@ -4,7 +4,7 @@
 修复预览重排接口报 设备工序产能存在冲突: machineryId=47, processId=922851 导致前端显示系统异常的问题，保持产能口径可追溯且不引入隐藏兜底。
 
 ## Current Status
-ready_for_closeout
+completed
 
 ## Milestones
 1. completed：已定位冲突来自旧工序别名产能行与当前目标工序产能行都被映射为同一 processId 后，后续按 `machineryId + processId` 合并触发冲突。
@@ -18,6 +18,11 @@ ready_for_closeout
 - GREEN：定向测试通过，合法口径不再抛系统异常。
 - REGRESSION：相关排产/产能/身份测试通过。
 - RUNTIME：本机 48081 运行态健康，重排预览不再因该冲突报系统异常。
+
+## Closeout Evidence
+- Cleanup preview/apply：`task-closeout-cleanup` preview 与 apply 均通过，删除项为 `<none>`，blocked 为 `<none>`。
+- Worktree：当前仓库为主工作区 `int_main`，非 linked worktree，无需融合或删除 worktree。
+- Commit：实现提交 `6c24fe905d 任务: 修复预览重排设备工序产能冲突`。
 
 ## 经验门禁
 - PowerShell：显式 UTF-8；不使用 &&。

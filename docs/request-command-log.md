@@ -547,3 +547,4 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 根因：设备工序产能查询把旧工序别名产能行与显式当前目标工序产能行统一映射到同一正式 `processId` 后保留了两条记录，后续按 `machineryId + processId` 合并时触发 `设备工序产能存在冲突: machineryId=47, processId=922851`。
 - 修复：设备工序产能按正式身份去重；当同一设备同一正式工序同时存在旧别名与显式当前目标产能时，优先使用显式当前目标产能；同类冲突仍 fail fast，不吞异常、不默认取第一条。
 - 验证：定向 RED/GREEN、相关回归 19 tests PASS；本机 `int_main` 后端重启健康检查 `UP`；测试租户真实登录后同载荷接口验证不再返回系统异常或设备工序产能冲突。
+- 收尾：实现提交 `6c24fe905d`；`task-closeout-cleanup` preview/apply 均通过，当前为主工作区 `int_main`，无 linked worktree 需融合或删除。
