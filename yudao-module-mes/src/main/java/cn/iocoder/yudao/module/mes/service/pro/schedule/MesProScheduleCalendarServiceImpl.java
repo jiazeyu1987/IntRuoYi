@@ -8,7 +8,6 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
-import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.holiday.MesCalHolidayDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanDO;
@@ -58,6 +57,7 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineSer
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleDefaultCompatibilityPolicy;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import jakarta.annotation.Resource;
 import lombok.Builder;
@@ -143,6 +143,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     private MesMdWorkstationCapacityService workstationCapacityService;
     @Resource
     private MesMdWorkstationMachineService workstationMachineService;
+    @Resource
+    private ScheduleDefaultCompatibilityPolicy scheduleDefaultCompatibilityPolicy;
 
     @Override
     public MesProScheduleCalendarRulesRespVO getRules() {
@@ -655,7 +657,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         Set<Long> routeIds = tasks.stream().map(MesProTaskDO::getRouteId).filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         Map<Long, MesProRouteDO> routeMap = routeIds.isEmpty() ? Collections.emptyMap()
-                : ObjUtil.defaultIfNull(TenantUtils.executeIgnore(() -> routeService.getRouteMapIgnoreDeleted(routeIds)), Collections.emptyMap());
+                : ObjUtil.defaultIfNull(scheduleDefaultCompatibilityPolicy.historicalReadRouteMapIgnoreDeleted(
+                () -> routeService.getRouteMapIgnoreDeleted(routeIds)), Collections.emptyMap());
         Map<Long, MesProProcessDO> processMap = processService.getProcessMap(tasks.stream()
                 .map(MesProTaskDO::getProcessId)
                 .filter(Objects::nonNull)
@@ -924,7 +927,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         Map<Long, MesProRouteDO> routeMap = routeIds.isEmpty()
                 ? Collections.emptyMap()
-                : ObjUtil.defaultIfNull(TenantUtils.executeIgnore(() -> routeService.getRouteMapIgnoreDeleted(routeIds)), Collections.emptyMap());
+                : ObjUtil.defaultIfNull(scheduleDefaultCompatibilityPolicy.historicalReadRouteMapIgnoreDeleted(
+                () -> routeService.getRouteMapIgnoreDeleted(routeIds)), Collections.emptyMap());
 
         Map<Long, MesProTaskScheduleExtDO> extMap = taskScheduleExtMapper.selectListByTaskIds(
                 visibleTasks.stream().map(MesProTaskDO::getId).toList()).stream()

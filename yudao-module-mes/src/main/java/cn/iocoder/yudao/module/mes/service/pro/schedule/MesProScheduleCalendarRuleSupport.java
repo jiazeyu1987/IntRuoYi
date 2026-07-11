@@ -8,6 +8,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -147,7 +148,7 @@ final class MesProScheduleCalendarRuleSupport {
             LocalTime startTime = LocalTime.parse(shift.getStartTime());
             LocalTime endTime = LocalTime.parse(shift.getEndTime());
             return !endTime.isAfter(startTime);
-        } catch (Exception ignored) {
+        } catch (DateTimeParseException parseFailure) {
             return false;
         }
     }

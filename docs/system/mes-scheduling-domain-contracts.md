@@ -101,6 +101,17 @@
 - 禁止新增静默 fallback、默认成功、空 catch、mock 成功或吞异常来掩盖缺配置、缺路线、缺日历、缺产能、缺快照。
 - 只读展示可以容忍历史记录缺失，但必须避免把缺失显示成看似正常的业务结论；写入、预览、应用、重排、报工归属必须 fail fast。
 
+### 默认值分类清单
+
+| 分类 | 当前口径 | 允许边界 | 禁止扩散 |
+| --- | --- | --- | --- |
+| 业务默认 | 容量模式空值按计划产能；保留手动锁定任务空值按 `true`；`10.5h` 班时继续沿用既有排产工单资源快照口径。 | 只能通过 `ScheduleDefaultCompatibilityPolicy.businessDefaultCapacityMode`、`businessDefaultPreserveManualLockedTasks` 或已记录业务规则的命名方法进入计算。 | 不得把缺日历、缺产能、缺路线、缺正式配置解释成业务默认。 |
+| 历史兼容读取 | 旧排产快照的计划数量可回读生产工单数量；默认排产配置 warning、默认资源快照 warning 保持 warning；`TenantUtils.executeIgnore` 仅用于历史路线/已删除路线只读读取。 | 只能通过 `ScheduleDefaultCompatibilityPolicy.historicalSnapshotScheduleQuantity`、`warnDefaultRouteScheduleConfig`、`warnDefaultResourceSnapshot`、`historicalReadRouteMapIgnoreDeleted` 这类带 `historical` / `warnDefault` 命名的边界出现。 | 不得把历史快照缺字段变成新写入成功，不得把默认资源快照 warning 提升或降低为其他 severity。 |
+| 必须失败 | 缺路线、缺路线工序、缺排产策略配置、缺日历规则、缺夜班日历、缺容量、缺人员数量、缺活动任务、应用前 token 缺失或漂移。 | 必须返回明确 blocking issue 或抛出业务异常；缺正式排产配置对应 `failFastMissingRouteScheduleConfig`，缺日历/产能对应 `failFastMissingCalendarOrCapacity`。 | 不得新增默认成功、静默 fallback、mock 成功、空 `catch ignored`、自动补默认路线或默认产能。 |
+
+- `catch ignored` 当前不允许作为排产域默认值边界；如未来确需保留，只能在历史只读展示中命名说明触发条件、影响和移除策略。
+- 默认排产配置 warning 与默认资源快照 warning 是历史兼容提醒，不代表新业务配置完整；写入、预览、应用、重排和报工归属仍需执行正式前置校验。
+
 ## 修改前检查清单
 
 - 改排产算法：检查排序、前置依赖、资源锁定粒度、预览和应用是否同口径。

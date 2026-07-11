@@ -88,8 +88,8 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRiskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRouteStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleDefaultCompatibilityPolicy;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.identity.RouteProcessIdentity;
-import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteServiceImpl;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -219,6 +219,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private MesDvMachineryProcessMapper machineryProcessMapper;
     @Resource
     private MesProProcessMapper processMapper;
+    @Resource
+    private ScheduleDefaultCompatibilityPolicy scheduleDefaultCompatibilityPolicy;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -1121,21 +1123,11 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private boolean isDefaultScheduleConfig(MesProRouteScheduleConfigDO scheduleConfig) {
-        return scheduleConfig != null
-                && MesProRouteServiceImpl.DEFAULT_SCHEDULE_CONFIG_VERSION.equals(scheduleConfig.getConfigVersion());
+        return scheduleDefaultCompatibilityPolicy.warnDefaultRouteScheduleConfig(scheduleConfig);
     }
 
-    @SuppressWarnings("unchecked")
     private boolean isDefaultScheduleProcess(MesProScheduleOrderProcessDO process) {
-        if (process == null || StrUtil.isBlank(process.getResourceSnapshotJson())) {
-            return false;
-        }
-        Map<String, Object> payload = JsonUtils.parseObject(process.getResourceSnapshotJson(), Map.class);
-        if (payload == null) {
-            return false;
-        }
-        Object configVersion = payload.get("configVersion");
-        return MesProRouteServiceImpl.DEFAULT_SCHEDULE_CONFIG_VERSION.equals(configVersion);
+        return scheduleDefaultCompatibilityPolicy.warnDefaultResourceSnapshot(process);
     }
 
     private MesProScheduleOrderIssueActionRespVO routeAction(Long productId, Long routeId, String label) {

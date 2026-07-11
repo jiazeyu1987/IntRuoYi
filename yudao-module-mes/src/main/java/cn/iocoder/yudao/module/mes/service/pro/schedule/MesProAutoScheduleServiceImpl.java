@@ -61,6 +61,7 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesTimeUnitTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleApplyGuard;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleDefaultCompatibilityPolicy;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleTopologyResolver;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.identity.LineProcessIdentity;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.identity.RouteProcessIdentity;
@@ -227,6 +228,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private ScheduleTopologyResolver scheduleTopologyResolver;
     @Resource
     private ScheduleApplyGuard scheduleApplyGuard;
+    @Resource
+    private ScheduleDefaultCompatibilityPolicy scheduleDefaultCompatibilityPolicy;
 
     @Override
     public MesProAutoSchedulePreviewRespVO preview(MesProAutoSchedulePreviewReqVO reqVO) {
@@ -1102,7 +1105,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         computation.replanMode = reqVO instanceof MesProAutoScheduleReplanReqVO;
         computation.capacityMode = normalizeCapacityMode(reqVO.getCapacityMode());
         computation.requestStartTime = normalizeRequestStartTime(reqVO.getStartTime(), computation.replanMode);
-        computation.preserveManualLockedTasks = ObjUtil.defaultIfNull(reqVO.getPreserveManualLockedTasks(), Boolean.TRUE);
+        computation.preserveManualLockedTasks = scheduleDefaultCompatibilityPolicy
+                .businessDefaultPreserveManualLockedTasks(reqVO.getPreserveManualLockedTasks());
         resolveScheduleOrderScope(computation, reqVO, persistRouteConfigSnapshot);
         if (CollUtil.isEmpty(computation.scheduleOrders)) {
             throw exception(PRO_AUTO_SCHEDULE_SCOPE_EMPTY);
@@ -3669,7 +3673,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     }
 
     private String normalizeCapacityMode(String capacityMode) {
-        return CAPACITY_MODE_ACTUAL.equalsIgnoreCase(capacityMode) ? CAPACITY_MODE_ACTUAL : CAPACITY_MODE_PLANNED;
+        return scheduleDefaultCompatibilityPolicy.businessDefaultCapacityMode(
+                capacityMode, CAPACITY_MODE_ACTUAL, CAPACITY_MODE_PLANNED);
     }
 
     private boolean hasAnyWorkstationWithoutLine(List<MesMdWorkstationDO> workstations) {
@@ -3755,10 +3760,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     }
 
     private BigDecimal normalizeScheduledQuantity(BigDecimal scheduledQuantity, BigDecimal fallbackQuantity) {
-        if (scheduledQuantity != null && scheduledQuantity.compareTo(BigDecimal.ZERO) > 0) {
-            return normalizeTaskQuantity(scheduledQuantity);
-        }
-        return normalizeTaskQuantity(fallbackQuantity);
+        return normalizeTaskQuantity(scheduleDefaultCompatibilityPolicy.historicalSnapshotScheduleQuantity(
+                scheduledQuantity, fallbackQuantity));
     }
 
     private BigDecimal normalizeTaskQuantity(BigDecimal quantity) {
