@@ -935,6 +935,12 @@ class MesProAutoScheduleServiceImplTest {
         ArgumentCaptor<BigDecimal> quantityCaptor = ArgumentCaptor.forClass(BigDecimal.class);
         verify(workOrderMapper).updateQuantityScheduled(eq(1L), quantityCaptor.capture());
         assertEquals(0, BigDecimal.ONE.compareTo(quantityCaptor.getValue()));
+        ArgumentCaptor<MesProScheduleOrderDO> scheduleOrderUpdateCaptor = ArgumentCaptor.forClass(MesProScheduleOrderDO.class);
+        verify(scheduleOrderMapper, atLeastOnce()).updateById(scheduleOrderUpdateCaptor.capture());
+        assertTrue(scheduleOrderUpdateCaptor.getAllValues().stream()
+                        .anyMatch(update -> Objects.equals(501L, update.getId())
+                                && Objects.equals(MesProScheduleOrderStatusEnum.SCHEDULED.getStatus(), update.getStatus())),
+                "自动排产发布创建任务后必须把排产工单状态回写为已排产");
         verify(scheduleIssueMapper, never()).insertBatch(any());
     }
 

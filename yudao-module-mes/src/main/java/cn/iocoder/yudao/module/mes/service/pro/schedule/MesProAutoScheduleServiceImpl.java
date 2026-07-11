@@ -3014,6 +3014,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             LocalDateTime latestStartTime = calculateLatestStartTime(computation, scheduleOrder, steps);
             MesProScheduleOrderDO updateObj = new MesProScheduleOrderDO();
             updateObj.setId(scheduleOrder.getId());
+            updateObj.setStatus(resolveAppliedScheduleOrderStatus(scheduleOrder));
             updateObj.setPlannedStartTime(plannedStartTime);
             updateObj.setPlannedEndTime(plannedEndTime);
             updateObj.setLatestStartTime(latestStartTime);
@@ -3023,6 +3024,16 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     && plannedStartTime.isAfter(latestStartTime));
             scheduleOrderMapper.updateById(updateObj);
         }
+    }
+
+    private Integer resolveAppliedScheduleOrderStatus(MesProScheduleOrderDO scheduleOrder) {
+        Integer status = scheduleOrder.getStatus();
+        if (ObjUtil.equal(status, MesProScheduleOrderStatusEnum.CANCELED.getStatus())
+                || ObjUtil.equal(status, MesProScheduleOrderStatusEnum.FINISHED.getStatus())
+                || ObjUtil.equal(status, MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())) {
+            return status;
+        }
+        return MesProScheduleOrderStatusEnum.SCHEDULED.getStatus();
     }
 
     private void syncLatestStartRejectedPlan(ScheduleComputation computation, MesProScheduleOrderDO scheduleOrder) {
