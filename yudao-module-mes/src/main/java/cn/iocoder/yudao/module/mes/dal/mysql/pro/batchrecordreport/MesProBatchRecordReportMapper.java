@@ -29,6 +29,16 @@ public interface MesProBatchRecordReportMapper extends BaseMapperX<MesProBatchRe
                 .orderByAsc(MesProBatchRecordReportDO::getSourceTableIndex));
     }
 
+    default Long countMainByBatchRecordNameAndRouteKey(
+            String batchRecordName, String routeKey, String mainFormSlotType) {
+        return selectCount(new LambdaQueryWrapperX<MesProBatchRecordReportDO>()
+                .eq(MesProBatchRecordReportDO::getBatchRecordName, batchRecordName)
+                .eq(MesProBatchRecordReportDO::getRouteKey, routeKey)
+                .and(wrapper -> wrapper.eq(MesProBatchRecordReportDO::getFormSlotType, mainFormSlotType)
+                        .or()
+                        .isNull(MesProBatchRecordReportDO::getFormSlotType)));
+    }
+
     default MesProBatchRecordReportDO selectOneByBatchRecordNameAndFormSlotType(
             String batchRecordName, String formSlotType) {
         return selectOne(new LambdaQueryWrapperX<MesProBatchRecordReportDO>()
@@ -95,6 +105,18 @@ public interface MesProBatchRecordReportMapper extends BaseMapperX<MesProBatchRe
                 .eq(MesProBatchRecordReportDO::getBatchRecordDefinitionId, definitionId)
                 .eq(MesProBatchRecordReportDO::getBatchRecordVersionId, versionId)
                 .orderByAsc(MesProBatchRecordReportDO::getSourceTableIndex));
+    }
+
+    default Long countByDefinitionId(Long definitionId) {
+        return selectCount(MesProBatchRecordReportDO::getBatchRecordDefinitionId, definitionId);
+    }
+
+    default Long countMainByDefinitionId(Long definitionId, String mainFormSlotType) {
+        return selectCount(new LambdaQueryWrapperX<MesProBatchRecordReportDO>()
+                .eq(MesProBatchRecordReportDO::getBatchRecordDefinitionId, definitionId)
+                .and(wrapper -> wrapper.eq(MesProBatchRecordReportDO::getFormSlotType, mainFormSlotType)
+                        .or()
+                        .isNull(MesProBatchRecordReportDO::getFormSlotType)));
     }
 
     default List<MesProBatchRecordReportDO> selectListByReportIds(Collection<String> reportIds) {

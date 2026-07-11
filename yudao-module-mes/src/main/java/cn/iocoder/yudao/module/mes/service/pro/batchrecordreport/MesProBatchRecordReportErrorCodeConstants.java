@@ -84,4 +84,6 @@ public interface MesProBatchRecordReportErrorCodeConstants {
             new ErrorCode(1_040_509_052, "迁移项不属于当前批记录版本：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_DRAFT_REUPLOAD_INVALID =
             new ErrorCode(1_040_509_053, "仅草稿、预检失败或驳回版本允许重新上传：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_RESET_BLOCKED =
+            new ErrorCode(1_040_509_054, "批记录已无表单但仍有历史业务引用，不能按 V1.0 重新导入：{}");
 }

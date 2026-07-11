@@ -72,6 +72,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBa
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_APPROVER_SELF;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_CURRENT_CHANGED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_MIGRATION_BLOCKED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_RESET_BLOCKED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -820,6 +821,18 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "phase2-source.doc", "phase-two-source-sha", 930001L, null);
         definition.setCurrentVersionId(approvedVersion.getId());
         definitionMapper.updateById(definition);
+        for (int index = 1; index <= 2; index++) {
+            MesProBatchRecordReportDO existing = TestBatchRecordFixtures.metadataReport(
+                    (long) index, "phase2-existing-sample-" + index, index,
+                    "phase2-existing-report-" + index,
+                    "EBR_TN122_B_DOC_phase2sha_V" + approvedVersion.getId() + "_T" + String.format("%02d", index),
+                    "阶段二既有表" + index, "phase2-source.doc");
+            existing.setRouteKey(MesProBatchRecordRecognitionRouteKeys.B);
+            existing.setBatchRecordName("阶段二结构化迁移批记录");
+            existing.setBatchRecordDefinitionId(definition.getId());
+            existing.setBatchRecordVersionId(approvedVersion.getId());
+            reportMapper.insert(existing);
+        }
         AtomicInteger newReportCounter = new AtomicInteger();
         when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
             MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
@@ -1205,11 +1218,30 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     @Test
     void recognizeUploadedRoute_whenSameHashReimportedForPendingVersion_returnsIdempotentResultWithoutNewSnapshots() {
         byte[] uploadedBytes = "same-hash-word-bytes".getBytes(StandardCharsets.UTF_8);
+        String uploadedSha256 = sha256(uploadedBytes);
         List<MesProBatchRecordParsedTable> parsedTables = List.of(
                 TestBatchRecordFixtures.parsedTable(1, "产品信息"),
                 TestBatchRecordFixtures.parsedTable(2, "粗洗工序"));
         when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
         when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("幂等批记录");
+        MesProBatchRecordVersionDO currentVersion = insertVersion(definition.getId(), "V1.0", "APPROVED", null,
+                "same-hash.doc", uploadedSha256, 10001L, null);
+        definition.setCurrentVersionId(currentVersion.getId());
+        definitionMapper.updateById(definition);
+        for (int index = 1; index <= 2; index++) {
+            MesProBatchRecordReportDO existing = TestBatchRecordFixtures.metadataReport(
+                    (long) index, "BATCH_EXISTING", index, "same-hash-existing-report-" + index,
+                    "EBR_TN1_B_DOC_" + uploadedSha256.substring(0, 8)
+                            + "_V" + currentVersion.getId() + "_T" + String.format("%02d", index),
+                    "既有表" + index, "same-hash.doc");
+            existing.setRouteKey(MesProBatchRecordRecognitionRouteKeys.B);
+            existing.setBatchRecordName("幂等批记录");
+            existing.setSourceFileSha256(uploadedSha256);
+            existing.setBatchRecordDefinitionId(definition.getId());
+            existing.setBatchRecordVersionId(currentVersion.getId());
+            reportMapper.insert(existing);
+        }
         AtomicInteger newReportCounter = new AtomicInteger();
         when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
             MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
@@ -1224,17 +1256,18 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "file", "same-hash.doc", "application/msword", uploadedBytes);
 
         MesProBatchRecordImportResult first = reportService.recognizeUploadedRoute(
-                firstFile, MesProBatchRecordRecognitionRouteKeys.B, "幂等批记录", false, List.of("球囊扩张压力泵"));
+                firstFile, MesProBatchRecordRecognitionRouteKeys.B, "幂等批记录", true, List.of("球囊扩张压力泵"));
         MesProBatchRecordImportResult second = reportService.recognizeUploadedRoute(
                 secondFile, MesProBatchRecordRecognitionRouteKeys.B, "幂等批记录", true, List.of("球囊扩张压力泵"));
 
         assertEquals(first.batchRecordDefinitionId(), second.batchRecordDefinitionId());
         assertEquals(first.batchRecordVersionId(), second.batchRecordVersionId());
+        assertEquals("PRECHECK_PASSED", first.versionStatus());
         assertEquals(0, second.createdCount());
         assertEquals(0, second.updatedCount());
         assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_definition"));
-        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_version"));
-        assertEquals(2, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_report"));
+        assertEquals(2, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_version"));
+        assertEquals(4, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_report"));
         assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route"));
         verify(jimuReportGateway, times(2)).saveOrUpdateReport(any());
     }
@@ -1586,6 +1619,143 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         verify(jimuReportGateway).deleteReport("batch-delete-a-report-1");
         verify(jimuReportGateway).deleteReport("batch-delete-a-report-2");
         verify(jimuReportGateway, never()).deleteReport("batch-delete-b-report-1");
+    }
+
+    @Test
+    void deleteGeneratedReport_whenLastMainReportDeleted_cleansDefinitionVersions() {
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("删除后重置批记录");
+        MesProBatchRecordVersionDO version = insertVersion(definition.getId(), "V1.0", "APPROVED",
+                null, PILOT_FILE_NAME, "delete-reset-sha", null, null);
+        definition.setCurrentVersionId(version.getId());
+        definitionMapper.updateById(definition);
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                831L, "delete-reset-sample", 1, "delete-reset-report-1", "EBR_RESET_T01",
+                "删除后重置表", PILOT_FILE_NAME);
+        report.setBatchRecordName("删除后重置批记录");
+        report.setRouteKey(MesProBatchRecordRecognitionRouteKeys.B);
+        report.setBatchRecordDefinitionId(definition.getId());
+        report.setBatchRecordVersionId(version.getId());
+        report.setFormSlotType(MesProBatchRecordFormSlotType.MAIN.getType());
+        reportMapper.insert(report);
+
+        reportService.deleteGeneratedReport("delete-reset-report-1");
+
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_report WHERE report_id = ?", "delete-reset-report-1"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_version WHERE definition_id = ?", definition.getId()));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_definition WHERE id = ?", definition.getId()));
+        verify(jimuReportGateway).deleteReport("delete-reset-report-1");
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenDeletedBatchRecordReimported_startsFromV1Again() {
+        byte[] firstBytes = "delete-reset-first".getBytes(StandardCharsets.UTF_8);
+        byte[] secondBytes = "delete-reset-second".getBytes(StandardCharsets.UTF_8);
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "粗洗工序"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        AtomicInteger reportCounter = new AtomicInteger();
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            return TestBatchRecordFixtures.generatedReport(
+                    "reimport-reset-report-" + reportCounter.incrementAndGet(),
+                    saveReq.reportCode(), saveReq.reportName());
+        });
+        seedWorkOrderProduct("球囊扩张压力泵", "BRP-RESET");
+
+        MesProBatchRecordImportResult first = reportService.recognizeUploadedRoute(
+                new MockMultipartFile("file", "delete-reset-first.doc", "application/msword", firstBytes),
+                MesProBatchRecordRecognitionRouteKeys.B, "删除重导批记录", false, List.of("球囊扩张压力泵"));
+        BatchRecordReportDeleteAllRespVO deleteResult =
+                reportService.deleteGeneratedReportsByBatchRecordName("删除重导批记录", true);
+        assertFalse(reportService.existsBatchRecordName(MesProBatchRecordRecognitionRouteKeys.B, "删除重导批记录"));
+        MesProBatchRecordImportResult second = reportService.recognizeUploadedRoute(
+                new MockMultipartFile("file", "delete-reset-second.doc", "application/msword", secondBytes),
+                MesProBatchRecordRecognitionRouteKeys.B, "删除重导批记录", false, List.of("球囊扩张压力泵"));
+
+        assertEquals("V1.0", first.versionNo());
+        assertEquals("APPROVED", first.versionStatus());
+        assertEquals(2, deleteResult.getDeletedMetadataCount());
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_definition WHERE id = ?",
+                first.batchRecordDefinitionId()));
+        assertEquals("V1.0", second.versionNo());
+        assertEquals("APPROVED", second.versionStatus());
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_definition"));
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_version"));
+        assertEquals(2, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_report"));
+        verify(jimuReportGateway).deleteReport("reimport-reset-report-1");
+        verify(jimuReportGateway).deleteReport("reimport-reset-report-2");
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenOnlyDefinitionVersionsRemain_cleansOrphanAndStartsFromV1() {
+        MesProBatchRecordDefinitionDO orphanDefinition = insertVersionedDefinition("历史孤儿批记录");
+        MesProBatchRecordVersionDO orphanVersion = insertVersion(orphanDefinition.getId(), "V3.0", "APPROVED",
+                null, "old.doc", "orphan-sha", 990001L, null);
+        orphanDefinition.setCurrentVersionId(orphanVersion.getId());
+        definitionMapper.updateById(orphanDefinition);
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "粗洗工序"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        AtomicInteger reportCounter = new AtomicInteger();
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            return TestBatchRecordFixtures.generatedReport(
+                    "orphan-reset-report-" + reportCounter.incrementAndGet(),
+                    saveReq.reportCode(), saveReq.reportName());
+        });
+        seedWorkOrderProduct("球囊扩张压力泵", "BRP-ORPHAN");
+
+        MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
+                new MockMultipartFile("file", "orphan-reset.doc", "application/msword",
+                        "orphan-reset".getBytes(StandardCharsets.UTF_8)),
+                MesProBatchRecordRecognitionRouteKeys.B, "历史孤儿批记录", false, List.of("球囊扩张压力泵"));
+
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_definition WHERE id = ?",
+                orphanDefinition.getId()));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_version WHERE id = ?",
+                orphanVersion.getId()));
+        assertEquals("V1.0", result.versionNo());
+        assertEquals("APPROVED", result.versionStatus());
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_definition"));
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_version"));
+        assertEquals(2, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_report"));
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenOrphanDefinitionStillBound_rejectsVersionReset() {
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("引用残留批记录");
+        MesProBatchRecordVersionDO version = insertVersion(definition.getId(), "V2.0", "APPROVED",
+                null, "old.doc", "blocked-orphan-sha", 990101L, null);
+        definition.setCurrentVersionId(version.getId());
+        definitionMapper.updateById(definition);
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_route_flow_process_batch_record
+                (id, route_flow_process_config_id, route_id, route_process_id, use_type, batch_record_report_id,
+                 batch_record_definition_id, batch_record_version_id, form_slot_type, record_category,
+                 validation_profile, report_sort, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                99221L, 99222L, 99223L, 99224L, MesProRouteFlowConfigTypeEnum.BATCH.getType(),
+                "blocked-orphan-report", definition.getId(), version.getId(),
+                MesProBatchRecordFormSlotType.MAIN.getType(), "BATCH_RECORD",
+                "CONTROLLED_BATCH", 1, "tester", "tester", false, 1L);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.recognizeUploadedRoute(
+                        new MockMultipartFile("file", "blocked-orphan.doc", "application/msword",
+                                "blocked-orphan".getBytes(StandardCharsets.UTF_8)),
+                        MesProBatchRecordRecognitionRouteKeys.B, "引用残留批记录", false, List.of("球囊扩张压力泵")));
+
+        assertEquals(PRO_BATCH_RECORD_REPORT_VERSION_RESET_BLOCKED.getCode(), exception.getCode());
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_definition WHERE id = ?",
+                definition.getId()));
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_version WHERE id = ?",
+                version.getId()));
+        verifyNoInteractions(jimuReportGateway);
     }
 
     @Test

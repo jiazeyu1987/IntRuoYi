@@ -3,7 +3,9 @@ package cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionMigrationItemDO;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
@@ -50,4 +52,7 @@ public interface MesProBatchRecordVersionMigrationItemMapper
                 .eq(MesProBatchRecordVersionMigrationItemDO::getConfirmIdempotencyKey, idempotencyKey)
                 .last("LIMIT 1"));
     }
+
+    @Delete("DELETE FROM mes_pro_batch_record_version_migration_item WHERE definition_id = #{definitionId}")
+    int deleteHardByDefinitionId(@Param("definitionId") Long definitionId);
 }

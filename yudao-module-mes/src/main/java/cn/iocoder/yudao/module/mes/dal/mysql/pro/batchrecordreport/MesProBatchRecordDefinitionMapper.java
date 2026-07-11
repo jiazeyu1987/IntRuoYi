@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordDefinitionDO;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -28,4 +29,7 @@ public interface MesProBatchRecordDefinitionMapper extends BaseMapperX<MesProBat
     int updateCurrentVersionIfMatch(@Param("definitionId") Long definitionId,
                                     @Param("expectedCurrentVersionId") Long expectedCurrentVersionId,
                                     @Param("targetVersionId") Long targetVersionId);
+
+    @Delete("DELETE FROM mes_pro_batch_record_definition WHERE id = #{id}")
+    int deleteHardById(@Param("id") Long id);
 }
