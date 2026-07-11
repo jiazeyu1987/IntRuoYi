@@ -27,6 +27,16 @@ public interface MesProBatchRecordExecutionSignatureMapper extends BaseMapperX<M
                 .orderByAsc(MesProBatchRecordExecutionSignatureDO::getId));
     }
 
+    default List<MesProBatchRecordExecutionSignatureDO> selectResponsibilityListByIds(
+            Collection<Long> signatureIds) {
+        if (signatureIds.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProBatchRecordExecutionSignatureDO>()
+                .in(MesProBatchRecordExecutionSignatureDO::getId, signatureIds)
+                .orderByAsc(MesProBatchRecordExecutionSignatureDO::getId));
+    }
+
     default PageResult<MesProBatchRecordExecutionSignatureDO> selectPage(MesProBatchRecordExecutionSignaturePageReqVO reqVO) {
         return selectPage(reqVO, (Collection<Long>) null);
     }

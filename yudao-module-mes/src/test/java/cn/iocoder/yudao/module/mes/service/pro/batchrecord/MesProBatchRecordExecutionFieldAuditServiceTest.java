@@ -64,6 +64,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @Import({MesProBatchRecordExecutionFieldAuditServiceImpl.class,
@@ -100,6 +101,10 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
     @MockitoBean
     private MesProEdhrPermissionGateService permissionGateService;
     @MockitoBean
+    private MesProEdhrCandidateResolver candidateResolver;
+    @MockitoBean
+    private MesProBatchRecordExecutionFieldResponsibilityService responsibilityService;
+    @MockitoBean
     private FileService fileService;
     @MockitoBean
     private NotifyMessageSendApi notifyMessageSendApi;
@@ -121,6 +126,7 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
 
     @AfterEach
     void clearTenant() {
+        verifyNoInteractions(candidateResolver, responsibilityService);
         if (securityMock != null) {
             securityMock.close();
         }
