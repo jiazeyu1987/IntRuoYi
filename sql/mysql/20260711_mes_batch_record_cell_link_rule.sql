@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_cell_link_rule` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '规则ID',
   `scope_type` varchar(32) NOT NULL COMMENT '作用范围类型',
