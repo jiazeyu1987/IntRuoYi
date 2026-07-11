@@ -9,6 +9,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.lang.reflect.Method;
 import java.util.Collection;
 import java.util.List;
@@ -47,5 +48,33 @@ class MesDvMachineryProcessServiceImplTest {
 
         assertEquals(1, result.size());
         assertEquals(901L, result.get(0).getProcessId());
+    }
+
+    @Test
+    void getMachineryProcessListByMachineryIdsAndProcessIds_prefersExplicitTargetCapacityOverLegacyAlias() {
+        when(routeProcessService.getProcessIdentityMap(List.of(922851L)))
+                .thenReturn(Map.of(900851L, 922851L, 922851L, 922851L));
+        when(machineryProcessMapper.selectListByMachineryIds(List.of(47L))).thenReturn(List.of(
+                MesDvMachineryProcessDO.builder()
+                        .id(1L)
+                        .machineryId(47L)
+                        .processId(900851L)
+                        .standardHourlyCapacity(new BigDecimal("12"))
+                        .build(),
+                MesDvMachineryProcessDO.builder()
+                        .id(2L)
+                        .machineryId(47L)
+                        .processId(922851L)
+                        .standardHourlyCapacity(new BigDecimal("20"))
+                        .build()));
+
+        List<MesDvMachineryProcessDO> result =
+                machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(
+                        List.of(47L), List.of(922851L));
+
+        assertEquals(1, result.size());
+        assertEquals(2L, result.get(0).getId());
+        assertEquals(922851L, result.get(0).getProcessId());
+        assertEquals(0, result.get(0).getStandardHourlyCapacity().compareTo(new BigDecimal("20")));
     }
 }

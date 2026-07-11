@@ -541,3 +541,9 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 根因：`getProcessIdentityMap` 在同一编码目标同时包含已删除快照目标和唯一当前有效目标时，把外部旧工序别名误判为不可解析歧义。
 - 修复：显式目标工序保留自身身份；外部旧别名仅在同编码目标中存在唯一 `deleted=false` 目标时归属该当前有效目标；多个当前有效目标仍 fail fast。
 - 验证：定向 RED/GREEN、`MesProRouteProcessServiceImplTest` 12 tests PASS、排产身份 Python 契约 5 tests PASS。
+
+## 2026-07-11 预览重排设备工序产能冲突
+- 用户反馈：前端 `index.vue` 报 `[MES] 重排预览失败 Error: 系统异常`。
+- 根因：设备工序产能查询把旧工序别名产能行与显式当前目标工序产能行统一映射到同一正式 `processId` 后保留了两条记录，后续按 `machineryId + processId` 合并时触发 `设备工序产能存在冲突: machineryId=47, processId=922851`。
+- 修复：设备工序产能按正式身份去重；当同一设备同一正式工序同时存在旧别名与显式当前目标产能时，优先使用显式当前目标产能；同类冲突仍 fail fast，不吞异常、不默认取第一条。
+- 验证：定向 RED/GREEN、相关回归 19 tests PASS；本机 `int_main` 后端重启健康检查 `UP`；测试租户真实登录后同载荷接口验证不再返回系统异常或设备工序产能冲突。
