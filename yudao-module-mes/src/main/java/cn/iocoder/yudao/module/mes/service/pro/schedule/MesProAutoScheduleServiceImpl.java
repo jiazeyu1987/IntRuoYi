@@ -1853,6 +1853,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         List<MesProRouteProcessDO> orderedRouteProcesses =
                 orderRouteProcessesByDependency(computation, workOrder.getId(), routeProcesses);
         Map<Long, LocalDateTime> routeProcessEndTimeMap = new LinkedHashMap<>();
+        boolean historicalSortDependencyMode = shouldUseHistoricalSortDependency(computation, workOrder.getId());
+        LocalDateTime previousHistoricalProcessEndTime = null;
         for (MesProRouteProcessDO routeProcess : orderedRouteProcesses) {
             MesProScheduleOrderProcessDO scheduleOrderProcess = findScheduleOrderProcess(
                     computation, workOrder.getId(), routeProcess);
@@ -1861,20 +1863,25 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                         routeProcess.getProcessId(), null, null, "排产工序缺少路线快照"));
                 return null;
             }
-            LocalDateTime dependencyAvailableFrom = null;
-            if (scheduleOrderProcess.getPredecessorRouteProcessId() == null) {
-                if (Boolean.FALSE.equals(scheduleOrderProcess.getRootProcessFlag())) {
-                    computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE, workOrder.getId(),
-                            routeProcess.getProcessId(), null, null, "排产工序缺少直接前置关系快照"));
-                    return null;
-                }
+            LocalDateTime dependencyAvailableFrom;
+            if (historicalSortDependencyMode) {
+                dependencyAvailableFrom = previousHistoricalProcessEndTime;
             } else {
-                dependencyAvailableFrom =
-                        routeProcessEndTimeMap.get(scheduleOrderProcess.getPredecessorRouteProcessId());
-                if (dependencyAvailableFrom == null) {
-                    computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE, workOrder.getId(),
-                            routeProcess.getProcessId(), null, null, "直接前置工序尚未完成排产"));
-                    return null;
+                dependencyAvailableFrom = null;
+                if (scheduleOrderProcess.getPredecessorRouteProcessId() == null) {
+                    if (Boolean.FALSE.equals(scheduleOrderProcess.getRootProcessFlag())) {
+                        computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE, workOrder.getId(),
+                                routeProcess.getProcessId(), null, null, "排产工序缺少直接前置关系快照"));
+                        return null;
+                    }
+                } else {
+                    dependencyAvailableFrom =
+                            routeProcessEndTimeMap.get(scheduleOrderProcess.getPredecessorRouteProcessId());
+                    if (dependencyAvailableFrom == null) {
+                        computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE, workOrder.getId(),
+                                routeProcess.getProcessId(), null, null, "直接前置工序尚未完成排产"));
+                        return null;
+                    }
                 }
             }
             String workOrderProcessKey = taskKey(workOrder.getId(), routeProcess.getProcessId());
@@ -1925,6 +1932,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     candidate.analysis.getProcesses().add(buildProcessAnalysis(routeProcess, processCandidate.pool,
                             protectedTask.getQuantity(), null, protectedTask.getStartTime(), protectedTask.getEndTime()));
                     routeProcessEndTimeMap.put(routeProcess.getId(), protectedTask.getEndTime());
+                    previousHistoricalProcessEndTime = protectedTask.getEndTime();
                     continue;
                 }
             }
@@ -1933,6 +1941,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             processCandidate.plans.forEach(plan -> candidate.steps.add(PreviewStep.fromPlan(plan)));
             PlannedTask lastPlan = processCandidate.plans.get(processCandidate.plans.size() - 1);
             routeProcessEndTimeMap.put(routeProcess.getId(), lastPlan.endTime);
+            previousHistoricalProcessEndTime = lastPlan.endTime;
             candidate.processAvailableUntilByKey.put(
                     resolveAvailabilityKey(processCandidate, routeProcess, scheduleOrderProcess), lastPlan.endTime);
             if (protectedTask == null) {
@@ -1957,6 +1966,15 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         applyAnalysisLineSummary(candidate.analysis, routeProduct, computation.routeMap);
         markBottleneck(candidate.analysis);
         return candidate;
+    }
+
+    private boolean shouldUseHistoricalSortDependency(ScheduleComputation computation, Long workOrderId) {
+        MesProScheduleOrderDO scheduleOrder = findScheduleOrderByWorkOrderId(computation, workOrderId);
+        List<MesProScheduleOrderProcessDO> processes = scheduleOrder == null
+                ? Collections.emptyList()
+                : computation.scheduleOrderProcessesByOrderId
+                .getOrDefault(scheduleOrder.getId(), Collections.emptyList());
+        return processes.size() > 1 && !hasRouteProcessTopologySnapshot(processes);
     }
 
     private ProcessLineCandidate selectBestProcessLineCandidate(ScheduleComputation computation,
@@ -2461,9 +2479,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
     private void buildLinkPlans(ScheduleComputation computation) {
         for (MesProScheduleOrderDO scheduleOrder : computation.scheduleOrders) {
-            Map<Long, MesProScheduleOrderProcessDO> processByRouteProcessId =
-                    computation.scheduleOrderProcessesByOrderId
-                            .getOrDefault(scheduleOrder.getId(), Collections.emptyList()).stream()
+            List<MesProScheduleOrderProcessDO> processes = computation.scheduleOrderProcessesByOrderId
+                    .getOrDefault(scheduleOrder.getId(), Collections.emptyList());
+            if (!hasRouteProcessTopologySnapshot(processes)) {
+                buildHistoricalSortLinkPlans(computation, scheduleOrder, processes);
+                continue;
+            }
+            Map<Long, MesProScheduleOrderProcessDO> processByRouteProcessId = processes.stream()
                             .collect(Collectors.toMap(MesProScheduleOrderProcessDO::getRouteProcessId,
                                     item -> item, (left, right) -> left, LinkedHashMap::new));
             for (MesProScheduleOrderProcessDO process : processByRouteProcessId.values()) {
@@ -2479,6 +2501,27 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 computation.linkPlans.add(new LinkPlan(
                         scheduleOrder.getWorkOrderId(), predecessor.getProcessId(), process.getProcessId()));
             }
+        }
+    }
+
+    private void buildHistoricalSortLinkPlans(ScheduleComputation computation,
+                                              MesProScheduleOrderDO scheduleOrder,
+                                              List<MesProScheduleOrderProcessDO> processes) {
+        if (CollUtil.isEmpty(processes)) {
+            return;
+        }
+        List<MesProScheduleOrderProcessDO> ordered = processes.stream()
+                .filter(process -> process != null && process.getProcessId() != null)
+                .sorted(Comparator.comparing(MesProScheduleOrderProcessDO::getSort,
+                                Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(MesProScheduleOrderProcessDO::getRouteProcessId,
+                                Comparator.nullsLast(Long::compareTo))
+                        .thenComparing(MesProScheduleOrderProcessDO::getId,
+                                Comparator.nullsLast(Long::compareTo)))
+                .toList();
+        for (int i = 1; i < ordered.size(); i++) {
+            computation.linkPlans.add(new LinkPlan(scheduleOrder.getWorkOrderId(),
+                    ordered.get(i - 1).getProcessId(), ordered.get(i).getProcessId()));
         }
     }
 

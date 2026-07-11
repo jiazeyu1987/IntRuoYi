@@ -767,7 +767,7 @@ class MesProAutoScheduleServiceImplTest {
                 .sort(2)
                 .build();
         when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(routeProcess, secondRouteProcess));
-        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L))
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L))
                 .thenReturn(List.of(scheduleOrderProcess, secondScheduleProcess));
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation, secondWorkstation));
@@ -2009,7 +2009,7 @@ class MesProAutoScheduleServiceImplTest {
                 .build();
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(routeProcess, secondProcess));
-        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L))
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L))
                 .thenReturn(List.of(scheduleOrderProcess, secondScheduleProcess));
         when(processService.getProcessMap(any())).thenReturn(Map.of(
                 300L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder().id(300L).name("P1").build(),
@@ -2084,7 +2084,7 @@ class MesProAutoScheduleServiceImplTest {
                 .id(32L).name("L1-P2").processId(301L).productionLineId(40L).status(0).singleStandardHourlyCapacity(new BigDecimal("25")).build();
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(routeProcess, secondProcess));
-        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L))
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L))
                 .thenReturn(List.of(scheduleOrderProcess, secondScheduleProcess));
         when(processService.getProcessMap(any())).thenReturn(Map.of(
                 300L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder().id(300L).name("P1").build(),
@@ -2147,7 +2147,7 @@ class MesProAutoScheduleServiceImplTest {
                 .id(31L).name("L1-P2").processId(301L).productionLineId(40L).status(0).build();
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(routeProcess, secondProcess));
-        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L))
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L))
                 .thenReturn(List.of(scheduleOrderProcess, secondScheduleProcess));
         when(processService.getProcessMap(any())).thenReturn(Map.of(
                 300L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder().id(300L).name("P1").build(),
