@@ -554,3 +554,4 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 代码核对：当前后端 `deleteCategory` 已清理类别目录绑定、权限规则、查看矩阵规则、审阅矩阵路线与节点、分发规则、培训规则；前端类别页已有 `categoryRevision`，三个页签会在激活或类别修订变化后重载。
 - 处理：未改生产逻辑；补强 `DccFileCategoryAdminServiceImplTest`，把查看矩阵真实规则纳入类别删除回归，并修正查看矩阵测试夹具的生命周期阶段字段。
 - 验证：类别删除定向测试 PASS；DCC 类别/审阅矩阵/查看矩阵/目录管理相关回归 56 tests PASS；前端 `e2e:dcc:permission-deleted-category-sync:static` PASS。
+- 收尾：实现提交 `fb85755806`；`task-closeout-cleanup` preview/apply 均通过，当前为主工作区 `int_main`，无 linked worktree 需融合或删除。

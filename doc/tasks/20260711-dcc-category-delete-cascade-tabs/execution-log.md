@@ -9,3 +9,7 @@ GREEN: mvn -pl yudao-module-dcc "-Dtest=DccFileCategoryAdminServiceImplTest#dele
 REGRESSION: mvn -pl yudao-module-dcc "-Dtest=DccFileCategoryAdminServiceImplTest,DccCategoryApprovalMatrixAdminServiceImplTest,DccCategoryViewMatrixAdminServiceImplTest,DccDirectoryAdminServiceImplTest" test -> PASS，56 tests。
 
 GREEN: pnpm e2e:dcc:permission-deleted-category-sync:static -> PASS，前端类别页维护 `categoryRevision`，审阅矩阵、查看矩阵、目录授权页签均在激活或类别修订变化后重载。
+
+GREEN: task-closeout-cleanup-preview -> PASS，保留 `task.md`、`execution-log.md`、`verification-report.md`，无删除项，无阻塞项。
+
+GREEN: task-closeout-cleanup-apply -> PASS，当前仓库为主工作区 `int_main`，无 linked worktree 融合或删除动作；清理结果无删除项、无阻塞项。
