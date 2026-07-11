@@ -1202,7 +1202,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                         "工单未配置工艺路线"));
                 continue;
             }
-            if (!isScheduleRouteFlowConfigEnabled(routeProduct.getRouteId())) {
+            MesProScheduleOrderDO scheduleOrder = findScheduleOrderByWorkOrderId(computation, workOrder.getId());
+            List<MesProScheduleOrderProcessDO> scheduleOrderProcesses = scheduleOrder == null
+                    ? null
+                    : computation.scheduleOrderProcessesByOrderId.get(scheduleOrder.getId());
+            if (!isScheduleRouteFlowConfigEnabled(routeProduct.getRouteId())
+                    && !hasEnabledRemainingScheduleOrderProcesses(scheduleOrderProcesses)) {
                 computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE, workOrder.getId(), null, null, null,
                         "工艺路线已被禁用"));
                 continue;
@@ -1216,9 +1221,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                         "工艺路线未配置工序"));
                 continue;
             }
-            MesProScheduleOrderDO scheduleOrder = findScheduleOrderByWorkOrderId(computation, workOrder.getId());
             routeProcesses = mergeSnapshotRemainingRouteProcesses(routeProduct.getRouteId(), routeProcesses,
-                    scheduleOrder == null ? null : computation.scheduleOrderProcessesByOrderId.get(scheduleOrder.getId()));
+                    scheduleOrderProcesses);
             String topologyValidationError =
                     validateRouteProcessTopologySnapshot(computation, workOrder.getId(), routeProcesses);
             if (topologyValidationError != null) {
@@ -1244,6 +1248,11 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
         return MesProRouteFlowContextMatcher.isEnabledFlowContext(
                 flowConfig, routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
+    }
+
+    private boolean hasEnabledRemainingScheduleOrderProcesses(List<MesProScheduleOrderProcessDO> processes) {
+        return Optional.ofNullable(processes).orElse(Collections.emptyList()).stream()
+                .anyMatch(process -> Boolean.TRUE.equals(process.getEnabled()) && hasRemainingQuantity(process));
     }
 
     private List<MesProRouteProcessDO> mergeSnapshotRemainingRouteProcesses(Long routeId,
@@ -1631,7 +1640,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 continue;
             }
             if (!computation.workOrderIdsWithProductionMaterialList.contains(workOrder.getId())) {
-                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_MATERIAL_DEMAND, workOrder.getId(), null, null, null,
+                computation.issues.add(ScheduleIssueDraft.warning(ISSUE_TYPE_MATERIAL_DEMAND, workOrder.getId(), null, null, null,
                         "工单缺少生产用料清单"));
                 continue;
             }
@@ -2020,6 +2029,11 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             }
         }
         if (selected == null && firstFailure != null) {
+            ProcessLineCandidate routeProcessCandidate = simulateRouteProcessCandidate(computation, workOrder, routeProduct,
+                    routeProcess, scheduleOrderProcess, processScheduleQuantity, dependencyAvailableFrom);
+            if (CollUtil.isEmpty(routeProcessCandidate.failureIssues)) {
+                return routeProcessCandidate;
+            }
             computation.issues.addAll(firstFailure);
         }
         return selected;
@@ -2280,8 +2294,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             if (!windowEnd.isAfter(windowStart)) {
                 continue;
             }
+            if (!windowEnd.isAfter(availableFrom)) {
+                continue;
+            }
             windows.add(new ShiftWindow(null, null, routeProcessShift, date, windowStart, windowEnd));
-            remainingMinutes -= windowMinutes;
+            LocalDateTime segmentStart = windowStart.isAfter(availableFrom) ? windowStart : availableFrom;
+            remainingMinutes -= Math.max(0, (int) Duration.between(segmentStart, windowEnd).toMinutes());
         }
         windows.sort(shiftWindowComparator());
         return windows;
@@ -2619,13 +2637,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 if (row.getChildMaterialId() == null) {
                     computation.workOrderIdsWithUnmappedProductionMaterialList.add(workOrder.getId());
                     if (recordBlockingIssues) {
-                        computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_MATERIAL_DEMAND, workOrder.getId(), null, null, null,
+                        computation.issues.add(ScheduleIssueDraft.warning(ISSUE_TYPE_MATERIAL_DEMAND, workOrder.getId(), null, null, null,
                                 buildProductionMaterialChildMappingMessage(row)));
                     }
                     continue;
                 }
                 if (row.getRequiredQuantity() == null) {
-                    computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_MATERIAL_DEMAND, workOrder.getId(), null, null, row.getChildMaterialId(),
+                    computation.issues.add(ScheduleIssueDraft.warning(ISSUE_TYPE_MATERIAL_DEMAND, workOrder.getId(), null, null, row.getChildMaterialId(),
                             "生产用料清单缺少应发数量"));
                     continue;
                 }

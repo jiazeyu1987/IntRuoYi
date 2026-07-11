@@ -564,7 +564,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void preview_shouldBlockWhenProductionMaterialListMissing() {
+    void preview_shouldWarnAndKeepGeneratedTasksWhenProductionMaterialListMissing() {
         when(productionMaterialListMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(Collections.emptyList());
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
@@ -576,10 +576,11 @@ class MesProAutoScheduleServiceImplTest {
 
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
 
-        assertEquals(1, preview.getSummary().getBlockingIssueCount());
+        assertEquals(0, preview.getSummary().getBlockingIssueCount());
         assertEquals(0, preview.getSummary().getShortageCount());
+        assertEquals(1, preview.getSummary().getGeneratedTaskCount());
         assertEquals("MATERIAL_DEMAND", preview.getIssues().get(0).getIssueType());
-        assertEquals("BLOCKING", preview.getIssues().get(0).getSeverity());
+        assertEquals("WARNING", preview.getIssues().get(0).getSeverity());
         assertEquals("工单缺少生产用料清单", preview.getIssues().get(0).getMessage());
         assertTrue(preview.getTasks() != null);
     }
@@ -1660,6 +1661,79 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void replanPreview_shouldUseRouteProcessCapacityWhenLineCalendarCapacityIsInsufficient() {
+        workOrder.setQuantity(new BigDecimal("91"));
+        routeProduct.setQuantity(91);
+        scheduleOrderProcess.setEnabled(Boolean.TRUE);
+        scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
+        scheduleOrderProcess.setShiftHours(BigDecimal.ONE);
+        scheduleOrderProcess.setPlannedQuantity(new BigDecimal("91"));
+        scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("91"));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(
+                MesWmMaterialStockDO.builder()
+                        .id(86L)
+                        .itemId(200L)
+                        .quantity(new BigDecimal("1000"))
+                        .frozen(Boolean.FALSE)
+                        .build()));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(any()))
+                .thenReturn(buildProductionMaterialListRows(new BigDecimal("1000")));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(workstationCapacityService.getCapacityMetrics(any(), any()))
+                .thenReturn(Map.of(30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE)));
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
+        assertFalse(preview.getIssues().stream().anyMatch(issue ->
+                "CAPACITY".equals(issue.getIssueType())
+                        && "路线工序可用日历产能不足".equals(issue.getMessage())));
+        assertEquals(91, preview.getSummary().getGeneratedTaskCount());
+        assertTrue(preview.getTasks().stream().anyMatch(task -> "301_1".equals(task.getParent())));
+    }
+
+    @Test
+    void replanPreview_shouldUseExistingSnapshotWhenRouteFlowConfigDisabled() {
+        workOrder.setQuantity(new BigDecimal("2"));
+        routeProduct.setQuantity(2);
+        scheduleOrderProcess.setEnabled(Boolean.TRUE);
+        scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
+        scheduleOrderProcess.setShiftHours(BigDecimal.ONE);
+        scheduleOrderProcess.setPlannedQuantity(new BigDecimal("2"));
+        scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("2"));
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(20L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder()
+                        .id(90000L)
+                        .routeId(20L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                        .enabled(Boolean.FALSE)
+                        .build());
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
+        assertEquals(1, preview.getSummary().getGeneratedTaskCount());
+        assertFalse(preview.getIssues().stream().anyMatch(issue ->
+                "工艺路线已被禁用".equals(issue.getMessage())));
+    }
+
+    @Test
     void replanPreview_shouldExposeProtectedInProgressTask() {
         MesProTaskDO inProgressTask = MesProTaskDO.builder()
                 .id(35L)
@@ -1821,7 +1895,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void apply_shouldBlockWhenProductionMaterialListMissing() {
+    void apply_shouldWarnAndInsertTasksWhenProductionMaterialListMissing() {
         List<MesProTaskDO> storedTasks = new ArrayList<>();
         when(productionMaterialListMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(Collections.emptyList());
@@ -1836,14 +1910,14 @@ class MesProAutoScheduleServiceImplTest {
         MesProAutoSchedulePreviewReqVO applyReq = buildReq();
         writeRequiredStringField(applyReq, "calendarContextToken", readRequiredStringField(preview, "calendarContextToken"));
 
-        ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.apply(applyReq));
+        var response = autoScheduleService.apply(applyReq);
 
-        assertEquals(PRO_AUTO_SCHEDULE_ORDER_BLOCKED.getCode(), ex.getCode());
-        assertTrue(ex.getMessage().contains("SCH-001"));
-        assertTrue(ex.getMessage().contains("工单缺少生产用料清单"));
-        assertTrue(storedTasks.isEmpty());
-        verify(taskMapper, never()).insert(any(MesProTaskDO.class));
-        verify(scheduleIssueMapper, never()).insertBatch(any());
+        assertTrue(response.getApplied());
+        verify(taskMapper).insert(any(MesProTaskDO.class));
+        verify(scheduleIssueMapper).insertBatch(argThat(issues -> issues != null && issues.stream()
+                .anyMatch(issue -> "MATERIAL_DEMAND".equals(issue.getIssueType())
+                        && "WARNING".equals(issue.getSeverity())
+                        && "工单缺少生产用料清单".equals(issue.getMessage()))));
     }
 
     @Test
@@ -1914,7 +1988,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void apply_shouldBlockWithChildMaterialCodeWhenProductionMaterialChildMappingMissing() {
+    void apply_shouldWarnAndInsertTasksWithChildMaterialCodeWhenProductionMaterialChildMappingMissing() {
         List<MesProTaskDO> storedTasks = new ArrayList<>();
         MesKingdeeProductionMaterialListDO unmappedRow = buildProductionMaterialListRow(1L, null, BigDecimal.ONE)
                 .setChildMaterialCode("A002.09.002.230396")
@@ -1937,13 +2011,15 @@ class MesProAutoScheduleServiceImplTest {
         MesProAutoSchedulePreviewReqVO applyReq = buildReq();
         writeRequiredStringField(applyReq, "calendarContextToken", readRequiredStringField(preview, "calendarContextToken"));
 
-        ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.apply(applyReq));
+        var response = autoScheduleService.apply(applyReq);
 
-        assertEquals(PRO_AUTO_SCHEDULE_ORDER_BLOCKED.getCode(), ex.getCode());
-        assertTrue(ex.getMessage().contains("SCH-001"));
-        assertTrue(ex.getMessage().contains("A002.09.002.230396"));
-        assertTrue(ex.getMessage().contains("外标签 (INT)"));
-        verify(taskMapper, never()).insert(any(MesProTaskDO.class));
+        assertTrue(response.getApplied());
+        verify(taskMapper).insert(any(MesProTaskDO.class));
+        verify(scheduleIssueMapper).insertBatch(argThat(issues -> issues != null && issues.stream()
+                .anyMatch(issue -> "MATERIAL_DEMAND".equals(issue.getIssueType())
+                        && "WARNING".equals(issue.getSeverity())
+                        && issue.getMessage().contains("A002.09.002.230396")
+                        && issue.getMessage().contains("外标签 (INT)"))));
     }
 
     @Test
