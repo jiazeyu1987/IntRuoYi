@@ -13,3 +13,9 @@ REGRESSION: python -X utf8 -m pytest script/tests/test_mes_scheduling_identity_k
 GREEN: python -X utf8 -m pytest script/tests/test_mes_scheduling_identity_keys.py script/tests/test_mes_scheduling_domain_contracts.py -> PASS，5 passed；静态契约已更新为当前路线工序身份解析口径。
 
 REGRESSION: mvn -pl yudao-module-mes -Dtest=MesProRouteProcessServiceImplTest test -> PASS，11 tests；修复后重复目标编码、外部别名歧义和原有历史工序映射均保持预期。
+
+GREEN: merge-int_main -> PASS，后端 `int_main` 合并提交 `ef19a2d1f3`。
+
+GREEN: merged-python-contracts -> PASS，`python -X utf8 -m pytest script/tests/test_mes_scheduling_identity_keys.py script/tests/test_mes_scheduling_domain_contracts.py` 在合并后主线通过，5 passed。
+
+GREEN: merged-route-process-regression -> PASS，`mvn -pl yudao-module-mes -Dtest=MesProRouteProcessServiceImplTest test` 在合并后主线通过，11 tests。

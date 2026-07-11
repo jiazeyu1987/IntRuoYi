@@ -4,7 +4,7 @@
 修复预览重排时报错 `工艺路线工序身份不唯一，routeId=null，sourceProcessId=922894，processCode=Z2630，candidateRouteProcessIds=[900394, 922894]` 的问题，确保排产重排链路使用稳定路线工序身份，不用旧 `process_id` 或缺失路线口径造成误判。
 
 ## Current Status
-ready_for_closeout
+completed
 
 ## Milestones
 1. 复现并固定缺陷场景：补充 BDD 场景和 RED 回归测试。
@@ -18,7 +18,13 @@ ready_for_closeout
 2. completed：根因是同一排产预览上下文内两个显式目标工序共用 `Z2630` 编码时，被旧映射口径提前判成歧义。
 3. completed：显式目标工序保留自身身份；只有同编码外部别名无法唯一映射时继续 fail fast。
 4. completed：定向 Java 回归、完整路线工序服务回归、排产身份 Python 契约均通过。
-5. pending：待提交、合入 `int_main`、合并结果复验和 worktree 清理。
+5. completed：已提交、合入 `int_main`、完成合并结果复验并进入 worktree 清理。
+
+## Closeout
+- 实现提交：`43e35be9dd 任务: 修复预览重排路线工序身份歧义`。
+- 验证报告提交：`6ead6de84e 任务: 补充预览重排身份验证报告`。
+- 合并提交：`ef19a2d1f3 融合: 预览重排路线工序身份歧义修复`。
+- 合并后验证：排产身份 Python 契约 5 passed；`MesProRouteProcessServiceImplTest` 11 tests PASS。
 
 ## Expected Verification
 - 定向 Maven 回归测试覆盖用户报错场景。

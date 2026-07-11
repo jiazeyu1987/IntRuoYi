@@ -533,4 +533,5 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 用户意图：修复预览重排时报错 `工艺路线工序身份不唯一，routeId=null，sourceProcessId=922894，processCode=Z2630，candidateRouteProcessIds=[900394, 922894]`。
 - 执行摘要：在独立后端 worktree `replan_identity_20260711` 中修复 `getProcessIdentityMap`，允许同一上下文内多个显式目标工序共用编码时保留自身身份，同时保留外部别名无法唯一映射时的 fail fast。
 - 验证结果：RED 定向测试复现用户报错；GREEN 定向测试通过；`MesProRouteProcessServiceImplTest` 11 tests PASS；排产身份 Python 契约 5 tests PASS。
+- 合并结果：后端 `int_main` 合并提交 `ef19a2d1f3`；合并后排产身份 Python 契约 5 tests PASS，`MesProRouteProcessServiceImplTest` 11 tests PASS。
 - 边界说明：未访问远程服务器，未修改前端，未记录密码、token、私钥或连接串。
