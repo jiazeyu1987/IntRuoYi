@@ -285,6 +285,8 @@ CALL add_mes_edhr_column_if_missing('mes_pro_batch_record_report', 'batch_record
   '`batch_record_definition_id` bigint DEFAULT NULL COMMENT ''批记录定义ID''');
 CALL add_mes_edhr_column_if_missing('mes_pro_batch_record_report', 'batch_record_version_id',
   '`batch_record_version_id` bigint DEFAULT NULL COMMENT ''批记录版本ID''');
+CALL add_mes_edhr_column_if_missing('mes_pro_batch_record_report', 'product_name',
+  '`product_name` varchar(128) DEFAULT NULL COMMENT ''产品名称''');
 
 CALL add_mes_edhr_column_if_missing('mes_pro_route_use_process_batch_record', 'form_slot_type',
   '`form_slot_type` varchar(32) NOT NULL DEFAULT ''MAIN'' COMMENT ''表单槽位类型''');

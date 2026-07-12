@@ -2017,6 +2017,23 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 SELECT COUNT(*) FROM mes_pro_batch_record_report
                 WHERE batch_record_definition_id = ? AND batch_record_version_id = ?
                 """, definition.getId(), emptyPendingVersion.getId()));
+        when(jimuReportGateway.getReportInfo("batch-only-retry-report-1"))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "batch-only-retry-report-1", "EBR_BATCH_ONLY_T01", "产品信息", LocalDateTime.now()));
+        when(jimuReportGateway.getReportInfo("batch-only-retry-report-2"))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "batch-only-retry-report-2", "EBR_BATCH_ONLY_T02", "粗洗工序", LocalDateTime.now()));
+        BatchRecordReportPageReqVO pageReqVO = new BatchRecordReportPageReqVO();
+        pageReqVO.setPageNo(1);
+        pageReqVO.setPageSize(20);
+        pageReqVO.setBatchRecordName("仅重建批记录重试");
+
+        PageResult<MesProBatchRecordReportView> pageResult = reportService.getGeneratedReportPage(pageReqVO);
+
+        assertEquals(List.of("球囊扩张压力泵", "球囊扩张压力泵"), pageResult.getList().stream()
+                .map(MesProBatchRecordReportView::productName)
+                .toList());
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_product WHERE route_id = ?", 39001L));
         verify(jimuReportGateway, times(2)).saveOrUpdateReport(any());
     }
 

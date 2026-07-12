@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRec
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordDefinitionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionApprovalEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionMigrationItemDO;
@@ -42,6 +43,8 @@ class MesProBatchRecordVersionPhaseOneSchemaTest {
         assertHasFields(MesProBatchRecordVersionApprovalEventDO.class,
                 "definitionId", "versionId", "approvalInstanceId", "approvalEventId",
                 "approvalResult", "processedResult");
+        assertHasFields(MesProBatchRecordReportDO.class,
+                "batchRecordName", "productName", "batchRecordDefinitionId", "batchRecordVersionId");
         assertHasFields(MesProRouteFlowProcessBatchRecordDO.class,
                 "batchRecordDefinitionId", "batchRecordVersionId");
         assertHasFields(MesProBatchRecordExecutionDO.class,
@@ -78,6 +81,10 @@ class MesProBatchRecordVersionPhaseOneSchemaTest {
                 "approval_instance_id", "approval_event_id", "approval_result", "processed_result");
         assertSchemaContainsColumns(testSchema, "mes_pro_batch_record_version_approval_event",
                 "approval_instance_id", "approval_event_id", "approval_result", "processed_result");
+        assertSchemaContainsColumns(runtimeSchema, "mes_pro_batch_record_report",
+                "batch_record_name", "product_name", "batch_record_definition_id", "batch_record_version_id");
+        assertSchemaContainsColumns(testSchema, "mes_pro_batch_record_report",
+                "batch_record_name", "product_name", "batch_record_definition_id", "batch_record_version_id");
 
         for (String tableName : new String[] {
                 "mes_pro_route_flow_process_batch_record",

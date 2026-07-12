@@ -72,6 +72,7 @@ def test_batch_record_version_migration_preserves_existing_tables_and_adds_nulla
     for required_column in [
         "batch_record_definition_id",
         "batch_record_version_id",
+        "product_name",
         "form_slot_type",
         "owner_role_key",
         "permission_scope_id",

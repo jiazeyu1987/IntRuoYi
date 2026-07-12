@@ -270,7 +270,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_INVALID, routeKey);
         }
         String normalizedBatchRecordName = normalizeBatchRecordName(batchRecordName);
-        normalizeRouteProductNames(productNames);
+        List<String> normalizedProductNames = normalizeRouteProductNames(productNames);
         boolean rebuildRecord = Boolean.TRUE.equals(rebuildBatchRecord);
         List<Long> normalizedRouteProductIds = normalizeSelectedRouteProductIds(selectedRouteProductIds);
         List<String> normalizedSelectedProductNames = normalizeOptionalRouteProductNames(selectedProductNames);
@@ -332,7 +332,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 ? saveGeneratedReports(parsedTables, sourceFileName, sha256,
                 scopeSampleKeyByTenant(buildBatchRecordVersionSampleKey(normalizedBatchRecordName, targetVersion.getId())),
                 normalizedRouteKey, normalizedBatchRecordName, GeneratedReportSource.UPLOADED_DOC, false,
-                MesProBatchRecordFormSlotType.MAIN.getType(), definition.getId(), targetVersion.getId(), true)
+                MesProBatchRecordFormSlotType.MAIN.getType(), definition.getId(), targetVersion.getId(), true,
+                resolveReportProductName(normalizedProductNames))
                 : buildCurrentVersionImportResult(definition, targetVersion);
         MesProBatchRecordRouteGenerationResult routeResult = null;
         if (routeRebuildRequested) {
@@ -415,6 +416,10 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .filter(StrUtil::isNotBlank)
                 .distinct()
                 .toList();
+    }
+
+    private String resolveReportProductName(List<String> productNames) {
+        return productNames == null || productNames.isEmpty() ? null : productNames.get(0);
     }
 
     private List<Long> normalizeSelectedRouteProductIds(List<Long> routeProductIds) {
@@ -999,8 +1004,30 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                                                                Long batchRecordDefinitionId,
                                                                Long batchRecordVersionId,
                                                                boolean forceCreateSnapshot) {
+        return saveGeneratedReports(parsedTables, sourceFileName, sha256, sampleKey, routeKey, batchRecordName,
+                source, matchByBatchRecordName, formSlotType, batchRecordDefinitionId, batchRecordVersionId,
+                forceCreateSnapshot, null);
+    }
+
+    private MesProBatchRecordImportResult saveGeneratedReports(List<MesProBatchRecordParsedTable> parsedTables,
+                                                               String sourceFileName,
+                                                               String sha256,
+                                                               String sampleKey,
+                                                               String routeKey,
+                                                               String batchRecordName,
+                                                               GeneratedReportSource source,
+                                                               boolean matchByBatchRecordName,
+                                                               String formSlotType,
+                                                               Long batchRecordDefinitionId,
+                                                               Long batchRecordVersionId,
+                                                               boolean forceCreateSnapshot,
+                                                               String productName) {
         String normalizedRouteKey = MesProBatchRecordRecognitionRouteKeys.normalize(routeKey);
         String normalizedFormSlotType = normalizeFormSlotType(formSlotType);
+        String normalizedProductName = StrUtil.trim(productName);
+        if (StrUtil.isBlank(normalizedProductName)) {
+            normalizedProductName = null;
+        }
         String categoryId = jimuReportGateway.ensureElectronicBatchRecordCategoryId();
         LocalDateTime now = LocalDateTime.now();
         int createdCount = 0;
@@ -1030,6 +1057,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 MesProBatchRecordReportDO created = new MesProBatchRecordReportDO();
                 created.setSampleKey(sampleKey);
                 created.setBatchRecordName(batchRecordName);
+                created.setProductName(normalizedProductName);
                 created.setFormSlotType(normalizedFormSlotType);
                 created.setRouteKey(normalizedRouteKey);
                 created.setBatchRecordDefinitionId(batchRecordDefinitionId);
@@ -1048,6 +1076,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             } else {
                 existing.setSampleKey(sampleKey);
                 existing.setBatchRecordName(batchRecordName);
+                existing.setProductName(normalizedProductName);
                 existing.setFormSlotType(normalizedFormSlotType);
                 existing.setRouteKey(normalizedRouteKey);
                 existing.setBatchRecordDefinitionId(batchRecordDefinitionId);
@@ -1067,6 +1096,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                     .batchRecordName(batchRecordName)
                     .batchRecordDefinitionId(batchRecordDefinitionId)
                     .batchRecordVersionId(batchRecordVersionId)
+                    .productName(normalizedProductName)
                     .formSlotType(normalizedFormSlotType)
                     .routeKey(normalizedRouteKey)
                     .sourceTableIndex(parsedTable.getSourceTableIndex())
@@ -1341,6 +1371,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .batchRecordName(metadata.getBatchRecordName())
                 .batchRecordDefinitionId(metadata.getBatchRecordDefinitionId())
                 .batchRecordVersionId(metadata.getBatchRecordVersionId())
+                .productName(metadata.getProductName())
                 .formSlotType(metadata.getFormSlotType())
                 .routeKey(metadata.getRouteKey())
                 .sourceTableIndex(metadata.getSourceTableIndex())
@@ -1412,6 +1443,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .batchRecordName(StrUtil.blankToDefault(metadata.getBatchRecordName(), DEFAULT_BATCH_RECORD_NAME))
                 .batchRecordDefinitionId(metadata.getBatchRecordDefinitionId())
                 .batchRecordVersionId(metadata.getBatchRecordVersionId())
+                .productName(metadata.getProductName())
                 .formSlotType(normalizeFormSlotType(metadata.getFormSlotType()))
                 .routeKey(metadata.getRouteKey())
                 .sourceTableIndex(metadata.getSourceTableIndex())
@@ -1478,6 +1510,9 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                     ? null : versionMap.get(report.batchRecordVersionId());
             List<String> productNames = version == null ? List.of() : productNamesByRouteId.get(version.getRouteId());
             if (productNames == null || productNames.isEmpty()) {
+                productNames = StrUtil.isBlank(report.productName()) ? List.of() : List.of(report.productName());
+            }
+            if (productNames.isEmpty()) {
                 expandedReports.add(copyReportWithVersionProduct(report, version, null));
                 continue;
             }
