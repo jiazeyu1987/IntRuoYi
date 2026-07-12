@@ -2038,6 +2038,55 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void recognizeUploadedRoute_whenReusablePendingHasReportsWithoutProductName_updatesReusableReports() {
+        byte[] uploadedBytes = "batch-only-reusable-product-name".getBytes(StandardCharsets.UTF_8);
+        String uploadedSha256 = sha256(uploadedBytes);
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("复用待检产品名");
+        MesProBatchRecordVersionDO currentVersion = insertVersion(definition.getId(), "V1.0", "APPROVED",
+                null, "old.doc", "old-sha", 39101L, null);
+        definition.setCurrentVersionId(currentVersion.getId());
+        definitionMapper.updateById(definition);
+        MesProBatchRecordVersionDO reusableVersion = insertVersion(definition.getId(), "V2.0", "PRECHECK_PASSED",
+                currentVersion.getId(), "reusable.doc", uploadedSha256, 39101L, 39101L);
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                901L, "reusable-product", 1, "reusable-product-report-1",
+                "EBR_REUSE_T01", "产品信息", "reusable.doc");
+        report.setBatchRecordName("复用待检产品名");
+        report.setBatchRecordDefinitionId(definition.getId());
+        report.setBatchRecordVersionId(reusableVersion.getId());
+        report.setFormSlotType(MesProBatchRecordFormSlotType.MAIN.getType());
+        report.setRouteKey(MesProBatchRecordRecognitionRouteKeys.B);
+        reportMapper.insert(report);
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "粗洗工序")));
+        when(jimuReportGateway.getReportInfo("reusable-product-report-1"))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "reusable-product-report-1", "EBR_REUSE_T01", "产品信息", LocalDateTime.now()));
+
+        MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
+                new MockMultipartFile("file", "reusable.doc", "application/msword", uploadedBytes),
+                MesProBatchRecordRecognitionRouteKeys.B, "复用待检产品名", true,
+                List.of("球囊扩张压力泵"), true, List.of(), List.of());
+
+        assertEquals(reusableVersion.getId(), result.batchRecordVersionId());
+        assertEquals(currentVersion.getId(), result.sourceBatchRecordVersionId());
+        assertEquals("V2.0", result.versionNo());
+        assertEquals("球囊扩张压力泵", reportMapper.selectById(report.getId()).getProductName());
+        BatchRecordReportPageReqVO pageReqVO = new BatchRecordReportPageReqVO();
+        pageReqVO.setPageNo(1);
+        pageReqVO.setPageSize(20);
+        pageReqVO.setBatchRecordName("复用待检产品名");
+
+        PageResult<MesProBatchRecordReportView> pageResult = reportService.getGeneratedReportPage(pageReqVO);
+
+        assertEquals(1L, pageResult.getTotal());
+        assertEquals("V2.0", pageResult.getList().get(0).versionNo());
+        assertEquals("球囊扩张压力泵", pageResult.getList().get(0).productName());
+        verify(jimuReportGateway, never()).saveOrUpdateReport(any());
+    }
+
+    @Test
     void deleteGeneratedReportsByBatchRecordName_skipsBoundReports() {
         MesProBatchRecordReportDO boundReport = TestBatchRecordFixtures.metadataReport(
                 811L, "batch-bound-delete", 1, "batch-bound-delete-report-1", "EBR_BD_T01", "绑定表1", PILOT_FILE_NAME);

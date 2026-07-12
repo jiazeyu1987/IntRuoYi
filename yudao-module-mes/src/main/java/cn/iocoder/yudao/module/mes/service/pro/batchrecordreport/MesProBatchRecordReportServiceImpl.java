@@ -319,14 +319,14 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 ? versionMapper.selectReusablePendingByHash(definition.getId(), sha256) : null;
         if (reusableVersion != null && hasGeneratedReports(definition.getId(), reusableVersion.getId())
                 && (!routeRebuildRequested || reusableVersion.getRouteId() != null)) {
-            return buildReusableImportResult(definition, reusableVersion);
+            return buildReusableImportResult(definition, reusableVersion, resolveReportProductName(normalizedProductNames));
         }
         MesProBatchRecordVersionDO targetVersion = rebuildRecord && reusableVersion != null
                 ? reusableVersion
                 : (rebuildRecord ? createPrecheckVersion(definition, sourceVersion, sourceFileName, sha256) : sourceVersion);
         if (rebuildRecord && targetVersion.getRouteId() != null && !routeRebuildRequested
                 && hasGeneratedReports(definition.getId(), targetVersion.getId())) {
-            return buildReusableImportResult(definition, targetVersion);
+            return buildReusableImportResult(definition, targetVersion, resolveReportProductName(normalizedProductNames));
         }
         MesProBatchRecordImportResult importResult = rebuildRecord
                 ? saveGeneratedReports(parsedTables, sourceFileName, sha256,
@@ -1246,9 +1246,21 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     }
 
     private MesProBatchRecordImportResult buildReusableImportResult(MesProBatchRecordDefinitionDO definition,
-                                                                    MesProBatchRecordVersionDO reusableVersion) {
+                                                                    MesProBatchRecordVersionDO reusableVersion,
+                                                                    String productName) {
         List<MesProBatchRecordReportDO> reusableReports = reportMapper.selectListByDefinitionIdAndVersionId(
                 definition.getId(), reusableVersion.getId());
+        String normalizedProductName = StrUtil.trim(productName);
+        if (StrUtil.isNotBlank(normalizedProductName)) {
+            LocalDateTime now = LocalDateTime.now();
+            for (MesProBatchRecordReportDO reusableReport : reusableReports) {
+                if (!Objects.equals(normalizedProductName, reusableReport.getProductName())) {
+                    reusableReport.setProductName(normalizedProductName);
+                    reusableReport.setLastImportTime(now);
+                    reportMapper.updateById(reusableReport);
+                }
+            }
+        }
         RouteDisplay routeDisplay = loadRouteDisplay(reusableVersion.getRouteId());
         return MesProBatchRecordImportResult.builder()
                 .importedCount(reusableReports.size())
