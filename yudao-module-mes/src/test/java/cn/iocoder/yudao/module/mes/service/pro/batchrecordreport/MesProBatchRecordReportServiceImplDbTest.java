@@ -637,6 +637,9 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         report.setBatchRecordVersionId(version.getId());
         report.setFormSlotType(MesProBatchRecordFormSlotType.MAIN.getType());
         reportMapper.insert(report);
+        when(jimuReportGateway.getReportInfo("preflight-report-1"))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "preflight-report-1", "EBR_PREFLIGHT_T01", "预检表1", LocalDateTime.now()));
 
         MesProBatchRecordImportPreflightResult result = reportService.preflightUploadedRoute(
                 MesProBatchRecordRecognitionRouteKeys.B, "预检批记录", List.of("球囊扩张压力泵"));
@@ -645,6 +648,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals(version.getId(), result.currentBatchRecordVersionId());
         assertEquals("V2.0", result.currentBatchRecordVersionNo());
         assertEquals("APPROVED", result.currentBatchRecordVersionStatus());
+        assertTrue(result.currentBatchRecordHasMainReports());
         assertEquals(route.getId(), result.currentRouteId());
         assertEquals("ROUTE-PREFLIGHT-1", result.currentRouteCode());
         assertEquals(routeVersion.getId(), result.currentRouteVersionId());
@@ -689,6 +693,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals(definition.getId(), result.batchRecordDefinitionId());
         assertNull(result.currentBatchRecordVersionId());
         assertNull(result.currentBatchRecordVersionNo());
+        assertFalse(result.currentBatchRecordHasMainReports());
         assertNull(result.currentRouteId());
         assertNull(result.currentRouteVersionId());
         assertNull(result.currentRouteVersionNo());
@@ -714,6 +719,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals(version.getId(), result.currentBatchRecordVersionId());
         assertEquals("V1.0", result.currentBatchRecordVersionNo());
         assertEquals("APPROVED", result.currentBatchRecordVersionStatus());
+        assertFalse(result.currentBatchRecordHasMainReports());
         assertNull(result.currentRouteId());
         assertNull(result.currentRouteVersionNo());
         assertEquals(1, result.routeProductOptions().size());

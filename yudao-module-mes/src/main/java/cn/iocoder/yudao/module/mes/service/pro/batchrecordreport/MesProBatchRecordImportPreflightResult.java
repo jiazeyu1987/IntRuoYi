@@ -12,6 +12,7 @@ public record MesProBatchRecordImportPreflightResult(
         Long currentBatchRecordVersionId,
         String currentBatchRecordVersionNo,
         String currentBatchRecordVersionStatus,
+        Boolean currentBatchRecordHasMainReports,
         Long currentRouteId,
         String currentRouteCode,
         String currentRouteName,

@@ -27,6 +27,9 @@ public class BatchRecordReportImportPreflightRespVO {
     @Schema(description = "当前批记录版本状态", example = "APPROVED")
     private String currentBatchRecordVersionStatus;
 
+    @Schema(description = "当前批记录版本是否仍有主批记录表单", example = "true")
+    private Boolean currentBatchRecordHasMainReports;
+
     @Schema(description = "当前工艺路线 ID", example = "3001")
     private Long currentRouteId;
 

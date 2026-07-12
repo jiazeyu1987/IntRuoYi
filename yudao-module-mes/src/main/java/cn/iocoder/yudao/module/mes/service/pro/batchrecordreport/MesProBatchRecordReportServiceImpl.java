@@ -228,10 +228,12 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 normalizedBatchRecordName, normalizedRouteKey);
         MesProBatchRecordVersionDO currentVersion = definition == null || definition.getCurrentVersionId() == null
                 ? null : versionMapper.selectById(definition.getCurrentVersionId());
-        if (currentVersion != null && reportMapper.countMainByDefinitionIdAndVersionId(
-                definition.getId(), currentVersion.getId(), MesProBatchRecordFormSlotType.MAIN.getType()) <= 0
-                && StrUtil.isBlank(findVersionResetBlocker(List.of(currentVersion)))) {
-            currentVersion = null;
+        boolean currentBatchRecordHasMainReports = false;
+        if (currentVersion != null) {
+            currentBatchRecordHasMainReports = hasVisibleMainReport(definition.getId(), currentVersion.getId());
+            if (!currentBatchRecordHasMainReports && StrUtil.isBlank(findVersionResetBlocker(List.of(currentVersion)))) {
+                currentVersion = null;
+            }
         }
         Long routeId = currentVersion == null ? null : currentVersion.getRouteId();
         MesProRouteDO route = routeId == null ? null : routeMapper.selectById(routeId);
@@ -244,6 +246,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .currentBatchRecordVersionId(currentVersion == null ? null : currentVersion.getId())
                 .currentBatchRecordVersionNo(currentVersion == null ? null : currentVersion.getVersionNo())
                 .currentBatchRecordVersionStatus(currentVersion == null ? null : currentVersion.getStatus())
+                .currentBatchRecordHasMainReports(currentVersion != null && currentBatchRecordHasMainReports)
                 .currentRouteId(route == null ? null : route.getId())
                 .currentRouteCode(route == null ? null : route.getCode())
                 .currentRouteName(route == null ? null : route.getName())
@@ -1410,6 +1413,18 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .lastImportTime(metadata.getLastImportTime())
                 .updateTime(reportInfo.updateTime())
                 .build();
+    }
+
+    private boolean hasVisibleMainReport(Long definitionId, Long versionId) {
+        if (definitionId == null || versionId == null) {
+            return false;
+        }
+        return reportMapper.selectList().stream()
+                .filter(report -> Objects.equals(definitionId, report.getBatchRecordDefinitionId()))
+                .filter(report -> Objects.equals(versionId, report.getBatchRecordVersionId()))
+                .filter(report -> Objects.equals(MesProBatchRecordFormSlotType.MAIN.getType(),
+                        normalizeFormSlotType(report.getFormSlotType())))
+                .anyMatch(report -> jimuReportGateway.getReportInfo(report.getReportId()) != null);
     }
 
     private List<MesProBatchRecordReportView> expandReportsByVersionProducts(List<MesProBatchRecordReportView> reports) {

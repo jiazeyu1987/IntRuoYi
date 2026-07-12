@@ -413,6 +413,7 @@ class MesProBatchRecordReportControllerTest {
                 .currentBatchRecordVersionId(20L)
                 .currentBatchRecordVersionNo("V2.0")
                 .currentBatchRecordVersionStatus("APPROVED")
+                .currentBatchRecordHasMainReports(true)
                 .currentRouteId(1001L)
                 .currentRouteCode("ROUTE-IMPORT-1")
                 .currentRouteName("测试批记录")
@@ -440,6 +441,7 @@ class MesProBatchRecordReportControllerTest {
 
         assertTrue(response.isSuccess());
         assertEquals("V2.0", response.getData().getCurrentBatchRecordVersionNo());
+        assertEquals(true, response.getData().getCurrentBatchRecordHasMainReports());
         assertEquals("V3", response.getData().getCurrentRouteVersionNo());
         assertEquals(1, response.getData().getRouteProductOptions().size());
         assertEquals("ROUTE_PRODUCT:101", response.getData().getRouteProductOptions().get(0).getOptionKey());

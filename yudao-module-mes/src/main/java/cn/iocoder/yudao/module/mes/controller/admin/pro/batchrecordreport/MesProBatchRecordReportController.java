@@ -276,6 +276,7 @@ public class MesProBatchRecordReportController {
         response.setCurrentBatchRecordVersionId(result.currentBatchRecordVersionId());
         response.setCurrentBatchRecordVersionNo(result.currentBatchRecordVersionNo());
         response.setCurrentBatchRecordVersionStatus(result.currentBatchRecordVersionStatus());
+        response.setCurrentBatchRecordHasMainReports(result.currentBatchRecordHasMainReports());
         response.setCurrentRouteId(result.currentRouteId());
         response.setCurrentRouteCode(result.currentRouteCode());
         response.setCurrentRouteName(result.currentRouteName());
