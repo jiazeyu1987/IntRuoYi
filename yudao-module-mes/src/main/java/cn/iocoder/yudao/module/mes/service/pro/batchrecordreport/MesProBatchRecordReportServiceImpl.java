@@ -317,12 +317,15 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
 
         MesProBatchRecordVersionDO reusableVersion = rebuildRecord
                 ? versionMapper.selectReusablePendingByHash(definition.getId(), sha256) : null;
-        if (reusableVersion != null && (!routeRebuildRequested || reusableVersion.getRouteId() != null)) {
+        if (reusableVersion != null && hasGeneratedReports(definition.getId(), reusableVersion.getId())
+                && (!routeRebuildRequested || reusableVersion.getRouteId() != null)) {
             return buildReusableImportResult(definition, reusableVersion);
         }
-        MesProBatchRecordVersionDO targetVersion = rebuildRecord
-                ? createPrecheckVersion(definition, sourceVersion, sourceFileName, sha256) : sourceVersion;
-        if (rebuildRecord && targetVersion.getRouteId() != null && !routeRebuildRequested) {
+        MesProBatchRecordVersionDO targetVersion = rebuildRecord && reusableVersion != null
+                ? reusableVersion
+                : (rebuildRecord ? createPrecheckVersion(definition, sourceVersion, sourceFileName, sha256) : sourceVersion);
+        if (rebuildRecord && targetVersion.getRouteId() != null && !routeRebuildRequested
+                && hasGeneratedReports(definition.getId(), targetVersion.getId())) {
             return buildReusableImportResult(definition, targetVersion);
         }
         MesProBatchRecordImportResult importResult = rebuildRecord
@@ -1233,6 +1236,13 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .routeVersionNo(routeDisplay.routeVersionNo())
                 .reports(reusableReports.stream().map(this::toReportViewFromMetadata).toList())
                 .build();
+    }
+
+    private boolean hasGeneratedReports(Long definitionId, Long versionId) {
+        if (definitionId == null || versionId == null) {
+            return false;
+        }
+        return !reportMapper.selectListByDefinitionIdAndVersionId(definitionId, versionId).isEmpty();
     }
 
     private String nextVersionNo(Long definitionId) {

@@ -1980,6 +1980,47 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void recognizeUploadedRoute_whenBatchOnlyRetryFindsEmptyReusableVersion_stillCreatesForms() {
+        byte[] uploadedBytes = "batch-only-retry-word".getBytes(StandardCharsets.UTF_8);
+        String uploadedSha256 = sha256(uploadedBytes);
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("仅重建批记录重试");
+        MesProBatchRecordVersionDO currentVersion = insertVersion(definition.getId(), "V1.0", "APPROVED",
+                null, "old-route.doc", "old-route-sha", 39001L, null);
+        definition.setCurrentVersionId(currentVersion.getId());
+        definitionMapper.updateById(definition);
+        insertBatchRecordExecution(definition.getId(), currentVersion.getId(), "EXEC-BATCH-ONLY-RETRY");
+        MesProBatchRecordVersionDO emptyPendingVersion = insertVersion(definition.getId(), "V2.0", "PRECHECK_PASSED",
+                currentVersion.getId(), "batch-only-retry.doc", uploadedSha256, 39001L, 39001L);
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "粗洗工序"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        AtomicInteger reportCounter = new AtomicInteger();
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            return TestBatchRecordFixtures.generatedReport(
+                    "batch-only-retry-report-" + reportCounter.incrementAndGet(),
+                    saveReq.reportCode(), saveReq.reportName());
+        });
+        seedWorkOrderProduct("球囊扩张压力泵", "BRP-BATCH-ONLY");
+
+        MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
+                new MockMultipartFile("file", "batch-only-retry.doc", "application/msword", uploadedBytes),
+                MesProBatchRecordRecognitionRouteKeys.B, "仅重建批记录重试", true,
+                List.of("球囊扩张压力泵"), true, List.of(), List.of());
+
+        assertEquals(emptyPendingVersion.getId(), result.batchRecordVersionId());
+        assertEquals(2, result.importedCount());
+        assertEquals(2, result.createdCount());
+        assertEquals(2, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_batch_record_report
+                WHERE batch_record_definition_id = ? AND batch_record_version_id = ?
+                """, definition.getId(), emptyPendingVersion.getId()));
+        verify(jimuReportGateway, times(2)).saveOrUpdateReport(any());
+    }
+
+    @Test
     void deleteGeneratedReportsByBatchRecordName_skipsBoundReports() {
         MesProBatchRecordReportDO boundReport = TestBatchRecordFixtures.metadataReport(
                 811L, "batch-bound-delete", 1, "batch-bound-delete-report-1", "EBR_BD_T01", "绑定表1", PILOT_FILE_NAME);
