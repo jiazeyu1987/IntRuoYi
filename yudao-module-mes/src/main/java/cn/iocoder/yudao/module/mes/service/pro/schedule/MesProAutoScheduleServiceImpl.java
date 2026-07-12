@@ -1019,7 +1019,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         Map<Long, Long> currentRouteProcessIdBySnapshotId = new LinkedHashMap<>();
         Set<Long> changedProcessIds = new LinkedHashSet<>();
         for (MesProScheduleOrderProcessDO process : processes) {
-            if (process == null || process.getRouteProcessId() == null) {
+            if (process == null || process.getRouteProcessId() == null || Boolean.FALSE.equals(process.getEnabled())) {
                 continue;
             }
             Long snapshotRouteProcessId = process.getRouteProcessId();
@@ -1035,7 +1035,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             }
         }
         for (MesProScheduleOrderProcessDO process : processes) {
-            if (process == null || process.getPredecessorRouteProcessId() == null) {
+            if (process == null || process.getPredecessorRouteProcessId() == null || Boolean.FALSE.equals(process.getEnabled())) {
                 continue;
             }
             Long snapshotPredecessorId = process.getPredecessorRouteProcessId();
@@ -1223,6 +1223,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             }
             routeProcesses = mergeSnapshotRemainingRouteProcesses(routeProduct.getRouteId(), routeProcesses,
                     scheduleOrderProcesses);
+            routeProcesses = restrictToActiveSnapshotRouteProcesses(routeProcesses, scheduleOrderProcesses);
             String topologyValidationError =
                     validateRouteProcessTopologySnapshot(computation, workOrder.getId(), routeProcesses);
             if (topologyValidationError != null) {
@@ -1924,6 +1925,14 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             BigDecimal processScheduleQuantity = resolveProcessScheduleQuantity(workOrder.getQuantity(), scheduleOrderProcess,
                     protectedTask);
 
+            if (protectedTask == null && hasKnownNoRemainingQuantity(scheduleOrderProcess)) {
+                LocalDateTime completedAvailableFrom = dependencyAvailableFrom != null
+                        ? dependencyAvailableFrom : computation.requestStartTime;
+                routeProcessEndTimeMap.put(routeProcess.getId(), completedAvailableFrom);
+                previousHistoricalProcessEndTime = completedAvailableFrom;
+                continue;
+            }
+
             ProcessLineCandidate processCandidate = selectBestProcessLineCandidate(computation, workOrder, routeProduct,
                     routeProcess, scheduleOrderProcess, processScheduleQuantity, requiredLineId,
                     dependencyAvailableFrom);
@@ -1982,6 +1991,10 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 ? Collections.emptyList()
                 : computation.scheduleOrderProcessesByOrderId
                 .getOrDefault(scheduleOrder.getId(), Collections.emptyList());
+        processes = activeTopologyScheduleOrderProcesses(processes);
+        if (hasInactiveTopologyPredecessor(processes)) {
+            return true;
+        }
         return processes.size() > 1 && !hasRouteProcessTopologySnapshot(processes);
     }
 
@@ -2426,11 +2439,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     break;
                 }
             }
-            if (issues.size() > issueCountBeforeDate) {
-                break;
-            }
         }
-        return issues;
+        return remainingMinutes > 0 || !requiredWindowCovered ? issues : Collections.emptyList();
     }
 
     private boolean shouldReportMissingShiftCapacity(boolean nightShiftEnabled, boolean nightWindow) {
@@ -2492,7 +2502,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         for (MesProScheduleOrderDO scheduleOrder : computation.scheduleOrders) {
             List<MesProScheduleOrderProcessDO> processes = computation.scheduleOrderProcessesByOrderId
                     .getOrDefault(scheduleOrder.getId(), Collections.emptyList());
-            if (!hasRouteProcessTopologySnapshot(processes)) {
+            processes = activeTopologyScheduleOrderProcesses(processes);
+            if (!hasRouteProcessTopologySnapshot(processes) || hasInactiveTopologyPredecessor(processes)) {
                 buildHistoricalSortLinkPlans(computation, scheduleOrder, processes);
                 continue;
             }
@@ -2545,7 +2556,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 ? Collections.emptyList()
                 : computation.scheduleOrderProcessesByOrderId
                 .getOrDefault(scheduleOrder.getId(), Collections.emptyList());
-        if (!hasRouteProcessTopologySnapshot(snapshotProcesses)) {
+        snapshotProcesses = activeTopologyScheduleOrderProcesses(snapshotProcesses);
+        if (!hasRouteProcessTopologySnapshot(snapshotProcesses) || hasInactiveTopologyPredecessor(snapshotProcesses)) {
             return routeProcesses.stream()
                     .sorted(Comparator.comparing(MesProRouteProcessDO::getSort,
                                     Comparator.nullsLast(Integer::compareTo))
@@ -2565,6 +2577,10 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 scheduleOrder == null ? Collections.emptyList()
                         : computation.scheduleOrderProcessesByOrderId
                         .getOrDefault(scheduleOrder.getId(), Collections.emptyList());
+        snapshotProcesses = activeTopologyScheduleOrderProcesses(snapshotProcesses);
+        if (hasInactiveTopologyPredecessor(snapshotProcesses)) {
+            return null;
+        }
         if (!hasRouteProcessTopologySnapshot(snapshotProcesses)) {
             return null;
         }
@@ -2576,6 +2592,52 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         return CollUtil.isNotEmpty(snapshotProcesses)
                 && snapshotProcesses.stream().anyMatch(item -> item != null
                 && (item.getPredecessorRouteProcessId() != null || item.getRootProcessFlag() != null));
+    }
+
+    private List<MesProRouteProcessDO> restrictToActiveSnapshotRouteProcesses(
+            List<MesProRouteProcessDO> routeProcesses,
+            Collection<MesProScheduleOrderProcessDO> snapshotProcesses) {
+        Set<Long> activeRouteProcessIds = activeTopologyScheduleOrderProcesses(snapshotProcesses).stream()
+                .map(MesProScheduleOrderProcessDO::getRouteProcessId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (activeRouteProcessIds.isEmpty()) {
+            return routeProcesses;
+        }
+        List<MesProRouteProcessDO> activeRouteProcesses = routeProcesses.stream()
+                .filter(process -> activeRouteProcessIds.contains(process.getId()))
+                .toList();
+        return activeRouteProcesses.isEmpty() ? routeProcesses : activeRouteProcesses;
+    }
+
+    private boolean hasInactiveTopologyPredecessor(Collection<MesProScheduleOrderProcessDO> snapshotProcesses) {
+        if (CollUtil.isEmpty(snapshotProcesses)) {
+            return false;
+        }
+        Set<Long> activeRouteProcessIds = snapshotProcesses.stream()
+                .map(MesProScheduleOrderProcessDO::getRouteProcessId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        return snapshotProcesses.stream()
+                .map(MesProScheduleOrderProcessDO::getPredecessorRouteProcessId)
+                .filter(Objects::nonNull)
+                .anyMatch(predecessorRouteProcessId -> !activeRouteProcessIds.contains(predecessorRouteProcessId));
+    }
+
+    private List<MesProScheduleOrderProcessDO> activeTopologyScheduleOrderProcesses(
+            Collection<MesProScheduleOrderProcessDO> processes) {
+        if (CollUtil.isEmpty(processes)) {
+            return Collections.emptyList();
+        }
+        return processes.stream()
+                .filter(this::isActiveTopologyScheduleOrderProcess)
+                .toList();
+    }
+
+    private boolean isActiveTopologyScheduleOrderProcess(MesProScheduleOrderProcessDO process) {
+        return process != null
+                && !Boolean.FALSE.equals(process.getEnabled())
+                && process.getRouteProcessId() != null;
     }
 
     private void hydrateMissingProductionMaterialLists(ScheduleComputation computation) {
@@ -3720,7 +3782,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             }
             for (MesProScheduleOrderProcessDO process : computation.scheduleOrderProcessesByOrderId
                     .getOrDefault(scheduleOrder.getId(), Collections.emptyList())) {
-                if (!hasRemainingQuantity(process)) {
+                if (process == null || Boolean.FALSE.equals(process.getEnabled()) || !hasRemainingQuantity(process)) {
                     continue;
                 }
                 String workOrderProcessKey = taskKey(scheduleOrder.getWorkOrderId(), process.getProcessId());
@@ -4006,6 +4068,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         return process != null
                 && process.getRemainingQuantity() != null
                 && process.getRemainingQuantity().compareTo(BigDecimal.ZERO) > 0;
+    }
+
+    private boolean hasKnownNoRemainingQuantity(MesProScheduleOrderProcessDO process) {
+        return process != null
+                && process.getRemainingQuantity() != null
+                && process.getRemainingQuantity().compareTo(BigDecimal.ZERO) <= 0;
     }
 
     private boolean isAttributable(MesProScheduleOrderDO scheduleOrder) {
