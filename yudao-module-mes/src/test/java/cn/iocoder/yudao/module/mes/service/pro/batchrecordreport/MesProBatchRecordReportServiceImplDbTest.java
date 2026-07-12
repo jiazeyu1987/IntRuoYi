@@ -1965,6 +1965,43 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 """, definition.getId()));
         verifyNoInteractions(jimuReportGateway);
     }
+
+    @Test
+    void recognizeUploadedRoute_whenMultipleHistoricalReferencesRemain_listsAllCleanupEntrances() {
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("多引用残留批记录");
+        MesProBatchRecordVersionDO version = insertVersion(definition.getId(), "V1.0", "APPROVED",
+                null, "old-multi-ref.doc", "old-multi-ref-sha", 99101L, null);
+        definition.setCurrentVersionId(version.getId());
+        definitionMapper.updateById(definition);
+        insertBatchRecordExecution(definition.getId(), version.getId(), "EXEC-MULTI-REF");
+        insertBatchExecutionTask(definition.getId(), version.getId(), "粗洗工序");
+        insertProcessFormPermissionRule(definition.getId(), version.getId(), "multi-ref-report");
+        insertRouteFlowProcessBatchRecord(definition.getId(), version.getId(), "multi-ref-report");
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.recognizeUploadedRoute(
+                        new MockMultipartFile("file", "multi-ref.doc", "application/msword",
+                                "multi-ref".getBytes(StandardCharsets.UTF_8)),
+                        MesProBatchRecordRecognitionRouteKeys.B, "多引用残留批记录", false,
+                        List.of("球囊扩张压力泵")));
+
+        assertEquals(PRO_BATCH_RECORD_REPORT_VERSION_RESET_BLOCKED.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("V1.0"));
+        assertTrue(exception.getMessage().contains("批记录执行"));
+        assertTrue(exception.getMessage().contains("批次执行"));
+        assertTrue(exception.getMessage().contains("删除或作废执行记录"));
+        assertTrue(exception.getMessage().contains("批记录任务"));
+        assertTrue(exception.getMessage().contains("批次执行任务"));
+        assertTrue(exception.getMessage().contains("删除任务或解除任务中的表单"));
+        assertTrue(exception.getMessage().contains("工序表单权限规则"));
+        assertTrue(exception.getMessage().contains("工序表单权限设置"));
+        assertTrue(exception.getMessage().contains("删除该工序的表单权限规则"));
+        assertTrue(exception.getMessage().contains("工艺流程批记录绑定"));
+        assertTrue(exception.getMessage().contains("工艺路线/工序配置"));
+        assertTrue(exception.getMessage().contains("删除该工序上的批记录表单绑定"));
+        verifyNoInteractions(jimuReportGateway);
+    }
+
     @Test
     void recognizeUploadedRoute_whenExistingVersionWithoutMainReportsHasExecution_rejectsV1Reset() {
         byte[] uploadedBytes = "batch-only-retry-word".getBytes(StandardCharsets.UTF_8);
@@ -2838,6 +2875,49 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 executionCode, 990001L, "WO-" + executionCode, definitionId, versionId,
                 MesProBatchRecordFormSlotType.MAIN.getType(), "BATCH_RECORD", "CONTROLLED_BATCH",
                 "BATCH-" + executionCode, 0, "{\"rows\":{}}", "tester", "tester", false, 1L);
+    }
+
+    private void insertBatchExecutionTask(Long definitionId, Long versionId, String processName) {
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_edhr_batch_execution_task
+                (batch_execution_id, node_type, route_process_id, root_process_flag, route_process_sort,
+                 process_id, process_name, batch_record_report_id, batch_record_definition_id,
+                 batch_record_version_id, form_slot_type, batch_record_sort, execution_mode,
+                 record_category, validation_profile, required_policy, owner_role_key,
+                 archive_visibility, status, required_flag, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                88001L, "PROCESS", 88101L, true, 1, 88201L, processName, "multi-ref-report",
+                definitionId, versionId, MesProBatchRecordFormSlotType.MAIN.getType(), 1, "SEQUENTIAL",
+                "BATCH_RECORD", "CONTROLLED_BATCH", "REQUIRED", "PRODUCTION", "FINAL_DHR", 0, true,
+                "tester", "tester", false, 1L);
+    }
+
+    private void insertProcessFormPermissionRule(Long definitionId, Long versionId, String reportId) {
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_edhr_process_form_permission_rule
+                (route_process_id, batch_record_report_id, batch_record_definition_id, batch_record_version_id,
+                 rule_type, signature_cell_key, signature_role, candidate_source_type, candidate_source_ids,
+                 completion_policy, due_minutes, enabled, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                88301L, reportId, definitionId, versionId, "FILL", "", "PRODUCTION",
+                "ROLE", "1", "BEFORE_SUBMIT", 60, true, "tester", "tester", false, 1L);
+    }
+
+    private void insertRouteFlowProcessBatchRecord(Long definitionId, Long versionId, String reportId) {
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_route_flow_process_batch_record
+                (route_flow_process_config_id, route_id, route_process_id, use_type, batch_record_report_id,
+                 batch_record_definition_id, batch_record_version_id, form_slot_type, record_category,
+                 validation_profile, required_policy, owner_role_key, archive_visibility, report_sort,
+                 creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                88401L, 88402L, 88403L, MesProRouteFlowConfigTypeEnum.BATCH.getType(), reportId,
+                definitionId, versionId, MesProBatchRecordFormSlotType.MAIN.getType(), "BATCH_RECORD",
+                "CONTROLLED_BATCH", "REQUIRED", "PRODUCTION", "FINAL_DHR", 1,
+                "tester", "tester", false, 1L);
     }
 
     private String sampleCellRuleReportJson() {

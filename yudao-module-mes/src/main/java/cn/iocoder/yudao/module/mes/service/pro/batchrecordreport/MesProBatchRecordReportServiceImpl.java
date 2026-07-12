@@ -231,7 +231,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         boolean currentBatchRecordHasMainReports = false;
         if (currentVersion != null) {
             currentBatchRecordHasMainReports = hasVisibleMainReport(definition.getId(), currentVersion.getId());
-            if (!currentBatchRecordHasMainReports && StrUtil.isBlank(findVersionResetBlocker(List.of(currentVersion)))) {
+            if (!currentBatchRecordHasMainReports && findVersionResetBlockers(List.of(currentVersion)).isEmpty()) {
                 currentVersion = null;
             }
         }
@@ -1149,7 +1149,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FORM_SLOT_EXISTS,
                     batchRecordName, "主批记录");
         }
-        String blocker = findVersionResetBlocker(versionMapper.selectListByDefinitionId(definition.getId()));
+        String blocker = buildVersionResetBlockerMessage(versionMapper.selectListByDefinitionId(definition.getId()));
         if (StrUtil.isNotBlank(blocker)) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_RESET_BLOCKED,
                     blocker);
@@ -1162,7 +1162,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             return false;
         }
         List<MesProBatchRecordVersionDO> versions = versionMapper.selectListByDefinitionId(definition.getId());
-        String blocker = findVersionResetBlocker(versions);
+        String blocker = buildVersionResetBlockerMessage(versions);
         if (StrUtil.isNotBlank(blocker)) {
             if (failOnBlocker) {
                 throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_RESET_BLOCKED,
@@ -1182,28 +1182,69 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 && reportMapper.countMainByDefinitionId(definitionId, MesProBatchRecordFormSlotType.MAIN.getType()) > 0;
     }
 
-    private String findVersionResetBlocker(List<MesProBatchRecordVersionDO> versions) {
+    private String buildVersionResetBlockerMessage(List<MesProBatchRecordVersionDO> versions) {
+        List<VersionResetBlocker> blockers = findVersionResetBlockers(versions);
+        if (blockers.isEmpty()) {
+            return null;
+        }
+        StringBuilder message = new StringBuilder("请先处理以下历史引用后再重新导入：");
+        for (int i = 0; i < blockers.size(); i++) {
+            VersionResetBlocker blocker = blockers.get(i);
+            message.append(i + 1)
+                    .append(". ")
+                    .append(blocker.versionNo())
+                    .append(" ")
+                    .append(blocker.referenceName())
+                    .append(" ")
+                    .append(blocker.count())
+                    .append(" 条；位置：")
+                    .append(blocker.cleanupEntrance())
+                    .append("；处理：")
+                    .append(blocker.cleanupAction())
+                    .append("。");
+        }
+        return message.toString();
+    }
+
+    private List<VersionResetBlocker> findVersionResetBlockers(List<MesProBatchRecordVersionDO> versions) {
+        List<VersionResetBlocker> blockers = new ArrayList<>();
         for (MesProBatchRecordVersionDO version : versions) {
             Long versionId = version.getId();
-            if (batchRecordExecutionMapper.countByBatchRecordVersionId(versionId) > 0) {
-                return version.getVersionNo() + " 存在批记录执行";
+            Long executionCount = batchRecordExecutionMapper.countByBatchRecordVersionId(versionId);
+            if (executionCount > 0) {
+                blockers.add(new VersionResetBlocker(version.getVersionNo(), "存在批记录执行", executionCount,
+                        "eDHR 批记录 > 批次执行",
+                        "删除或作废执行记录，并确认执行列表不再引用这个批记录版本"));
             }
-            if (batchExecutionTaskMapper.countByBatchRecordVersionId(versionId) > 0) {
-                return version.getVersionNo() + " 存在批记录任务";
+            Long taskCount = batchExecutionTaskMapper.countByBatchRecordVersionId(versionId);
+            if (taskCount > 0) {
+                blockers.add(new VersionResetBlocker(version.getVersionNo(), "存在批记录任务", taskCount,
+                        "eDHR 批记录 > 批次执行任务",
+                        "删除任务或解除任务中的表单"));
             }
-            if (processFormPermissionRuleMapper.countByBatchRecordVersionId(versionId) > 0) {
-                return version.getVersionNo() + " 存在工序表单权限规则";
+            Long permissionRuleCount = processFormPermissionRuleMapper.countByBatchRecordVersionId(versionId);
+            if (permissionRuleCount > 0) {
+                blockers.add(new VersionResetBlocker(version.getVersionNo(), "存在工序表单权限规则",
+                        permissionRuleCount, "eDHR 批记录 > 工序表单权限设置",
+                        "删除该工序的表单权限规则"));
             }
-            if (routeFlowProcessBatchRecordMapper.countByBatchRecordVersionId(versionId) > 0) {
-                return version.getVersionNo() + " 存在工艺流程批记录绑定";
+            Long routeBindingCount = routeFlowProcessBatchRecordMapper.countByBatchRecordVersionId(versionId);
+            if (routeBindingCount > 0) {
+                blockers.add(new VersionResetBlocker(version.getVersionNo(), "存在工艺流程批记录绑定",
+                        routeBindingCount, "MES 系统 > 工艺路线/工序配置",
+                        "删除该工序上的批记录表单绑定"));
             }
         }
-        return null;
+        return blockers;
     }
 
     private boolean hasAnyVersionResetBlocker(MesProBatchRecordDefinitionDO definition) {
-        return definition != null && StrUtil.isNotBlank(
-                findVersionResetBlocker(versionMapper.selectListByDefinitionId(definition.getId())));
+        return definition != null && !findVersionResetBlockers(
+                versionMapper.selectListByDefinitionId(definition.getId())).isEmpty();
+    }
+
+    private record VersionResetBlocker(String versionNo, String referenceName, Long count,
+                                      String cleanupEntrance, String cleanupAction) {
     }
 
     private boolean existsBatchRecordImportContext(String routeKey, String batchRecordName) {
