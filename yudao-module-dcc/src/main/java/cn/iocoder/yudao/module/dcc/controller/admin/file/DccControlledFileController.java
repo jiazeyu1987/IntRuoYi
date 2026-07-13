@@ -399,7 +399,7 @@ public class DccControlledFileController {
 
     @PutMapping("/{id:\\d+}/metadata")
     @Operation(summary = "Update controlled file metadata")
-    @PreAuthorize("@ss.hasRole('doc_control')")
+    @PreAuthorize("@ss.hasRole('doc_control') or @ss.hasPermission('dcc:project-code-assignment:execute')")
     public CommonResult<Boolean> updateMetadata(@PathVariable("id") Long id,
                                                 @Valid @RequestBody DccControlledFileMetadataUpdateReqVO reqVO) {
         metadataUpdateService.updateMetadata(getLoginUserId(), id, reqVO);

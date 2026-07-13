@@ -7,6 +7,10 @@ import lombok.Data;
 @Data
 public class DccControlledFileMetadataUpdateReqVO {
 
+    private Long assignmentId;
+
+    private String changeReason;
+
     private Long productMasterId;
 
     private String productName;

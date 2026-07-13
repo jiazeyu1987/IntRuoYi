@@ -14,6 +14,10 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import cn.iocoder.yudao.module.dcc.service.projectcode.assignment.DccProjectCodeAssignmentAuthorization;
+import cn.iocoder.yudao.module.dcc.service.projectcode.assignment.DccProjectCodeAssignmentService;
+import cn.iocoder.yudao.module.dcc.service.projectcode.assignmentaudit.DccProjectCodeMetadataChangeAuditService;
+import cn.iocoder.yudao.module.dcc.service.projectcode.assignmentaudit.DccProjectCodeMetadataChangeCommand;
 import cn.iocoder.yudao.module.mdm.api.product.MdmProductApi;
 import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
@@ -58,16 +62,30 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
     private PermissionApi permissionApi;
     @Resource
     private MdmProductApi productApi;
+    @Resource
+    private DccProjectCodeAssignmentService projectCodeAssignmentService;
+    @Resource
+    private DccProjectCodeMetadataChangeAuditService metadataChangeAuditService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateMetadata(Long userId, Long id, DccControlledFileMetadataUpdateReqVO reqVO) {
-        validateDocControlRole(userId);
+        boolean docControl = hasDocControlRole(userId);
+        if (!docControl && (reqVO == null || reqVO.getAssignmentId() == null)) {
+            throw exception(CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED);
+        }
+        DccProjectCodeAssignmentAuthorization authorization = docControl
+                ? null
+                : projectCodeAssignmentService.assertMetadataUpdateAllowed(userId, id, reqVO.getAssignmentId());
         NormalizedMetadata metadata = validateAndNormalize(reqVO);
 
         DccControlledFileDO file = controlledFileMapper.selectById(id);
         if (file == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (docControl) {
+            authorization = DccProjectCodeAssignmentAuthorization.docControlDirect(
+                    file.getDccProjectCodeId() == null ? metadata.dccProjectCodeId() : file.getDccProjectCodeId());
         }
         validateCategory(metadata.categoryId());
         DccCategoryDirectoryBindingDO binding = categoryDirectoryBindingMapper.selectActiveByCategoryId(metadata.categoryId());
@@ -89,7 +107,7 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
                 .fileNumber(metadata.fileNumber())
                 .currentActiveControlledFileId(resolveCurrentActiveControlledFileId(master, file))
                 .build());
-        controlledFileMapper.updateById(DccControlledFileDO.builder()
+        DccControlledFileDO afterFile = DccControlledFileDO.builder()
                 .id(file.getId())
                 .masterId(master.getId())
                 .categoryId(metadata.categoryId())
@@ -107,11 +125,18 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
                 .fileTypeLevel3(metadata.fileTypeLevel3())
                 .fileTypeLevel4(metadata.fileTypeLevel4())
                 .fileTypeLevel5(metadata.fileTypeLevel5())
-                .build());
+                .build();
+        controlledFileMapper.updateById(afterFile);
+        metadataChangeAuditService.recordMetadataChange(new DccProjectCodeMetadataChangeCommand(
+                userId, authorization, file, afterFile, reqVO.getChangeReason()));
+    }
+
+    private boolean hasDocControlRole(Long userId) {
+        return permissionApi.hasAnyRoles(userId, DOC_CONTROL_ROLE_CODE);
     }
 
     private void validateDocControlRole(Long userId) {
-        if (!permissionApi.hasAnyRoles(userId, DOC_CONTROL_ROLE_CODE)) {
+        if (!hasDocControlRole(userId)) {
             throw exception(CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED);
         }
     }

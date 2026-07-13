@@ -138,6 +138,41 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
     List<ProjectCodeFileCount> selectAssociatedFileCountsByProjectCodeIds(
             @Param("projectCodeIds") Collection<Long> projectCodeIds);
 
+    @Select("""
+            <script>
+            SELECT controlled_file.*
+            FROM dcc_controlled_file controlled_file
+            LEFT JOIN (
+                SELECT recognition_record.controlled_file_id,
+                       recognition_record.matched_project_code_id
+                FROM dcc_controlled_file_recognition_record recognition_record
+                JOIN (
+                    SELECT controlled_file_id,
+                           MAX(id) AS latest_id
+                    FROM dcc_controlled_file_recognition_record
+                    WHERE deleted = 0
+                      AND status = 'SUCCESS'
+                      AND matched_project_code_id IS NOT NULL
+                    GROUP BY controlled_file_id
+                ) latest
+                  ON latest.latest_id = recognition_record.id
+            ) latest_recognition
+              ON latest_recognition.controlled_file_id = controlled_file.id
+            WHERE controlled_file.deleted = 0
+              AND COALESCE(controlled_file.dcc_project_code_id, latest_recognition.matched_project_code_id)
+                  = #{projectCodeId}
+            <if test="fileIds != null and fileIds.size() > 0">
+              AND controlled_file.id IN
+              <foreach collection="fileIds" item="fileId" open="(" separator="," close=")">
+                  #{fileId}
+              </foreach>
+            </if>
+            ORDER BY controlled_file.id
+            </script>
+            """)
+    List<DccControlledFileDO> selectAssociatedFilesByProjectCodeId(@Param("projectCodeId") Long projectCodeId,
+                                                                    @Param("fileIds") Collection<Long> fileIds);
+
     class ProjectCodeFileCount {
         private Long projectCodeId;
         private Long fileCount;

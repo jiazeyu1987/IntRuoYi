@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS `dcc_product_catalog` (
   `registration_info_link` varchar(1024) DEFAULT NULL COMMENT '注册证信息链接',
   `product_status` varchar(32) DEFAULT NULL COMMENT '产品状态',
   `remark` varchar(1024) DEFAULT NULL COMMENT '备注',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT '租户编号',
   `creator` varchar(64) DEFAULT '' COMMENT '创建者',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `updater` varchar(64) DEFAULT '' COMMENT '更新者',
@@ -35,6 +36,22 @@ CREATE TABLE IF NOT EXISTS `dcc_product_catalog` (
   KEY `idx_dcc_product_catalog_product_code` (`product_code`),
   KEY `idx_dcc_product_catalog_status` (`product_status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 产品目录';
+
+SET @dcc_product_catalog_tenant_column_exists := (
+  SELECT COUNT(*)
+  FROM information_schema.columns
+  WHERE table_schema = DATABASE()
+    AND table_name = 'dcc_product_catalog'
+    AND column_name = 'tenant_id'
+);
+SET @dcc_product_catalog_tenant_column_sql := IF(
+  @dcc_product_catalog_tenant_column_exists = 0,
+  'ALTER TABLE `dcc_product_catalog` ADD COLUMN `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT ''租户编号'' AFTER `remark`',
+  'SELECT 1'
+);
+PREPARE dcc_product_catalog_tenant_column_stmt FROM @dcc_product_catalog_tenant_column_sql;
+EXECUTE dcc_product_catalog_tenant_column_stmt;
+DEALLOCATE PREPARE dcc_product_catalog_tenant_column_stmt;
 
 INSERT INTO `dcc_product_catalog` (
   `data_source`, `original_row_no`, `category_level1`, `category_level2`, `product_sequence`, `product`, `product_code`, `registration_certificate_name`, `registration_certificate_number`, `certificate_holder`, `registration_place`, `effective_date`, `expiry_date`, `classification`, `registration_info_link`, `product_status`, `remark`, `creator`, `updater`

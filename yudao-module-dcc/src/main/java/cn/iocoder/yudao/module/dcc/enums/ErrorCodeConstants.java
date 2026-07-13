@@ -220,5 +220,19 @@ public interface ErrorCodeConstants {
             "DCC project-code associated file was modified concurrently");
     ErrorCode DCC_BROWSER_EXTENSION_BLACKLIST_INVALID = new ErrorCode(1_080_000_159,
             "DCC browser extension blacklist pattern is invalid: {}");
+    ErrorCode PROJECT_CODE_ASSIGNMENT_FILE_SCOPE_INVALID = new ErrorCode(1_080_000_160,
+            "DCC project-code assignment file is outside the current project-code scope");
+    ErrorCode PROJECT_CODE_ASSIGNMENT_ASSIGNEE_INVALID = new ErrorCode(1_080_000_161,
+            "DCC project-code assignment assignee is invalid");
+    ErrorCode PROJECT_CODE_ASSIGNMENT_NOT_EXISTS = new ErrorCode(1_080_000_162,
+            "DCC project-code assignment does not exist");
+    ErrorCode PROJECT_CODE_ASSIGNMENT_INACTIVE = new ErrorCode(1_080_000_163,
+            "DCC project-code assignment is inactive");
+    ErrorCode PROJECT_CODE_ASSIGNMENT_SCOPE_EMPTY = new ErrorCode(1_080_000_164,
+            "DCC project-code assignment scope contains no files");
+    ErrorCode PROJECT_CODE_ASSIGNMENT_AUDIT_PERSIST_FAILED = new ErrorCode(1_080_000_165,
+            "DCC project-code assignment metadata audit persist failed");
+    ErrorCode PROJECT_CODE_ASSIGNMENT_REVOKE_NOT_ALLOWED = new ErrorCode(1_080_000_166,
+            "Only active DCC project-code assignments can be revoked");
 
 }

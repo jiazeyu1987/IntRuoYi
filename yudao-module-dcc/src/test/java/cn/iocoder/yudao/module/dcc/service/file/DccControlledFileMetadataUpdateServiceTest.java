@@ -14,6 +14,9 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import cn.iocoder.yudao.module.dcc.service.projectcode.assignment.DccProjectCodeAssignmentAuthorization;
+import cn.iocoder.yudao.module.dcc.service.projectcode.assignment.DccProjectCodeAssignmentService;
+import cn.iocoder.yudao.module.dcc.service.projectcode.assignmentaudit.DccProjectCodeMetadataChangeAuditService;
 import cn.iocoder.yudao.module.mdm.api.product.MdmProductApi;
 import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
@@ -57,6 +60,10 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
     private PermissionApi permissionApi;
     @Mock
     private MdmProductApi productApi;
+    @Mock
+    private DccProjectCodeAssignmentService projectCodeAssignmentService;
+    @Mock
+    private DccProjectCodeMetadataChangeAuditService metadataChangeAuditService;
 
     @InjectMocks
     private DccControlledFileMetadataUpdateServiceImpl metadataUpdateService;
@@ -103,6 +110,37 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         assertEquals("归档件", fileCaptor.getValue().getFileTypeLevel5());
         assertEquals(null, fileCaptor.getValue().getStatus());
         assertEquals(null, fileCaptor.getValue().getProcessInstanceId());
+        verify(metadataChangeAuditService).recordMetadataChange(any());
+    }
+
+    @Test
+    void updateMetadata_assignedUserUpdatesAssignedFileAndWritesAudit() {
+        DccControlledFileMetadataUpdateReqVO reqVO = updateReq();
+        reqVO.setAssignmentId(9100L);
+        reqVO.setChangeReason("修正 AI 分类和产品参数");
+        DccControlledFileDO file = activeFile();
+        when(permissionApi.hasAnyRoles(123L, "doc_control"))
+                .thenReturn(false);
+        when(projectCodeAssignmentService.assertMetadataUpdateAllowed(123L, 900L, 9100L))
+                .thenReturn(DccProjectCodeAssignmentAuthorization.assignedUser(9100L, 3000L));
+        when(productApi.getEnabledDccProduct(5000L)).thenReturn(defaultProductMaster());
+        when(projectCodeMapper.selectById(3000L)).thenReturn(
+                cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO.builder()
+                        .id(3000L)
+                        .projectName("按压式Y型连接器")
+                        .projectCode("YCKPR")
+                        .status("ENABLE")
+                        .build());
+        mockTargetCategoryAndDirectory();
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+        when(controlledFileMasterMapper.selectById(700L)).thenReturn(oldMaster());
+        when(controlledFileMapper.selectListByMasterId(700L)).thenReturn(List.of(file));
+
+        metadataUpdateService.updateMetadata(123L, 900L, reqVO);
+
+        verify(projectCodeAssignmentService).assertMetadataUpdateAllowed(123L, 900L, 9100L);
+        verify(controlledFileMapper).updateById(any(DccControlledFileDO.class));
+        verify(metadataChangeAuditService).recordMetadataChange(any());
     }
 
     @Test
@@ -152,6 +190,7 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         assertServiceException(() -> metadataUpdateService.updateMetadata(99L, 900L, updateReq()),
                 CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED);
 
+        verify(projectCodeAssignmentService, never()).assertMetadataUpdateAllowed(any(), any(), any());
         verify(controlledFileMapper, never()).selectById(900L);
         verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
     }
@@ -164,6 +203,7 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         assertServiceException(() -> metadataUpdateService.updateMetadata(99L, 900L, updateReq()),
                 CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED);
 
+        verify(projectCodeAssignmentService, never()).assertMetadataUpdateAllowed(any(), any(), any());
         verify(controlledFileMapper, never()).selectById(900L);
         verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
     }

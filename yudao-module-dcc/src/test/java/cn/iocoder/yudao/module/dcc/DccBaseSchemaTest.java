@@ -236,6 +236,69 @@ class DccBaseSchemaTest {
     }
 
     @Test
+    void mysqlSchemaShouldCreateProjectCodeAssignmentAuditTablesAndMenus() throws Exception {
+        Path projectDir = findProjectDir();
+        Path migrationFile = projectDir.resolve("sql/mysql/20260712_dcc_project_code_assignment_audit.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC project-code assignment audit migration must exist");
+
+        String schema = readDccRuntimeSchema(projectDir);
+        String migrationSchema = Files.readString(migrationFile);
+        assertSchemaIsNonDestructive(migrationSchema, "project-code assignment audit");
+
+        assertNotNull(findCreateBlock(schema, "dcc_project_code_assignment"),
+                "DCC schema must create assignment task table");
+        assertSchemaHasColumns(schema, "dcc_project_code_assignment", List.of(
+                "assignment_no", "project_code_id", "scope_mode", "assignee_user_id",
+                "assigned_by", "assigned_time", "expire_time", "status", "assignment_reason",
+                "file_count", "changed_file_count", "changed_field_count", "revoked_by",
+                "revoked_time", "revoke_reason"));
+        assertNotNull(findCreateBlock(schema, "dcc_project_code_assignment_file"),
+                "DCC schema must create assignment file snapshot table");
+        assertSchemaHasColumns(schema, "dcc_project_code_assignment_file", List.of(
+                "assignment_id", "project_code_id", "controlled_file_id", "master_id",
+                "file_number_snapshot", "file_name_snapshot", "category_id_snapshot",
+                "directory_id_snapshot", "initial_file_type_level1", "initial_file_type_level2",
+                "initial_file_type_level3", "initial_file_type_level4", "initial_file_type_level5",
+                "changed", "changed_field_count", "last_changed_time"));
+        assertNotNull(findCreateBlock(schema, "dcc_controlled_file_metadata_change"),
+                "DCC schema must create controlled-file metadata change group table");
+        assertSchemaHasColumns(schema, "dcc_controlled_file_metadata_change", List.of(
+                "assignment_id", "project_code_id", "controlled_file_id", "master_id",
+                "operator_user_id", "source", "request_id", "change_reason",
+                "changed_field_count", "before_snapshot_json", "after_snapshot_json", "changed_time"));
+        assertNotNull(findCreateBlock(schema, "dcc_controlled_file_metadata_change_item"),
+                "DCC schema must create controlled-file metadata field change item table");
+        assertSchemaHasColumns(schema, "dcc_controlled_file_metadata_change_item", List.of(
+                "change_id", "assignment_id", "project_code_id", "controlled_file_id",
+                "operator_user_id", "field_name", "field_label", "old_value_text",
+                "new_value_text", "old_value_json", "new_value_json", "changed_time"));
+
+        for (String permission : List.of(
+                "dcc:project-code-assignment:assign",
+                "dcc:project-code-assignment:query",
+                "dcc:project-code-assignment:revoke",
+                "dcc:project-code-assignment:execute",
+                "dcc:project-code-assignment:audit:query")) {
+            assertTrue(schema.contains(permission), "DCC schema must seed permission " + permission);
+        }
+        assertTrue(schema.contains("controlled-file/project-code-assignments/mine"),
+                "DCC schema must seed my project-code assignment menu path");
+        assertTrue(schema.contains("dcc/controlled-file/project-code-assignments/mine/index"),
+                "DCC schema must seed my project-code assignment component");
+        assertTrue(schema.contains("controlled-file/project-code-assignment-audit"),
+                "DCC schema must seed project-code assignment audit menu path");
+        assertTrue(schema.contains("dcc/controlled-file/project-code-assignment-audit/index"),
+                "DCC schema must seed project-code assignment audit component");
+        assertTrue(schema.contains("source_menu.`path` = 'controlled-file/categories'"),
+                "DCC assignment migration must mirror doc-control role coverage from resolved DCC page");
+        assertTrue(schema.contains("role_admin.`code` IN ('super_admin', 'doc_control', 'wenkong')"),
+                "DCC assignment admin and audit permissions must be limited to document-control roles");
+        assertFalse(schema.contains("src.`menu_id` = 6803"),
+                "DCC assignment role migration must not hard-code runtime DCC menu ids");
+    }
+
+    @Test
     void mysqlSchemaShouldSeedReadableTrainingMineMenuAndRestoreRoleCoverage() throws Exception {
         Path projectDir = findProjectDir();
         Path schemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
@@ -941,12 +1004,19 @@ class DccBaseSchemaTest {
     }
 
     private static void assertSchemaIsNonDestructive(String schema, String schemaName) {
+        String executableSchema = stripSqlComments(schema);
         assertFalse(Pattern.compile("\\b(DROP\\s+TABLE|TRUNCATE\\s+TABLE)\\b", Pattern.CASE_INSENSITIVE)
-                        .matcher(schema).find(),
+                        .matcher(executableSchema).find(),
                 "DCC " + schemaName + " schema must not contain destructive table operations");
         assertFalse(Pattern.compile("\\bDELETE\\s+FROM\\s+`?dcc_", Pattern.CASE_INSENSITIVE)
-                        .matcher(schema).find(),
+                        .matcher(executableSchema).find(),
                 "DCC " + schemaName + " schema must not delete DCC data");
+    }
+
+    private static String stripSqlComments(String schema) {
+        return schema
+                .replaceAll("(?s)/\\*.*?\\*/", "")
+                .replaceAll("(?m)--.*$", "");
     }
 
     private static void assertSchemaBlockHasExpectedColumns(String schema, String tableName, List<String> columns,

@@ -1184,6 +1184,107 @@ CREATE TABLE IF NOT EXISTS `dcc_project_code_import_row` (
   PRIMARY KEY (`id`)
 );
 
+CREATE TABLE IF NOT EXISTS `dcc_project_code_assignment` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `assignment_no` VARCHAR(64) NOT NULL,
+  `project_code_id` BIGINT NOT NULL,
+  `scope_mode` VARCHAR(32) NOT NULL,
+  `assignee_user_id` BIGINT NOT NULL,
+  `assigned_by` BIGINT NOT NULL,
+  `assigned_time` DATETIME NOT NULL,
+  `expire_time` DATETIME NULL,
+  `status` VARCHAR(32) NOT NULL,
+  `assignment_reason` VARCHAR(512) NULL,
+  `file_count` INT NOT NULL DEFAULT 0,
+  `changed_file_count` INT NOT NULL DEFAULT 0,
+  `changed_field_count` INT NOT NULL DEFAULT 0,
+  `revoked_by` BIGINT NULL,
+  `revoked_time` DATETIME NULL,
+  `revoke_reason` VARCHAR(512) NULL,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dcc_pc_assignment_no` (`tenant_id`, `assignment_no`, `deleted`)
+);
+
+CREATE TABLE IF NOT EXISTS `dcc_project_code_assignment_file` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `assignment_id` BIGINT NOT NULL,
+  `project_code_id` BIGINT NOT NULL,
+  `controlled_file_id` BIGINT NOT NULL,
+  `master_id` BIGINT NULL,
+  `file_number_snapshot` VARCHAR(128) NULL,
+  `file_name_snapshot` VARCHAR(512) NULL,
+  `category_id_snapshot` BIGINT NULL,
+  `directory_id_snapshot` BIGINT NULL,
+  `initial_file_type_level1` VARCHAR(64) NULL,
+  `initial_file_type_level2` VARCHAR(128) NULL,
+  `initial_file_type_level3` VARCHAR(128) NULL,
+  `initial_file_type_level4` VARCHAR(128) NULL,
+  `initial_file_type_level5` VARCHAR(128) NULL,
+  `changed` BIT NOT NULL DEFAULT 0,
+  `changed_field_count` INT NOT NULL DEFAULT 0,
+  `last_changed_time` DATETIME NULL,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dcc_pc_assignment_file` (`tenant_id`, `assignment_id`, `controlled_file_id`, `deleted`)
+);
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_metadata_change` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `assignment_id` BIGINT NULL,
+  `project_code_id` BIGINT NULL,
+  `controlled_file_id` BIGINT NOT NULL,
+  `master_id` BIGINT NULL,
+  `operator_user_id` BIGINT NOT NULL,
+  `source` VARCHAR(32) NOT NULL,
+  `request_id` VARCHAR(64) NULL,
+  `change_reason` VARCHAR(512) NULL,
+  `changed_field_count` INT NOT NULL DEFAULT 0,
+  `before_snapshot_json` LONGTEXT NULL,
+  `after_snapshot_json` LONGTEXT NULL,
+  `changed_time` DATETIME NOT NULL,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`)
+);
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_metadata_change_item` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `change_id` BIGINT NOT NULL,
+  `assignment_id` BIGINT NULL,
+  `project_code_id` BIGINT NULL,
+  `controlled_file_id` BIGINT NOT NULL,
+  `operator_user_id` BIGINT NOT NULL,
+  `field_name` VARCHAR(64) NOT NULL,
+  `field_label` VARCHAR(64) NOT NULL,
+  `old_value_text` VARCHAR(1024) NULL,
+  `new_value_text` VARCHAR(1024) NULL,
+  `old_value_json` LONGTEXT NULL,
+  `new_value_json` LONGTEXT NULL,
+  `changed_time` DATETIME NOT NULL,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`)
+);
+
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_batch_recognition_task` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `operator_user_id` bigint NOT NULL,
