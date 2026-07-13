@@ -129,7 +129,7 @@ class MesProScheduleOrderControllerTest {
                         .build()));
         when(scheduleOrderService.getScheduleOrderProcessListByScheduleOrderIds(Set.of(10L)))
                 .thenReturn(List.of());
-        when(scheduleOrderService.calculateProcessAverageProgressSummary(new BigDecimal("10.000000"), List.of()))
+        when(scheduleOrderService.calculateProcessAggregateProgressSummary(new BigDecimal("10.000000"), List.of()))
                 .thenReturn(new MesProScheduleOrderService.ProgressSummary(
                         new BigDecimal("10.000000"),
                         BigDecimal.ZERO.setScale(6),
@@ -173,7 +173,7 @@ class MesProScheduleOrderControllerTest {
                 MesKingdeeProductionMaterialListDO.builder().workOrderId(20L).sourceBillNo("PPBOM-002").build()));
         when(scheduleOrderService.getScheduleOrderProcessListByScheduleOrderIds(Set.of(10L)))
                 .thenReturn(List.of());
-        when(scheduleOrderService.calculateProcessAverageProgressSummary(new BigDecimal("10.000000"), List.of()))
+        when(scheduleOrderService.calculateProcessAggregateProgressSummary(new BigDecimal("10.000000"), List.of()))
                 .thenReturn(new MesProScheduleOrderService.ProgressSummary(
                         new BigDecimal("10.000000"),
                         BigDecimal.ZERO.setScale(6),
@@ -233,11 +233,11 @@ class MesProScheduleOrderControllerTest {
                         .build()));
         when(scheduleOrderService.getScheduleOrderProcessListByScheduleOrderIds(Set.of(10L)))
                 .thenReturn(List.of(firstProcess, secondProcess));
-        when(scheduleOrderService.calculateProcessAverageProgressSummary(any(), any()))
+        when(scheduleOrderService.calculateProcessAggregateProgressSummary(any(), any()))
                 .thenReturn(new MesProScheduleOrderService.ProgressSummary(
+                        new BigDecimal("200.000000"),
                         new BigDecimal("100.000000"),
-                        new BigDecimal("50.000000"),
-                        new BigDecimal("50.000000"),
+                        new BigDecimal("100.000000"),
                         new BigDecimal("50.000000")));
         when(scheduleOrderService.calculateProcessProgressMetrics(10L, List.of(firstProcess, secondProcess)))
                 .thenReturn(Map.of(
@@ -618,7 +618,7 @@ class MesProScheduleOrderControllerTest {
         when(routeService.getRouteMap(Set.of())).thenReturn(Map.of());
         when(productionMaterialListMapper.selectListByWorkOrderIds(Set.of(20L))).thenReturn(List.of());
         when(scheduleOrderService.getScheduleOrderProcessListByScheduleOrderIds(Set.of(10L))).thenReturn(List.of());
-        when(scheduleOrderService.calculateProcessAverageProgressSummary(new BigDecimal("10.000000"), List.of()))
+        when(scheduleOrderService.calculateProcessAggregateProgressSummary(new BigDecimal("10.000000"), List.of()))
                 .thenReturn(new MesProScheduleOrderService.ProgressSummary(
                         new BigDecimal("10.000000"),
                         BigDecimal.ZERO.setScale(6),

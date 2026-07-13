@@ -11,10 +11,10 @@ import java.util.List;
 @Data
 public class MesProAutoSchedulePreviewReqVO {
 
-    @Schema(description = "工单编号列表", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "内部派生生产工单编号列表，客户端不要传", hidden = true)
     private List<Long> workOrderIds;
 
-    @Schema(description = "排产工单编号列表")
+    @Schema(description = "排产工单编号列表", requiredMode = Schema.RequiredMode.REQUIRED)
     private List<Long> scheduleOrderIds;
 
     @Schema(description = "排产起始时间", requiredMode = Schema.RequiredMode.REQUIRED)

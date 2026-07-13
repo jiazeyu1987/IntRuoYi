@@ -50,6 +50,10 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachin
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleApplyGuard;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleDefaultCompatibilityPolicy;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleTopologyResolver;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncService;
@@ -58,6 +62,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
@@ -69,7 +74,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_ORDER_BLOCKED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_ORDER_NOT_SCHEDULABLE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_SCOPE_EMPTY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -88,6 +92,15 @@ class MesProAutoScheduleContractTest {
     @InjectMocks
     private MesProAutoScheduleServiceImpl autoScheduleService;
 
+    @Spy
+    private ScheduleTopologyResolver scheduleTopologyResolver = new ScheduleTopologyResolver();
+
+    @Spy
+    private ScheduleApplyGuard scheduleApplyGuard = new ScheduleApplyGuard();
+
+    @Spy
+    private ScheduleDefaultCompatibilityPolicy scheduleDefaultCompatibilityPolicy = new ScheduleDefaultCompatibilityPolicy();
+
     @Mock
     private MesProWorkOrderService workOrderService;
     @Mock
@@ -102,6 +115,8 @@ class MesProAutoScheduleContractTest {
     private MesWmMaterialStockMapper materialStockMapper;
     @Mock
     private MesProRouteProductService routeProductService;
+    @Mock
+    private MesProRouteService routeService;
     @Mock
     private MesProRouteProcessService routeProcessService;
     @Mock
@@ -160,6 +175,7 @@ class MesProAutoScheduleContractTest {
         org.mockito.Mockito.lenient().when(routeProcessService.getProcessIdentityMap(
                         org.mockito.ArgumentMatchers.anyCollection()))
                 .thenAnswer(invocation -> identityMap(invocation.getArgument(0)));
+        lenient().when(routeService.getRouteMapIgnoreDeleted(any())).thenReturn(Collections.emptyMap());
         org.mockito.Mockito.lenient().when(routeFlowConfigMapper.selectByRouteIdAndUseType(
                         org.mockito.ArgumentMatchers.anyLong(),
                         org.mockito.ArgumentMatchers.anyString()))
@@ -331,7 +347,7 @@ class MesProAutoScheduleContractTest {
     }
 
     @Test
-    void apply_shouldReturnServiceExceptionWithScheduleOrderCodeWhenBlockingIssueExists() {
+    void preview_shouldWarnAndKeepGeneratedTasksWhenProductionMaterialListMissing() {
         scheduleOrder.setCode("SCH-APPLY-501");
         MesMdWorkstationDO workstation = MesMdWorkstationDO.builder()
                 .id(30L)
@@ -382,13 +398,12 @@ class MesProAutoScheduleContractTest {
         reqVO.setScheduleOrderIds(List.of(501L));
         reqVO.setReason("手动排产发布");
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(reqVO);
-        reqVO.setCalendarContextToken(preview.getCalendarContextToken());
 
-        ServiceException exception = assertThrows(ServiceException.class, () -> autoScheduleService.apply(reqVO));
-
-        assertEquals(PRO_AUTO_SCHEDULE_ORDER_BLOCKED.getCode(), exception.getCode());
-        assertTrue(exception.getMessage().contains("SCH-APPLY-501"));
-        assertTrue(exception.getMessage().contains("工单缺少生产用料清单"));
+        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        assertEquals(1, preview.getSummary().getGeneratedTaskCount());
+        assertEquals("MATERIAL_DEMAND", preview.getIssues().get(0).getIssueType());
+        assertEquals("WARNING", preview.getIssues().get(0).getSeverity());
+        assertEquals("工单缺少生产用料清单", preview.getIssues().get(0).getMessage());
     }
 
     private MesProAutoSchedulePreviewReqVO buildReq() {

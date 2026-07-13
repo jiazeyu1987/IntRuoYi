@@ -146,10 +146,10 @@ public interface MesProScheduleOrderService {
     List<MesProScheduleOrderOperationLogDO> getOperationLogList(Long scheduleOrderId);
 
     /**
-     * 根据已启用工序的等权平均完成率计算排产工单进度摘要。
+     * 根据已启用工序的计划、报工、剩余数量合计计算排产工单进度摘要。
      */
-    ProgressSummary calculateProcessAverageProgressSummary(BigDecimal scheduleOrderQuantity,
-                                                           List<MesProScheduleOrderProcessDO> processes);
+    ProgressSummary calculateProcessAggregateProgressSummary(BigDecimal scheduleOrderQuantity,
+                                                             List<MesProScheduleOrderProcessDO> processes);
 
     /**
      * 根据真实报工聚合排产工单工序的解释性进度指标。

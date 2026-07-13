@@ -2,8 +2,12 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.schedule;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleDependencyReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.GanttLinkRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.MesProAutoScheduleService;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.ValidationException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -15,13 +19,17 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
 import java.lang.annotation.Annotation;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -32,6 +40,67 @@ class MesProAutoScheduleControllerContractTest {
 
     @InjectMocks
     private MesProAutoScheduleController controller;
+
+    @Test
+    void previewRequestScope_shouldDocumentOnlyScheduleOrderIdsAsPublicScope() throws Exception {
+        Field workOrderIds = MesProAutoSchedulePreviewReqVO.class.getDeclaredField("workOrderIds");
+        Field scheduleOrderIds = MesProAutoSchedulePreviewReqVO.class.getDeclaredField("scheduleOrderIds");
+
+        Schema workOrderSchema = workOrderIds.getAnnotation(Schema.class);
+        Schema scheduleOrderSchema = scheduleOrderIds.getAnnotation(Schema.class);
+
+        assertTrue(workOrderSchema.hidden(), "workOrderIds 只能作为服务内部派生字段，不能暴露成客户端范围入口");
+        assertEquals("排产工单编号列表", scheduleOrderSchema.description());
+        assertEquals(Schema.RequiredMode.REQUIRED, scheduleOrderSchema.requiredMode());
+    }
+
+    @Test
+    void preview_shouldRejectWorkOrderIdsOnlyAtControllerBoundary() {
+        MesProAutoSchedulePreviewReqVO reqVO = buildPreviewReq();
+        reqVO.setWorkOrderIds(List.of(1L));
+        reqVO.setScheduleOrderIds(null);
+
+        ValidationException exception = assertThrows(ValidationException.class, () -> controller.preview(reqVO));
+
+        assertEquals("排产工单编号列表不能为空", exception.getMessage());
+        verifyNoInteractions(autoScheduleService);
+    }
+
+    @Test
+    void apply_shouldRejectWorkOrderIdsOnlyAtControllerBoundary() {
+        MesProAutoSchedulePreviewReqVO reqVO = buildPreviewReq();
+        reqVO.setWorkOrderIds(List.of(1L));
+        reqVO.setScheduleOrderIds(null);
+
+        ValidationException exception = assertThrows(ValidationException.class, () -> controller.apply(reqVO));
+
+        assertEquals("排产工单编号列表不能为空", exception.getMessage());
+        verifyNoInteractions(autoScheduleService);
+    }
+
+    @Test
+    void replanPreview_shouldRejectWorkOrderIdsOnlyAtControllerBoundary() {
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        reqVO.setWorkOrderIds(List.of(1L));
+        reqVO.setScheduleOrderIds(null);
+
+        ValidationException exception = assertThrows(ValidationException.class, () -> controller.replanPreview(reqVO));
+
+        assertEquals("排产工单编号列表不能为空", exception.getMessage());
+        verifyNoInteractions(autoScheduleService);
+    }
+
+    @Test
+    void replanApply_shouldRejectWorkOrderIdsOnlyAtControllerBoundary() {
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        reqVO.setWorkOrderIds(List.of(1L));
+        reqVO.setScheduleOrderIds(null);
+
+        ValidationException exception = assertThrows(ValidationException.class, () -> controller.replanApply(reqVO));
+
+        assertEquals("排产工单编号列表不能为空", exception.getMessage());
+        verifyNoInteractions(autoScheduleService);
+    }
 
     @Test
     void dependencies_shouldAcceptPostJsonBodyForLargeWorkOrderScopes() throws Exception {
@@ -63,6 +132,22 @@ class MesProAutoScheduleControllerContractTest {
         assertArrayEquals(new String[]{"/replan/explanation/latest"}, method.getAnnotation(GetMapping.class).value());
         assertEquals("@ss.hasPermission('mes:pro-scheduler-workbench:query')",
                 method.getAnnotation(PreAuthorize.class).value());
+    }
+
+    private MesProAutoSchedulePreviewReqVO buildPreviewReq() {
+        MesProAutoSchedulePreviewReqVO reqVO = new MesProAutoSchedulePreviewReqVO();
+        reqVO.setScheduleOrderIds(List.of(100L));
+        reqVO.setStartTime(LocalDateTime.of(2026, 7, 14, 8, 0));
+        reqVO.setCapacityMode("PLANNED");
+        return reqVO;
+    }
+
+    private MesProAutoScheduleReplanReqVO buildReplanReq() {
+        MesProAutoScheduleReplanReqVO reqVO = new MesProAutoScheduleReplanReqVO();
+        reqVO.setScheduleOrderIds(List.of(100L));
+        reqVO.setStartTime(LocalDateTime.of(2026, 7, 14, 8, 0));
+        reqVO.setCapacityMode("PLANNED");
+        return reqVO;
     }
 
     private boolean hasParameterAnnotation(

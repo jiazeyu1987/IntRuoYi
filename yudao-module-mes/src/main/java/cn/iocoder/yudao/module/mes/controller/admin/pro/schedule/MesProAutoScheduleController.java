@@ -28,10 +28,9 @@ public class MesProAutoScheduleController {
     private MesProAutoScheduleService autoScheduleService;
 
     private void validateScope(MesProAutoSchedulePreviewReqVO reqVO) {
-        boolean hasWorkOrders = reqVO.getWorkOrderIds() != null && !reqVO.getWorkOrderIds().isEmpty();
         boolean hasScheduleOrders = reqVO.getScheduleOrderIds() != null && !reqVO.getScheduleOrderIds().isEmpty();
-        if (!hasWorkOrders && !hasScheduleOrders) {
-            throw new ValidationException("工单范围不能为空");
+        if (!hasScheduleOrders) {
+            throw new ValidationException("排产工单编号列表不能为空");
         }
     }
 

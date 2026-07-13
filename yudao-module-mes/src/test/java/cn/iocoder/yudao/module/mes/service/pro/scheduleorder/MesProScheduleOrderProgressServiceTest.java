@@ -54,7 +54,7 @@ class MesProScheduleOrderProgressServiceTest {
     private MesProTaskMapper taskMapper;
 
     @Test
-    void syncFeedbackProgress_shouldAggregateFinishedFeedbackToProcessesAndOrderByAverageProgress() {
+    void syncFeedbackProgress_shouldWriteAggregateProcessTotalsBackToOrderSummary() {
         MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
                 .id(501L).quantity(new BigDecimal("100.000000")).build();
         MesProScheduleOrderProcessDO first = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "100.000000",
@@ -75,13 +75,13 @@ class MesProScheduleOrderProgressServiceTest {
                 new BigDecimal("50.000000"), new BigDecimal("50.000000"));
         verify(scheduleOrderProcessMapper).updateProgress(702L, new BigDecimal("25.000000"),
                 new BigDecimal("75.000000"), new BigDecimal("25.000000"));
-        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
-                new BigDecimal("37.500000"), new BigDecimal("62.500000"), new BigDecimal("37.500000"),
+        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("200.000000"),
+                new BigDecimal("75.000000"), new BigDecimal("125.000000"), new BigDecimal("37.500000"),
                 MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
     }
 
     @Test
-    void calculateProcessAverageProgressSummary_shouldUseEqualWeightedProcessCompletionForHalfOfOneInTenProcesses() {
+    void calculateProcessAggregateProgressSummary_shouldUseProcessQuantityTotalsForHalfOfOneInTenProcesses() {
         List<MesProScheduleOrderProcessDO> processes = java.util.stream.IntStream.rangeClosed(1, 10)
                 .mapToObj(index -> MesProScheduleOrderProcessDO.builder()
                         .id((long) index)
@@ -95,16 +95,16 @@ class MesProScheduleOrderProgressServiceTest {
                 .toList();
 
         MesProScheduleOrderService.ProgressSummary summary =
-                scheduleOrderService.calculateProcessAverageProgressSummary(new BigDecimal("100.000000"), processes);
+                scheduleOrderService.calculateProcessAggregateProgressSummary(new BigDecimal("100.000000"), processes);
 
-        assertEquals(new BigDecimal("100.000000"), summary.totalQuantity());
-        assertEquals(new BigDecimal("5.000000"), summary.completedQuantity());
-        assertEquals(new BigDecimal("95.000000"), summary.uncompletedQuantity());
+        assertEquals(new BigDecimal("1000.000000"), summary.totalQuantity());
+        assertEquals(new BigDecimal("50.000000"), summary.completedQuantity());
+        assertEquals(new BigDecimal("950.000000"), summary.uncompletedQuantity());
         assertEquals(new BigDecimal("5.000000"), summary.progressPercent());
     }
 
     @Test
-    void calculateProcessAverageProgressSummary_shouldUseEqualWeightedProcessCompletionForOneFinishedInTenProcesses() {
+    void calculateProcessAggregateProgressSummary_shouldUseProcessQuantityTotalsForOneFinishedInTenProcesses() {
         List<MesProScheduleOrderProcessDO> processes = java.util.stream.IntStream.rangeClosed(1, 10)
                 .mapToObj(index -> MesProScheduleOrderProcessDO.builder()
                         .id((long) index)
@@ -118,10 +118,11 @@ class MesProScheduleOrderProgressServiceTest {
                 .toList();
 
         MesProScheduleOrderService.ProgressSummary summary =
-                scheduleOrderService.calculateProcessAverageProgressSummary(new BigDecimal("100.000000"), processes);
+                scheduleOrderService.calculateProcessAggregateProgressSummary(new BigDecimal("100.000000"), processes);
 
-        assertEquals(new BigDecimal("10.000000"), summary.completedQuantity());
-        assertEquals(new BigDecimal("90.000000"), summary.uncompletedQuantity());
+        assertEquals(new BigDecimal("1000.000000"), summary.totalQuantity());
+        assertEquals(new BigDecimal("100.000000"), summary.completedQuantity());
+        assertEquals(new BigDecimal("900.000000"), summary.uncompletedQuantity());
         assertEquals(new BigDecimal("10.000000"), summary.progressPercent());
     }
 
@@ -233,13 +234,13 @@ class MesProScheduleOrderProgressServiceTest {
                 new BigDecimal("100.000000"), BigDecimal.ZERO.setScale(6));
         verify(scheduleOrderProcessMapper).updateProgress(702L, new BigDecimal("100.000000"),
                 BigDecimal.ZERO.setScale(6), new BigDecimal("100.000000"));
-        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
-                new BigDecimal("50.000000"), new BigDecimal("50.000000"), new BigDecimal("50.000000"),
+        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("200.000000"),
+                new BigDecimal("100.000000"), new BigDecimal("100.000000"), new BigDecimal("50.000000"),
                 MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
     }
 
     @Test
-    void syncFeedbackProgress_shouldAverageAllEnabledProcessCompletion() {
+    void syncFeedbackProgress_shouldAggregateAllEnabledProcessCompletion() {
         MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
                 .id(501L).quantity(new BigDecimal("100.000000")).build();
         MesProScheduleOrderProcessDO keyProcess = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "100.000000",
@@ -259,8 +260,8 @@ class MesProScheduleOrderProgressServiceTest {
 
         scheduleOrderService.syncFeedbackProgress(501L);
 
-        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
-                new BigDecimal("46.666667"), new BigDecimal("53.333333"), new BigDecimal("46.666667"),
+        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("300.000000"),
+                new BigDecimal("140.000000"), new BigDecimal("160.000000"), new BigDecimal("46.666667"),
                 MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
     }
 
@@ -284,8 +285,8 @@ class MesProScheduleOrderProgressServiceTest {
 
         scheduleOrderService.syncFeedbackProgress(501L);
 
-        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
-                new BigDecimal("100.000000"), BigDecimal.ZERO.setScale(6), new BigDecimal("100.000000"),
+        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("200.000000"),
+                new BigDecimal("200.000000"), BigDecimal.ZERO.setScale(6), new BigDecimal("100.000000"),
                 MesProScheduleOrderStatusEnum.FINISHED.getStatus());
     }
 

@@ -502,7 +502,7 @@ public class MesProScheduleOrderController {
                 .map(process -> mergeProgressMetrics(process, progressMetricsMap.get(process.getId())))
                 .toList();
         if (!Boolean.TRUE.equals(vo.getManualFinished())) {
-            MesProScheduleOrderService.ProgressSummary summary = scheduleOrderService.calculateProcessAverageProgressSummary(
+            MesProScheduleOrderService.ProgressSummary summary = scheduleOrderService.calculateProcessAggregateProgressSummary(
                     vo.getQuantity(), enrichedProcesses);
             vo.setTotalQuantity(summary.totalQuantity());
             vo.setCompletedQuantity(summary.completedQuantity());
