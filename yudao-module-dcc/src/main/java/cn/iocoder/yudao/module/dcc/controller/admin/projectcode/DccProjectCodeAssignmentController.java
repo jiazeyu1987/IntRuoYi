@@ -26,6 +26,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
 
@@ -90,6 +92,14 @@ public class DccProjectCodeAssignmentController {
     public CommonResult<PageResult<DccProjectCodeAssignmentAuditRespVO>> getAssignmentAuditPage(
             @Valid DccProjectCodeAssignmentAuditPageReqVO reqVO) {
         return success(metadataChangeAuditService.getAuditPage(reqVO));
+    }
+
+    @GetMapping("/project-code-assignment-audits/{changeId:\\d+}/items")
+    @Operation(summary = "查询 DCC 项目代码修正单次保存字段追溯明细")
+    @PreAuthorize("@ss.hasRole('doc_control') or @ss.hasPermission('dcc:project-code-assignment:audit:query')")
+    public CommonResult<List<DccProjectCodeAssignmentAuditRespVO>> getAssignmentAuditItems(
+            @PathVariable("changeId") Long changeId) {
+        return success(metadataChangeAuditService.getAuditChangeItems(changeId));
     }
 
 }

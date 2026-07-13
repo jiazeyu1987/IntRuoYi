@@ -4,6 +4,8 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMetadataChangeDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMetadataChangeItemDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeAssignmentDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMetadataChangeItemMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMetadataChangeMapper;
@@ -16,6 +18,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+
+import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -69,6 +74,62 @@ class DccProjectCodeMetadataChangeAuditServiceImplTest extends BaseMockitoUnitTe
         assertEquals("文件类别 II", itemCaptor.getValue().getFieldLabel());
         assertEquals("DMR", itemCaptor.getValue().getNewValueText());
         verify(assignmentService).markAssignmentFileChanged(9100L, 900L, 1);
+    }
+
+    @Test
+    void getAuditChangeItems_returnsAllFieldItemsForOneChangeGroup() {
+        when(changeMapper.selectById(7000L)).thenReturn(DccControlledFileMetadataChangeDO.builder()
+                .id(7000L)
+                .assignmentId(9100L)
+                .projectCodeId(3000L)
+                .controlledFileId(900L)
+                .operatorUserId(123L)
+                .source("ASSIGNMENT_USER")
+                .changeReason("修正 AI 分类")
+                .changedTime(LocalDateTime.now())
+                .build());
+        when(changeItemMapper.selectListByChangeId(7000L)).thenReturn(List.of(
+                changeItem(7001L, "fileTypeLevel2", "文件类别 II", "OLD-II", "NEW-II"),
+                changeItem(7002L, "fileTypeLevel3", "文件类别 III", "OLD-III", "NEW-III")));
+        when(assignmentMapper.selectBatchIds(List.of(9100L))).thenReturn(List.of(DccProjectCodeAssignmentDO.builder()
+                .id(9100L)
+                .assignmentNo("DCC-PC-A-UT")
+                .build()));
+        when(projectCodeMapper.selectBatchIds(List.of(3000L))).thenReturn(List.of(DccProjectCodeDO.builder()
+                .id(3000L)
+                .projectName("PTC")
+                .projectCode("PTCABC")
+                .build()));
+        when(controlledFileMapper.selectBatchIds(List.of(900L))).thenReturn(List.of(baseFile().build()));
+        when(adminUserApi.getUserList(List.of(123L))).thenReturn(List.of(
+                new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO()
+                        .setId(123L)
+                        .setNickname("授权用户")));
+
+        var items = auditService.getAuditChangeItems(7000L);
+
+        assertEquals(2, items.size());
+        assertEquals("DCC-PC-A-UT", items.get(0).getAssignmentNo());
+        assertEquals("fileTypeLevel2", items.get(0).getFieldName());
+        assertEquals("fileTypeLevel3", items.get(1).getFieldName());
+        assertEquals("授权用户", items.get(0).getOperatorNickname());
+    }
+
+    private DccControlledFileMetadataChangeItemDO changeItem(Long id, String fieldName, String fieldLabel,
+                                                            String oldValue, String newValue) {
+        return DccControlledFileMetadataChangeItemDO.builder()
+                .id(id)
+                .changeId(7000L)
+                .assignmentId(9100L)
+                .projectCodeId(3000L)
+                .controlledFileId(900L)
+                .operatorUserId(123L)
+                .fieldName(fieldName)
+                .fieldLabel(fieldLabel)
+                .oldValueText(oldValue)
+                .newValueText(newValue)
+                .changedTime(LocalDateTime.now())
+                .build();
     }
 
     private DccControlledFileDO.DccControlledFileDOBuilder baseFile() {

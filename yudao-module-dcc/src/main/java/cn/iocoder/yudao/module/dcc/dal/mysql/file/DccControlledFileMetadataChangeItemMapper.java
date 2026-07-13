@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMetadata
 import org.apache.ibatis.annotations.Mapper;
 
 import java.util.Collection;
+import java.util.List;
 
 @Mapper
 public interface DccControlledFileMetadataChangeItemMapper
@@ -25,6 +26,12 @@ public interface DccControlledFileMetadataChangeItemMapper
                 .betweenIfPresent(DccControlledFileMetadataChangeItemDO::getChangedTime, reqVO.getChangedTime())
                 .orderByDesc(DccControlledFileMetadataChangeItemDO::getChangedTime)
                 .orderByDesc(DccControlledFileMetadataChangeItemDO::getId));
+    }
+
+    default List<DccControlledFileMetadataChangeItemDO> selectListByChangeId(Long changeId) {
+        return selectList(new LambdaQueryWrapperX<DccControlledFileMetadataChangeItemDO>()
+                .eq(DccControlledFileMetadataChangeItemDO::getChangeId, changeId)
+                .orderByAsc(DccControlledFileMetadataChangeItemDO::getId));
     }
 
 }

@@ -32,6 +32,7 @@ import java.util.Objects;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertList;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSIGNMENT_AUDIT_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSIGNMENT_AUDIT_PERSIST_FAILED;
 
 @Service
@@ -139,6 +140,31 @@ public class DccProjectCodeMetadataChangeAuditServiceImpl
                 .map(item -> toRespVO(item, changeMap, assignmentMap, projectCodeMap, fileMap, userMap))
                 .toList();
         return new PageResult<>(list, pageResult.getTotal());
+    }
+
+    @Override
+    public List<DccProjectCodeAssignmentAuditRespVO> getAuditChangeItems(Long changeId) {
+        DccControlledFileMetadataChangeDO change = changeMapper.selectById(changeId);
+        if (change == null) {
+            throw exception(PROJECT_CODE_ASSIGNMENT_AUDIT_NOT_EXISTS);
+        }
+        List<DccControlledFileMetadataChangeItemDO> items = changeItemMapper.selectListByChangeId(changeId);
+        Map<Long, DccControlledFileMetadataChangeDO> changeMap = Map.of(change.getId(), change);
+        Map<Long, DccProjectCodeAssignmentDO> assignmentMap = selectMap(items,
+                DccControlledFileMetadataChangeItemDO::getAssignmentId, assignmentMapper::selectBatchIds,
+                DccProjectCodeAssignmentDO::getId);
+        Map<Long, DccProjectCodeDO> projectCodeMap = selectMap(items,
+                DccControlledFileMetadataChangeItemDO::getProjectCodeId, projectCodeMapper::selectBatchIds,
+                DccProjectCodeDO::getId);
+        Map<Long, DccControlledFileDO> fileMap = selectMap(items,
+                DccControlledFileMetadataChangeItemDO::getControlledFileId, controlledFileMapper::selectBatchIds,
+                DccControlledFileDO::getId);
+        Map<Long, AdminUserRespDTO> userMap = selectMap(items,
+                DccControlledFileMetadataChangeItemDO::getOperatorUserId, adminUserApi::getUserList,
+                AdminUserRespDTO::getId);
+        return items.stream()
+                .map(item -> toRespVO(item, changeMap, assignmentMap, projectCodeMap, fileMap, userMap))
+                .toList();
     }
 
     private List<FieldDiff> diff(DccControlledFileDO beforeFile, DccControlledFileDO afterFile) {

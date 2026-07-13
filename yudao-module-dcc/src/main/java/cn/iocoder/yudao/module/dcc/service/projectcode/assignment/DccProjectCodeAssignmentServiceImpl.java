@@ -164,7 +164,10 @@ public class DccProjectCodeAssignmentServiceImpl implements DccProjectCodeAssign
         if (assignment == null) {
             throw exception(PROJECT_CODE_ASSIGNMENT_NOT_EXISTS);
         }
-        if (!isAssignmentActiveForUser(assignment, userId)) {
+        if (!Objects.equals(assignment.getAssigneeUserId(), userId)) {
+            throw exception(CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED);
+        }
+        if (!isAssignmentActive(assignment)) {
             throw exception(PROJECT_CODE_ASSIGNMENT_INACTIVE);
         }
         DccProjectCodeAssignmentFileDO assignmentFile =
@@ -285,7 +288,11 @@ public class DccProjectCodeAssignmentServiceImpl implements DccProjectCodeAssign
 
     private boolean isAssignmentActiveForUser(DccProjectCodeAssignmentDO assignment, Long userId) {
         return Objects.equals(assignment.getAssigneeUserId(), userId)
-                && STATUS_ACTIVE.equals(assignment.getStatus())
+                && isAssignmentActive(assignment);
+    }
+
+    private boolean isAssignmentActive(DccProjectCodeAssignmentDO assignment) {
+        return STATUS_ACTIVE.equals(assignment.getStatus())
                 && (assignment.getExpireTime() == null || assignment.getExpireTime().isAfter(LocalDateTime.now()));
     }
 
