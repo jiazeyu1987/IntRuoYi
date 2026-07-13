@@ -7,6 +7,8 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+import java.util.Collections;
+import java.util.Collection;
 import java.util.List;
 
 @Mapper
@@ -27,6 +29,15 @@ public interface MesProEdhrBatchExecutionTaskMapper extends BaseMapperX<MesProEd
     default MesProEdhrBatchExecutionTaskDO selectByExecutionId(Long executionId) {
         return selectOne(new LambdaQueryWrapperX<MesProEdhrBatchExecutionTaskDO>()
                 .eq(MesProEdhrBatchExecutionTaskDO::getExecutionId, executionId)
+                .orderByDesc(MesProEdhrBatchExecutionTaskDO::getId));
+    }
+
+    default List<MesProEdhrBatchExecutionTaskDO> selectListByExecutionIds(Collection<Long> executionIds) {
+        if (executionIds == null || executionIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProEdhrBatchExecutionTaskDO>()
+                .in(MesProEdhrBatchExecutionTaskDO::getExecutionId, executionIds)
                 .orderByDesc(MesProEdhrBatchExecutionTaskDO::getId));
     }
 
