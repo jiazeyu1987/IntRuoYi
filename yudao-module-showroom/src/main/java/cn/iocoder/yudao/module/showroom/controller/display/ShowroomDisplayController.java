@@ -11,6 +11,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -73,6 +75,22 @@ public class ShowroomDisplayController {
         return scopeResolver.executeInTenant(scope, () -> legacyWebsiteConfigProjector.getCurrentResponse(scope, headers));
     }
 
+    @GetMapping("/runtime-client-settings")
+    @PermitAll
+    public CommonResult<RuntimeClientSettingsRespVO> getRuntimeClientSettings(@RequestParam("siteKey") String siteKey,
+                                                                              @RequestParam("stage") String stage) {
+        var scope = scopeResolver.resolve(siteKey, stage);
+        return scopeResolver.executeInTenant(scope, () -> success(runtime.getRuntimeClientSettings()));
+    }
+
+    @PutMapping("/runtime-client-settings")
+    @PermitAll
+    public CommonResult<RuntimeClientSettingsRespVO> saveRuntimeClientSettings(
+            @RequestBody RuntimeClientSettingsSaveReqVO reqVO) {
+        var scope = scopeResolver.resolve(reqVO.siteKey(), reqVO.stage());
+        return scopeResolver.executeInTenant(scope, () -> success(runtime.saveRuntimeClientSettings(reqVO)));
+    }
+
     public record CompanySummary(Long id, String displayName, String description) {
     }
 
@@ -124,6 +142,17 @@ public class ShowroomDisplayController {
                                        String subtitleEn, String audioZhUrl, String audioEnUrl,
                                        List<PublicField> publicFields,
                                        List<BilingualPublicField> bilingualPublicFields) {
+    }
+
+    public record RuntimeClientSettingsRespVO(RuntimeClientCompanyDetailSettings companyDetailSettings) {
+    }
+
+    public record RuntimeClientSettingsSaveReqVO(String siteKey, String stage,
+                                                 RuntimeClientCompanyDetailSettings companyDetailSettings) {
+    }
+
+    public record RuntimeClientCompanyDetailSettings(Integer productItemHorizontalGap,
+                                                     Integer productItemVerticalGap) {
     }
 
 }

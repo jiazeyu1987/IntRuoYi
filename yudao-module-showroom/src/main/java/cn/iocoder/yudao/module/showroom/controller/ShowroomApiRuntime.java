@@ -173,6 +173,13 @@ public class ShowroomApiRuntime {
     private static final String PRODUCT_BATCH_NARRATION_SCRIPT_FILTERS_NAME = "展厅产品批量讲解任务筛选";
     private static final String PRODUCT_BATCH_NARRATION_SCRIPT_SUMMARY_NAME = "展厅产品批量讲解任务汇总";
     private static final String PRODUCT_BATCH_NARRATION_SCRIPT_FAILURE_NAME = "展厅产品批量讲解任务失败";
+    private static final String RUNTIME_CLIENT_SETTINGS_CONFIG_KEY = "showroom.runtime.client.settings";
+    private static final String RUNTIME_CLIENT_SETTINGS_CONFIG_NAME = "展厅 Win7 客户端展示设置";
+    private static final String RUNTIME_CLIENT_SETTINGS_CONFIG_REMARK =
+            "Win7 展厅客户端公司详情设置入口保存的产品 item 横向 / 纵向间距。";
+    private static final int RUNTIME_CLIENT_DEFAULT_PRODUCT_ITEM_GAP = 12;
+    private static final int RUNTIME_CLIENT_PRODUCT_ITEM_GAP_MIN = 0;
+    private static final int RUNTIME_CLIENT_PRODUCT_ITEM_GAP_MAX = 48;
 
     private static final List<String> COMPANY_FIELD_ORDER = List.of(
             "development_history",
@@ -2609,6 +2616,55 @@ public class ShowroomApiRuntime {
     public boolean saveNarrationTtsDefaultAppKey(String appKey) {
         aliyunNlsCredentialService.saveAppKey(appKey);
         return true;
+    }
+
+    public ShowroomDisplayController.RuntimeClientSettingsRespVO getRuntimeClientSettings() {
+        String value = getConfigValue(RUNTIME_CLIENT_SETTINGS_CONFIG_KEY, null);
+        if (value == null || value.isBlank()) {
+            return defaultRuntimeClientSettings();
+        }
+        ShowroomDisplayController.RuntimeClientSettingsRespVO parsed =
+                JsonUtils.parseObjectQuietly(value, ShowroomDisplayController.RuntimeClientSettingsRespVO.class);
+        if (parsed == null) {
+            throw new IllegalStateException(
+                    "SHOWROOM_RUNTIME_CLIENT_SETTINGS_INVALID: saved runtime client settings JSON is invalid");
+        }
+        return normalizeRuntimeClientSettings(parsed.companyDetailSettings());
+    }
+
+    public ShowroomDisplayController.RuntimeClientSettingsRespVO saveRuntimeClientSettings(
+            ShowroomDisplayController.RuntimeClientSettingsSaveReqVO reqVO) {
+        ShowroomDisplayController.RuntimeClientSettingsRespVO normalized =
+                normalizeRuntimeClientSettings(reqVO == null ? null : reqVO.companyDetailSettings());
+        upsertHiddenConfig(RUNTIME_CLIENT_SETTINGS_CONFIG_KEY, RUNTIME_CLIENT_SETTINGS_CONFIG_NAME,
+                JsonUtils.toJsonString(normalized), RUNTIME_CLIENT_SETTINGS_CONFIG_REMARK);
+        return normalized;
+    }
+
+    private ShowroomDisplayController.RuntimeClientSettingsRespVO defaultRuntimeClientSettings() {
+        return normalizeRuntimeClientSettings(null);
+    }
+
+    private ShowroomDisplayController.RuntimeClientSettingsRespVO normalizeRuntimeClientSettings(
+            ShowroomDisplayController.RuntimeClientCompanyDetailSettings settings) {
+        return new ShowroomDisplayController.RuntimeClientSettingsRespVO(
+                new ShowroomDisplayController.RuntimeClientCompanyDetailSettings(
+                        normalizeRuntimeClientProductItemGap(
+                                settings == null ? null : settings.productItemHorizontalGap(),
+                                "productItemHorizontalGap"),
+                        normalizeRuntimeClientProductItemGap(
+                                settings == null ? null : settings.productItemVerticalGap(),
+                                "productItemVerticalGap")));
+    }
+
+    private int normalizeRuntimeClientProductItemGap(Integer value, String fieldName) {
+        int normalized = value == null ? RUNTIME_CLIENT_DEFAULT_PRODUCT_ITEM_GAP : value;
+        if (normalized < RUNTIME_CLIENT_PRODUCT_ITEM_GAP_MIN || normalized > RUNTIME_CLIENT_PRODUCT_ITEM_GAP_MAX) {
+            throw new IllegalArgumentException("SHOWROOM_RUNTIME_CLIENT_SETTINGS_INVALID: " + fieldName
+                    + " must be between " + RUNTIME_CLIENT_PRODUCT_ITEM_GAP_MIN + " and "
+                    + RUNTIME_CLIENT_PRODUCT_ITEM_GAP_MAX + ".");
+        }
+        return normalized;
     }
 
     public ShowroomDisplayController.HomePayload displayHome() {

@@ -21,6 +21,7 @@ import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetKey;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetDraftCommand;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetFiles;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
+import cn.iocoder.yudao.module.showroom.configpackage.ShowroomHallConfigPackageService;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCommentAnchorType;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
@@ -33,6 +34,7 @@ import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskService;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
+import cn.iocoder.yudao.module.showroom.cover.ShowroomNativeImageGenerationService;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomFieldAssignmentDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomFieldAssignmentMapper;
@@ -248,6 +250,10 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     @MockBean
     private ShowroomProductNarrationCodexService productNarrationCodexService;
     @MockBean
+    private ShowroomNativeImageGenerationService nativeImageGenerationService;
+    @MockBean
+    private ShowroomHallConfigPackageService hallConfigPackageService;
+    @MockBean
     private AdminUserService adminUserService;
     @MockBean
     private DccElectronicSignatureAuthorizationService electronicSignatureAuthorizationService;
@@ -358,19 +364,48 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
     @Test
     void websiteConfigShouldBePublicWhileLegacyWebsiteDetailEndpointsAreRetired() throws Exception {
-        Method websiteConfigMethod = ShowroomDisplayController.class.getMethod("getWebsiteConfig");
+        Method websiteConfigMethod = ShowroomDisplayController.class.getMethod("getWebsiteConfig",
+                String.class, String.class);
+        Method getRuntimeClientSettingsMethod = ShowroomDisplayController.class.getMethod(
+                "getRuntimeClientSettings", String.class, String.class);
+        Method saveRuntimeClientSettingsMethod = ShowroomDisplayController.class.getMethod(
+                "saveRuntimeClientSettings", ShowroomDisplayController.RuntimeClientSettingsSaveReqVO.class);
         Method homeMethod = ShowroomDisplayController.class.getMethod("getHome");
         Method hallMethod = ShowroomDisplayController.class.getMethod("getHall", Long.class);
         Method narrationMethod = ShowroomDisplayController.class.getMethod("getNarration",
                 String.class, Long.class, String.class, String.class);
 
         assertTrue(websiteConfigMethod.isAnnotationPresent(PermitAll.class));
+        assertTrue(getRuntimeClientSettingsMethod.isAnnotationPresent(PermitAll.class));
+        assertTrue(saveRuntimeClientSettingsMethod.isAnnotationPresent(PermitAll.class));
         assertFalse(hallMethod.isAnnotationPresent(PermitAll.class));
         assertFalse(narrationMethod.isAnnotationPresent(PermitAll.class));
         assertFalse(homeMethod.isAnnotationPresent(PermitAll.class));
         assertFalse(hasDisplayMethod("getAppConfig"));
         assertFalse(hasDisplayMethod("getCompany"));
         assertFalse(hasDisplayMethod("getProduct", Long.class));
+    }
+
+    @Test
+    void runtimeClientSettingsShouldPersistProductItemGapsInTenantScopedConfig() {
+        bindDefaultSiteStage();
+
+        var defaults = displayController.getRuntimeClientSettings(DEFAULT_SITE_KEY, DEFAULT_STAGE).getCheckedData();
+        assertEquals(12, defaults.companyDetailSettings().productItemHorizontalGap());
+        assertEquals(12, defaults.companyDetailSettings().productItemVerticalGap());
+
+        var saved = displayController.saveRuntimeClientSettings(
+                new ShowroomDisplayController.RuntimeClientSettingsSaveReqVO(DEFAULT_SITE_KEY, DEFAULT_STAGE,
+                        new ShowroomDisplayController.RuntimeClientCompanyDetailSettings(26, 14)))
+                .getCheckedData();
+
+        assertEquals(26, saved.companyDetailSettings().productItemHorizontalGap());
+        assertEquals(14, saved.companyDetailSettings().productItemVerticalGap());
+
+        var restored = displayController.getRuntimeClientSettings(DEFAULT_SITE_KEY, DEFAULT_STAGE).getCheckedData();
+        assertEquals(26, restored.companyDetailSettings().productItemHorizontalGap());
+        assertEquals(14, restored.companyDetailSettings().productItemVerticalGap());
+        assertFalse(configStore.get("showroom.runtime.client.settings").getVisible());
     }
 
     @Test
