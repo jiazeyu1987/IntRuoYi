@@ -671,6 +671,51 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     }
 
     @Override
+    public List<MesProBatchRecordVersionApprovalPendingView> getPendingBatchRecordVersionApprovals() {
+        return versionMapper.selectListByStatus("PENDING_APPROVAL").stream()
+                .map(this::toPendingApprovalView)
+                .toList();
+    }
+
+    private MesProBatchRecordVersionApprovalPendingView toPendingApprovalView(MesProBatchRecordVersionDO version) {
+        MesProBatchRecordDefinitionDO definition = definitionMapper.selectById(version.getDefinitionId());
+        MesProBatchRecordVersionDO sourceVersion = version.getSourceVersionId() == null
+                ? null : versionMapper.selectById(version.getSourceVersionId());
+        return new MesProBatchRecordVersionApprovalPendingView(
+                version.getDefinitionId(),
+                definition == null ? null : definition.getBatchRecordName(),
+                definition == null ? null : definition.getRouteKey(),
+                definition == null ? null : definition.getCurrentVersionId(),
+                version.getSourceVersionId(),
+                sourceVersion == null ? null : sourceVersion.getVersionNo(),
+                version.getId(),
+                version.getVersionNo(),
+                version.getStatus(),
+                version.getSourceFileName(),
+                version.getSubmittedBy(),
+                version.getSubmittedAt(),
+                version.getApprovalInstanceId());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProBatchRecordVersionApprovalResult reviewBatchRecordVersionApproval(Long versionId,
+                                                                                  String approvalResult,
+                                                                                  String rejectReason,
+                                                                                  Long actorUserId) {
+        MesProBatchRecordVersionDO version = versionMapper.selectByIdForUpdate(versionId);
+        if (version == null) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_NOT_EXISTS,
+                    versionId);
+        }
+        String normalizedApprovalResult = validateApprovalResult(approvalResult);
+        validatePendingApprovalReviewer(version, actorUserId);
+        String approvalEventId = "MANUAL-" + versionId + "-" + actorUserId + "-" + System.currentTimeMillis();
+        return processBatchRecordVersionApproval(version, version.getApprovalInstanceId(), approvalEventId,
+                normalizedApprovalResult, rejectReason, actorUserId);
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProBatchRecordVersionApprovalResult handleBatchRecordVersionApprovalCallback(String approvalInstanceId,
                                                                                           String approvalEventId,
@@ -683,15 +728,28 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             return approvalResult(existingVersion, existingEvent.getApprovalEventId(),
                     existingEvent.getApprovalResult(), "DUPLICATE");
         }
-        if (!Objects.equals("APPROVED", approvalResult) && !Objects.equals("REJECTED", approvalResult)) {
-            throw exception(MesProBatchRecordReportErrorCodeConstants
-                    .PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_RESULT_INVALID, approvalResult);
-        }
+        String normalizedApprovalResult = validateApprovalResult(approvalResult);
         MesProBatchRecordVersionDO version = versionMapper.selectByApprovalInstanceId(approvalInstanceId);
         if (version == null) {
             throw exception(MesProBatchRecordReportErrorCodeConstants
                     .PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_NOT_EXISTS, approvalInstanceId);
         }
+        validatePendingApprovalReviewer(version, actorUserId);
+        return processBatchRecordVersionApproval(version, approvalInstanceId, approvalEventId,
+                normalizedApprovalResult, null, actorUserId);
+    }
+
+    private String validateApprovalResult(String approvalResult) {
+        String normalizedApprovalResult = StrUtil.trimToEmpty(approvalResult).toUpperCase(Locale.ROOT);
+        if (!Objects.equals("APPROVED", normalizedApprovalResult)
+                && !Objects.equals("REJECTED", normalizedApprovalResult)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants
+                    .PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_RESULT_INVALID, approvalResult);
+        }
+        return normalizedApprovalResult;
+    }
+
+    private void validatePendingApprovalReviewer(MesProBatchRecordVersionDO version, Long actorUserId) {
         if (!Objects.equals("PENDING_APPROVAL", version.getStatus())) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_STATUS_INVALID,
                     version.getId(), version.getStatus());
@@ -699,12 +757,22 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         if (Objects.equals(version.getSubmittedBy(), actorUserId)) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_APPROVER_SELF);
         }
+    }
+
+    private MesProBatchRecordVersionApprovalResult processBatchRecordVersionApproval(MesProBatchRecordVersionDO version,
+                                                                                    String approvalInstanceId,
+                                                                                    String approvalEventId,
+                                                                                    String approvalResult,
+                                                                                    String rejectReason,
+                                                                                    Long actorUserId) {
+        String normalizedRejectReason = StrUtil.trimToNull(rejectReason);
         if (Objects.equals("APPROVED", approvalResult)) {
             approveVersion(version, actorUserId);
         } else {
             version.setStatus("REJECTED");
             version.setApprovedBy(actorUserId);
             version.setApprovedAt(LocalDateTime.now());
+            version.setRejectReason(normalizedRejectReason);
             versionMapper.updateById(version);
         }
         approvalEventMapper.insert(MesProBatchRecordVersionApprovalEventDO.builder()
@@ -716,6 +784,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .processedResult("PROCESSED")
                 .actorUserId(actorUserId)
                 .processedAt(LocalDateTime.now())
+                .remark(normalizedRejectReason)
                 .build());
         return approvalResult(version, approvalEventId, approvalResult, "PROCESSED");
     }

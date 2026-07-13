@@ -54,6 +54,13 @@ public interface MesProBatchRecordVersionMapper extends BaseMapperX<MesProBatchR
                 .eq(MesProBatchRecordVersionDO::getStatus, status));
     }
 
+    default List<MesProBatchRecordVersionDO> selectListByStatus(String status) {
+        return selectList(new LambdaQueryWrapperX<MesProBatchRecordVersionDO>()
+                .eq(MesProBatchRecordVersionDO::getStatus, status)
+                .orderByDesc(MesProBatchRecordVersionDO::getSubmittedAt)
+                .orderByDesc(MesProBatchRecordVersionDO::getId));
+    }
+
     default MesProBatchRecordVersionDO selectByApprovalInstanceId(String approvalInstanceId) {
         return selectOne(new LambdaQueryWrapperX<MesProBatchRecordVersionDO>()
                 .eq(MesProBatchRecordVersionDO::getApprovalInstanceId, approvalInstanceId));

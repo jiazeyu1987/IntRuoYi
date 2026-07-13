@@ -1406,6 +1406,75 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void batchRecordVersionApproval_pendingListAndManualApproveCloseLoop() {
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("人工审批通过批记录");
+        MesProBatchRecordVersionDO currentVersion = insertVersion(definition.getId(), "V1.0", "APPROVED",
+                null, "old.doc", "old-sha256", 41001L, null);
+        definition.setCurrentVersionId(currentVersion.getId());
+        definitionMapper.updateById(definition);
+        MesProBatchRecordVersionDO pendingVersion = insertVersion(definition.getId(), "V2.0", "PRECHECK_PASSED",
+                currentVersion.getId(), "new.doc", "new-sha256", 42001L, 41001L);
+
+        MesProBatchRecordVersionApprovalResult submitted =
+                reportService.submitBatchRecordVersionApproval(pendingVersion.getId(), 701L);
+
+        List<MesProBatchRecordVersionApprovalPendingView> pendingViews =
+                reportService.getPendingBatchRecordVersionApprovals();
+        assertEquals(1, pendingViews.size());
+        MesProBatchRecordVersionApprovalPendingView pendingView = pendingViews.get(0);
+        assertEquals(definition.getId(), pendingView.definitionId());
+        assertEquals("人工审批通过批记录", pendingView.batchRecordName());
+        assertEquals(pendingVersion.getId(), pendingView.versionId());
+        assertEquals("V2.0", pendingView.versionNo());
+        assertEquals("PENDING_APPROVAL", pendingView.status());
+        assertEquals(701L, pendingView.submittedBy());
+        assertEquals(submitted.approvalInstanceId(), pendingView.approvalInstanceId());
+
+        assertServiceException(() -> reportService.reviewBatchRecordVersionApproval(
+                        pendingVersion.getId(), "APPROVED", "提交人自审", 701L),
+                PRO_BATCH_RECORD_REPORT_VERSION_APPROVER_SELF);
+
+        MesProBatchRecordVersionApprovalResult approved =
+                reportService.reviewBatchRecordVersionApproval(pendingVersion.getId(), "APPROVED", "审核通过", 702L);
+
+        assertEquals("PROCESSED", approved.processedResult());
+        assertEquals("APPROVED", approved.versionStatus());
+        assertEquals(pendingVersion.getId(), definitionMapper.selectById(definition.getId()).getCurrentVersionId());
+        assertEquals(0, reportService.getPendingBatchRecordVersionApprovals().size());
+        assertEquals(1, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_batch_record_version_approval_event
+                WHERE version_id = ? AND approval_result = 'APPROVED' AND actor_user_id = ?
+                """, pendingVersion.getId(), 702L));
+    }
+
+    @Test
+    void batchRecordVersionApproval_manualRejectKeepsCurrentVersionAndRecordsReason() {
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("人工审批驳回批记录");
+        MesProBatchRecordVersionDO currentVersion = insertVersion(definition.getId(), "V1.0", "APPROVED",
+                null, "old.doc", "old-sha256", 43001L, null);
+        definition.setCurrentVersionId(currentVersion.getId());
+        definitionMapper.updateById(definition);
+        MesProBatchRecordVersionDO pendingVersion = insertVersion(definition.getId(), "V2.0", "PRECHECK_PASSED",
+                currentVersion.getId(), "new.doc", "new-sha256", 44001L, 43001L);
+
+        reportService.submitBatchRecordVersionApproval(pendingVersion.getId(), 801L);
+        MesProBatchRecordVersionApprovalResult rejected =
+                reportService.reviewBatchRecordVersionApproval(pendingVersion.getId(), "REJECTED", "资料不完整", 802L);
+
+        MesProBatchRecordVersionDO rejectedVersion = versionMapper.selectById(pendingVersion.getId());
+        assertEquals("PROCESSED", rejected.processedResult());
+        assertEquals("REJECTED", rejected.versionStatus());
+        assertEquals(currentVersion.getId(), definitionMapper.selectById(definition.getId()).getCurrentVersionId());
+        assertEquals("REJECTED", rejectedVersion.getStatus());
+        assertEquals("资料不完整", rejectedVersion.getRejectReason());
+        assertEquals(1, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_batch_record_version_approval_event
+                WHERE version_id = ? AND approval_result = 'REJECTED' AND actor_user_id = ?
+                  AND remark = '资料不完整'
+                """, pendingVersion.getId(), 802L));
+    }
+
+    @Test
     void recognizeUploadedRoute_whenSameFileReimportedUnderNewBatchName_createsDefinitionScopedVersionSnapshot() {
         byte[] uploadedBytes = "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8);
         List<MesProBatchRecordParsedTable> parsedTables = List.of(

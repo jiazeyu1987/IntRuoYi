@@ -21,6 +21,7 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchReco
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportView;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordVersionApprovalResult;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordVersionApprovalPendingView;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -105,6 +106,24 @@ public class MesProBatchRecordReportController {
     public CommonResult<MesProBatchRecordVersionApprovalResult> submitBatchRecordVersionApproval(
             @RequestParam("versionId") Long versionId) {
         return success(batchRecordReportService.submitBatchRecordVersionApproval(versionId, getLoginUserId()));
+    }
+
+    @GetMapping("/version-approval/pending")
+    @Operation(summary = "查询待审核批记录升版")
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:version-approve')")
+    public CommonResult<List<MesProBatchRecordVersionApprovalPendingView>> getPendingBatchRecordVersionApprovals() {
+        return success(batchRecordReportService.getPendingBatchRecordVersionApprovals());
+    }
+
+    @PostMapping("/version-approval/review")
+    @Operation(summary = "人工审核批记录升版")
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:version-approve')")
+    public CommonResult<MesProBatchRecordVersionApprovalResult> reviewBatchRecordVersionApproval(
+            @RequestParam("versionId") Long versionId,
+            @RequestParam("approvalResult") String approvalResult,
+            @RequestParam(value = "rejectReason", required = false) String rejectReason) {
+        return success(batchRecordReportService.reviewBatchRecordVersionApproval(
+                versionId, approvalResult, rejectReason, getLoginUserId()));
     }
 
     @PostMapping("/version-approval/callback")

@@ -43,6 +43,13 @@ public interface MesProBatchRecordReportService {
 
     MesProBatchRecordVersionApprovalResult submitBatchRecordVersionApproval(Long versionId, Long actorUserId);
 
+    List<MesProBatchRecordVersionApprovalPendingView> getPendingBatchRecordVersionApprovals();
+
+    MesProBatchRecordVersionApprovalResult reviewBatchRecordVersionApproval(Long versionId,
+                                                                           String approvalResult,
+                                                                           String rejectReason,
+                                                                           Long actorUserId);
+
     MesProBatchRecordVersionApprovalResult handleBatchRecordVersionApprovalCallback(String approvalInstanceId,
                                                                                    String approvalEventId,
                                                                                    String approvalResult,
