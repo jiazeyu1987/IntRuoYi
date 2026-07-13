@@ -299,6 +299,33 @@ class DccBaseSchemaTest {
     }
 
     @Test
+    void mysqlSchemaShouldRepairProjectCodeAssignmentAssigneeMenuVisibility() throws Exception {
+        Path projectDir = findProjectDir();
+        Path migrationFile = projectDir.resolve("sql/mysql/20260713_dcc_project_code_assignment_assignee_menu_repair.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC project-code assignment assignee menu repair migration must exist");
+
+        String migrationSchema = Files.readString(migrationFile);
+        assertSchemaIsNonDestructive(migrationSchema, "project-code assignment assignee menu repair");
+        assertTrue(migrationSchema.contains("dcc_project_code_assignment"),
+                "Repair migration must use real assignment rows to repair existing assignee role menus");
+        assertTrue(migrationSchema.contains("system_user_role"),
+                "Repair migration must resolve assigned users' current roles");
+        assertTrue(migrationSchema.contains("controlled-file/project-code-assignments/mine"),
+                "Repair migration must grant the controlled assignee task entry");
+        assertTrue(migrationSchema.contains("root_menu.`path` = '/dcc'"),
+                "Repair migration must also grant the DCC root menu so the child route is visible");
+        assertTrue(migrationSchema.contains("parent_menu.`path` = '/mdm'"),
+                "Repair migration must repair the DCC project-code parent tab for roles that already have the leaf");
+        assertFalse(migrationSchema.contains("dcc:project-code:create"),
+                "Repair migration must not grant project-code management permissions to assignees");
+        assertFalse(migrationSchema.contains("dcc:project-code:update"),
+                "Repair migration must not grant project-code edit permissions to assignees");
+        assertFalse(migrationSchema.contains("dcc:project-code:delete"),
+                "Repair migration must not grant project-code delete permissions to assignees");
+    }
+
+    @Test
     void mysqlSchemaShouldSeedReadableTrainingMineMenuAndRestoreRoleCoverage() throws Exception {
         Path projectDir = findProjectDir();
         Path schemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");

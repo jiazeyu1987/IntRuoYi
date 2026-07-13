@@ -28,6 +28,7 @@ import static cn.iocoder.yudao.module.dcc.enums.DccProjectCodeAssignmentConstant
 import static cn.iocoder.yudao.module.dcc.enums.DccProjectCodeAssignmentConstants.STATUS_ACTIVE;
 import static cn.iocoder.yudao.module.dcc.enums.DccProjectCodeAssignmentConstants.STATUS_REVOKED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSIGNMENT_ASSIGNEE_PERMISSION_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSIGNMENT_FILE_SCOPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSIGNMENT_INACTIVE;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSIGNMENT_REVOKE_NOT_ALLOWED;
@@ -61,6 +62,7 @@ class DccProjectCodeAssignmentServiceImplTest extends BaseMockitoUnitTest {
     void createAssignment_selectedFilesCreatesSnapshotForOnlySelectedFiles() {
         when(projectCodeMapper.selectById(3000L)).thenReturn(projectCode());
         when(adminUserApi.getUser(123L)).thenReturn(enabledUser(123L));
+        when(permissionApi.hasAnyPermissions(123L, "dcc:project-code-assignment:execute")).thenReturn(true);
         DccControlledFileDO selectedFile = controlledFile(900L);
         when(controlledFileMapper.selectAssociatedFilesByProjectCodeId(3000L, List.of(900L)))
                 .thenReturn(List.of(selectedFile));
@@ -91,11 +93,25 @@ class DccProjectCodeAssignmentServiceImplTest extends BaseMockitoUnitTest {
     void createAssignment_selectedFilesRejectsOutOfScopeFileIds() {
         when(projectCodeMapper.selectById(3000L)).thenReturn(projectCode());
         when(adminUserApi.getUser(123L)).thenReturn(enabledUser(123L));
+        when(permissionApi.hasAnyPermissions(123L, "dcc:project-code-assignment:execute")).thenReturn(true);
         when(controlledFileMapper.selectAssociatedFilesByProjectCodeId(3000L, List.of(900L, 901L)))
                 .thenReturn(List.of(controlledFile(900L)));
 
         assertServiceException(() -> assignmentService.createAssignment(99L, 3000L, selectedReq(List.of(900L, 901L))),
                 PROJECT_CODE_ASSIGNMENT_FILE_SCOPE_INVALID);
+
+        verify(assignmentMapper, never()).insert(any(DccProjectCodeAssignmentDO.class));
+        verify(assignmentFileMapper, never()).insert(any(DccProjectCodeAssignmentFileDO.class));
+    }
+
+    @Test
+    void createAssignment_rejectsAssigneeWithoutExecutePermission() {
+        when(projectCodeMapper.selectById(3000L)).thenReturn(projectCode());
+        when(adminUserApi.getUser(123L)).thenReturn(enabledUser(123L));
+        when(permissionApi.hasAnyPermissions(123L, "dcc:project-code-assignment:execute")).thenReturn(false);
+
+        assertServiceException(() -> assignmentService.createAssignment(99L, 3000L, selectedReq(List.of(900L))),
+                PROJECT_CODE_ASSIGNMENT_ASSIGNEE_PERMISSION_MISSING);
 
         verify(assignmentMapper, never()).insert(any(DccProjectCodeAssignmentDO.class));
         verify(assignmentFileMapper, never()).insert(any(DccProjectCodeAssignmentFileDO.class));

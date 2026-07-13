@@ -47,6 +47,7 @@ import static cn.iocoder.yudao.module.dcc.enums.DccProjectCodeAssignmentConstant
 import static cn.iocoder.yudao.module.dcc.enums.DccProjectCodeAssignmentConstants.STATUS_REVOKED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSIGNMENT_ASSIGNEE_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSIGNMENT_ASSIGNEE_PERMISSION_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSIGNMENT_FILE_SCOPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSIGNMENT_INACTIVE;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSIGNMENT_NOT_EXISTS;
@@ -58,6 +59,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_
 public class DccProjectCodeAssignmentServiceImpl implements DccProjectCodeAssignmentService {
 
     private static final DateTimeFormatter ASSIGNMENT_NO_DATE_FORMATTER = DateTimeFormatter.BASIC_ISO_DATE;
+    private static final String ASSIGNMENT_EXECUTE_PERMISSION = "dcc:project-code-assignment:execute";
 
     @Resource
     private DccProjectCodeAssignmentMapper assignmentMapper;
@@ -222,6 +224,9 @@ public class DccProjectCodeAssignmentServiceImpl implements DccProjectCodeAssign
         AdminUserRespDTO user = adminUserApi.getUser(assigneeUserId);
         if (user == null || !CommonStatusEnum.isEnable(user.getStatus())) {
             throw exception(PROJECT_CODE_ASSIGNMENT_ASSIGNEE_INVALID);
+        }
+        if (!permissionApi.hasAnyPermissions(assigneeUserId, ASSIGNMENT_EXECUTE_PERMISSION)) {
+            throw exception(PROJECT_CODE_ASSIGNMENT_ASSIGNEE_PERMISSION_MISSING);
         }
     }
 

@@ -236,5 +236,7 @@ public interface ErrorCodeConstants {
             "Only active DCC project-code assignments can be revoked");
     ErrorCode PROJECT_CODE_ASSIGNMENT_AUDIT_NOT_EXISTS = new ErrorCode(1_080_000_167,
             "DCC project-code assignment metadata audit does not exist");
+    ErrorCode PROJECT_CODE_ASSIGNMENT_ASSIGNEE_PERMISSION_MISSING = new ErrorCode(1_080_000_168,
+            "DCC project-code assignment assignee lacks the assignment execution menu permission");
 
 }
