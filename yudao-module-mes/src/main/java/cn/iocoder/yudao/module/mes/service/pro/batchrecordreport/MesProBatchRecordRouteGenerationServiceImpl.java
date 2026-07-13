@@ -4,6 +4,8 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
@@ -14,7 +16,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfi
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
@@ -25,7 +26,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
@@ -76,7 +76,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
     @Resource
     private MesMdItemMapper itemMapper;
     @Resource
-    private MesProWorkOrderMapper workOrderMapper;
+    private DccProjectCodeMapper dccProjectCodeMapper;
     @Resource
     private MesProRouteProductMapper routeProductMapper;
     @Resource
@@ -258,7 +258,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
         Set<String> boundProductNames = new LinkedHashSet<>();
         List<String> skippedProductNames = new ArrayList<>();
         for (String productName : productNames) {
-            List<Long> itemIds = resolveWorkOrderProductIds(productName);
+            List<Long> itemIds = resolveDccProjectProductIds(productName);
             if (itemIds.isEmpty()) {
                 skippedProductNames.add(productName);
                 continue;
@@ -287,19 +287,47 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
         return new RouteProductBindingResult(boundProductNames.size(), boundItemIds.size(), skippedProductNames);
     }
 
-    private List<Long> resolveWorkOrderProductIds(String productName) {
-        List<MesMdItemDO> products = itemMapper.selectListByName(productName);
-        if (CollUtil.isEmpty(products)) {
+    private List<Long> resolveDccProjectProductIds(String productName) {
+        List<DccProjectCodeDO> projectCodes = dccProjectCodeMapper.selectEnabledListByProjectName(productName);
+        if (CollUtil.isEmpty(projectCodes)) {
             return List.of();
         }
-        Set<Long> candidateIds = products.stream()
-                .map(MesMdItemDO::getId)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        return workOrderMapper.selectListByProductIds(candidateIds).stream()
-                .map(MesProWorkOrderDO::getProductId)
-                .filter(candidateIds::contains)
-                .distinct()
-                .toList();
+        Set<Long> itemIds = new LinkedHashSet<>();
+        for (DccProjectCodeDO projectCode : projectCodes) {
+            String normalizedProjectCode = StrUtil.trim(projectCode.getProjectCode());
+            if (StrUtil.isBlank(normalizedProjectCode)) {
+                throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_BIND_FAILED,
+                        "DCC项目代码为空：" + productName);
+            }
+            itemIds.add(resolveDccProjectItemId(projectCode.getProjectName(), normalizedProjectCode));
+        }
+        return new ArrayList<>(itemIds);
+    }
+
+    private Long resolveDccProjectItemId(String projectName, String projectCode) {
+        MesMdItemDO existing = itemMapper.selectByCode(projectCode);
+        if (existing != null) {
+            if (!StrUtil.equals(existing.getName(), projectName)) {
+                throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_BIND_FAILED,
+                        "DCC项目代码已存在不同产品名称：" + projectCode);
+            }
+            if (!CommonStatusEnum.isEnable(existing.getStatus()) || !Boolean.TRUE.equals(existing.getBatchFlag())) {
+                throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_BIND_FAILED,
+                        "DCC项目产品未启用批次绑定：" + projectCode);
+            }
+            return existing.getId();
+        }
+        MesMdItemDO created = MesMdItemDO.builder()
+                .code(projectCode)
+                .name(projectName)
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .safeStockFlag(false)
+                .highValue(false)
+                .batchFlag(true)
+                .remark("eDHR Word导入根据DCC项目代码自动创建")
+                .build();
+        itemMapper.insert(created);
+        return created.getId();
     }
 
     private List<RouteProcessReportBinding> buildProcessReportBindings(List<MesProBatchRecordParsedTable> parsedTables,

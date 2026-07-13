@@ -156,6 +156,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         jdbcTemplate().execute("DELETE FROM mes_pro_batch_record_definition");
         jdbcTemplate().execute("DELETE FROM mes_pro_work_order WHERE id >= 890000");
         jdbcTemplate().execute("DELETE FROM mes_md_item WHERE id >= 880000");
+        jdbcTemplate().execute("DELETE FROM dcc_project_code");
         reportMapper.delete(new QueryWrapper<>());
         when(routeRecognizer.routeKey()).thenReturn(MesProBatchRecordRecognitionRouteKeys.B);
         AtomicInteger routeCodeCounter = new AtomicInteger();
@@ -466,6 +467,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "file", "user-selected.doc", "application/msword",
                 "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8));
         seedWorkOrderProduct("球囊扩张压力泵", "BRP-001");
+        seedDccProjectCode("球囊扩张压力泵", "BRP-001");
 
         MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
                 file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false, List.of("球囊扩张压力泵"));
@@ -512,6 +514,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "file", "press-balloon-pump.doc", "application/msword",
                 "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8));
         seedWorkOrderProduct("球囊扩张压力泵", "BRP-001");
+        seedDccProjectCode("球囊扩张压力泵", "BRP-001");
 
         MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
                 file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false, List.of("球囊扩张压力泵"));
@@ -549,6 +552,8 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "uploaded-word-route-bytes".getBytes(StandardCharsets.UTF_8));
         Long firstItemId = seedWorkOrderProduct("球囊扩张压力泵", "BRP-001");
         Long secondItemId = seedWorkOrderProduct("球囊扩张压力泵", "BRP-002");
+        seedDccProjectCode("球囊扩张压力泵", "BRP-001");
+        seedDccProjectCode("球囊扩张压力泵", "BRP-002");
 
         MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
                 file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false,
@@ -601,6 +606,74 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                   AND required_policy = ? AND owner_role_key = ? AND archive_visibility = ? AND report_sort = 1
                 """, result.routeId(), useType, "BATCH_RECORD", "CONTROLLED_BATCH",
                 "REQUIRED", "PRODUCTION", "FINAL_DHR"));
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenDccProjectNameExistsWithoutWorkOrder_generatesRouteProductBinding() {
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "粗洗工序"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            return TestBatchRecordFixtures.generatedReport(
+                    "dcc-project-route-report-" + saveReq.parsedTable().getSourceTableIndex(),
+                    saveReq.reportCode(),
+                    saveReq.reportName());
+        });
+        seedDccProjectCode("DCC球囊扩张压力泵", "DCC-BRP-001");
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "dcc-project-route-source.doc", "application/msword",
+                "dcc-project-route-bytes".getBytes(StandardCharsets.UTF_8));
+
+        MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
+                file, MesProBatchRecordRecognitionRouteKeys.B, "DCC球囊扩张压力泵", false,
+                List.of("DCC球囊扩张压力泵"));
+
+        assertEquals(2, result.importedCount());
+        assertEquals(1, result.routeProcessCount());
+        assertEquals(1, result.batchRecordRouteBindingCount());
+        assertEquals(1, result.boundProductNameCount());
+        assertEquals(1, result.boundProductCodeCount());
+        assertEquals(List.of(), result.skippedProductNames());
+        assertEquals(1, rawCount("""
+                SELECT COUNT(*) FROM mes_md_item
+                WHERE code = ? AND name = ? AND status = ? AND batch_flag = TRUE
+                """, "DCC-BRP-001", "DCC球囊扩张压力泵", CommonStatusEnum.ENABLE.getStatus()));
+        assertEquals(1, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_route_product rp
+                JOIN mes_md_item item ON item.id = rp.item_id
+                WHERE rp.route_id = ? AND item.code = ? AND item.name = ?
+                """, result.routeId(), "DCC-BRP-001", "DCC球囊扩张压力泵"));
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenDccProjectNameMissingEvenWithWorkOrder_rollsBackAllGeneratedContent() {
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "粗洗工序"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            return TestBatchRecordFixtures.generatedReport(
+                    "missing-dcc-route-report-" + saveReq.parsedTable().getSourceTableIndex(),
+                    saveReq.reportCode(),
+                    saveReq.reportName());
+        });
+        seedWorkOrderProduct("仅MES工单产品", "MES-WO-ONLY-001");
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "missing-dcc-project.doc", "application/msword",
+                "missing-dcc-project-bytes".getBytes(StandardCharsets.UTF_8));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.recognizeUploadedRoute(file, MesProBatchRecordRecognitionRouteKeys.B,
+                        "仅MES工单产品", false, List.of("仅MES工单产品")));
+
+        assertEquals(PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_EMPTY.getCode(), exception.getCode());
+        assertEquals(0L, reportMapper.selectCount());
+        assertNoGeneratedRouteData();
     }
 
     @Test
@@ -781,6 +854,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "file", "route-source.doc", "application/msword",
                 "uploaded-word-route-bytes".getBytes(StandardCharsets.UTF_8));
         seedWorkOrderProduct("球囊扩张压力泵", "BRP-001");
+        seedDccProjectCode("球囊扩张压力泵", "BRP-001");
 
         MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
                 file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false, List.of("球囊扩张压力泵"));
@@ -925,6 +999,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "file", "new.doc", "application/msword",
                 "new-word-bytes".getBytes(StandardCharsets.UTF_8));
         seedWorkOrderProduct("球囊扩张压力泵", "BRP-001");
+        seedDccProjectCode("球囊扩张压力泵", "BRP-001");
 
         MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
                 file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", true, List.of("球囊扩张压力泵"));
@@ -980,6 +1055,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     @Test
     void recognizeUploadedRoute_whenUpgrade_createsStructuredPhaseTwoMigrationDiffAndBlocksUntilConfirmed() {
         seedWorkOrderProduct("球囊扩张压力泵", "PHASE2-DIFF");
+        seedDccProjectCode("球囊扩张压力泵", "PHASE2-DIFF");
         List<MesProBatchRecordParsedTable> parsedTables = uploadedRouteParsedTables(4, "迁移工序");
         when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
         when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
@@ -1093,6 +1169,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "file", "same-hash.doc", "application/msword",
                 "same-hash-word-bytes".getBytes(StandardCharsets.UTF_8));
         seedWorkOrderProduct("球囊扩张压力泵", "BRP-001");
+        seedDccProjectCode("球囊扩张压力泵", "BRP-001");
 
         MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
                 file, MesProBatchRecordRecognitionRouteKeys.B, "同 hash 升版批记录", true, List.of("球囊扩张压力泵"));
@@ -1144,6 +1221,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                     saveReq.reportCode(), saveReq.reportName());
         });
         seedWorkOrderProduct("球囊扩张压力泵", "BRP-APPROVED-REIMPORT");
+        seedDccProjectCode("球囊扩张压力泵", "BRP-APPROVED-REIMPORT");
         MockMultipartFile file = new MockMultipartFile(
                 "file", "same-hash.doc", "application/msword", uploadedBytes);
 
@@ -1356,6 +1434,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "user-selected.doc", "application/msword", uploadedBytes);
         seedWorkOrderProduct("球囊扩张压力泵", "BRP-001");
+        seedDccProjectCode("球囊扩张压力泵", "BRP-001");
 
         MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
                 file, MesProBatchRecordRecognitionRouteKeys.B, "新批记录", false, List.of("球囊扩张压力泵"));
@@ -1418,6 +1497,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                     saveReq.reportCode(), saveReq.reportName());
         });
         seedWorkOrderProduct("球囊扩张压力泵", "BRP-001");
+        seedDccProjectCode("球囊扩张压力泵", "BRP-001");
         MockMultipartFile firstFile = new MockMultipartFile(
                 "file", "same-hash.doc", "application/msword", uploadedBytes);
         MockMultipartFile secondFile = new MockMultipartFile(
@@ -1831,6 +1911,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                     saveReq.reportCode(), saveReq.reportName());
         });
         seedWorkOrderProduct("球囊扩张压力泵", "BRP-RESET");
+        seedDccProjectCode("球囊扩张压力泵", "BRP-RESET");
 
         MesProBatchRecordImportResult first = reportService.recognizeUploadedRoute(
                 new MockMultipartFile("file", "delete-reset-first.doc", "application/msword", firstBytes),
@@ -1876,6 +1957,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                     saveReq.reportCode(), saveReq.reportName());
         });
         seedWorkOrderProduct("球囊扩张压力泵", "BRP-ORPHAN");
+        seedDccProjectCode("球囊扩张压力泵", "BRP-ORPHAN");
 
         MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
                 new MockMultipartFile("file", "orphan-reset.doc", "application/msword",
@@ -2820,6 +2902,15 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 itemId, productCode, productName, "测试规格", null, null, CommonStatusEnum.ENABLE.getStatus(),
                 false, null, null, false, true, "批记录表单测试产品", "tester", "tester", false);
         return itemId;
+    }
+
+    private void seedDccProjectCode(String projectName, String projectCode) {
+        jdbcTemplate().update("""
+                INSERT INTO dcc_project_code
+                (project_name, project_code, status, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                projectName, projectCode, "ENABLE", "tester", "tester", false, 1L);
     }
 
     private JdbcTemplate jdbcTemplate() {

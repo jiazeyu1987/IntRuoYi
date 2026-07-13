@@ -41,6 +41,13 @@ public interface DccProjectCodeMapper extends BaseMapperX<DccProjectCodeDO> {
                 .eq(DccProjectCodeDO::getProjectCode, projectCode));
     }
 
+    default List<DccProjectCodeDO> selectEnabledListByProjectName(String projectName) {
+        return selectList(new LambdaQueryWrapperX<DccProjectCodeDO>()
+                .eq(DccProjectCodeDO::getProjectName, projectName)
+                .eq(DccProjectCodeDO::getStatus, DccProjectCodeStatusConstants.ENABLE)
+                .orderByAsc(DccProjectCodeDO::getId));
+    }
+
     default DccProjectCodeDO selectByProjectNameAndProjectCodeExcludingId(String projectName, String projectCode,
                                                                            Long excludeId) {
         return selectOne(new LambdaQueryWrapperX<DccProjectCodeDO>()
