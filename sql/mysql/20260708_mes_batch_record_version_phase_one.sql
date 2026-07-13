@@ -3,6 +3,7 @@
 -- Non-destructive migration: only creates version-control tables and adds nullable version references.
 
 DROP PROCEDURE IF EXISTS add_mes_edhr_column_if_missing;
+DROP PROCEDURE IF EXISTS add_mes_edhr_column_if_table_exists;
 DELIMITER $$
 CREATE PROCEDURE add_mes_edhr_column_if_missing(
   IN p_table_name varchar(128),
@@ -11,6 +12,33 @@ CREATE PROCEDURE add_mes_edhr_column_if_missing(
 )
 BEGIN
   IF NOT EXISTS (
+    SELECT 1
+      FROM information_schema.columns
+     WHERE table_schema = DATABASE()
+       AND table_name = p_table_name
+       AND column_name = p_column_name
+  ) THEN
+    SET @add_column_sql = CONCAT('ALTER TABLE `', p_table_name, '` ADD COLUMN ', p_column_ddl);
+    PREPARE add_column_stmt FROM @add_column_sql;
+    EXECUTE add_column_stmt;
+    DEALLOCATE PREPARE add_column_stmt;
+  END IF;
+END$$
+DELIMITER ;
+
+DELIMITER $$
+CREATE PROCEDURE add_mes_edhr_column_if_table_exists(
+  IN p_table_name varchar(128),
+  IN p_column_name varchar(128),
+  IN p_column_ddl text
+)
+BEGIN
+  IF EXISTS (
+    SELECT 1
+      FROM information_schema.tables
+     WHERE table_schema = DATABASE()
+       AND table_name = p_table_name
+  ) AND NOT EXISTS (
     SELECT 1
       FROM information_schema.columns
      WHERE table_schema = DATABASE()
@@ -288,15 +316,26 @@ CALL add_mes_edhr_column_if_missing('mes_pro_batch_record_report', 'batch_record
 CALL add_mes_edhr_column_if_missing('mes_pro_batch_record_report', 'product_name',
   '`product_name` varchar(128) DEFAULT NULL COMMENT ''产品名称''');
 
-CALL add_mes_edhr_column_if_missing('mes_pro_route_use_process_batch_record', 'form_slot_type',
+CALL add_mes_edhr_column_if_table_exists('mes_pro_route_use_process_batch_record', 'form_slot_type',
   '`form_slot_type` varchar(32) NOT NULL DEFAULT ''MAIN'' COMMENT ''表单槽位类型''');
-CALL add_mes_edhr_column_if_missing('mes_pro_route_use_process_batch_record', 'owner_role_key',
+CALL add_mes_edhr_column_if_table_exists('mes_pro_route_use_process_batch_record', 'owner_role_key',
   '`owner_role_key` varchar(32) NOT NULL DEFAULT ''PRODUCTION'' COMMENT ''填写责任角色''');
-CALL add_mes_edhr_column_if_missing('mes_pro_route_use_process_batch_record', 'slot_config_snapshot_hash',
+CALL add_mes_edhr_column_if_table_exists('mes_pro_route_use_process_batch_record', 'slot_config_snapshot_hash',
   '`slot_config_snapshot_hash` char(64) DEFAULT NULL COMMENT ''槽位配置快照哈希''');
-CALL add_mes_edhr_column_if_missing('mes_pro_route_use_process_batch_record', 'batch_record_definition_id',
+CALL add_mes_edhr_column_if_table_exists('mes_pro_route_use_process_batch_record', 'batch_record_definition_id',
   '`batch_record_definition_id` bigint DEFAULT NULL COMMENT ''批记录定义ID''');
-CALL add_mes_edhr_column_if_missing('mes_pro_route_use_process_batch_record', 'batch_record_version_id',
+CALL add_mes_edhr_column_if_table_exists('mes_pro_route_use_process_batch_record', 'batch_record_version_id',
+  '`batch_record_version_id` bigint DEFAULT NULL COMMENT ''批记录版本ID''');
+
+CALL add_mes_edhr_column_if_table_exists('mes_pro_route_use_process_batch_record_legacy_20260709', 'form_slot_type',
+  '`form_slot_type` varchar(32) NOT NULL DEFAULT ''MAIN'' COMMENT ''表单槽位类型''');
+CALL add_mes_edhr_column_if_table_exists('mes_pro_route_use_process_batch_record_legacy_20260709', 'owner_role_key',
+  '`owner_role_key` varchar(32) NOT NULL DEFAULT ''PRODUCTION'' COMMENT ''填写责任角色''');
+CALL add_mes_edhr_column_if_table_exists('mes_pro_route_use_process_batch_record_legacy_20260709', 'slot_config_snapshot_hash',
+  '`slot_config_snapshot_hash` char(64) DEFAULT NULL COMMENT ''槽位配置快照哈希''');
+CALL add_mes_edhr_column_if_table_exists('mes_pro_route_use_process_batch_record_legacy_20260709', 'batch_record_definition_id',
+  '`batch_record_definition_id` bigint DEFAULT NULL COMMENT ''批记录定义ID''');
+CALL add_mes_edhr_column_if_table_exists('mes_pro_route_use_process_batch_record_legacy_20260709', 'batch_record_version_id',
   '`batch_record_version_id` bigint DEFAULT NULL COMMENT ''批记录版本ID''');
 
 CALL add_mes_edhr_column_if_missing('mes_pro_batch_record_execution', 'batch_record_definition_id',
@@ -462,3 +501,4 @@ SELECT DISTINCT rm.`role_id`, vm.`id`, 'system', NOW(), 'system', NOW(), b'0', r
    );
 
 DROP PROCEDURE IF EXISTS add_mes_edhr_column_if_missing;
+DROP PROCEDURE IF EXISTS add_mes_edhr_column_if_table_exists;

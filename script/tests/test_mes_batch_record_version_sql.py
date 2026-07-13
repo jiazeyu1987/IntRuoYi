@@ -62,7 +62,6 @@ def test_batch_record_version_migration_preserves_existing_tables_and_adds_nulla
 
     for table_name in [
         "mes_pro_batch_record_report",
-        "mes_pro_route_use_process_batch_record",
         "mes_pro_batch_record_execution",
         "mes_pro_edhr_batch_execution_task",
         "mes_pro_edhr_process_form_permission_rule",
@@ -82,6 +81,20 @@ def test_batch_record_version_migration_preserves_existing_tables_and_adds_nulla
         "due_minutes",
     ]:
         assert required_column in sql
+
+
+def test_batch_record_version_migration_handles_route_flow_legacy_rename_order():
+    sql = MIGRATION_SQL.read_text(encoding="utf-8")
+
+    assert "CREATE PROCEDURE add_mes_edhr_column_if_table_exists" in sql
+    assert "DROP PROCEDURE IF EXISTS add_mes_edhr_column_if_table_exists" in sql
+    assert "CALL add_mes_edhr_column_if_missing('mes_pro_route_use_process_batch_record'" not in sql
+
+    for table_name in [
+        "mes_pro_route_use_process_batch_record",
+        "mes_pro_route_use_process_batch_record_legacy_20260709",
+    ]:
+        assert f"CALL add_mes_edhr_column_if_table_exists('{table_name}'" in sql
 
 
 def test_batch_record_version_governance_menu_and_test_tenant_permissions_are_seeded():
