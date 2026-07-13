@@ -17,6 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 import java.lang.reflect.Method;
@@ -90,7 +91,13 @@ class ApprovalCenterControllerTest {
         assertEquals("@ss.hasPermission('bpm:task:query')",
                 tasks.getAnnotation(PreAuthorize.class).value());
 
+        Method review = ApprovalCenterController.class.getDeclaredMethod("reviewTask", ApprovalTaskReviewReqVO.class);
+        assertArrayEquals(new String[]{"/tasks/review"}, review.getAnnotation(PostMapping.class).value());
+        assertEquals("@ss.hasPermission('bpm:task:update')",
+                review.getAnnotation(PreAuthorize.class).value());
+
         ApprovalTaskPageReqVO.class.getDeclaredMethod("toQuery");
+        ApprovalTaskReviewReqVO.class.getDeclaredMethod("getSignaturePassword");
         ApprovalTaskQuery.class.getDeclaredMethod("getViewType");
         ApprovalTaskSummary.class.getDeclaredMethod("getDetailRoute");
     }

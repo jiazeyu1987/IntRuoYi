@@ -82,7 +82,7 @@ class MesProFeedbackApprovalTaskAdapterTest {
         assertEquals("当前审批人", summary.getCurrentNodeName());
         assertEquals(200L, summary.getInitiatorUserId());
         assertEquals(100L, summary.getAssigneeUserId());
-        assertEquals(Boolean.FALSE, summary.getRequiresSignature());
+        assertEquals(Boolean.TRUE, summary.getRequiresSignature());
         assertEquals("/mes/pro/feedback", summary.getDetailRoute());
         assertEquals("9001", summary.getDetailQuery().get("feedbackId"));
         assertTrue(summary.getAvailableActions().contains("PROCESS_IN_MODULE"));
@@ -170,7 +170,7 @@ class MesProFeedbackApprovalTaskAdapterTest {
         when(feedbackMapper.selectById(9001L)).thenReturn(feedback);
 
         adapter.review(ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK",
-                "9001", "9001", null, ApprovalTaskReviewResult.APPROVE, null, false));
+                "9001", "9001", null, ApprovalTaskReviewResult.APPROVE, null, "secret", false));
 
         verify(feedbackService).approveFeedback(9001L);
     }
@@ -182,7 +182,7 @@ class MesProFeedbackApprovalTaskAdapterTest {
         when(feedbackMapper.selectById(9001L)).thenReturn(feedback);
 
         adapter.review(ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK",
-                "9001", "9001", null, ApprovalTaskReviewResult.REJECT, "数量不一致", false));
+                "9001", "9001", null, ApprovalTaskReviewResult.REJECT, "数量不一致", "secret", false));
 
         verify(feedbackService).rejectFeedback(9001L);
     }
@@ -195,7 +195,7 @@ class MesProFeedbackApprovalTaskAdapterTest {
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
                 () -> adapter.review(ApprovalTaskReviewContext.of(999L, ApprovalModuleCode.MES_FEEDBACK,
-                        "MES_PRO_FEEDBACK", "9001", "9001", null, ApprovalTaskReviewResult.APPROVE, null, false)));
+                        "MES_PRO_FEEDBACK", "9001", "9001", null, ApprovalTaskReviewResult.APPROVE, null, "secret", false)));
 
         assertEquals("MES_FEEDBACK_REVIEW_ACCESS_DENIED: 9001", ex.getMessage());
     }

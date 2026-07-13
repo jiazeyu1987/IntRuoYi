@@ -29,14 +29,16 @@ public class ApprovalTaskReviewContext {
 
     private String reason;
 
+    private String signaturePassword;
+
     private boolean globalView;
 
     public static ApprovalTaskReviewContext of(Long loginUserId, ApprovalModuleCode moduleCode,
                                                String sourceTaskType, String sourceTaskId,
                                                String businessKey, String processInstanceId,
                                                ApprovalTaskReviewResult result, String reason,
-                                               boolean globalView) {
+                                               String signaturePassword, boolean globalView) {
         return new ApprovalTaskReviewContext(loginUserId, moduleCode, sourceTaskType, sourceTaskId, businessKey,
-                processInstanceId, result, reason, globalView);
+                processInstanceId, result, reason, signaturePassword, globalView);
     }
 }

@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProviderRegistry;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import org.springframework.stereotype.Service;
 
@@ -20,10 +21,13 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
 
     private final ApprovalTaskProviderRegistry providerRegistry;
     private final PermissionApi permissionApi;
+    private final AdminUserApi adminUserApi;
 
-    public ApprovalCenterServiceImpl(ApprovalTaskProviderRegistry providerRegistry, PermissionApi permissionApi) {
+    public ApprovalCenterServiceImpl(ApprovalTaskProviderRegistry providerRegistry, PermissionApi permissionApi,
+                                     AdminUserApi adminUserApi) {
         this.providerRegistry = providerRegistry;
         this.permissionApi = permissionApi;
+        this.adminUserApi = adminUserApi;
     }
 
     @Override
@@ -106,12 +110,19 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
                 && (command.getReason() == null || command.getReason().isBlank())) {
             throw new IllegalArgumentException("APPROVAL_REJECT_REASON_REQUIRED");
         }
+        String signaturePassword = command.getSignaturePassword();
+        if (signaturePassword == null || signaturePassword.isBlank()) {
+            throw new IllegalArgumentException("APPROVAL_SIGNATURE_PASSWORD_REQUIRED");
+        }
+        signaturePassword = signaturePassword.trim();
         boolean globalView = hasApprovalAdminRole(loginUserId);
         ApprovalTaskProvider provider = providerRegistry.requireProvider(command.getModuleCode());
         assertProviderVisible(provider, loginUserId);
+        adminUserApi.validatePassword(loginUserId, signaturePassword);
         provider.review(ApprovalTaskReviewContext.of(loginUserId, command.getModuleCode(), command.getSourceTaskType(),
                 command.getSourceTaskId(), command.getBusinessKey(), command.getProcessInstanceId(),
-                command.getResult(), command.getReason() == null ? null : command.getReason().trim(), globalView));
+                command.getResult(), command.getReason() == null ? null : command.getReason().trim(),
+                signaturePassword, globalView));
     }
 
     private static ApprovalTaskQueryContext toContext(Long loginUserId, ApprovalTaskProvider provider,

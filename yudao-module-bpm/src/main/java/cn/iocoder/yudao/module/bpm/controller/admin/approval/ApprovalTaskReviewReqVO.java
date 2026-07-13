@@ -38,6 +38,10 @@ public class ApprovalTaskReviewReqVO {
     @Schema(description = "审核意见或驳回原因")
     private String reason;
 
+    @Schema(description = "电子签名密码", requiredMode = Schema.RequiredMode.REQUIRED)
+    @NotBlank(message = "电子签名密码不能为空")
+    private String signaturePassword;
+
     public ApprovalTaskReviewCommand toCommand() {
         return new ApprovalTaskReviewCommand()
                 .setModuleCode(moduleCode)
@@ -46,6 +50,7 @@ public class ApprovalTaskReviewReqVO {
                 .setBusinessKey(businessKey)
                 .setProcessInstanceId(processInstanceId)
                 .setResult(result)
-                .setReason(reason);
+                .setReason(reason)
+                .setSignaturePassword(signaturePassword);
     }
 }

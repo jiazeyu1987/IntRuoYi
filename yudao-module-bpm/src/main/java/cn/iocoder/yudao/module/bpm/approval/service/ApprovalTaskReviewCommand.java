@@ -22,4 +22,6 @@ public class ApprovalTaskReviewCommand {
     private ApprovalTaskReviewResult result;
 
     private String reason;
+
+    private String signaturePassword;
 }

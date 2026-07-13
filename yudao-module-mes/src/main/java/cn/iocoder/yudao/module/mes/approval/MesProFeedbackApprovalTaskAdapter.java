@@ -136,7 +136,7 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
                 .initiatedAt(feedback.getCreateTime())
                 .taskCreatedAt(feedback.getCreateTime())
                 .taskCompletedAt(resolveCompletedAt(feedback))
-                .requiresSignature(Boolean.FALSE)
+                .requiresSignature(Boolean.TRUE)
                 .detailRoute(DETAIL_ROUTE)
                 .detailQuery(detailQuery)
                 .availableActions(resolveAvailableActions(feedback.getStatus()))

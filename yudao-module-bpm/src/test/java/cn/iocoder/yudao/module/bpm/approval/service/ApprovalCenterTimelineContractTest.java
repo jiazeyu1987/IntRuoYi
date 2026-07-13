@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProviderRegistry;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
@@ -25,7 +26,8 @@ class ApprovalCenterTimelineContractTest {
     void listTaskTimelineReturnsTimelineFromProvider() {
         ApprovalTaskProvider provider = providerWithTimeline();
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
-                new ApprovalTaskProviderRegistry(List.of(provider)), mock(PermissionApi.class));
+                new ApprovalTaskProviderRegistry(List.of(provider)), mock(PermissionApi.class),
+                mock(AdminUserApi.class));
         ApprovalTaskTimelineQuery query = new ApprovalTaskTimelineQuery()
                 .setModuleCode(ApprovalModuleCode.DCC)
                 .setSourceTaskType("DCC_CONTROLLED_FILE_TASK")
@@ -84,7 +86,8 @@ class ApprovalCenterTimelineContractTest {
             }
         };
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
-                new ApprovalTaskProviderRegistry(List.of(provider)), mock(PermissionApi.class));
+                new ApprovalTaskProviderRegistry(List.of(provider)), mock(PermissionApi.class),
+                mock(AdminUserApi.class));
         ApprovalTaskTimelineQuery query = new ApprovalTaskTimelineQuery()
                 .setModuleCode(ApprovalModuleCode.SHOWROOM)
                 .setSourceTaskType("SHOWROOM_CHANGE_REQUEST")
