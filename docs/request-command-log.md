@@ -555,3 +555,10 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 处理：未改生产逻辑；补强 `DccFileCategoryAdminServiceImplTest`，把查看矩阵真实规则纳入类别删除回归，并修正查看矩阵测试夹具的生命周期阶段字段。
 - 验证：类别删除定向测试 PASS；DCC 类别/审阅矩阵/查看矩阵/目录管理相关回归 56 tests PASS；前端 `e2e:dcc:permission-deleted-category-sync:static` PASS。
 - 收尾：实现提交 `fb85755806`；`task-closeout-cleanup` preview/apply 均通过，当前为主工作区 `int_main`，无 linked worktree 需融合或删除。
+
+## 2026-07-13 Word 导入弹窗界面精简
+- 用户反馈：导入 Word 弹窗中红框产线候选不用默认选中，黄框文件名和格式提示内容删除。
+- 执行：创建 `doc/tasks/20260713-word-import-dialog-ui-cleanup/`，按 BDD + 严格 TDD 增加静态回归，先复现文件名展示和产线默认勾选问题。
+- 修复：批记录表单列表 Word 文件行只保留“选择文件”按钮；批记录表单列表和批记录模板页预检成功后不再自动勾选重建产线候选。
+- 验证：新增弹窗 UI 静态契约 PASS；原 Word 导入预检静态契约 PASS；表单导入前置校验静态契约 PASS；未执行真实写入 E2E，未修改芋道源码租户数据。
+- 收尾：`task-closeout-cleanup` preview/apply 均通过，当前为主工作区 `int_main`，无 linked worktree 需融合或删除。
