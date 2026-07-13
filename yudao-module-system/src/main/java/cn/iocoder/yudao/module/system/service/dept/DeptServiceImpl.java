@@ -208,9 +208,14 @@ public class DeptServiceImpl implements DeptService {
     @Override
     public List<DeptDO> getChildDeptList(Collection<Long> ids) {
         List<DeptDO> children = new LinkedList<>();
+        Set<Long> visitedParentIds = new LinkedHashSet<>();
+        Set<Long> returnedDeptIds = new LinkedHashSet<>();
         // 遍历每一层
-        Collection<Long> parentIds = ids;
+        Collection<Long> parentIds = normalizeUnvisitedParentIds(ids, visitedParentIds);
         for (int i = 0; i < Short.MAX_VALUE; i++) { // 使用 Short.MAX_VALUE 避免 bug 场景下，存在死循环
+            if (CollUtil.isEmpty(parentIds)) {
+                break;
+            }
             // 查询当前层，所有的子部门
             List<DeptDO> depts = deptMapper.selectListByParentId(parentIds);
             // 1. 如果没有子部门，则结束遍历
@@ -218,10 +223,30 @@ public class DeptServiceImpl implements DeptService {
                 break;
             }
             // 2. 如果有子部门，继续遍历
-            children.addAll(depts);
-            parentIds = convertSet(depts, DeptDO::getId);
+            for (DeptDO dept : depts) {
+                if (dept.getId() != null && returnedDeptIds.add(dept.getId())) {
+                    children.add(dept);
+                }
+            }
+            parentIds = normalizeUnvisitedParentIds(convertSet(depts, DeptDO::getId), visitedParentIds);
+            if (CollUtil.isEmpty(parentIds)) {
+                break;
+            }
         }
         return children;
+    }
+
+    private Collection<Long> normalizeUnvisitedParentIds(Collection<Long> parentIds, Set<Long> visitedParentIds) {
+        if (CollUtil.isEmpty(parentIds)) {
+            return Collections.emptySet();
+        }
+        Set<Long> unvisitedParentIds = new LinkedHashSet<>();
+        for (Long parentId : parentIds) {
+            if (parentId != null && visitedParentIds.add(parentId)) {
+                unvisitedParentIds.add(parentId);
+            }
+        }
+        return unvisitedParentIds;
     }
 
     @Override

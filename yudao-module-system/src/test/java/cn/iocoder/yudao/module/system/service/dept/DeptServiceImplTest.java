@@ -15,6 +15,7 @@ import org.springframework.context.annotation.Import;
 
 import jakarta.annotation.Resource;
 import java.lang.reflect.Method;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -325,6 +326,21 @@ public class DeptServiceImplTest extends BaseDbUnitTest {
         assertEquals(result.size(), 2);
         assertPojoEquals(dept1, result.get(0));
         assertPojoEquals(dept1a, result.get(1));
+    }
+
+    @Test
+    public void testGetChildDeptList_cycleStopsAndDeduplicates() {
+        DeptDO dept1 = randomPojo(DeptDO.class, o -> o.setName("cycle-1").setParentId(DeptDO.PARENT_ID_ROOT));
+        deptMapper.insert(dept1);
+        DeptDO dept2 = randomPojo(DeptDO.class, o -> o.setName("cycle-2").setParentId(dept1.getId()));
+        deptMapper.insert(dept2);
+        dept1.setParentId(dept2.getId());
+        deptMapper.updateById(dept1);
+
+        List<DeptDO> result = assertTimeoutPreemptively(Duration.ofSeconds(1),
+                () -> deptService.getChildDeptList(dept1.getId()));
+
+        assertEquals(List.of(dept2.getId(), dept1.getId()), result.stream().map(DeptDO::getId).toList());
     }
 
     @Test

@@ -23,6 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class DccDirectoryAccessPermissionServiceTest extends BaseMockitoUnitTest {
@@ -52,8 +54,7 @@ class DccDirectoryAccessPermissionServiceTest extends BaseMockitoUnitTest {
                 DccDirectoryAccessRuleDO.builder().directoryId(4L).subjectType("ROLE").subjectId(30L).canQuery(true).active(true).build(),
                 DccDirectoryAccessRuleDO.builder().directoryId(5L).subjectType("ROLE").subjectId(40L).canQuery(false).active(true).build()
         )).when(accessRuleMapper).selectList(org.mockito.ArgumentMatchers.<SFunction<DccDirectoryAccessRuleDO, ?>>any(), eq(Boolean.TRUE));
-        when(permissionApi.getUserRoleIdListByRoleIds(List.of(30L))).thenReturn(Set.of(99L));
-        when(permissionApi.getUserRoleIdListByRoleIds(List.of(40L))).thenReturn(Set.of(100L));
+        when(permissionApi.getUserRoleIdListByUserId(99L)).thenReturn(Set.of(30L));
 
         Set<Long> actual = permissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.QUERY);
 
@@ -61,7 +62,28 @@ class DccDirectoryAccessPermissionServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void getAuthorizedDirectoryIds_deptRuleIncludesChildDepartmentUsers() {
+    void getAuthorizedDirectoryIds_roleRulesUseCurrentUserRoleIdsOnce() {
+        when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO()
+                .setId(99L)
+                .setDeptId(10L)
+                .setPostIds(Set.of()));
+        doReturn(List.of(
+                DccDirectoryAccessRuleDO.builder().directoryId(4L).subjectType("ROLE").subjectId(30L)
+                        .canQuery(true).active(true).build(),
+                DccDirectoryAccessRuleDO.builder().directoryId(5L).subjectType("ROLE").subjectId(40L)
+                        .canQuery(true).active(true).build()
+        )).when(accessRuleMapper).selectList(org.mockito.ArgumentMatchers.<SFunction<DccDirectoryAccessRuleDO, ?>>any(), eq(Boolean.TRUE));
+        when(permissionApi.getUserRoleIdListByUserId(99L)).thenReturn(Set.of(30L));
+
+        Set<Long> actual = permissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.QUERY);
+
+        assertEquals(Set.of(4L), actual);
+        verify(permissionApi).getUserRoleIdListByUserId(99L);
+        verify(permissionApi, never()).getUserRoleIdListByRoleIds(any());
+    }
+
+    @Test
+    void getAuthorizedDirectoryIds_deptRuleMatchesUserDeptAncestorWithoutChildTraversal() {
         when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO()
                 .setId(99L)
                 .setDeptId(11L)
@@ -70,11 +92,13 @@ class DccDirectoryAccessPermissionServiceTest extends BaseMockitoUnitTest {
                 DccDirectoryAccessRuleDO.builder().directoryId(2L).subjectType("DEPT").subjectId(10L)
                         .canQuery(true).canPreview(false).active(true).build()
         )).when(accessRuleMapper).selectList(org.mockito.ArgumentMatchers.<SFunction<DccDirectoryAccessRuleDO, ?>>any(), eq(Boolean.TRUE));
-        when(deptApi.getChildDeptList(10L)).thenReturn(List.of(childDept(11L, 10L)));
+        when(deptApi.getDept(11L)).thenReturn(childDept(11L, 10L));
+        when(deptApi.getDept(10L)).thenReturn(childDept(10L, null));
 
         Set<Long> actual = permissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.PREVIEW);
 
         assertEquals(Set.of(2L), actual);
+        verify(deptApi, never()).getChildDeptList(any());
     }
 
     @Test

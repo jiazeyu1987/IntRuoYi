@@ -74,7 +74,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     static final String RECOGNITION_TYPE_FILE_CATEGORY = "FILE_CATEGORY";
     static final String RECOGNITION_TYPE_FILE_NUMBER = "FILE_NUMBER";
     static final String FILE_CATEGORY_RECOGNITION_VERSION = "file-category-v1";
-    static final String FILE_NUMBER_RECOGNITION_VERSION = "file-number-from-project-name-v1";
+    static final String FILE_NUMBER_RECOGNITION_VERSION = "file-number-from-project-code-or-name-contains-v2";
     static final String RECOGNITION_METHOD_BATCH_PROJECT_CODE = "BATCH_PROJECT_CODE";
     static final String RECOGNITION_METHOD_BATCH_FILE_CATEGORY = "BATCH_FILE_CATEGORY";
     static final String RECOGNITION_METHOD_BATCH_FILE_NUMBER = "BATCH_FILE_NUMBER_FROM_PROJECT_NAME";
@@ -366,7 +366,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
 
     private void processFileNumberCandidates(DccControlledFileBatchRecognitionTaskDO task, List<Long> candidateIds,
                                              TaskProgress progress) {
-        Map<String, String> projectCodeByProjectName = buildProjectCodeByProjectName();
+        List<FileNumberProjectCodeCandidate> projectCodeCandidates = buildFileNumberProjectCodeCandidates();
         for (List<Long> chunk : partition(candidateIds, 500)) {
             if (isStopRequested(task.getId())) {
                 return;
@@ -390,7 +390,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                     continue;
                 }
                 String projectNameKey = normalizeFileNameBase(file.getFileName());
-                String fileNumber = projectCodeByProjectName.getOrDefault(projectNameKey, "");
+                String fileNumber = resolveFileNumber(projectNameKey, projectCodeCandidates);
                 fileUpdates.add(DccControlledFileDO.builder()
                         .id(file.getId())
                         .fileNumber(fileNumber)
@@ -408,8 +408,9 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         }
     }
 
-    private Map<String, String> buildProjectCodeByProjectName() {
+    private List<FileNumberProjectCodeCandidate> buildFileNumberProjectCodeCandidates() {
         Map<String, String> projectCodeByProjectName = new HashMap<>();
+        List<FileNumberProjectCodeCandidate> candidates = new ArrayList<>();
         for (DccProjectCodeDO projectCode : projectCodeMapper.selectEnabledList()) {
             String projectName = StrUtil.trimToNull(projectCode.getProjectName());
             if (projectName == null) {
@@ -422,8 +423,79 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 throw new IllegalStateException("enabled DCC project name maps to multiple project codes: "
                         + projectName);
             }
+            candidates.add(new FileNumberProjectCodeCandidate(projectName, targetProjectCode));
         }
-        return projectCodeByProjectName;
+        return candidates;
+    }
+
+    private String resolveFileNumber(String fileNameBase, List<FileNumberProjectCodeCandidate> candidates) {
+        String matchedProjectCode = resolveProjectCodeContainsMatch(fileNameBase, candidates);
+        if (matchedProjectCode != null) {
+            return matchedProjectCode;
+        }
+        matchedProjectCode = resolveProjectNameContainsMatch(fileNameBase, candidates);
+        return matchedProjectCode == null ? "" : matchedProjectCode;
+    }
+
+    private String resolveProjectCodeContainsMatch(String fileNameBase, List<FileNumberProjectCodeCandidate> candidates) {
+        List<FileNumberProjectCodeMatch> matches = new ArrayList<>();
+        String normalizedFileName = StrUtil.trimToEmpty(fileNameBase).toUpperCase(Locale.ROOT);
+        for (FileNumberProjectCodeCandidate candidate : candidates) {
+            String projectCode = StrUtil.trimToNull(candidate.projectCode());
+            if (projectCode == null) {
+                continue;
+            }
+            int index = normalizedFileName.indexOf(projectCode.toUpperCase(Locale.ROOT));
+            if (index >= 0) {
+                matches.add(new FileNumberProjectCodeMatch(candidate, index, projectCode.length()));
+            }
+        }
+        if (matches.isEmpty()) {
+            return null;
+        }
+        matches.sort((left, right) -> {
+            int lengthCompare = Integer.compare(right.matchLength(), left.matchLength());
+            if (lengthCompare != 0) {
+                return lengthCompare;
+            }
+            int positionCompare = Integer.compare(left.position(), right.position());
+            if (positionCompare != 0) {
+                return positionCompare;
+            }
+            return left.candidate().projectCode().compareTo(right.candidate().projectCode());
+        });
+        return matches.get(0).candidate().projectCode();
+    }
+
+    private String resolveProjectNameContainsMatch(String fileNameBase, List<FileNumberProjectCodeCandidate> candidates) {
+        List<FileNumberProjectCodeMatch> matches = new ArrayList<>();
+        for (FileNumberProjectCodeCandidate candidate : candidates) {
+            int index = fileNameBase.indexOf(candidate.projectName());
+            if (index >= 0) {
+                matches.add(new FileNumberProjectCodeMatch(candidate, index, candidate.projectName().length()));
+            }
+        }
+        if (matches.isEmpty()) {
+            return null;
+        }
+        matches.sort((left, right) -> {
+            int lengthCompare = Integer.compare(right.matchLength(), left.matchLength());
+            if (lengthCompare != 0) {
+                return lengthCompare;
+            }
+            int positionCompare = Integer.compare(left.position(), right.position());
+            if (positionCompare != 0) {
+                return positionCompare;
+            }
+            return left.candidate().projectCode().compareTo(right.candidate().projectCode());
+        });
+        return matches.get(0).candidate().projectCode();
+    }
+
+    private record FileNumberProjectCodeCandidate(String projectName, String projectCode) {
+    }
+
+    private record FileNumberProjectCodeMatch(FileNumberProjectCodeCandidate candidate, int position, int matchLength) {
     }
 
     private List<List<Long>> partition(List<Long> source, int chunkSize) {

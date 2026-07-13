@@ -21,6 +21,14 @@ public interface PermissionApi extends PermissionCommonApi {
     Set<Long> getUserRoleIdListByRoleIds(Collection<Long> roleIds);
 
     /**
+     * 获得用户拥有的角色编号集合
+     *
+     * @param userId 用户编号
+     * @return 角色编号集合
+     */
+    Set<Long> getUserRoleIdListByUserId(Long userId);
+
+    /**
      * 判断是否拥有指定角色，并且默认把超级管理员视为通过。
      *
      * @param userId 用户编号

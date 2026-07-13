@@ -327,6 +327,60 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void processFileNumberTaskMatchesContainedProjectCodeBeforeContainedProjectName() {
+        DccControlledFileBatchRecognitionTaskDO task = task(334L);
+        task.setRecognitionType(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_NUMBER);
+        task.setRecognitionVersionSnapshot(DccControlledFileBatchRecognitionServiceImpl.FILE_NUMBER_RECOGNITION_VERSION);
+        task.setCandidateIdsJson("[930,931,932,933]");
+        task.setTotalCount(4L);
+        task.setRemainingCount(4L);
+        task.setOverwriteExisting(true);
+        task.setExistingRecordPolicy(DccControlledFileBatchRecognitionServiceImpl.EXISTING_RECORD_POLICY_OVERWRITE_ALL);
+        final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
+        when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
+        when(taskMapper.selectById(334L)).thenAnswer(invocation -> holder[0]);
+        when(taskMapper.claimWaitingTask(eq(334L), any())).thenAnswer(invocation -> {
+            holder[0].setStatus("RUNNING");
+            return 1;
+        });
+        doAnswer(invocation -> {
+            applyTaskUpdate(holder[0], invocation.getArgument(0));
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileBatchRecognitionTaskDO.class));
+        when(projectCodeMapper.selectEnabledList()).thenReturn(List.of(
+                DccProjectCodeDO.builder().id(700L)
+                        .projectName("一次性使用导管鞘套装").projectCode("IK").build(),
+                DccProjectCodeDO.builder().id(701L)
+                        .projectName("一次性使用导管鞘套装（FDA)").projectCode("IKFDA").build(),
+                DccProjectCodeDO.builder().id(702L)
+                        .projectName("ABC项目").projectCode("ABC-CODE").build()));
+        when(controlledFileMapper.selectBatchIds(List.of(930L, 931L, 932L, 933L))).thenReturn(List.of(
+                DccControlledFileDO.builder().id(930L).tenantId(0L).masterId(530L)
+                        .fileName("DMR-IKFDA-001 A0一次性使用导管鞘套装技术要求.docx")
+                        .fileNumber("OLD").build(),
+                DccControlledFileDO.builder().id(931L).tenantId(0L).masterId(531L)
+                        .fileName("技术要求-ABC项目-A0.pdf").fileNumber("OLD2").build(),
+                DccControlledFileDO.builder().id(932L).tenantId(0L).masterId(532L)
+                        .fileName("未匹配.docx").fileNumber("OLD3").build(),
+                DccControlledFileDO.builder().id(933L).tenantId(0L).masterId(533L)
+                        .fileName("DMRIKFDA001A0一次性使用导管鞘套装技术要求.docx")
+                        .fileNumber("OLD4").build()));
+        when(controlledFileMapper.updateBatch(any(Collection.class), eq(500))).thenReturn(true);
+        when(controlledFileMasterMapper.updateBatch(any(Collection.class), eq(500))).thenReturn(true);
+
+        service.processWaitingTasks();
+
+        assertEquals("COMPLETED", holder[0].getStatus());
+        ArgumentCaptor<Collection<DccControlledFileDO>> fileUpdatesCaptor = ArgumentCaptor.forClass(Collection.class);
+        verify(controlledFileMapper).updateBatch(fileUpdatesCaptor.capture(), eq(500));
+        List<DccControlledFileDO> fileUpdates = new ArrayList<>(fileUpdatesCaptor.getValue());
+        assertEquals("IKFDA", fileUpdates.get(0).getFileNumber());
+        assertEquals("ABC-CODE", fileUpdates.get(1).getFileNumber());
+        assertEquals("", fileUpdates.get(2).getFileNumber());
+        assertEquals("IKFDA", fileUpdates.get(3).getFileNumber());
+    }
+
+    @Test
     void processFileNumberTaskSkipsFilesWithExistingNumberWhenOverwriteDisabled() {
         DccControlledFileBatchRecognitionTaskDO task = task(332L);
         task.setRecognitionType(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_NUMBER);

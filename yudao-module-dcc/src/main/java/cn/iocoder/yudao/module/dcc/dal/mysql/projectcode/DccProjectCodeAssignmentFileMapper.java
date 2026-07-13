@@ -7,7 +7,10 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.assignment.DccProjectCodeAssignmentFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeAssignmentFileDO;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 
@@ -30,6 +33,22 @@ public interface DccProjectCodeAssignmentFileMapper extends BaseMapperX<DccProje
         return selectList(new LambdaQueryWrapperX<DccProjectCodeAssignmentFileDO>()
                 .inIfPresent(DccProjectCodeAssignmentFileDO::getAssignmentId, assignmentIds));
     }
+
+    @Select("""
+            SELECT DISTINCT assignment_file.controlled_file_id
+            FROM dcc_project_code_assignment_file assignment_file
+            JOIN dcc_project_code_assignment assignment
+              ON assignment.id = assignment_file.assignment_id
+            WHERE assignment_file.deleted = 0
+              AND assignment.deleted = 0
+              AND assignment.assignee_user_id = #{assigneeUserId}
+              AND assignment.status = 'ACTIVE'
+              AND (assignment.expire_time IS NULL OR assignment.expire_time > #{now})
+              AND assignment_file.controlled_file_id IS NOT NULL
+            ORDER BY assignment_file.controlled_file_id
+            """)
+    List<Long> selectActiveControlledFileIdsByAssigneeUserId(@Param("assigneeUserId") Long assigneeUserId,
+                                                             @Param("now") LocalDateTime now);
 
     default PageResult<DccProjectCodeAssignmentFileDO> selectPage(Long assignmentId,
                                                                   DccProjectCodeAssignmentFilePageReqVO reqVO) {
