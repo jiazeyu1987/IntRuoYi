@@ -21,6 +21,8 @@ class MesProBatchRecordReportLayoutCalibratorTest {
             "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc");
     private static final Path FIXED_SAMPLE = Path.of(
             "D:\\ProjectPackage\\Int\\IntRuoyi\\resource\\批记录模板.doc");
+    private static final Path PRESSURE_PUMP_SAMPLE = Path.of(
+            "C:\\Users\\BJB110\\Desktop\\文档\\批记录压力泵.doc");
 
     private final MesProBatchRecordDocParser parser = new MesProBatchRecordDocParser();
     private final MesProBatchRecordRouteBRecognizer routeBRecognizer = new MesProBatchRecordRouteBRecognizer();
@@ -1329,6 +1331,118 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_shouldPreserveSourceWidthsForFirstSummaryOverviewMaterialMatrix() {
+        List<Integer> sourceColumnWidths = List.of(100, 50, 50, 50, 50, 100, 50, 50, 50, 50);
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("球囊扩张压力泵生产记录")
+                .rowCount(7)
+                .columnCount(10)
+                .columnWidths(sourceColumnWidths)
+                .rows(List.of(
+                        sourceRow(sourceCell("球囊扩张压力泵生产记录", 0, 10)),
+                        sourceRow(sourceCell("产品信息", 0, 10)),
+                        sourceRow(
+                                sourceCell("生产批号", 0, 4),
+                                sourceCell("", 4, 1),
+                                sourceCell("生产数量", 5, 4),
+                                sourceCell("", 9, 1)),
+                        sourceRow(
+                                sourceCell("生产指令", 0, 4),
+                                sourceCell("", 4, 1),
+                                sourceCell("生产订单号", 5, 4),
+                                sourceCell("", 9, 1)),
+                        sourceRow(
+                                sourceCell("图号", 0, 1),
+                                sourceCell("", 1, 4),
+                                sourceCell("生产周期", 5, 1),
+                                sourceCell("", 6, 4)),
+                        sourceRow(sourceCell("生产零配件批号信息", 0, 10)),
+                        sourceRow(
+                                sourceCell("物料编码", 0, 1),
+                                sourceCell("物料名称", 1, 2),
+                                sourceCell("物料批号", 3, 2),
+                                sourceCell("物料编码", 5, 1),
+                                sourceCell("物料名称", 6, 2),
+                                sourceCell("物料批号", 8, 2))
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        assertFalse(calibrated.getPreserveSourceGrid());
+        assertEquals(1120, sum(calibrated.getColumnWidths()));
+        List<MesProBatchRecordParsedCell> drawingNoRow = calibrated.getRows().stream()
+                .filter(row -> row.stream().anyMatch(cell -> "图号".equals(textOf(cell))))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(List.of(1, 4, 1, 4),
+                drawingNoRow.stream().map(MesProBatchRecordParsedCell::getColSpan).toList());
+        int drawingNoGroupWidth = drawingNoRow.get(0).getWidthPx() + drawingNoRow.get(1).getWidthPx();
+        int productionCycleGroupWidth = drawingNoRow.get(2).getWidthPx() + drawingNoRow.get(3).getWidthPx();
+        assertTrue(Math.abs(drawingNoGroupWidth - productionCycleGroupWidth) <= 2);
+
+        List<MesProBatchRecordParsedCell> materialHeaderRow = calibrated.getRows().stream()
+                .filter(row -> row.size() == 6 && row.stream()
+                        .filter(cell -> textOf(cell).startsWith("物料"))
+                        .count() == 6)
+                .findFirst()
+                .orElseThrow();
+        assertEquals(List.of(1, 2, 2, 1, 2, 2),
+                materialHeaderRow.stream().map(MesProBatchRecordParsedCell::getColSpan).toList());
+        List<Integer> materialHeaderWidths = materialHeaderRow.stream()
+                .map(MesProBatchRecordParsedCell::getWidthPx)
+                .toList();
+        int minMaterialHeaderWidth = materialHeaderWidths.stream().mapToInt(Integer::intValue).min().orElseThrow();
+        int maxMaterialHeaderWidth = materialHeaderWidths.stream().mapToInt(Integer::intValue).max().orElseThrow();
+        assertTrue(maxMaterialHeaderWidth - minMaterialHeaderWidth <= 1,
+                "materialHeaderWidths=" + materialHeaderWidths);
+    }
+
+    @Test
+    void calibrate_shouldKeepActualPressurePumpFirstSummaryMaterialMatrixWidths() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PRESSURE_PUMP_SAMPLE),
+                "pressure pump source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PRESSURE_PUMP_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = routeBRecognizer.recognize(
+                        PRESSURE_PUMP_SAMPLE, bytes, PRESSURE_PUMP_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(table -> "产品信息".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        List<MesProBatchRecordParsedCell> drawingNoRow = calibrated.getRows().stream()
+                .filter(row -> row.stream().anyMatch(cell -> "图号".equals(textOf(cell))))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(List.of(1, 4, 1, 4),
+                drawingNoRow.stream().map(MesProBatchRecordParsedCell::getColSpan).toList());
+        int drawingNoGroupWidth = drawingNoRow.get(0).getWidthPx() + drawingNoRow.get(1).getWidthPx();
+        int productionCycleGroupWidth = drawingNoRow.get(2).getWidthPx() + drawingNoRow.get(3).getWidthPx();
+        assertTrue(Math.abs(drawingNoGroupWidth - productionCycleGroupWidth) <= 2,
+                "drawingNoGroupWidth=" + drawingNoGroupWidth
+                        + ", productionCycleGroupWidth=" + productionCycleGroupWidth);
+
+        List<MesProBatchRecordParsedCell> materialHeaderRow = calibrated.getRows().stream()
+                .filter(row -> row.size() == 6 && row.stream()
+                        .filter(cell -> textOf(cell).startsWith("物料"))
+                        .count() == 6)
+                .findFirst()
+                .orElseThrow();
+        assertEquals(List.of(1, 2, 2, 1, 2, 2),
+                materialHeaderRow.stream().map(MesProBatchRecordParsedCell::getColSpan).toList());
+        List<Integer> materialHeaderWidths = materialHeaderRow.stream()
+                .map(MesProBatchRecordParsedCell::getWidthPx)
+                .toList();
+        int minMaterialHeaderWidth = materialHeaderWidths.stream().mapToInt(Integer::intValue).min().orElseThrow();
+        int maxMaterialHeaderWidth = materialHeaderWidths.stream().mapToInt(Integer::intValue).max().orElseThrow();
+        assertTrue(maxMaterialHeaderWidth - minMaterialHeaderWidth <= 1,
+                "materialHeaderWidths=" + materialHeaderWidths);
+    }
+
+    @Test
     void calibrate_shouldUseProcessWidthBudgetWhenTableTitleMarksAProcessPageWithoutStandaloneTitleRow() {
         MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(5)
@@ -1659,6 +1773,23 @@ class MesProBatchRecordReportLayoutCalibratorTest {
                     .build());
         }
         return row;
+    }
+
+    private List<MesProBatchRecordParsedCell> sourceRow(MesProBatchRecordParsedCell... cells) {
+        return List.of(cells);
+    }
+
+    private MesProBatchRecordParsedCell sourceCell(String text, int columnIndex, int colSpan) {
+        return MesProBatchRecordParsedCell.builder()
+                .text(text)
+                .columnIndex(columnIndex)
+                .colSpan(colSpan)
+                .widthPx(Math.max(48, colSpan * 48))
+                .heightPx(24)
+                .fontSize(9)
+                .horizontalAlign("center")
+                .verticalAlign("middle")
+                .build();
     }
 
     private List<MesProBatchRecordParsedCell> structuredRow(MesProBatchRecordParsedCell... cells) {
