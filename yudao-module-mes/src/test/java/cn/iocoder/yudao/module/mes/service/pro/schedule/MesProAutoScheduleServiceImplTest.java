@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSc
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProReplanExplanationRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.MesProScheduleCalendarRulesRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightSummaryRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
@@ -943,6 +944,36 @@ class MesProAutoScheduleServiceImplTest {
                                 && Objects.equals(MesProScheduleOrderStatusEnum.SCHEDULED.getStatus(), update.getStatus())),
                 "自动排产发布创建任务后必须把排产工单状态回写为已排产");
         verify(scheduleIssueMapper, never()).insertBatch(any());
+    }
+
+    @Test
+    void syncQuantityScheduled_shouldSumAllNonCanceledTasksForWorkOrder() {
+        MesProTaskDO firstTask = MesProTaskDO.builder()
+                .id(910L)
+                .workOrderId(1L)
+                .quantity(new BigDecimal("0.500000"))
+                .status(MesProTaskStatusEnum.PREPARE.getStatus())
+                .build();
+        MesProTaskDO secondTask = MesProTaskDO.builder()
+                .id(911L)
+                .workOrderId(1L)
+                .quantity(new BigDecimal("0.750000"))
+                .status(MesProTaskStatusEnum.PREPARE.getStatus())
+                .build();
+        MesProTaskDO canceledTask = MesProTaskDO.builder()
+                .id(912L)
+                .workOrderId(1L)
+                .quantity(new BigDecimal("0.250000"))
+                .status(MesProTaskStatusEnum.CANCELED.getStatus())
+                .build();
+        when(taskMapper.selectListByWorkOrderIds(List.of(1L)))
+                .thenReturn(List.of(firstTask, secondTask, canceledTask));
+
+        ReflectionTestUtils.invokeMethod(autoScheduleService, "syncQuantityScheduled", List.of(1L));
+
+        ArgumentCaptor<BigDecimal> quantityCaptor = ArgumentCaptor.forClass(BigDecimal.class);
+        verify(workOrderMapper).updateQuantityScheduled(eq(1L), quantityCaptor.capture());
+        assertEquals(0, new BigDecimal("1.250000").compareTo(quantityCaptor.getValue()));
     }
 
     @Test
@@ -2905,6 +2936,32 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void preview_shouldFailFastWhenRequestedScheduleOrderIsFinishedEvenIfMapperReturnsIt() {
+        MesProScheduleOrderDO finishedOrder = MesProScheduleOrderDO.builder()
+                .id(502L)
+                .workOrderId(1L)
+                .code("SCH-FINISHED")
+                .erpWorkOrderCode("WO-FINISHED")
+                .productId(100L)
+                .routeId(20L)
+                .routeVersionId(700L)
+                .routeVersion("V1")
+                .scheduleConfigVersion("V1")
+                .frozen(Boolean.FALSE)
+                .autoSchedulable(Boolean.TRUE)
+                .status(MesProScheduleOrderStatusEnum.FINISHED.getStatus())
+                .build();
+        when(scheduleOrderMapper.selectByIds(List.of(502L))).thenReturn(List.of(finishedOrder));
+        when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(502L))).thenReturn(List.of(finishedOrder));
+
+        MesProAutoSchedulePreviewReqVO reqVO = buildReq();
+        reqVO.setScheduleOrderIds(List.of(502L));
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> autoScheduleService.preview(reqVO));
+        assertTrue(ex.getMessage().contains("SCH-FINISHED") || ex.getMessage().contains("已完成"));
+    }
+
+    @Test
     void preview_shouldBlockWhenScheduleRouteFlowIsDisabled() {
         when(routeFlowConfigMapper.selectByRouteIdAndUseType(20L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
                 .thenReturn(MesProRouteFlowConfigDO.builder()
@@ -2953,10 +3010,45 @@ class MesProAutoScheduleServiceImplTest {
 
         autoScheduleService.replanApply(reqVO);
 
+        ArgumentCaptor<MesProScheduleOrderPreflightReqVO> preflightCaptor =
+                ArgumentCaptor.forClass(MesProScheduleOrderPreflightReqVO.class);
+        verify(scheduleOrderService).preflight(preflightCaptor.capture());
+        assertEquals(reqVO.getScheduleOrderIds(), preflightCaptor.getValue().getScheduleOrderIds());
+        assertEquals(reqVO.getStartTime(), preflightCaptor.getValue().getStartTime());
+        assertEquals(reqVO.getCapacityMode(), preflightCaptor.getValue().getCapacityMode());
+        assertEquals(Boolean.FALSE, preflightCaptor.getValue().getIncludeAdmissionDiff());
+
         ArgumentCaptor<MesProTaskScheduleExtDO> extCaptor = ArgumentCaptor.forClass(MesProTaskScheduleExtDO.class);
         verify(taskScheduleExtMapper).insert(extCaptor.capture());
         assertEquals(501L, extCaptor.getValue().getScheduleOrderId());
         assertEquals(601L, extCaptor.getValue().getScheduleOrderProcessId());
+    }
+
+    @Test
+    void replanApply_shouldWriteBackTotalScheduledQuantity() {
+        when(taskMapper.selectListByWorkOrderIds(List.of(1L))).thenReturn(List.of(
+                MesProTaskDO.builder()
+                        .id(930L)
+                        .workOrderId(1L)
+                        .quantity(new BigDecimal("2.0000"))
+                        .status(MesProTaskStatusEnum.PREPARE.getStatus())
+                        .build(),
+                MesProTaskDO.builder()
+                        .id(931L)
+                        .workOrderId(1L)
+                        .quantity(new BigDecimal("3.0000"))
+                        .status(MesProTaskStatusEnum.PREPARE.getStatus())
+                        .build(),
+                MesProTaskDO.builder()
+                        .id(932L)
+                        .workOrderId(1L)
+                        .quantity(new BigDecimal("7.0000"))
+                        .status(MesProTaskStatusEnum.CANCELED.getStatus())
+                        .build()));
+
+        ReflectionTestUtils.invokeMethod(autoScheduleService, "syncQuantityScheduled", List.of(1L));
+
+        verify(workOrderMapper).updateQuantityScheduled(eq(1L), eq(new BigDecimal("5.0000")));
     }
 
     @Test

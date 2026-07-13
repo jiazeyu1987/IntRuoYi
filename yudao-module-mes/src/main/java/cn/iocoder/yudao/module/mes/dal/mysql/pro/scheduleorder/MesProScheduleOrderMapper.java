@@ -145,6 +145,10 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
         }
         return selectList(new LambdaQueryWrapperX<MesProScheduleOrderDO>()
                 .in(MesProScheduleOrderDO::getId, ids)
+                .in(MesProScheduleOrderDO::getStatus,
+                        MesProScheduleOrderStatusEnum.PREPARE.getStatus(),
+                        MesProScheduleOrderStatusEnum.SCHEDULED.getStatus(),
+                        MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
                 .eq(MesProScheduleOrderDO::getAutoSchedulable, Boolean.TRUE)
                 .eq(MesProScheduleOrderDO::getFrozen, Boolean.FALSE)
                 .orderByAsc(MesProScheduleOrderDO::getPromiseDate)

@@ -1121,6 +1121,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         Set<Long> schedulableIds = Optional.ofNullable(schedulableOrders)
                 .orElse(Collections.emptyList())
                 .stream()
+                .filter(order -> !isTerminalScheduleOrder(order))
                 .map(MesProScheduleOrderDO::getId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
@@ -1144,11 +1145,33 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         if (Boolean.FALSE.equals(order.getAutoSchedulable())) {
             reasons.add("不可自动排产");
         }
+        String statusName = resolveScheduleOrderStatusName(order.getStatus());
+        if (StrUtil.isNotBlank(statusName)) {
+            reasons.add(statusName);
+        }
         if (CollUtil.isEmpty(reasons)) {
             reasons.add("不满足自动排产筛选条件");
         }
         String code = StrUtil.blankToDefault(order.getCode(), "ID=" + id);
         return code + "（" + String.join("、", reasons) + "）";
+    }
+
+    private boolean isTerminalScheduleOrder(MesProScheduleOrderDO order) {
+        if (order == null) {
+            return false;
+        }
+        return ObjUtil.equal(order.getStatus(), MesProScheduleOrderStatusEnum.FINISHED.getStatus())
+                || ObjUtil.equal(order.getStatus(), MesProScheduleOrderStatusEnum.CANCELED.getStatus());
+    }
+
+    private String resolveScheduleOrderStatusName(Integer status) {
+        if (ObjUtil.equal(status, MesProScheduleOrderStatusEnum.FINISHED.getStatus())) {
+            return "已完成";
+        }
+        if (ObjUtil.equal(status, MesProScheduleOrderStatusEnum.CANCELED.getStatus())) {
+            return "已取消";
+        }
+        return null;
     }
 
     private ScheduleComputation computeSchedule(MesProAutoSchedulePreviewReqVO reqVO,
@@ -3707,8 +3730,10 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             if (ObjUtil.equal(task.getStatus(), MesProTaskStatusEnum.CANCELED.getStatus())) {
                 continue;
             }
-            quantityScheduledByWorkOrder.merge(task.getWorkOrderId(), task.getQuantity(),
-                    (oldValue, newValue) -> oldValue.compareTo(newValue) >= 0 ? oldValue : newValue);
+            if (task.getWorkOrderId() == null || task.getQuantity() == null) {
+                continue;
+            }
+            quantityScheduledByWorkOrder.merge(task.getWorkOrderId(), task.getQuantity(), BigDecimal::add);
         }
         for (Long workOrderId : workOrderIds) {
             workOrderMapper.updateQuantityScheduled(workOrderId,
@@ -3720,6 +3745,9 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         MesProScheduleOrderPreflightReqVO preflightReqVO = new MesProScheduleOrderPreflightReqVO();
         preflightReqVO.setScopeType("SELECTED");
         preflightReqVO.setScheduleOrderIds(new ArrayList<>(reqVO.getScheduleOrderIds()));
+        preflightReqVO.setIncludeAdmissionDiff(Boolean.FALSE);
+        preflightReqVO.setStartTime(reqVO.getStartTime());
+        preflightReqVO.setCapacityMode(reqVO.getCapacityMode());
         MesProScheduleOrderPreflightRespVO preflightResp = Objects.requireNonNull(
                 scheduleOrderService.preflight(preflightReqVO), "schedule preflight returned null");
         if (PREFLIGHT_RESULT_BLOCKED.equals(preflightResp.getResult())
