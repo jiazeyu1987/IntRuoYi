@@ -34,7 +34,6 @@ public class DccControlledFileMetadataUpdateReqVO {
 
     private String productCode;
 
-    @NotBlank(message = "fileNumber is required")
     private String fileNumber;
 
     @NotNull(message = "categoryId is required")

@@ -183,6 +183,28 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void updateMetadata_allowsBlankFileNumber() {
+        DccControlledFileMetadataUpdateReqVO reqVO = updateReq();
+        reqVO.setFileNumber("   ");
+        DccControlledFileDO file = activeFile();
+        mockDocControl();
+        mockTargetCategoryAndDirectory();
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+        when(controlledFileMasterMapper.selectById(700L)).thenReturn(oldMaster());
+        when(controlledFileMapper.selectListByMasterId(700L)).thenReturn(List.of(file));
+
+        metadataUpdateService.updateMetadata(99L, 900L, reqVO);
+
+        ArgumentCaptor<DccControlledFileMasterDO> masterCaptor = ArgumentCaptor.forClass(DccControlledFileMasterDO.class);
+        verify(controlledFileMasterMapper).updateById(masterCaptor.capture());
+        assertEquals("", masterCaptor.getValue().getFileNumber());
+
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).updateById(fileCaptor.capture());
+        assertEquals("", fileCaptor.getValue().getFileNumber());
+    }
+
+    @Test
     void updateMetadata_superAdminWithoutDocControlFailsBeforeReadingFile() {
         when(permissionApi.hasAnyRoles(99L, "doc_control"))
                 .thenReturn(false);

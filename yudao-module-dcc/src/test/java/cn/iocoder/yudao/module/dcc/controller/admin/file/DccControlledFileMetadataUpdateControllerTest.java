@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 import java.lang.annotation.Annotation;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
@@ -74,6 +75,17 @@ class DccControlledFileMetadataUpdateControllerTest extends BaseMockitoUnitTest 
         verify(metadataUpdateService).updateMetadata(99L, 900L, reqVO);
     }
 
+    @Test
+    void metadataUpdateReq_allowsBlankFileNumberAtBeanValidationBoundary() throws Exception {
+        Field fileNameField = DccControlledFileMetadataUpdateReqVO.class.getDeclaredField("fileName");
+        Field fileNumberField = DccControlledFileMetadataUpdateReqVO.class.getDeclaredField("fileNumber");
+
+        assertTrue(hasAnnotation(fileNameField, "jakarta.validation.constraints.NotBlank"),
+                "fileName must stay required");
+        assertFalse(hasAnnotation(fileNumberField, "jakarta.validation.constraints.NotBlank"),
+                "fileNumber is optional because not every controlled file has a number");
+    }
+
     private Method findMappedMethod(Class<? extends Annotation> mappingAnnotationType, String expectedFullPath) {
         return Arrays.stream(DccControlledFileController.class.getDeclaredMethods())
                 .filter(method -> method.isAnnotationPresent(mappingAnnotationType))
@@ -114,6 +126,11 @@ class DccControlledFileMetadataUpdateControllerTest extends BaseMockitoUnitTest 
         ParameterizedType parameterizedType = (ParameterizedType) genericReturnType;
         assertEquals(CommonResult.class, parameterizedType.getRawType());
         assertEquals(expectedDataType, parameterizedType.getActualTypeArguments()[0]);
+    }
+
+    private boolean hasAnnotation(Field field, String annotationClassName) {
+        return Arrays.stream(field.getAnnotations())
+                .anyMatch(annotation -> annotation.annotationType().getName().equals(annotationClassName));
     }
 
     private String normalizePath(String path) {

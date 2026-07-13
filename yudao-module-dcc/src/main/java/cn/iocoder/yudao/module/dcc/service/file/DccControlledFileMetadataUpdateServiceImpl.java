@@ -143,10 +143,10 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
 
     private NormalizedMetadata validateAndNormalize(DccControlledFileMetadataUpdateReqVO reqVO) {
         if (reqVO == null || reqVO.getCategoryId() == null || reqVO.getDirectoryId() == null
-                || reqVO.getNeedTraining() == null || StrUtil.isBlank(reqVO.getFileName())
-                || StrUtil.isBlank(reqVO.getFileNumber())) {
+                || reqVO.getNeedTraining() == null || StrUtil.isBlank(reqVO.getFileName())) {
             throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
         }
+        String fileNumber = StrUtil.trimToEmpty(reqVO.getFileNumber());
         Long dccProjectCodeId = normalizeProjectCodeId(reqVO.getDccProjectCodeId());
         FileTypeLevels fileTypeLevels = normalizeFileTypeLevels(reqVO);
         if (reqVO.getProductMasterId() == null) {
@@ -158,7 +158,7 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
                     null,
                     StrUtil.trim(reqVO.getFileName()),
                     null,
-                    StrUtil.trim(reqVO.getFileNumber()),
+                    fileNumber,
                     reqVO.getCategoryId(),
                     reqVO.getDirectoryId(),
                     dccProjectCodeId,
@@ -176,7 +176,7 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
                 StrUtil.trim(product.getNameCn()),
                 StrUtil.trim(reqVO.getFileName()),
                 productCode,
-                StrUtil.trim(reqVO.getFileNumber()),
+                fileNumber,
                 reqVO.getCategoryId(),
                 reqVO.getDirectoryId(),
                 dccProjectCodeId,
