@@ -113,7 +113,7 @@ public class DccDirectoryController {
     @Operation(summary = "获取 DCC 目录详情")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<DccDirectoryRespVO> getDirectory(@PathVariable("id") Long id) {
-        return success(BeanUtils.toBean(directoryAdminService.getDirectory(id), DccDirectoryRespVO.class));
+        return success(BeanUtils.toBean(directoryAdminService.getDirectory(getLoginUserId(), id), DccDirectoryRespVO.class));
     }
 
     @PostMapping("/{id:\\d+}/delete-subtree")

@@ -14,6 +14,8 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileNasTrans
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileNasTransferTaskItemDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileStampDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccExternalFileReviewDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeAssignmentDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeAssignmentFileDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccDirectoryAccessRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
@@ -23,6 +25,8 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileNasTransferTa
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileNasTransferTaskMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileStampMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccExternalFileReviewMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAssignmentFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessSubjectTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileNasTransferServiceImpl;
@@ -30,12 +34,14 @@ import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryDeleteSubtreeRe
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -43,6 +49,7 @@ import java.util.Set;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertPojoEquals;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
+import static cn.iocoder.yudao.module.dcc.enums.DccProjectCodeAssignmentConstants.STATUS_ACTIVE;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_DELETE_CONFIRM_TEXT_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_DELETE_MASTER_OUT_OF_SCOPE;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_DELETE_NAS_TRANSFER_ACTIVE;
@@ -83,6 +90,10 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
     private DccExternalFileReviewMapper externalFileReviewMapper;
     @Resource
     private DccControlledFileStampMapper stampMapper;
+    @Resource
+    private DccProjectCodeAssignmentMapper projectCodeAssignmentMapper;
+    @Resource
+    private DccProjectCodeAssignmentFileMapper projectCodeAssignmentFileMapper;
     @MockitoBean
     private DccDirectoryAccessPermissionService accessPermissionService;
     @MockitoBean
@@ -91,6 +102,8 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
     private FileMapper fileMapper;
     @MockitoBean
     private FileService fileService;
+    @MockitoBean
+    private PermissionApi permissionApi;
 
     @Test
     void testCreateDirectoryAndGetTree_success() {
@@ -255,6 +268,63 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals(0L, visibleChildren.stream()
                 .filter(item -> hiddenChild.getId().equals(item.directory().getId())
                         || hiddenRoot.getId().equals(item.directory().getId()))
+                .count());
+    }
+
+    @Test
+    void getDirectoryTree_activeProjectCodeAssignmentRestrictsDocControlRoleUserDirectoriesToAssignedFileScope() {
+        DccFileDirectoryDO root = insertDirectory("ASSIGN_ROOT", "文件库", null);
+        DccFileDirectoryDO assignedChild = insertDirectory("ASSIGN_VISIBLE", "PTCABC", root.getId());
+        DccFileDirectoryDO hiddenChild = insertDirectory("ASSIGN_HIDDEN", "其他项目", root.getId());
+        DccFileDirectoryDO hiddenRoot = insertDirectory("ASSIGN_OTHER_ROOT", "其他根目录", null);
+        controlledFileMapper.insert(DccControlledFileDO.builder()
+                .id(9101L)
+                .masterId(9100L)
+                .categoryId(10L)
+                .directoryId(assignedChild.getId())
+                .sourceFileId(91001L)
+                .originalFileId(91002L)
+                .fileName("assigned.pdf")
+                .title("assigned.pdf")
+                .fileNumber("ASSIGN-001")
+                .versionNo("1.0")
+                .status("ACTIVE")
+                .submitterId(88L)
+                .requesterId(88L)
+                .build());
+        projectCodeAssignmentMapper.insert(DccProjectCodeAssignmentDO.builder()
+                .id(9201L)
+                .assignmentNo("ASSIGN-9201")
+                .projectCodeId(3001L)
+                .scopeMode("ASSIGNED_FILES")
+                .assigneeUserId(99L)
+                .assignedBy(1L)
+                .assignedTime(LocalDateTime.now().minusDays(1))
+                .status(STATUS_ACTIVE)
+                .fileCount(1)
+                .build());
+        projectCodeAssignmentFileMapper.insert(DccProjectCodeAssignmentFileDO.builder()
+                .id(9202L)
+                .assignmentId(9201L)
+                .projectCodeId(3001L)
+                .controlledFileId(9101L)
+                .directoryIdSnapshot(assignedChild.getId())
+                .build());
+        when(accessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(permissionApi.hasAnyRoles(99L, "doc_control")).thenReturn(true);
+
+        List<DccFileDirectoryDO> tree = directoryAdminService.getDirectoryTree(99L);
+        List<DccVisibleDirectoryNode> children = directoryAdminService.listVisibleChildDirectories(99L, root.getId());
+        List<DccVisibleDirectoryNode> hiddenSearch = directoryAdminService.searchVisibleDirectories(99L, "其他", 50);
+
+        assertEquals(List.of(root.getId(), assignedChild.getId()),
+                tree.stream().map(DccFileDirectoryDO::getId).toList());
+        assertEquals(List.of(assignedChild.getId()),
+                children.stream().map(item -> item.directory().getId()).toList());
+        assertEquals(List.of(), hiddenSearch);
+        assertEquals(0L, tree.stream()
+                .filter(item -> hiddenChild.getId().equals(item.getId())
+                        || hiddenRoot.getId().equals(item.getId()))
                 .count());
     }
 

@@ -42,6 +42,8 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgr
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingViewSessionMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccElectronicSignatureFailureAuditMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccExternalFileReviewMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAssignmentFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
@@ -54,6 +56,7 @@ import org.springframework.validation.annotation.Validated;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -135,6 +138,10 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
     @Resource
     private DccDirectoryAccessPermissionService accessPermissionService;
     @Resource
+    private DccProjectCodeAssignmentMapper projectCodeAssignmentMapper;
+    @Resource
+    private DccProjectCodeAssignmentFileMapper projectCodeAssignmentFileMapper;
+    @Resource
     private DccIntAuthDirectoryClient intAuthDirectoryClient;
     @Resource
     private DccDirectoryNasTransferGuardService nasTransferGuardService;
@@ -188,6 +195,10 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
     @Override
     public List<DccFileDirectoryDO> getDirectoryTree(Long userId) {
         List<DccFileDirectoryDO> directories = directoryMapper.selectEnabledList();
+        Set<Long> assignedDirectoryIds = resolveActiveAssignedDirectoryIds(userId);
+        if (assignedDirectoryIds != null) {
+            return filterDirectoriesByVisibleIds(directories, assignedDirectoryIds);
+        }
         if (accessPermissionService.hasDirectoryManagementPermission(userId)) {
             return directories;
         }
@@ -201,14 +212,15 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
 
     @Override
     public List<DccVisibleDirectoryNode> listVisibleChildDirectories(Long userId, Long parentId) {
-        if (accessPermissionService.hasDirectoryManagementPermission(userId)) {
+        Set<Long> assignedDirectoryIds = resolveActiveAssignedDirectoryIds(userId);
+        if (assignedDirectoryIds == null && accessPermissionService.hasDirectoryManagementPermission(userId)) {
             return listManagedChildDirectories(parentId);
         }
         List<DccFileDirectoryDO> directories = directoryMapper.selectEnabledList();
         if (!isRootParentId(parentId) && directories.stream().noneMatch(item -> Objects.equals(item.getId(), parentId))) {
             throw exception(FILE_DIRECTORY_NOT_EXISTS);
         }
-        VisibleDirectoryContext context = buildVisibleDirectoryContext(userId, directories);
+        VisibleDirectoryContext context = buildVisibleDirectoryContext(userId, directories, assignedDirectoryIds);
         if (!isRootParentId(parentId) && !context.keepIds().contains(parentId)) {
             return List.of();
         }
@@ -226,11 +238,12 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
             return List.of();
         }
         int normalizedLimit = normalizeSearchLimit(limit);
-        if (accessPermissionService.hasDirectoryManagementPermission(userId)) {
+        Set<Long> assignedDirectoryIds = resolveActiveAssignedDirectoryIds(userId);
+        if (assignedDirectoryIds == null && accessPermissionService.hasDirectoryManagementPermission(userId)) {
             return searchManagedDirectories(normalizedKeyword, normalizedLimit);
         }
         List<DccFileDirectoryDO> directories = directoryMapper.selectEnabledList();
-        VisibleDirectoryContext context = buildVisibleDirectoryContext(userId, directories);
+        VisibleDirectoryContext context = buildVisibleDirectoryContext(userId, directories, assignedDirectoryIds);
         return directories.stream()
                 .filter(item -> context.keepIds().contains(item.getId()))
                 .filter(item -> item.getName().contains(normalizedKeyword) || item.getCode().contains(normalizedKeyword))
@@ -242,8 +255,12 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
     }
 
     @Override
-    public DccFileDirectoryDO getDirectory(Long id) {
-        return validateDirectoryExists(id);
+    public DccFileDirectoryDO getDirectory(Long userId, Long id) {
+        DccFileDirectoryDO directory = validateDirectoryExists(id);
+        if (canAccessDirectory(userId, id)) {
+            return directory;
+        }
+        throw exception(FILE_DIRECTORY_NOT_EXISTS);
     }
 
     @Override
@@ -627,9 +644,46 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
         return keepIds;
     }
 
+    private List<DccFileDirectoryDO> filterDirectoriesByVisibleIds(List<DccFileDirectoryDO> directories,
+                                                                   Set<Long> visibleIds) {
+        if (visibleIds.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> keepIds = collectVisibleAndAncestorIds(directories, visibleIds);
+        Map<Long, DccFileDirectoryDO> keptDirectoryMap = directories.stream()
+                .filter(item -> keepIds.contains(item.getId()))
+                .collect(Collectors.toMap(DccFileDirectoryDO::getId, Function.identity(),
+                        (first, second) -> first, LinkedHashMap::new));
+        List<DccFileDirectoryDO> orderedDirectories = new ArrayList<>();
+        appendVisibleDirectoryTree(listRootDirectories(new ArrayList<>(keptDirectoryMap.values())),
+                keptDirectoryMap, orderedDirectories);
+        return orderedDirectories;
+    }
+
+    private void appendVisibleDirectoryTree(List<DccFileDirectoryDO> nodes,
+                                            Map<Long, DccFileDirectoryDO> directoryMap,
+                                            List<DccFileDirectoryDO> result) {
+        for (DccFileDirectoryDO node : nodes) {
+            result.add(node);
+            List<DccFileDirectoryDO> children = directoryMap.values().stream()
+                    .filter(item -> Objects.equals(item.getParentId(), node.getId()))
+                    .sorted(Comparator.comparing(DccFileDirectoryDO::getSort, Comparator.nullsLast(Integer::compareTo))
+                            .thenComparing(DccFileDirectoryDO::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                    .toList();
+            appendVisibleDirectoryTree(children, directoryMap, result);
+        }
+    }
+
     private VisibleDirectoryContext buildVisibleDirectoryContext(Long userId, List<DccFileDirectoryDO> directories) {
+        return buildVisibleDirectoryContext(userId, directories, resolveActiveAssignedDirectoryIds(userId));
+    }
+
+    private VisibleDirectoryContext buildVisibleDirectoryContext(Long userId, List<DccFileDirectoryDO> directories,
+                                                                 Set<Long> assignedDirectoryIds) {
         Set<Long> keepIds;
-        if (accessPermissionService.hasDirectoryManagementPermission(userId)) {
+        if (assignedDirectoryIds != null) {
+            keepIds = assignedDirectoryIds.isEmpty() ? Set.of() : collectVisibleAndAncestorIds(directories, assignedDirectoryIds);
+        } else if (accessPermissionService.hasDirectoryManagementPermission(userId)) {
             keepIds = directories.stream().map(DccFileDirectoryDO::getId).collect(Collectors.toCollection(LinkedHashSet::new));
         } else {
             Set<Long> visibleIds = accessPermissionService.getAuthorizedDirectoryIds(userId, DccAccessTypeEnum.QUERY);
@@ -645,6 +699,25 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
                 .filter(item -> item.getParentId() != null)
                 .collect(Collectors.groupingBy(DccFileDirectoryDO::getParentId, LinkedHashMap::new, Collectors.toList()));
         return new VisibleDirectoryContext(keepIds, directoryMap, childrenByParentId);
+    }
+
+    private boolean canAccessDirectory(Long userId, Long directoryId) {
+        List<DccFileDirectoryDO> directories = directoryMapper.selectEnabledList();
+        if (directories.stream().noneMatch(item -> Objects.equals(item.getId(), directoryId))) {
+            return false;
+        }
+        return buildVisibleDirectoryContext(userId, directories).keepIds().contains(directoryId);
+    }
+
+    private Set<Long> resolveActiveAssignedDirectoryIds(Long userId) {
+        if (userId == null) {
+            return null;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (projectCodeAssignmentMapper.selectActiveProjectCodeIdsByAssigneeUserId(userId, now).isEmpty()) {
+            return null;
+        }
+        return new LinkedHashSet<>(projectCodeAssignmentFileMapper.selectActiveDirectoryIdsByAssigneeUserId(userId, now));
     }
 
     private List<DccVisibleDirectoryNode> listManagedChildDirectories(Long parentId) {

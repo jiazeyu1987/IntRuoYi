@@ -50,8 +50,27 @@ public interface DccProjectCodeAssignmentFileMapper extends BaseMapperX<DccProje
     List<Long> selectActiveControlledFileIdsByAssigneeUserId(@Param("assigneeUserId") Long assigneeUserId,
                                                              @Param("now") LocalDateTime now);
 
+    @Select("""
+            SELECT DISTINCT controlled_file.directory_id
+            FROM dcc_project_code_assignment_file assignment_file
+            JOIN dcc_project_code_assignment assignment
+              ON assignment.id = assignment_file.assignment_id
+            JOIN dcc_controlled_file controlled_file
+              ON controlled_file.id = assignment_file.controlled_file_id
+            WHERE assignment_file.deleted = 0
+              AND assignment.deleted = 0
+              AND controlled_file.deleted = 0
+              AND assignment.assignee_user_id = #{assigneeUserId}
+              AND assignment.status = 'ACTIVE'
+              AND (assignment.expire_time IS NULL OR assignment.expire_time > #{now})
+              AND controlled_file.directory_id IS NOT NULL
+            ORDER BY controlled_file.directory_id
+            """)
+    List<Long> selectActiveDirectoryIdsByAssigneeUserId(@Param("assigneeUserId") Long assigneeUserId,
+                                                        @Param("now") LocalDateTime now);
+
     default PageResult<DccProjectCodeAssignmentFileDO> selectPage(Long assignmentId,
-                                                                  DccProjectCodeAssignmentFilePageReqVO reqVO) {
+                                                                   DccProjectCodeAssignmentFilePageReqVO reqVO) {
         LambdaQueryWrapperX<DccProjectCodeAssignmentFileDO> wrapper =
                 new LambdaQueryWrapperX<DccProjectCodeAssignmentFileDO>()
                         .eq(DccProjectCodeAssignmentFileDO::getAssignmentId, assignmentId)

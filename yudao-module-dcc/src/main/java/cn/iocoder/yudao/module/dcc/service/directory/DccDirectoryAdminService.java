@@ -20,7 +20,7 @@ public interface DccDirectoryAdminService {
 
     List<DccVisibleDirectoryNode> searchVisibleDirectories(Long userId, String keyword, Integer limit);
 
-    DccFileDirectoryDO getDirectory(Long id);
+    DccFileDirectoryDO getDirectory(Long userId, Long id);
 
     DccDirectoryDeleteSubtreeResult deleteDirectorySubtree(Long id, String confirmText);
 

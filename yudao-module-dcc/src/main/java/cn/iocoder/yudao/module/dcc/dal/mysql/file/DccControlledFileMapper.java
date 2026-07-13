@@ -60,7 +60,15 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
 
     default List<DccControlledFileDO> selectWorkflowList(DccControlledFilePageReqVO reqVO,
                                                           Collection<Long> visibleDirectoryIds) {
-        return selectList(buildWorkflowQuery(reqVO).inIfPresent(DccControlledFileDO::getDirectoryId, visibleDirectoryIds));
+        return selectWorkflowList(reqVO, visibleDirectoryIds, null);
+    }
+
+    default List<DccControlledFileDO> selectWorkflowList(DccControlledFilePageReqVO reqVO,
+                                                          Collection<Long> visibleDirectoryIds,
+                                                          Collection<Long> visibleFileIds) {
+        return selectList(buildWorkflowQuery(reqVO)
+                .inIfPresent(DccControlledFileDO::getDirectoryId, visibleDirectoryIds)
+                .inIfPresent(DccControlledFileDO::getId, visibleFileIds));
     }
 
     default PageResult<DccControlledFileDO> selectBrowserSummaryPage(DccControlledFilePageReqVO reqVO) {
@@ -75,6 +83,19 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
 
     default List<DccControlledFileDO> selectBrowserSummaryList(DccControlledFilePageReqVO reqVO) {
         return selectList(buildBrowserSummaryQuery(reqVO));
+    }
+
+    default List<DccControlledFileDO> selectBrowserSummaryList(DccControlledFilePageReqVO reqVO,
+                                                               Collection<Long> visibleDirectoryIds) {
+        return selectBrowserSummaryList(reqVO, visibleDirectoryIds, null);
+    }
+
+    default List<DccControlledFileDO> selectBrowserSummaryList(DccControlledFilePageReqVO reqVO,
+                                                               Collection<Long> visibleDirectoryIds,
+                                                               Collection<Long> visibleFileIds) {
+        return selectList(buildBrowserSummaryQuery(reqVO)
+                .inIfPresent(DccControlledFileDO::getDirectoryId, visibleDirectoryIds)
+                .inIfPresent(DccControlledFileDO::getId, visibleFileIds));
     }
 
     default List<DccControlledFileDO> selectListByMasterId(Long masterId) {
