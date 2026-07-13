@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePag
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeAssociatedFileAiCategoryRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileBatchRecognitionTaskDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionFailureSummaryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionClaimDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
@@ -17,6 +18,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognit
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileBatchRecognitionTaskMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionClaimMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRecordMapper;
@@ -30,6 +32,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
@@ -54,6 +57,8 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     private DccControlledFileBatchRecognitionTaskMapper taskMapper;
     @Mock
     private DccControlledFileMapper controlledFileMapper;
+    @Mock
+    private DccControlledFileMasterMapper controlledFileMasterMapper;
     @Mock
     private DccFileDirectoryMapper directoryMapper;
     @Mock
@@ -262,6 +267,140 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         assertEquals("[900,901]", holder[0].getCandidateIdsJson());
         assertEquals(2L, respVO.getTotalCount());
         verify(queryService, never()).listControlledFileBrowserCandidates(any(), any());
+    }
+
+    @Test
+    void processFileNumberTaskMatchesFileNameBaseToEnabledProjectCodeAndClearsUnmatched() {
+        DccControlledFileBatchRecognitionTaskDO task = task(331L);
+        task.setRecognitionType(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_NUMBER);
+        task.setRecognitionVersionSnapshot(DccControlledFileBatchRecognitionServiceImpl.FILE_NUMBER_RECOGNITION_VERSION);
+        task.setCandidateIdsJson("[900,901,902]");
+        task.setTotalCount(3L);
+        task.setRemainingCount(3L);
+        task.setOverwriteExisting(true);
+        task.setExistingRecordPolicy(DccControlledFileBatchRecognitionServiceImpl.EXISTING_RECORD_POLICY_OVERWRITE_ALL);
+        final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
+        when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
+        when(taskMapper.selectById(331L)).thenAnswer(invocation -> holder[0]);
+        when(taskMapper.claimWaitingTask(eq(331L), any())).thenAnswer(invocation -> {
+            holder[0].setStatus("RUNNING");
+            return 1;
+        });
+        doAnswer(invocation -> {
+            applyTaskUpdate(holder[0], invocation.getArgument(0));
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileBatchRecognitionTaskDO.class));
+        when(projectCodeMapper.selectEnabledList()).thenReturn(List.of(
+                DccProjectCodeDO.builder().id(700L).projectName("ABC项目").projectCode("ABC-CODE").build(),
+                DccProjectCodeDO.builder().id(701L).projectName("DEF项目").projectCode("DEF-CODE").build()));
+        when(controlledFileMapper.selectBatchIds(List.of(900L, 901L, 902L))).thenReturn(List.of(
+                DccControlledFileDO.builder().id(900L).tenantId(0L).masterId(500L)
+                        .fileName(" ABC项目.pdf ").fileNumber("OLD").build(),
+                DccControlledFileDO.builder().id(901L).tenantId(0L).masterId(501L)
+                        .fileName("未匹配.docx").fileNumber("OLD2").build(),
+                DccControlledFileDO.builder().id(902L).tenantId(0L).masterId(502L)
+                        .fileName("DEF项目").fileNumber("").build()));
+        when(controlledFileMapper.updateBatch(any(Collection.class), eq(500))).thenReturn(true);
+        when(controlledFileMasterMapper.updateBatch(any(Collection.class), eq(500))).thenReturn(true);
+
+        service.processWaitingTasks();
+
+        assertEquals("COMPLETED", holder[0].getStatus());
+        assertEquals(3L, holder[0].getProcessedCount());
+        assertEquals(3L, holder[0].getSuccessCount());
+        assertEquals(0L, holder[0].getFailedCount());
+        assertEquals(0L, holder[0].getSkippedExistingCount());
+        ArgumentCaptor<Collection<DccControlledFileDO>> fileUpdatesCaptor = ArgumentCaptor.forClass(Collection.class);
+        verify(controlledFileMapper).updateBatch(fileUpdatesCaptor.capture(), eq(500));
+        List<DccControlledFileDO> fileUpdates = new ArrayList<>(fileUpdatesCaptor.getValue());
+        assertEquals("ABC-CODE", fileUpdates.get(0).getFileNumber());
+        assertEquals("", fileUpdates.get(1).getFileNumber());
+        assertEquals("DEF-CODE", fileUpdates.get(2).getFileNumber());
+        ArgumentCaptor<Collection<DccControlledFileMasterDO>> masterUpdatesCaptor = ArgumentCaptor.forClass(Collection.class);
+        verify(controlledFileMasterMapper).updateBatch(masterUpdatesCaptor.capture(), eq(500));
+        List<DccControlledFileMasterDO> masterUpdates = new ArrayList<>(masterUpdatesCaptor.getValue());
+        assertEquals("ABC-CODE", masterUpdates.get(0).getFileNumber());
+        assertEquals("", masterUpdates.get(1).getFileNumber());
+        assertEquals("DEF-CODE", masterUpdates.get(2).getFileNumber());
+        verify(projectCodeRecognitionService, never()).recognizeProjectCode(any(), any(), any());
+        verify(recognitionRecordMapper, never()).upsert(any());
+    }
+
+    @Test
+    void processFileNumberTaskSkipsFilesWithExistingNumberWhenOverwriteDisabled() {
+        DccControlledFileBatchRecognitionTaskDO task = task(332L);
+        task.setRecognitionType(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_NUMBER);
+        task.setRecognitionVersionSnapshot(DccControlledFileBatchRecognitionServiceImpl.FILE_NUMBER_RECOGNITION_VERSION);
+        task.setCandidateIdsJson("[910,911]");
+        task.setTotalCount(2L);
+        task.setRemainingCount(2L);
+        task.setOverwriteExisting(false);
+        task.setExistingRecordPolicy(DccControlledFileBatchRecognitionServiceImpl.EXISTING_RECORD_POLICY_SKIP_ALL_EXISTING);
+        final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
+        when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
+        when(taskMapper.selectById(332L)).thenAnswer(invocation -> holder[0]);
+        when(taskMapper.claimWaitingTask(eq(332L), any())).thenAnswer(invocation -> {
+            holder[0].setStatus("RUNNING");
+            return 1;
+        });
+        doAnswer(invocation -> {
+            applyTaskUpdate(holder[0], invocation.getArgument(0));
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileBatchRecognitionTaskDO.class));
+        when(projectCodeMapper.selectEnabledList()).thenReturn(List.of(
+                DccProjectCodeDO.builder().id(700L).projectName("ABC项目").projectCode("ABC-CODE").build()));
+        when(controlledFileMapper.selectBatchIds(List.of(910L, 911L))).thenReturn(List.of(
+                DccControlledFileDO.builder().id(910L).tenantId(0L).masterId(510L)
+                        .fileName("ABC项目.pdf").fileNumber("EXISTING").build(),
+                DccControlledFileDO.builder().id(911L).tenantId(0L).masterId(511L)
+                        .fileName("ABC项目.pdf").fileNumber("").build()));
+        when(controlledFileMapper.updateBatch(any(Collection.class), eq(500))).thenReturn(true);
+        when(controlledFileMasterMapper.updateBatch(any(Collection.class), eq(500))).thenReturn(true);
+
+        service.processWaitingTasks();
+
+        assertEquals("COMPLETED", holder[0].getStatus());
+        assertEquals(2L, holder[0].getProcessedCount());
+        assertEquals(1L, holder[0].getSuccessCount());
+        assertEquals(1L, holder[0].getSkippedExistingCount());
+        ArgumentCaptor<Collection<DccControlledFileDO>> fileUpdatesCaptor = ArgumentCaptor.forClass(Collection.class);
+        verify(controlledFileMapper).updateBatch(fileUpdatesCaptor.capture(), eq(500));
+        List<DccControlledFileDO> fileUpdates = new ArrayList<>(fileUpdatesCaptor.getValue());
+        assertEquals(1, fileUpdates.size());
+        assertEquals(911L, fileUpdates.get(0).getId());
+        assertEquals("ABC-CODE", fileUpdates.get(0).getFileNumber());
+    }
+
+    @Test
+    void processFileNumberTaskFailsFastWhenProjectNameMapsToMultipleProjectCodes() {
+        DccControlledFileBatchRecognitionTaskDO task = task(333L);
+        task.setRecognitionType(DccControlledFileBatchRecognitionServiceImpl.RECOGNITION_TYPE_FILE_NUMBER);
+        task.setRecognitionVersionSnapshot(DccControlledFileBatchRecognitionServiceImpl.FILE_NUMBER_RECOGNITION_VERSION);
+        task.setCandidateIdsJson("[920]");
+        task.setTotalCount(1L);
+        task.setRemainingCount(1L);
+        final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
+        when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
+        when(taskMapper.selectById(333L)).thenAnswer(invocation -> holder[0]);
+        when(taskMapper.claimWaitingTask(eq(333L), any())).thenAnswer(invocation -> {
+            holder[0].setStatus("RUNNING");
+            return 1;
+        });
+        doAnswer(invocation -> {
+            applyTaskUpdate(holder[0], invocation.getArgument(0));
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileBatchRecognitionTaskDO.class));
+        when(projectCodeMapper.selectEnabledList()).thenReturn(List.of(
+                DccProjectCodeDO.builder().id(700L).projectName("ABC项目").projectCode("ABC-CODE").build(),
+                DccProjectCodeDO.builder().id(701L).projectName("ABC项目").projectCode("OTHER-CODE").build()));
+
+        service.processWaitingTasks();
+
+        assertEquals("FAILED", holder[0].getStatus());
+        assertEquals("enabled DCC project name maps to multiple project codes: ABC项目", holder[0].getLastFailureMessage());
+        verify(controlledFileMapper, never()).selectBatchIds(any(Collection.class));
+        verify(controlledFileMapper, never()).updateBatch(any(Collection.class), any(Integer.class));
+        verify(controlledFileMasterMapper, never()).updateBatch(any(Collection.class), any(Integer.class));
     }
 
     @Test
