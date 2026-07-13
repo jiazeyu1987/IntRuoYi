@@ -654,6 +654,9 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals("ROUTE-PREFLIGHT-1", result.currentRouteCode());
         assertEquals(routeVersion.getId(), result.currentRouteVersionId());
         assertEquals("V3", result.currentRouteVersionNo());
+        assertEquals(List.of("UPGRADE"), result.allowedActions());
+        assertEquals("UPGRADE", result.recommendedAction());
+        assertEquals("V2.0", result.nextVersionNo());
         assertEquals(1, result.routeProductOptions().size());
         assertTrue(result.routeProductOptions().get(0).existing());
         assertEquals("球囊扩张压力泵", result.routeProductOptions().get(0).productName());
@@ -698,6 +701,9 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertNull(result.currentRouteId());
         assertNull(result.currentRouteVersionId());
         assertNull(result.currentRouteVersionNo());
+        assertEquals(List.of("REBUILD_V1"), result.allowedActions());
+        assertEquals("REBUILD_V1", result.recommendedAction());
+        assertEquals("V1.0", result.nextVersionNo());
         assertEquals(1, result.routeProductOptions().size());
         assertFalse(result.routeProductOptions().get(0).existing());
         assertEquals("球囊扩张压力泵", result.routeProductOptions().get(0).productName());
@@ -723,6 +729,12 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertFalse(result.currentBatchRecordHasMainReports());
         assertNull(result.currentRouteId());
         assertNull(result.currentRouteVersionNo());
+        assertTrue(result.hasHistoricalReferences());
+        assertEquals(List.of("UPGRADE"), result.allowedActions());
+        assertEquals("UPGRADE", result.recommendedAction());
+        assertEquals("V2.0", result.nextVersionNo());
+        assertEquals(1, result.referenceBlockers().size());
+        assertEquals("存在批记录执行", result.referenceBlockers().get(0).referenceName());
         assertEquals(1, result.routeProductOptions().size());
         assertFalse(result.routeProductOptions().get(0).existing());
         assertNull(result.routeProductOptions().get(0).routeVersionNo());
@@ -1951,7 +1963,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 () -> reportService.recognizeUploadedRoute(
                         new MockMultipartFile("file", "stale-execution-upgrade.doc", "application/msword",
                                 "stale-execution-upgrade".getBytes(StandardCharsets.UTF_8)),
-                        MesProBatchRecordRecognitionRouteKeys.B, "无表单有执行升版批记录", true,
+                        MesProBatchRecordRecognitionRouteKeys.B, "无表单有执行升版批记录", false,
                         List.of("球囊扩张压力泵")));
 
         assertEquals(PRO_BATCH_RECORD_REPORT_VERSION_RESET_BLOCKED.getCode(), exception.getCode());
@@ -2018,7 +2030,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> reportService.recognizeUploadedRoute(
                         new MockMultipartFile("file", "batch-only-retry.doc", "application/msword", uploadedBytes),
-                        MesProBatchRecordRecognitionRouteKeys.B, "仅重建批记录重试", true,
+                        MesProBatchRecordRecognitionRouteKeys.B, "仅重建批记录重试", "REBUILD_V1", null,
                         List.of("球囊扩张压力泵"), true, List.of(), List.of()));
 
         assertEquals(PRO_BATCH_RECORD_REPORT_VERSION_RESET_BLOCKED.getCode(), exception.getCode());

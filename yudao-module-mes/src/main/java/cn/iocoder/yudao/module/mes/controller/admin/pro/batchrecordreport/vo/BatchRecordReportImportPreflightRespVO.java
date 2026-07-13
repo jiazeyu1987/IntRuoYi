@@ -48,6 +48,41 @@ public class BatchRecordReportImportPreflightRespVO {
     @Schema(description = "当前工艺路线版本是否活跃", example = "true")
     private Boolean currentRouteVersionActive;
 
+    @Schema(description = "是否存在历史业务引用", example = "true")
+    private Boolean hasHistoricalReferences;
+
+    @Schema(description = "历史业务引用清单")
+    private List<ReferenceBlockerRespVO> referenceBlockers;
+
+    @Schema(description = "当前允许的导入动作", example = "[\"UPGRADE\"]")
+    private List<String> allowedActions;
+
+    @Schema(description = "推荐导入动作", example = "UPGRADE")
+    private String recommendedAction;
+
+    @Schema(description = "下一版本号", example = "V2.0")
+    private String nextVersionNo;
+
     @Schema(description = "可选择重建的产线项")
     private List<BatchRecordReportImportRouteProductRespVO> routeProductOptions;
+
+    @Schema(description = "历史业务引用项")
+    @Data
+    public static class ReferenceBlockerRespVO {
+
+        @Schema(description = "版本号", example = "V1.0")
+        private String versionNo;
+
+        @Schema(description = "引用名称", example = "存在批记录执行")
+        private String referenceName;
+
+        @Schema(description = "引用数量", example = "1")
+        private Long count;
+
+        @Schema(description = "处理入口", example = "eDHR 批记录 > 批次执行")
+        private String cleanupEntrance;
+
+        @Schema(description = "处理方式", example = "删除或作废执行记录")
+        private String cleanupAction;
+    }
 }

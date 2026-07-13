@@ -33,6 +33,14 @@ public interface MesProBatchRecordReportService {
                                                          List<Long> selectedRouteProductIds,
                                                          List<String> selectedProductNames);
 
+    MesProBatchRecordImportResult recognizeUploadedRoute(MultipartFile file, String routeKey,
+                                                         String batchRecordName, String importAction,
+                                                         Long expectedSourceVersionId,
+                                                         List<String> productNames,
+                                                         Boolean rebuildBatchRecord,
+                                                         List<Long> selectedRouteProductIds,
+                                                         List<String> selectedProductNames);
+
     MesProBatchRecordVersionApprovalResult submitBatchRecordVersionApproval(Long versionId, Long actorUserId);
 
     MesProBatchRecordVersionApprovalResult handleBatchRecordVersionApprovalCallback(String approvalInstanceId,

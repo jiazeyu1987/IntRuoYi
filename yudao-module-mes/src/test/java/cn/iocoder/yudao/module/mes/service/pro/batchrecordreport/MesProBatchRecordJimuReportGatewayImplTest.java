@@ -12,9 +12,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import org.jeecgframework.minidao.pojo.MiniDaoPage;
 
 class MesProBatchRecordJimuReportGatewayImplTest {
 
@@ -166,6 +168,50 @@ class MesProBatchRecordJimuReportGatewayImplTest {
         assertEquals("122", recreated.getTenantId());
         assertEquals(Integer.valueOf(0), recreated.getTemplate());
         assertEquals(Integer.valueOf(1), recreated.getSubmitForm());
+    }
+
+    @Test
+    void saveOrUpdateReport_updatesExistingReportWithSameCodeWhenSnapshotRetryLeavesJimuReport() {
+        JimuReportDao jimuReportDao = mock(JimuReportDao.class);
+        MesProBatchRecordReportJsonBuilder reportJsonBuilder = mock(MesProBatchRecordReportJsonBuilder.class);
+        MesProBatchRecordReportLayoutCalibrator reportLayoutCalibrator =
+                mock(MesProBatchRecordReportLayoutCalibrator.class);
+        MesProBatchRecordReportStyleEnhancer reportStyleEnhancer =
+                mock(MesProBatchRecordReportStyleEnhancer.class);
+        ReflectionTestUtils.setField(gateway, "jimuReportDao", jimuReportDao);
+        ReflectionTestUtils.setField(gateway, "reportJsonBuilder", reportJsonBuilder);
+        ReflectionTestUtils.setField(gateway, "reportLayoutCalibrator", reportLayoutCalibrator);
+        ReflectionTestUtils.setField(gateway, "reportStyleEnhancer", reportStyleEnhancer);
+        when(reportLayoutCalibrator.calibrate(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(reportJsonBuilder.build(any(), anyString())).thenReturn("{\"rows\":[]}");
+        when(reportStyleEnhancer.enhance(anyString(), any())).thenReturn("{\"styled\":true}");
+        JimuReport existing = new JimuReport();
+        existing.setId("report-left-from-rollback");
+        existing.setCode("EBR_TN122_B_DOC_830a89a2_V71_T01");
+        existing.setName("旧产品信息");
+        existing.setUpdateCount(2);
+        MiniDaoPage<JimuReport> page = new MiniDaoPage<>();
+        page.setResults(java.util.List.of(existing));
+        when(jimuReportDao.getAll(any(JimuReport.class), eq(1), eq(1))).thenReturn(page);
+        TenantContextHolder.setTenantId(122L);
+
+        MesProBatchRecordGeneratedReport result = gateway.saveOrUpdateReport(MesProBatchRecordJimuReportSaveReq.builder()
+                .categoryId("category-ebrr")
+                .reportCode("EBR_TN122_B_DOC_830a89a2_V71_T01")
+                .reportName("产品信息")
+                .parsedTable(parsedTable(1, "产品信息"))
+                .build());
+
+        ArgumentCaptor<JimuReport> reportCaptor = ArgumentCaptor.forClass(JimuReport.class);
+        verify(jimuReportDao, never()).insert(any());
+        verify(jimuReportDao).update(reportCaptor.capture());
+        JimuReport updated = reportCaptor.getValue();
+        assertEquals("report-left-from-rollback", result.reportId());
+        assertEquals("report-left-from-rollback", updated.getId());
+        assertEquals("EBR_TN122_B_DOC_830a89a2_V71_T01", updated.getCode());
+        assertEquals("产品信息", updated.getName());
+        assertEquals(Integer.valueOf(3), updated.getUpdateCount());
+        assertEquals("122", updated.getTenantId());
     }
 
     @Test

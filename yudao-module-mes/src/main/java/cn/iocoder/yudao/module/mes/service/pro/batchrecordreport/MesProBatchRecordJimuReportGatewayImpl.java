@@ -104,6 +104,10 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
         logChecklistSnapshot(saveReq.reportCode(), calibratedTable, jsonStr);
         Date now = new Date();
         if (StrUtil.isBlank(saveReq.existingReportId())) {
+            JimuReport reportByCode = findJimuReportByCode(saveReq.reportCode());
+            if (reportByCode != null) {
+                return updateReport(reportByCode, saveReq, jsonStr, now);
+            }
             JimuReport report = new JimuReport();
             report.setId(IdUtil.fastSimpleUUID());
             report.setCode(saveReq.reportCode());
@@ -128,6 +132,10 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
 
         JimuReport report = jimuReportDao.get(saveReq.existingReportId());
         if (report == null) {
+            JimuReport reportByCode = findJimuReportByCode(saveReq.reportCode());
+            if (reportByCode != null) {
+                return updateReport(reportByCode, saveReq, jsonStr, now);
+            }
             JimuReport recreated = new JimuReport();
             recreated.setId(saveReq.existingReportId());
             recreated.setCode(saveReq.reportCode());
@@ -149,6 +157,13 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
             jimuReportDao.insert(recreated);
             return new MesProBatchRecordGeneratedReport(recreated.getId(), recreated.getCode(), recreated.getName());
         }
+        return updateReport(report, saveReq, jsonStr, now);
+    }
+
+    private MesProBatchRecordGeneratedReport updateReport(JimuReport report,
+                                                          MesProBatchRecordJimuReportSaveReq saveReq,
+                                                          String jsonStr,
+                                                          Date now) {
         report.setCode(saveReq.reportCode());
         report.setName(saveReq.reportName());
         report.setType(saveReq.categoryId());
@@ -162,6 +177,20 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
         report.setCssStr(FILL_FORM_PREVIEW_CSS);
         jimuReportDao.update(report);
         return new MesProBatchRecordGeneratedReport(report.getId(), report.getCode(), report.getName());
+    }
+
+    private JimuReport findJimuReportByCode(String reportCode) {
+        if (StrUtil.isBlank(reportCode)) {
+            return null;
+        }
+        JimuReport query = new JimuReport();
+        query.setCode(reportCode);
+        query.setTenantId(resolveTenantId());
+        MiniDaoPage<JimuReport> page = jimuReportDao.getAll(query, 1, 1);
+        if (page == null || page.getResults() == null || page.getResults().isEmpty()) {
+            return null;
+        }
+        return page.getResults().get(0);
     }
 
     private void logChecklistSnapshot(String reportCode,

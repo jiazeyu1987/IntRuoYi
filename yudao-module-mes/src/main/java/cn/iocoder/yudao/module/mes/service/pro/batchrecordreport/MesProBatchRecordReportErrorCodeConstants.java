@@ -92,4 +92,10 @@ public interface MesProBatchRecordReportErrorCodeConstants {
             new ErrorCode(1_040_509_056, "仅重建产线需要已有批记录版本：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_SCOPE_INVALID =
             new ErrorCode(1_040_509_057, "所选产线项不属于当前批记录路线：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_IMPORT_ACTION_INVALID =
+            new ErrorCode(1_040_509_058, "Word 导入动作无效：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_IMPORT_ACTION_NOT_ALLOWED =
+            new ErrorCode(1_040_509_059, "当前批记录状态不允许执行 Word 导入动作：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_UPGRADE_SOURCE_REQUIRED =
+            new ErrorCode(1_040_509_060, "升版导入必须存在当前源版本：{}");
 }

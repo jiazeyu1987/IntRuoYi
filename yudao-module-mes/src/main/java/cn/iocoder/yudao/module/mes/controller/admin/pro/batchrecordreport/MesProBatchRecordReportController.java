@@ -77,12 +77,15 @@ public class MesProBatchRecordReportController {
             @RequestParam("routeKey") String routeKey,
             @RequestParam("batchRecordName") String batchRecordName,
             @RequestParam("upgrade") Boolean upgrade,
+            @RequestParam(value = "importAction", required = false) String importAction,
+            @RequestParam(value = "expectedSourceVersionId", required = false) Long expectedSourceVersionId,
             @RequestParam("productNames") List<String> productNames,
             @RequestParam(value = "rebuildBatchRecord", defaultValue = "true") Boolean rebuildBatchRecord,
             @RequestParam(value = "selectedRouteProductIds", required = false) List<Long> selectedRouteProductIds,
             @RequestParam(value = "selectedProductNames", required = false) List<String> selectedProductNames) {
         return success(toImportRespVO(batchRecordReportService.recognizeUploadedRoute(
-                file, routeKey, batchRecordName, upgrade, productNames,
+                file, routeKey, batchRecordName, resolveImportAction(importAction, upgrade), expectedSourceVersionId,
+                productNames,
                 rebuildBatchRecord, selectedRouteProductIds, selectedProductNames)));
     }
 
@@ -283,6 +286,21 @@ public class MesProBatchRecordReportController {
         response.setCurrentRouteVersionId(result.currentRouteVersionId());
         response.setCurrentRouteVersionNo(result.currentRouteVersionNo());
         response.setCurrentRouteVersionActive(result.currentRouteVersionActive());
+        response.setHasHistoricalReferences(result.hasHistoricalReferences());
+        response.setAllowedActions(result.allowedActions());
+        response.setRecommendedAction(result.recommendedAction());
+        response.setNextVersionNo(result.nextVersionNo());
+        response.setReferenceBlockers(result.referenceBlockers() == null ? List.of()
+                : result.referenceBlockers().stream().map(blocker -> {
+                    BatchRecordReportImportPreflightRespVO.ReferenceBlockerRespVO item =
+                            new BatchRecordReportImportPreflightRespVO.ReferenceBlockerRespVO();
+                    item.setVersionNo(blocker.versionNo());
+                    item.setReferenceName(blocker.referenceName());
+                    item.setCount(blocker.count());
+                    item.setCleanupEntrance(blocker.cleanupEntrance());
+                    item.setCleanupAction(blocker.cleanupAction());
+                    return item;
+                }).toList());
         response.setRouteProductOptions(result.routeProductOptions() == null ? List.of()
                 : result.routeProductOptions().stream().map(option -> {
                     BatchRecordReportImportRouteProductRespVO item = new BatchRecordReportImportRouteProductRespVO();
@@ -300,6 +318,13 @@ public class MesProBatchRecordReportController {
                     return item;
                 }).toList());
         return response;
+    }
+
+    private String resolveImportAction(String importAction, Boolean upgrade) {
+        if (importAction != null && !importAction.isBlank()) {
+            return importAction;
+        }
+        return Boolean.TRUE.equals(upgrade) ? "UPGRADE" : "REBUILD_V1";
     }
 
     private List<BatchRecordReportRespVO> toRespVOList(List<MesProBatchRecordReportView> reports) {

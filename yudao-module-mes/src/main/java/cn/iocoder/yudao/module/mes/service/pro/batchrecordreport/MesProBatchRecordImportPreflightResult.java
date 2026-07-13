@@ -19,6 +19,21 @@ public record MesProBatchRecordImportPreflightResult(
         Long currentRouteVersionId,
         String currentRouteVersionNo,
         Boolean currentRouteVersionActive,
+        Boolean hasHistoricalReferences,
+        List<ReferenceBlocker> referenceBlockers,
+        List<String> allowedActions,
+        String recommendedAction,
+        String nextVersionNo,
         List<MesProBatchRecordImportRouteProductOption> routeProductOptions
 ) {
+
+    @Builder
+    public record ReferenceBlocker(
+            String versionNo,
+            String referenceName,
+            Long count,
+            String cleanupEntrance,
+            String cleanupAction
+    ) {
+    }
 }
