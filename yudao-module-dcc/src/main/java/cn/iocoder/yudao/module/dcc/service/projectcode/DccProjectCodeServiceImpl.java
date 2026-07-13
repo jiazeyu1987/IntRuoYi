@@ -22,6 +22,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeImpo
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeImportRowDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeImportBatchMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeImportRowMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
@@ -29,7 +30,9 @@ import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryLifecycleStageEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportActionConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportStatusConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMetadataUpdateService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import jakarta.annotation.Resource;
@@ -78,6 +81,18 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     private static final String TECHNICAL_FILE_TYPE_LEVEL1 = "技术文档";
     private static final String UNCLASSIFIED_STAGE = "未分类";
     private static final String UNCLASSIFIED_FILE_TYPE = "未分类文件类型";
+    private static final String ASSIGNMENT_EXECUTE_PERMISSION = "dcc:project-code-assignment:execute";
+    private static final String[] FULL_PROJECT_CODE_SCOPE_PERMISSIONS = {
+            "dcc:project-code:create",
+            "dcc:project-code:update",
+            "dcc:project-code:delete",
+            "dcc:project-code:import",
+            "dcc:project-code:export",
+            "dcc:project-code-assignment:assign",
+            "dcc:project-code-assignment:query",
+            "dcc:project-code-assignment:revoke",
+            "dcc:project-code-assignment:audit:query"
+    };
     private static final Set<String> LIFECYCLE_STAGE_LABELS = Arrays.stream(DccFileCategoryLifecycleStageEnum.values())
             .map(DccFileCategoryLifecycleStageEnum::getLabel)
             .collect(Collectors.toUnmodifiableSet());
@@ -125,6 +140,8 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     @Resource
     private DccProjectCodeMapper projectCodeMapper;
     @Resource
+    private DccProjectCodeAssignmentMapper assignmentMapper;
+    @Resource
     private DccProjectCodeImportBatchMapper importBatchMapper;
     @Resource
     private DccProjectCodeImportRowMapper importRowMapper;
@@ -134,6 +151,8 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     private DccFileCategoryMapper categoryMapper;
     @Resource
     private DccControlledFileQueryService controlledFileQueryService;
+    @Resource
+    private PermissionApi permissionApi;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -166,8 +185,18 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     }
 
     @Override
+    public PageResult<DccProjectCodeDO> getProjectCodePage(Long userId, DccProjectCodePageReqVO reqVO) {
+        List<Long> scopedProjectCodeIds = resolveAssignedProjectCodeScope(userId);
+        if (scopedProjectCodeIds != null && scopedProjectCodeIds.isEmpty()) {
+            return new PageResult<>(List.of(), 0L);
+        }
+        List<DccProjectCodeDO> sortedList = listProjectCodesInDisplayOrder(reqVO, scopedProjectCodeIds);
+        return buildPageResult(sortedList, reqVO);
+    }
+
+    @Override
     public PageResult<DccProjectCodeDO> getProjectCodePage(DccProjectCodePageReqVO reqVO) {
-        List<DccProjectCodeDO> sortedList = listProjectCodesInDisplayOrder(reqVO);
+        List<DccProjectCodeDO> sortedList = listProjectCodesInDisplayOrder(reqVO, null);
         return buildPageResult(sortedList, reqVO);
     }
 
@@ -256,7 +285,8 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
                 .toList();
     }
 
-    private List<DccProjectCodeDO> listProjectCodesInDisplayOrder(DccProjectCodePageReqVO reqVO) {
+    private List<DccProjectCodeDO> listProjectCodesInDisplayOrder(DccProjectCodePageReqVO reqVO,
+                                                                   List<Long> scopedProjectCodeIds) {
         DccProjectCodePageReqVO queryReqVO = new DccProjectCodePageReqVO();
         queryReqVO.setPageNo(1);
         queryReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
@@ -267,9 +297,29 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
         queryReqVO.setPriority(reqVO.getPriority());
         queryReqVO.setStatus(reqVO.getStatus());
         List<DccProjectCodeDO> records = new ArrayList<>(projectCodeMapper.selectPage(queryReqVO).getList());
+        if (scopedProjectCodeIds != null) {
+            Set<Long> scope = new LinkedHashSet<>(scopedProjectCodeIds);
+            records.removeIf(record -> !scope.contains(record.getId()));
+        }
         populateAssociatedFileCounts(records);
         records.sort(projectCodeDisplayOrder(reqVO));
         return records;
+    }
+
+    private List<Long> resolveAssignedProjectCodeScope(Long userId) {
+        if (userId == null || hasFullProjectCodeScope(userId) || !hasAssignmentExecuteScope(userId)) {
+            return null;
+        }
+        return assignmentMapper.selectActiveProjectCodeIdsByAssigneeUserId(userId, LocalDateTime.now());
+    }
+
+    private boolean hasFullProjectCodeScope(Long userId) {
+        return permissionApi.hasAnyRolesOrSuperAdmin(userId, DccControlledFileMetadataUpdateService.DOC_CONTROL_ROLE_CODE)
+                || permissionApi.hasAnyPermissions(userId, FULL_PROJECT_CODE_SCOPE_PERMISSIONS);
+    }
+
+    private boolean hasAssignmentExecuteScope(Long userId) {
+        return permissionApi.hasAnyPermissions(userId, ASSIGNMENT_EXECUTE_PERMISSION);
     }
 
     private PageResult<DccProjectCodeDO> buildPageResult(List<DccProjectCodeDO> sortedList, DccProjectCodePageReqVO reqVO) {

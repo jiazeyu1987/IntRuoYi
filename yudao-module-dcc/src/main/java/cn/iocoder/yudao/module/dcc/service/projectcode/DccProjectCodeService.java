@@ -22,6 +22,8 @@ public interface DccProjectCodeService {
 
     void deleteProjectCode(Long id);
 
+    PageResult<DccProjectCodeDO> getProjectCodePage(Long userId, DccProjectCodePageReqVO reqVO);
+
     PageResult<DccProjectCodeDO> getProjectCodePage(DccProjectCodePageReqVO reqVO);
 
     DccProjectCodeDO getProjectCode(Long id);

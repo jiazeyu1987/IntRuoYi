@@ -12,9 +12,11 @@ import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCod
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeAssociatedFileAiCategoryRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeAssignmentDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeImportBatchMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeImportRowMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
@@ -24,6 +26,7 @@ import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportActionConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportStatusConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import jakarta.annotation.Resource;
 import org.apache.poi.ss.usermodel.Cell;
@@ -39,6 +42,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 
@@ -55,6 +59,8 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.dcc.enums.DccProjectCodeAssignmentConstants.STATUS_ACTIVE;
+import static cn.iocoder.yudao.module.dcc.enums.DccProjectCodeAssignmentConstants.STATUS_REVOKED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSOCIATED_FILE_ALREADY_CATEGORIZED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSOCIATED_FILE_CONCURRENT_MODIFICATION;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_ASSOCIATED_FILE_NOT_EXISTS;
@@ -76,12 +82,16 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
     private DccProjectCodeImportBatchMapper importBatchMapper;
     @Resource
     private DccProjectCodeImportRowMapper importRowMapper;
+    @Resource
+    private DccProjectCodeAssignmentMapper assignmentMapper;
     @MockitoSpyBean
     private DccControlledFileMapper controlledFileMapper;
     @Resource
     private DccFileCategoryMapper categoryMapper;
     @MockitoBean
     private DccControlledFileQueryService controlledFileQueryService;
+    @MockitoBean
+    private PermissionApi permissionApi;
 
     @Test
     void createUpdateDeleteShouldPersistNormalizedFieldsAndAllowBlankProjectCode() {
@@ -273,6 +283,45 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 descPageResult.getList().stream().map(DccProjectCodeDO::getId).toList());
         assertEquals(List.of(2L, 1L, 0L),
                 descPageResult.getList().stream().map(DccProjectCodeDO::getAssociatedFileCount).toList());
+    }
+
+    @Test
+    void pageForAssignedUserShouldOnlyReturnOwnActiveAssignedProjectCodes() {
+        DccProjectCodeDO ownProjectCode = insertProjectCode("1", "项目A", "CODE-A");
+        DccProjectCodeDO otherProjectCode = insertProjectCode("2", "项目B", "CODE-B");
+        insertAssignment(ownProjectCode.getId(), 123L, STATUS_ACTIVE, LocalDateTime.now().plusDays(1));
+        insertAssignment(otherProjectCode.getId(), 456L, STATUS_ACTIVE, LocalDateTime.now().plusDays(1));
+        insertAssignment(otherProjectCode.getId(), 123L, STATUS_REVOKED, LocalDateTime.now().plusDays(1));
+        when(permissionApi.hasAnyRolesOrSuperAdmin(eq(123L), any(String[].class))).thenReturn(false);
+        when(permissionApi.hasAnyPermissions(eq(123L), any(String[].class))).thenReturn(false);
+        when(permissionApi.hasAnyPermissions(123L, "dcc:project-code-assignment:execute")).thenReturn(true);
+
+        DccProjectCodePageReqVO reqVO = new DccProjectCodePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(20);
+
+        PageResult<DccProjectCodeDO> pageResult = projectCodeService.getProjectCodePage(123L, reqVO);
+
+        assertEquals(1L, pageResult.getTotal());
+        assertEquals(List.of(ownProjectCode.getId()), pageResult.getList().stream().map(DccProjectCodeDO::getId).toList());
+    }
+
+    @Test
+    void pageForDocControlUserShouldKeepFullProjectCodeScope() {
+        DccProjectCodeDO firstProjectCode = insertProjectCode("1", "项目A", "CODE-A");
+        DccProjectCodeDO secondProjectCode = insertProjectCode("2", "项目B", "CODE-B");
+        insertAssignment(firstProjectCode.getId(), 123L, STATUS_ACTIVE, LocalDateTime.now().plusDays(1));
+        when(permissionApi.hasAnyRolesOrSuperAdmin(eq(99L), any(String[].class))).thenReturn(true);
+
+        DccProjectCodePageReqVO reqVO = new DccProjectCodePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(20);
+
+        PageResult<DccProjectCodeDO> pageResult = projectCodeService.getProjectCodePage(99L, reqVO);
+
+        assertEquals(2L, pageResult.getTotal());
+        assertEquals(List.of(firstProjectCode.getId(), secondProjectCode.getId()),
+                pageResult.getList().stream().map(DccProjectCodeDO::getId).toList());
     }
 
     @Test
@@ -895,6 +944,22 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 .build();
         projectCodeMapper.insert(projectCodeDO);
         return projectCodeDO;
+    }
+
+    private void insertAssignment(Long projectCodeId, Long assigneeUserId, String status, LocalDateTime expireTime) {
+        assignmentMapper.insert(DccProjectCodeAssignmentDO.builder()
+                .assignmentNo("DCC-PC-A-" + projectCodeId + "-" + assigneeUserId + "-" + status)
+                .projectCodeId(projectCodeId)
+                .scopeMode("PROJECT_CODE_CURRENT_FILES")
+                .assigneeUserId(assigneeUserId)
+                .assignedBy(99L)
+                .assignedTime(LocalDateTime.now())
+                .expireTime(expireTime)
+                .status(status)
+                .fileCount(1)
+                .changedFileCount(0)
+                .changedFieldCount(0)
+                .build());
     }
 
     private DccControlledFileDO insertControlledFile(Long dccProjectCodeId, String fileNumber) {

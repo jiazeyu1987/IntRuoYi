@@ -79,7 +79,8 @@ public class DccProjectCodeController {
     @PreAuthorize("@ss.hasPermission('dcc:project-code:query')")
     public CommonResult<PageResult<DccProjectCodeRespVO>> getProjectCodePage(
             @Valid DccProjectCodePageReqVO pageReqVO) {
-        return success(BeanUtils.toBean(projectCodeService.getProjectCodePage(pageReqVO), DccProjectCodeRespVO.class));
+        return success(BeanUtils.toBean(projectCodeService.getProjectCodePage(getLoginUserId(), pageReqVO),
+                DccProjectCodeRespVO.class));
     }
 
     @GetMapping("/{id:\\d+}")

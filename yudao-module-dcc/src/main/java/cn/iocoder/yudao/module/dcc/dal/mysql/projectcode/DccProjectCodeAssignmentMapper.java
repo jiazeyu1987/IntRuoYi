@@ -8,6 +8,14 @@ import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.assignment.Dc
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeAssignmentDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
+
+import static cn.iocoder.yudao.module.dcc.enums.DccProjectCodeAssignmentConstants.STATUS_ACTIVE;
+
 @Mapper
 public interface DccProjectCodeAssignmentMapper extends BaseMapperX<DccProjectCodeAssignmentDO> {
 
@@ -31,6 +39,20 @@ public interface DccProjectCodeAssignmentMapper extends BaseMapperX<DccProjectCo
             wrapper.eq(DccProjectCodeAssignmentDO::getAssigneeUserId, reqVO.getAssigneeUserId());
         }
         return selectPage(reqVO, wrapper);
+    }
+
+    default List<Long> selectActiveProjectCodeIdsByAssigneeUserId(Long assigneeUserId, LocalDateTime now) {
+        return selectList(new LambdaQueryWrapperX<DccProjectCodeAssignmentDO>()
+                .eq(DccProjectCodeAssignmentDO::getAssigneeUserId, assigneeUserId)
+                .eq(DccProjectCodeAssignmentDO::getStatus, STATUS_ACTIVE)
+                .and(wrapper -> wrapper.isNull(DccProjectCodeAssignmentDO::getExpireTime)
+                        .or().gt(DccProjectCodeAssignmentDO::getExpireTime, now))
+                .orderByDesc(DccProjectCodeAssignmentDO::getAssignedTime)
+                .orderByDesc(DccProjectCodeAssignmentDO::getId))
+                .stream()
+                .map(DccProjectCodeAssignmentDO::getProjectCodeId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.collectingAndThen(Collectors.toCollection(LinkedHashSet::new), List::copyOf));
     }
 
 }
