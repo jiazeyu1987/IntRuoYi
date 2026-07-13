@@ -211,6 +211,12 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         List<DccControlledFileDO> visibleFiles = candidates.stream()
                 .filter(file -> canAccessQuery(userId, file, reqVO, hasDirectoryManagementPermission))
                 .toList();
+        if (reqVO.getDccProjectCodeId() != null) {
+            List<String> blacklistedExtensionPatterns = browserSettingsService.getBlacklistedExtensionPatterns();
+            visibleFiles = visibleFiles.stream()
+                    .filter(file -> !isBlacklistedBrowserExtension(file, blacklistedExtensionPatterns))
+                    .toList();
+        }
         if (Boolean.TRUE.equals(reqVO.getLatestVersionOnly())) {
             visibleFiles = aggregateLatestVisibleFiles(visibleFiles);
         }

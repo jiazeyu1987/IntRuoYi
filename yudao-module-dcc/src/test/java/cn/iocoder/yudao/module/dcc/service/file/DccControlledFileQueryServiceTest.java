@@ -1278,6 +1278,49 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getControlledFilePage_filtersBrowserExtensionBlacklistForProjectCodeAssociations() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setDccProjectCodeId(3000L);
+        DccControlledFileDO drawing = DccControlledFileDO.builder()
+                .id(955L)
+                .masterId(741L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .fileName("220YCK300-CP-103 按压式Y型连接器Ⅲ型.pdf")
+                .fileNumber("YCKPR")
+                .title("成品图纸")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .effectiveDate(LocalDate.of(2026, 6, 22))
+                .build();
+        DccControlledFileDO blacklisted = DccControlledFileDO.builder()
+                .id(956L)
+                .masterId(742L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .fileName("Thumbs.db")
+                .fileNumber("Thumbs")
+                .title("Thumbs")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .effectiveDate(LocalDate.of(2026, 6, 22))
+                .build();
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(browserSettingsService.getBlacklistedExtensionPatterns()).thenReturn(List.of("*.db"));
+        when(controlledFileMapper.selectWorkflowList(any(DccControlledFilePageReqVO.class)))
+                .thenReturn(List.of(drawing, blacklisted));
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(List.of(955L), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
+    }
+
+    @Test
     void getControlledFile_explainsCurrentViewMatrixAccessAndSeparateDownloadDecision() {
         DccControlledFileDO file = DccControlledFileDO.builder()
                 .id(957L)
