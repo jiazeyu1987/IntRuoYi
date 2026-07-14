@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_dcc_base_schema; type=menu; riskLevel=low
 -- Decommission the retired DCC personal-file menu.
 -- All controlled-file viewing must use controlled-file/browser or audited detail/view routes.
 

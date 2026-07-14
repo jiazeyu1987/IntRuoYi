@@ -35,6 +35,15 @@ def test_dcc_personal_file_decommission_migration_retires_existing_menu() -> Non
     assert "controlled-file/browser" in migration
 
 
+def test_dcc_personal_file_decommission_migration_has_release_metadata() -> None:
+    migration = read_text(REPO_ROOT / "sql/mysql/20260714_dcc_personal_file_decommission.sql")
+
+    assert migration.splitlines()[0].strip() == (
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260513_dcc_base_schema; type=menu; riskLevel=low"
+    )
+
+
 def test_frontend_personal_file_artifacts_are_removed() -> None:
     frontend_root = WORKSPACE_ROOT / "yudao-ui-admin-vue3"
     assert not (frontend_root / "src/views/dcc/controlled-file/mine").exists()

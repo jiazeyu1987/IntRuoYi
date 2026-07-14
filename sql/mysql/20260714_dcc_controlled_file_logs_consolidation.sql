@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260529_dcc_audit_menu_permission.sql,20260712_dcc_project_code_assignment_audit.sql; type=menu; riskLevel=low
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260529_dcc_audit_menu_permission,20260712_dcc_project_code_assignment_audit; type=menu; riskLevel=low
 -- Consolidate DCC audit, project-code trace, assignment execution, and training execution records
 -- into a single visible DCC controlled-file log menu. Backend permissions and data tables remain.
 

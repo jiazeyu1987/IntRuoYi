@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260512_bpm_base_schema.sql; type=data; riskLevel=low
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260512_bpm_base_schema; type=data; riskLevel=low
 -- 修复 BPM 流程分类乱码，并补齐批记录升版审批流程分类。
 
 SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;

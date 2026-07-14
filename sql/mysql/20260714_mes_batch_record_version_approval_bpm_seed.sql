@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260714_bpm_category_seed_fix.sql; type=seed; riskLevel=low
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260714_bpm_category_seed_fix; type=seed; riskLevel=low
 -- Purpose: deploy the formal BPM process definition required by MES batch-record version upgrade approvals.
 -- The application code starts this workflow with processDefinitionKey=mes-batch-record-version-approval-v1.
 
