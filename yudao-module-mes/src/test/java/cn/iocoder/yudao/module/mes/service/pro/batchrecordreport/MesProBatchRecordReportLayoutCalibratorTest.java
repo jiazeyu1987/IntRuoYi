@@ -1443,6 +1443,52 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_shouldAlignActualPressurePumpProductNameLabelWithOverviewFieldLabels() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PRESSURE_PUMP_SAMPLE),
+                "pressure pump source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PRESSURE_PUMP_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = routeBRecognizer.recognize(
+                        PRESSURE_PUMP_SAMPLE, bytes, PRESSURE_PUMP_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(table -> "产品信息".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        List<MesProBatchRecordParsedCell> productNameRow = rowContaining(calibrated, "产品名称");
+        List<MesProBatchRecordParsedCell> productionBatchRow = rowContaining(calibrated, "生产批号");
+        assertEquals(productionBatchRow.get(0).getWidthPx(), productNameRow.get(0).getWidthPx(),
+                "产品名称左侧标签列应与下方字段标签列对齐; productNameRow="
+                        + describeRow(productNameRow) + ", productionBatchRow=" + describeRow(productionBatchRow));
+    }
+
+    @Test
+    void calibrate_shouldKeepActualPressurePumpMaterialDetailRowsAtOverviewFieldHeight() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PRESSURE_PUMP_SAMPLE),
+                "pressure pump source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PRESSURE_PUMP_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = routeBRecognizer.recognize(
+                        PRESSURE_PUMP_SAMPLE, bytes, PRESSURE_PUMP_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(table -> "产品信息".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        int fieldRowHeight = rowHeight(rowContaining(calibrated, "生产批号"));
+        for (String materialText : List.of("螺盖", "齿条", "芯杆", "套筒")) {
+            List<MesProBatchRecordParsedCell> materialRow = rowContaining(calibrated, materialText);
+            assertTrue(rowHeight(materialRow) >= fieldRowHeight,
+                    "物料明细行不应低于汇总字段行; materialText=" + materialText
+                            + ", materialRow=" + describeRow(materialRow)
+                            + ", materialRowHeight=" + rowHeight(materialRow)
+                            + ", fieldRowHeight=" + fieldRowHeight);
+        }
+    }
+
+    @Test
     void calibrate_shouldUseProcessWidthBudgetWhenTableTitleMarksAProcessPageWithoutStandaloneTitleRow() {
         MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(5)
@@ -1655,6 +1701,28 @@ class MesProBatchRecordReportLayoutCalibratorTest {
             }
         }
         return indexes;
+    }
+
+    private List<MesProBatchRecordParsedCell> rowContaining(MesProBatchRecordParsedTable table, String text) {
+        return table.getRows().stream()
+                .filter(row -> row.stream().anyMatch(cell -> textOf(cell).contains(text)))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private String describeRow(List<MesProBatchRecordParsedCell> row) {
+        return row.stream()
+                .map(cell -> textOf(cell) + ":" + cell.getWidthPx() + "px/" + cell.getColSpan()
+                        + "/" + cell.getHeightPx() + "h")
+                .toList()
+                .toString();
+    }
+
+    private int rowHeight(List<MesProBatchRecordParsedCell> row) {
+        return row.stream()
+                .mapToInt(MesProBatchRecordParsedCell::getHeightPx)
+                .max()
+                .orElse(0);
     }
 
     private List<Integer> findBlankOperationBandDetailRows(List<List<MesProBatchRecordParsedCell>> rows, int startIndex) {

@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleaseAssetRe
 import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleaseDocumentMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleaseMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleaseTombstoneMapper;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -80,11 +81,33 @@ public class ShowroomReleasePurgeService {
 
     private void insertTombstone(ShowroomReleaseScope scope, String resourceType, String resourceKey, String reason,
                                  LocalDateTime purgedAt) {
-        if (tombstoneMapper.selectByScopedResource(scope.tenantId(), scope.siteKey(), scope.stage(), resourceType,
-                resourceKey) != null) {
+        ShowroomReleaseTombstoneDO existing = tombstoneMapper.selectAnyByScopedResource(scope.tenantId(),
+                scope.siteKey(), scope.stage(), resourceType, resourceKey);
+        ShowroomReleaseTombstoneDO candidate = buildTombstone(scope, resourceType, resourceKey, reason, purgedAt);
+        if (existing != null) {
+            if (Boolean.TRUE.equals(existing.getDeleted())) {
+                tombstoneMapper.reviveTombstoneById(existing.getId(), candidate);
+            }
             return;
         }
-        tombstoneMapper.insert(ShowroomReleaseTombstoneDO.builder()
+
+        try {
+            tombstoneMapper.insert(candidate);
+        } catch (DataIntegrityViolationException exception) {
+            ShowroomReleaseTombstoneDO conflicted = tombstoneMapper.selectAnyByScopedResource(scope.tenantId(),
+                    scope.siteKey(), scope.stage(), resourceType, resourceKey);
+            if (conflicted == null) {
+                throw exception;
+            }
+            if (Boolean.TRUE.equals(conflicted.getDeleted())) {
+                tombstoneMapper.reviveTombstoneById(conflicted.getId(), candidate);
+            }
+        }
+    }
+
+    private ShowroomReleaseTombstoneDO buildTombstone(ShowroomReleaseScope scope, String resourceType,
+                                                     String resourceKey, String reason, LocalDateTime purgedAt) {
+        return ShowroomReleaseTombstoneDO.builder()
                 .tenantId(scope.tenantId())
                 .siteKey(scope.siteKey())
                 .stage(scope.stage())
@@ -92,6 +115,6 @@ public class ShowroomReleasePurgeService {
                 .resourceKey(resourceKey)
                 .purgedAt(purgedAt)
                 .reason(reason)
-                .build());
+                .build();
     }
 }

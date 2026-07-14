@@ -184,7 +184,31 @@ class MesProFeedbackApprovalTaskAdapterTest {
         adapter.review(ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK",
                 "9001", "9001", null, ApprovalTaskReviewResult.REJECT, "数量不一致", "secret", false));
 
-        verify(feedbackService).rejectFeedback(9001L);
+        verify(feedbackService).rejectFeedback(9001L, "数量不一致");
+    }
+
+    @Test
+    void pageDoneMapsRejectedFeedbackReturnedToDraftWithReason() {
+        LocalDateTime createdAt = LocalDateTime.of(2026, 6, 24, 8, 30);
+        LocalDateTime rejectedAt = LocalDateTime.of(2026, 6, 24, 8, 55);
+        MesProFeedbackDO feedback = buildFeedback(9004L, "FB-9004",
+                MesProFeedbackStatusEnum.PREPARE.getStatus(), createdAt);
+        feedback.setUpdateTime(rejectedAt);
+        feedback.setRemark("数量不一致");
+        when(feedbackMapper.selectUnifiedApprovalList(100L, null,
+                List.of(MesProFeedbackStatusEnum.UNCHECK.getStatus(),
+                        MesProFeedbackStatusEnum.FINISHED.getStatus(),
+                        MesProFeedbackStatusEnum.PREPARE.getStatus()), "FB"))
+                .thenReturn(List.of(feedback));
+
+        PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.DONE, ApprovalModuleCode.MES_FEEDBACK, "FB", 1, 10));
+
+        assertEquals(1L, page.getTotal());
+        ApprovalTaskSummary summary = page.getList().get(0);
+        assertEquals(ApprovalTaskReviewResult.REJECT, summary.getApprovalResult());
+        assertEquals("数量不一致", summary.getApprovalRemark());
+        assertEquals(rejectedAt, summary.getTaskCompletedAt());
     }
 
     @Test

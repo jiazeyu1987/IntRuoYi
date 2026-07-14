@@ -527,7 +527,7 @@ def _submit_drawing_with_pdf(page: Page, sample_dwg: Path, sample_pdf: Path, suf
     _upload_file_by_label(page, "受控文件", sample_dwg)
     _upload_file_by_label(page, "图纸 PDF", sample_pdf)
     page.get_by_role("button", name="提交审批").click()
-    page.wait_for_url("**/dcc/controlled-file/mine**", timeout=30_000)
+    page.wait_for_url("**/dcc/controlled-file/browser**", timeout=30_000)
     submitted = _wait_for_controlled_file(file_name)
     if submitted.drawing_pdf_file_id <= 0:
         raise AssertionError("AC-01 positive path did not persist drawing_pdf_file_id")

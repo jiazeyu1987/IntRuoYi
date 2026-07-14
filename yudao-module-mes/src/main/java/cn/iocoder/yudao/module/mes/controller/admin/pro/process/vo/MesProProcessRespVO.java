@@ -68,24 +68,6 @@ public class MesProProcessRespVO {
     @Schema(description = "参数记录表链接列表")
     private List<BatchRecordFormLinkRespVO> parameterRecordForms;
 
-    @Schema(description = "生产填写人名称，多个以顿号拼接", example = "压力泵生产填写员")
-    private String productionFillerNames;
-
-    @Schema(description = "生产填写人链接列表")
-    private List<FillerLinkRespVO> productionFillers;
-
-    @Schema(description = "质量填写人名称，多个以顿号拼接", example = "压力泵质量填写员")
-    private String qualityFillerNames;
-
-    @Schema(description = "质量填写人链接列表")
-    private List<FillerLinkRespVO> qualityFillers;
-
-    @Schema(description = "设备填写人名称，多个以顿号拼接", example = "压力泵设备填写员")
-    private String equipmentFillerNames;
-
-    @Schema(description = "设备填写人链接列表")
-    private List<FillerLinkRespVO> equipmentFillers;
-
     @Schema(description = "备注", example = "金属板材下料")
     private String remark;
 
@@ -116,22 +98,6 @@ public class MesProProcessRespVO {
 
         @Schema(description = "报表名称", requiredMode = Schema.RequiredMode.REQUIRED, example = "大包装工序生产记录")
         private String reportName;
-
-    }
-
-    @Schema(description = "管理后台 - MES 工序填写对象链接 Response VO")
-    @Data
-    public static class FillerLinkRespVO {
-
-        @Schema(description = "来源类型：ROLE/DEPT/DEPT_LEADER/USER/USERS", requiredMode = Schema.RequiredMode.REQUIRED,
-                example = "ROLE")
-        private String sourceType;
-
-        @Schema(description = "来源编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "101")
-        private Long sourceId;
-
-        @Schema(description = "来源名称", requiredMode = Schema.RequiredMode.REQUIRED, example = "压力泵生产填写员")
-        private String sourceName;
 
     }
 

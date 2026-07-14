@@ -69,6 +69,8 @@ class MesProEdhrReleasePrecheckContractTest {
     void sqlKeepsRequiredReleaseObjectsAndPermissions() throws Exception {
         String precheckSql = read("sql/mysql/20260618_mes_edhr_release_precheck_engine.sql");
         String lifecycleSql = read("sql/mysql/20260618_mes_edhr_release_transaction_lifecycle.sql");
+        String visibleTabsSql = read("sql/mysql/20260702_mes_edhr_seven_visible_tabs.sql");
+        String traceMenuSql = read("sql/mysql/20260714_mes_edhr_release_trace_menu.sql");
 
         assertTrue(precheckSql.contains("CREATE TABLE IF NOT EXISTS `mes_pro_edhr_release_transaction`"));
         assertTrue(precheckSql.contains("CREATE TABLE IF NOT EXISTS `mes_pro_edhr_release_check_item`"));
@@ -83,6 +85,17 @@ class MesProEdhrReleasePrecheckContractTest {
         assertTrue(lifecycleSql.contains("mes:pro-edhr-release:withdraw"));
         assertTrue(lifecycleSql.contains("mes:pro-edhr-release:event-query"));
         assertTrue(lifecycleSql.contains("Invalid system_tenant_package.menu_ids JSON; cannot merge eDHR release transaction menus"));
+
+        assertTrue(precheckSql.contains("900260, '放行追溯'"),
+                "fresh installs must create the release page as a trace list");
+        assertTrue(visibleTabsSql.contains("900260 AS `id`, '放行追溯' AS `name`"),
+                "visible eDHR tab migration must use the short trace label");
+        assertTrue(traceMenuSql.contains("SET `name` = '放行追溯'"),
+                "idempotent menu migration must rename existing release menu rows");
+        assertFalse(visibleTabsSql.contains("放行与归档"),
+                "visible tab label must no longer present release/archive as an operation entry");
+        assertFalse(traceMenuSql.contains("放行与归档"),
+                "menu rename migration must not reintroduce the old operation-entry label");
 
         assertFalse(precheckSql.toUpperCase().contains("INSERT IGNORE"));
         assertFalse(lifecycleSql.toUpperCase().contains("INSERT IGNORE"));

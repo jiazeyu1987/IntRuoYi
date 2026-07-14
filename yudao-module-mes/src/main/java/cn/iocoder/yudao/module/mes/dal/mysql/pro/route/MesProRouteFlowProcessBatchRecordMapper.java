@@ -67,6 +67,12 @@ public interface MesProRouteFlowProcessBatchRecordMapper
                 .orderByAsc(MesProRouteFlowProcessBatchRecordDO::getId));
     }
 
+    default void deleteByRouteIdAndUseType(Long routeId, String useType) {
+        delete(new LambdaQueryWrapperX<MesProRouteFlowProcessBatchRecordDO>()
+                .eq(MesProRouteFlowProcessBatchRecordDO::getRouteId, routeId)
+                .eq(MesProRouteFlowProcessBatchRecordDO::getUseType, useType));
+    }
+
     @Delete("DELETE FROM mes_pro_route_flow_process_batch_record "
             + "WHERE route_process_id = #{routeProcessId} AND use_type = #{useType}")
     int deleteByRouteProcessIdAndUseType(@Param("routeProcessId") Long routeProcessId,

@@ -3,12 +3,16 @@ package cn.iocoder.yudao.module.bpm.approval.service;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.instance.BpmProcessInstanceCopyPageReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.instance.BpmProcessInstancePageReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskApproveReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskPageReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskRejectReqVO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.task.BpmProcessInstanceCopyDO;
+import cn.iocoder.yudao.module.bpm.framework.flowable.core.util.FlowableUtils;
 import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceCopyService;
 import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceService;
 import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
@@ -33,6 +37,8 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
     private static final String COPY_SOURCE = "BPM_PROCESS_INSTANCE_COPY";
     private static final String TODO_SOURCE = "BPM_TASK_TODO";
     private static final String DONE_SOURCE = "BPM_TASK_DONE";
+    private static final String BATCH_RECORD_VERSION_APPROVAL_BUSINESS_TYPE =
+            "BATCH_RECORD_VERSION_APPROVAL";
     private static final Set<ApprovalTaskViewType> SUPPORTED_VIEWS = Set.of(
             ApprovalTaskViewType.TODO,
             ApprovalTaskViewType.DONE,
@@ -43,6 +49,8 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
             ApprovalTaskCapability.NOTIFICATION,
             ApprovalTaskCapability.AUDIT
     );
+    private static final Set<String> TODO_ACTIONS = Set.of("OPEN_DETAIL", "APPROVE", "REJECT");
+    private static final Set<String> DETAIL_ACTIONS = Set.of("OPEN_DETAIL");
 
     private final BpmProcessInstanceService processInstanceService;
     private final BpmProcessInstanceCopyService copyService;
@@ -101,6 +109,29 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
     @Override
     public List<ApprovalTaskTimelineEntry> listTimeline(ApprovalTaskTimelineQueryContext context) {
         throw new IllegalArgumentException("APPROVAL_TIMELINE_UNSUPPORTED: BPM does not support timeline in phase2");
+    }
+
+    @Override
+    public void review(ApprovalTaskReviewContext context) {
+        Objects.requireNonNull(context, "APPROVAL_REVIEW_CONTEXT_REQUIRED");
+        if (!TODO_SOURCE.equals(context.getSourceTaskType())) {
+            throw new IllegalArgumentException("APPROVAL_SOURCE_TASK_TYPE_UNSUPPORTED: BPM only supports "
+                    + TODO_SOURCE);
+        }
+        String taskId = requireText(context.getSourceTaskId(), "APPROVAL_TASK_ID_REQUIRED: BPM review");
+        if (context.getResult() == ApprovalTaskReviewResult.APPROVE) {
+            taskService.approveTask(context.getLoginUserId(), new BpmTaskApproveReqVO()
+                    .setId(taskId)
+                    .setReason(trimToNull(context.getReason())));
+            return;
+        }
+        if (context.getResult() == ApprovalTaskReviewResult.REJECT) {
+            taskService.rejectTask(context.getLoginUserId(), new BpmTaskRejectReqVO()
+                    .setId(taskId)
+                    .setReason(requireText(context.getReason(), "APPROVAL_REJECT_REASON_REQUIRED")));
+            return;
+        }
+        throw new IllegalArgumentException("APPROVAL_REVIEW_RESULT_UNSUPPORTED: " + context.getResult());
     }
 
     private PageResult<ApprovalTaskSummary> pageTodo(ApprovalTaskQueryContext context) {
@@ -166,7 +197,7 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
                 .sourceTaskType(TODO_SOURCE)
                 .sourceTaskId(task.getId())
                 .businessKey(task.getProcessInstanceId())
-                .businessTitle(task.getName())
+                .businessTitle(resolveBusinessTitle(task.getName(), task.getProcessVariables()))
                 .businessStatus("TODO")
                 .currentNodeCode(task.getTaskDefinitionKey())
                 .currentNodeName(task.getName())
@@ -175,7 +206,7 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
                 .requiresSignature(Boolean.FALSE)
                 .detailRoute("/bpm/process-instance/detail")
                 .detailQuery(detailQuery)
-                .availableActions(Set.of("OPEN_DETAIL"))
+                .availableActions(TODO_ACTIONS)
                 .capabilities(CAPABILITIES)
                 .build();
     }
@@ -185,23 +216,28 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
         Map<String, String> detailQuery = new LinkedHashMap<>();
         detailQuery.put("id", task.getProcessInstanceId());
         detailQuery.put("taskId", task.getId());
+        ApprovalTaskReviewResult approvalResult = ApprovalTaskResultSupport.fromBpmTaskStatus(
+                FlowableUtils.getTaskStatus(task), "BPM done " + task.getId());
         return ApprovalTaskSummary.builder()
                 .id("BPM:" + DONE_SOURCE + ":" + task.getId())
                 .moduleCode(ApprovalModuleCode.BPM)
                 .sourceTaskType(DONE_SOURCE)
                 .sourceTaskId(task.getId())
                 .businessKey(task.getProcessInstanceId())
-                .businessTitle(task.getName())
+                .businessTitle(resolveBusinessTitle(task.getName(), task.getProcessVariables()))
                 .businessStatus("DONE")
                 .currentNodeCode(task.getTaskDefinitionKey())
                 .currentNodeName(task.getName())
                 .processInstanceId(task.getProcessInstanceId())
                 .taskCreatedAt(toLocalDateTime(task.getCreateTime()))
                 .taskCompletedAt(toLocalDateTime(task.getEndTime()))
+                .approvalResult(approvalResult)
+                .approvalRemark(ApprovalTaskResultSupport.rejectRemark(approvalResult,
+                        FlowableUtils.getTaskReason(task)))
                 .requiresSignature(Boolean.FALSE)
                 .detailRoute("/bpm/process-instance/detail")
                 .detailQuery(detailQuery)
-                .availableActions(Set.of("OPEN_DETAIL"))
+                .availableActions(DETAIL_ACTIONS)
                 .capabilities(CAPABILITIES)
                 .build();
     }
@@ -229,7 +265,7 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
                 .requiresSignature(Boolean.FALSE)
                 .detailRoute("/bpm/process-instance/detail")
                 .detailQuery(detailQuery)
-                .availableActions(Set.of("OPEN_DETAIL"))
+                .availableActions(DETAIL_ACTIONS)
                 .capabilities(CAPABILITIES)
                 .build();
     }
@@ -262,7 +298,7 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
                 .requiresSignature(Boolean.FALSE)
                 .detailRoute("/bpm/process-instance/detail")
                 .detailQuery(detailQuery)
-                .availableActions(Set.of("OPEN_DETAIL"))
+                .availableActions(DETAIL_ACTIONS)
                 .capabilities(CAPABILITIES)
                 .build();
     }
@@ -280,6 +316,42 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
         reqVO.setPageSize(context.getPageSize() == null ? 10 : context.getPageSize());
         reqVO.setName(context.getKeyword());
         return reqVO;
+    }
+
+    private static String resolveBusinessTitle(String fallback, Map<String, Object> variables) {
+        if (variables == null || variables.isEmpty()
+                || !Objects.equals(BATCH_RECORD_VERSION_APPROVAL_BUSINESS_TYPE,
+                asText(variables.get("businessType")))) {
+            return fallback;
+        }
+        String batchRecordName = asText(variables.get("batchRecordName"));
+        String versionNo = asText(variables.get("versionNo"));
+        StringBuilder title = new StringBuilder("批记录升版");
+        if (batchRecordName != null && !batchRecordName.isBlank()) {
+            title.append(' ').append(batchRecordName);
+        }
+        if (versionNo != null && !versionNo.isBlank()) {
+            title.append(' ').append(versionNo);
+        }
+        return title.toString();
+    }
+
+    private static String asText(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private static String requireText(String value, String message) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(message);
+        }
+        return value.trim();
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
     }
 
     private static Long resolveQueryUserId(ApprovalTaskQueryContext context) {

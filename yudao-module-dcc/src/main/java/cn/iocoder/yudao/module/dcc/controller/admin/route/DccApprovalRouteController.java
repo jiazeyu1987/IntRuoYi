@@ -1,9 +1,11 @@
 package cn.iocoder.yudao.module.dcc.controller.admin.route;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.collection.CollectionUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRouteNodeRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRoutePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRoutePreviewReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRoutePreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRouteRespVO;
@@ -37,6 +39,13 @@ public class DccApprovalRouteController {
     private DccApprovalRouteAdminService routeAdminService;
     @Resource
     private DccCategoryApprovalRouteNodeMapper routeNodeMapper;
+
+    @GetMapping("/page")
+    @Operation(summary = "分页获取审批路线")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:route:manage')")
+    public CommonResult<PageResult<DccApprovalRouteRespVO>> getRoutePage(@Valid DccApprovalRoutePageReqVO reqVO) {
+        return success(routeAdminService.getRoutePage(reqVO));
+    }
 
     @GetMapping
     @Operation(summary = "获取类别审批路线")

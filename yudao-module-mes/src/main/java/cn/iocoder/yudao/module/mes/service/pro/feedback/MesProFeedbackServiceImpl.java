@@ -155,12 +155,18 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
 
     @Override
     public void rejectFeedback(Long id) {
+        rejectFeedback(id, null);
+    }
+
+    @Override
+    public void rejectFeedback(Long id, String reason) {
         // 1. 校验存在 + 审批中状态
         validateFeedbackStatusApproving(id);
 
-        // 2. 更新状态为草稿
+        // 2. 更新状态为草稿，并保留审批中心驳回原因
         feedbackMapper.updateById(new MesProFeedbackDO().setId(id)
-                .setStatus(MesProFeedbackStatusEnum.PREPARE.getStatus()));
+                .setStatus(MesProFeedbackStatusEnum.PREPARE.getStatus())
+                .setRemark(trimToNull(reason)));
     }
 
     @Override
@@ -217,6 +223,13 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
                 .setUncheckQuantity(BigDecimal.ZERO));
         syncScheduleOrderProgressIfLinked(feedback);
         return true; // 已完成
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
     }
 
     /**

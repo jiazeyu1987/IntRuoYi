@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.dcc.controller.admin.signature.governance;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.governance.vo.SignatureGovernanceRecordPageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.governance.vo.SignatureGovernanceRecordRespVO;
 import cn.iocoder.yudao.module.dcc.signature.core.SignatureGovernanceModuleCode;
 import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvChangeControl;
 import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvMaterial;
@@ -23,6 +26,7 @@ import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernanceP
 import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalSummary;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyOverview;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyService;
+import cn.iocoder.yudao.module.dcc.signature.service.records.SignatureGovernanceRecordService;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRecoveryRehearsalCommand;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRecoveryRehearsalResult;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRecoverySample;
@@ -77,6 +81,8 @@ public class SignatureGovernanceController {
     private SignatureGovernancePolicyService policyService;
     @Resource
     private SignatureGovernancePortalService portalService;
+    @Resource
+    private SignatureGovernanceRecordService signatureGovernanceRecordService;
 
     @PostMapping("/retention/precheck")
     @Operation(summary = "执行电子签名留存预检")
@@ -144,6 +150,14 @@ public class SignatureGovernanceController {
     @PreAuthorize("@ss.hasPermission('signature-governance:policy:query')")
     public CommonResult<PortalOverviewRespVO> getPortalOverview() {
         return success(PortalOverviewRespVO.of(portalService.getOverview(getLoginUserId())));
+    }
+
+    @GetMapping("/signature-records/page")
+    @Operation(summary = "获取统一电子签名记录分页")
+    @PreAuthorize("@ss.hasPermission('signature-governance:policy:query')")
+    public CommonResult<PageResult<SignatureGovernanceRecordRespVO>> getSignatureRecordPage(
+            @Valid SignatureGovernanceRecordPageReqVO reqVO) {
+        return success(signatureGovernanceRecordService.getPage(reqVO));
     }
 
     @Data

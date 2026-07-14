@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_release_check_item` (
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900260, 'eDHR放行管理', 'mes:pro-edhr-release:query', 2, 66, 900220,
+SELECT 900260, '放行追溯', 'mes:pro-edhr-release:query', 2, 66, 900220,
        '/mes/pro/feedback/edhr-release', 'ep:finished',
        'mes/pro/edhr-release/ReleasePage', 'MesProEdhrReleasePage', 0, b'1', b'1', b'1',
        'edhr-release', NOW(), 'edhr-release', NOW(), b'0'

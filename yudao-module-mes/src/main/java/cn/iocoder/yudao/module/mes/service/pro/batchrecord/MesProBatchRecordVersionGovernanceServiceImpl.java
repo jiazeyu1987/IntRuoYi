@@ -271,7 +271,8 @@ public class MesProBatchRecordVersionGovernanceServiceImpl implements MesProBatc
                 .setRemark(StrUtil.blankToDefault(remark, "草稿重新上传后作废")));
 
         MesProBatchRecordImportResult importResult = batchRecordReportService.recognizeUploadedRoute(
-                file, definition.getRouteKey(), definition.getBatchRecordName(), true, productNames);
+                file, definition.getRouteKey(), definition.getBatchRecordName(), "UPGRADE",
+                oldVersion.getSourceVersionId(), null, productNames, true, List.of(), productNames);
         Long newVersionId = importResult.batchRecordVersionId();
         if (newVersionId == null || Objects.equals(newVersionId, oldVersion.getId())) {
             throw exception(PRO_BATCH_RECORD_REPORT_VERSION_DRAFT_REUPLOAD_INVALID, versionId);

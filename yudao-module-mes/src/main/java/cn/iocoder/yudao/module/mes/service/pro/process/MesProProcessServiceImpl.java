@@ -13,7 +13,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.repair.MesDvRepairDO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessSaveReqVO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
@@ -23,7 +22,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProce
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.repair.MesDvRepairMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
@@ -32,12 +30,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessCon
 import cn.iocoder.yudao.module.mes.enums.dv.MesDvRepairStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordFormSlotType;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
-import cn.iocoder.yudao.module.system.api.dept.DeptApi;
-import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
-import cn.iocoder.yudao.module.system.api.permission.RoleApi;
-import cn.iocoder.yudao.module.system.api.permission.dto.RoleRespDTO;
-import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
-import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -45,7 +37,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Collections;
@@ -87,15 +78,6 @@ public class MesProProcessServiceImpl implements MesProProcessService {
     @Resource
     private MesProBatchRecordReportMapper batchRecordReportMapper;
     @Resource
-    private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
-    @Resource
-    private RoleApi roleApi;
-    @Resource
-    private AdminUserApi adminUserApi;
-    @Resource
-    private DeptApi deptApi;
-
-    @Resource
     private MesProProcessContentService processContentService;
     @Resource
     @Lazy
@@ -107,14 +89,6 @@ public class MesProProcessServiceImpl implements MesProProcessService {
     private static final String AVAILABILITY_NORMAL = "NORMAL";
     private static final String AVAILABILITY_REPAIR = "REPAIR";
     private static final String ROUTE_FLOW_TYPE_BATCH = "BATCH";
-    private static final String RULE_TYPE_PRODUCTION_FILL = "FILL";
-    private static final String RULE_TYPE_QUALITY_FILL = "QUALITY_FILL";
-    private static final String RULE_TYPE_EQUIPMENT_FILL = "EQUIPMENT_FILL";
-    private static final String CANDIDATE_SOURCE_ROLE = "ROLE";
-    private static final String CANDIDATE_SOURCE_USER = "USER";
-    private static final String CANDIDATE_SOURCE_USERS = "USERS";
-    private static final String CANDIDATE_SOURCE_DEPT = "DEPT";
-    private static final String CANDIDATE_SOURCE_DEPT_LEADER = "DEPT_LEADER";
 
     @Override
     public Long createProcess(MesProProcessSaveReqVO createReqVO) {
@@ -294,12 +268,6 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                 respVO.setProcessInspectionForms(batchRecordSummary.processInspectionForms());
                 respVO.setParameterRecordFormNames(batchRecordSummary.parameterRecordFormNames());
                 respVO.setParameterRecordForms(batchRecordSummary.parameterRecordForms());
-                respVO.setProductionFillerNames(batchRecordSummary.productionFillerNames());
-                respVO.setProductionFillers(batchRecordSummary.productionFillers());
-                respVO.setQualityFillerNames(batchRecordSummary.qualityFillerNames());
-                respVO.setQualityFillers(batchRecordSummary.qualityFillers());
-                respVO.setEquipmentFillerNames(batchRecordSummary.equipmentFillerNames());
-                respVO.setEquipmentFillers(batchRecordSummary.equipmentFillers());
             }
             List<MesProProcessMachineryRespVO> machineryList = machineryMap.getOrDefault(respVO.getId(), Collections.emptyList());
             if (CollUtil.isNotEmpty(machineryList)) {
@@ -449,9 +417,6 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                 }
                 summary.batchRecordFormNames.add(report.getReportName());
                 summary.batchRecordForms.add(new BatchRecordFormLink(report.getReportId(), report.getReportName()));
-                List<MesProEdhrProcessFormPermissionRuleDO> rules =
-                        processFormPermissionRuleMapper.selectEnabledFillRules(batchRecord.getRouteProcessId(), reportId);
-                appendFillerNames(summary, rules);
             } else if (MesProBatchRecordFormSlotType.LOSS_REPORT.getType().equals(formSlotType)) {
                 summary.lossReportFormNames.add(report.getReportName());
                 summary.lossReportForms.add(new BatchRecordFormLink(report.getReportId(), report.getReportName()));
@@ -515,94 +480,6 @@ public class MesProProcessServiceImpl implements MesProProcessService {
 
     private Long idSortKey(Long id) {
         return id == null ? Long.MAX_VALUE : id;
-    }
-
-    private void appendFillerNames(MutableBatchRecordSummary summary,
-                                   List<MesProEdhrProcessFormPermissionRuleDO> rules) {
-        if (CollUtil.isEmpty(rules)) {
-            return;
-        }
-        for (MesProEdhrProcessFormPermissionRuleDO rule : rules) {
-            List<FillerLink> fillers = resolveCandidateSourceLinks(rule);
-            if (CollUtil.isEmpty(fillers)) {
-                continue;
-            }
-            if (RULE_TYPE_PRODUCTION_FILL.equals(rule.getRuleType())) {
-                summary.productionFillers.addAll(fillers);
-                summary.productionFillerNames.addAll(fillers.stream().map(FillerLink::sourceName).toList());
-            } else if (RULE_TYPE_QUALITY_FILL.equals(rule.getRuleType())) {
-                summary.qualityFillers.addAll(fillers);
-                summary.qualityFillerNames.addAll(fillers.stream().map(FillerLink::sourceName).toList());
-            } else if (RULE_TYPE_EQUIPMENT_FILL.equals(rule.getRuleType())) {
-                summary.equipmentFillers.addAll(fillers);
-                summary.equipmentFillerNames.addAll(fillers.stream().map(FillerLink::sourceName).toList());
-            }
-        }
-    }
-
-    private List<FillerLink> resolveCandidateSourceLinks(MesProEdhrProcessFormPermissionRuleDO rule) {
-        List<Long> sourceIds = parseCandidateSourceIds(rule.getCandidateSourceIds());
-        if (CollUtil.isEmpty(sourceIds)) {
-            return Collections.emptyList();
-        }
-        String sourceType = rule.getCandidateSourceType();
-        if (CANDIDATE_SOURCE_ROLE.equals(sourceType)) {
-            Map<Long, RoleRespDTO> roleMap = roleApi.getRoleMap(sourceIds);
-            return sourceIds.stream()
-                    .map(sourceId -> toRoleFillerLink(rule, sourceId, roleMap.get(sourceId)))
-                    .toList();
-        }
-        if (CANDIDATE_SOURCE_USER.equals(sourceType) || CANDIDATE_SOURCE_USERS.equals(sourceType)) {
-            Map<Long, AdminUserRespDTO> userMap = adminUserApi.getUserMap(sourceIds);
-            return sourceIds.stream()
-                    .map(sourceId -> toUserFillerLink(rule, sourceId, userMap.get(sourceId)))
-                    .toList();
-        }
-        if (CANDIDATE_SOURCE_DEPT.equals(sourceType) || CANDIDATE_SOURCE_DEPT_LEADER.equals(sourceType)) {
-            Map<Long, DeptRespDTO> deptMap = deptApi.getDeptMap(sourceIds);
-            return sourceIds.stream()
-                    .map(sourceId -> toDeptFillerLink(rule, sourceId, deptMap.get(sourceId)))
-                    .toList();
-        }
-        throw new IllegalStateException("Unsupported candidate source type: " + sourceType
-                + ", ruleId=" + rule.getId());
-    }
-
-    private FillerLink toRoleFillerLink(MesProEdhrProcessFormPermissionRuleDO rule, Long sourceId, RoleRespDTO role) {
-        if (role == null || StrUtil.isBlank(role.getName())) {
-            throw new IllegalStateException("Missing role source for process form permission rule: ruleId="
-                    + rule.getId() + ", sourceId=" + sourceId);
-        }
-        return new FillerLink(rule.getCandidateSourceType(), sourceId, role.getName());
-    }
-
-    private FillerLink toDeptFillerLink(MesProEdhrProcessFormPermissionRuleDO rule, Long sourceId, DeptRespDTO dept) {
-        if (dept == null || StrUtil.isBlank(dept.getName())) {
-            throw new IllegalStateException("Missing dept source for process form permission rule: ruleId="
-                    + rule.getId() + ", sourceId=" + sourceId);
-        }
-        return new FillerLink(rule.getCandidateSourceType(), sourceId, dept.getName());
-    }
-
-    private FillerLink toUserFillerLink(MesProEdhrProcessFormPermissionRuleDO rule, Long sourceId,
-                                        AdminUserRespDTO user) {
-        if (user == null || StrUtil.isBlank(user.getNickname())) {
-            throw new IllegalStateException("Missing user source for process form permission rule: ruleId="
-                    + rule.getId() + ", sourceId=" + sourceId);
-        }
-        return new FillerLink(rule.getCandidateSourceType(), sourceId, user.getNickname());
-    }
-
-    private List<Long> parseCandidateSourceIds(String candidateSourceIds) {
-        if (StrUtil.isBlank(candidateSourceIds)) {
-            return Collections.emptyList();
-        }
-        return Arrays.stream(candidateSourceIds.split(","))
-                .map(StrUtil::trim)
-                .filter(StrUtil::isNotBlank)
-                .map(Long::valueOf)
-                .distinct()
-                .toList();
     }
 
     private Map<Long, List<MesProProcessMachineryRespVO>> buildMachineryRespMap(Collection<Long> processIds) {
@@ -699,19 +576,10 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                                       String processInspectionFormNames,
                                       List<MesProProcessRespVO.BatchRecordFormLinkRespVO> processInspectionForms,
                                       String parameterRecordFormNames,
-                                      List<MesProProcessRespVO.BatchRecordFormLinkRespVO> parameterRecordForms,
-                                      String productionFillerNames,
-                                      List<MesProProcessRespVO.FillerLinkRespVO> productionFillers,
-                                      String qualityFillerNames,
-                                      List<MesProProcessRespVO.FillerLinkRespVO> qualityFillers,
-                                      String equipmentFillerNames,
-                                      List<MesProProcessRespVO.FillerLinkRespVO> equipmentFillers) {
+                                      List<MesProProcessRespVO.BatchRecordFormLinkRespVO> parameterRecordForms) {
     }
 
     private record BatchRecordFormLink(String reportId, String reportName) {
-    }
-
-    private record FillerLink(String sourceType, Long sourceId, String sourceName) {
     }
 
     private static class MutableBatchRecordSummary {
@@ -724,12 +592,6 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         private final Set<BatchRecordFormLink> processInspectionForms = new LinkedHashSet<>();
         private final Set<String> parameterRecordFormNames = new LinkedHashSet<>();
         private final Set<BatchRecordFormLink> parameterRecordForms = new LinkedHashSet<>();
-        private final Set<String> productionFillerNames = new LinkedHashSet<>();
-        private final Set<FillerLink> productionFillers = new LinkedHashSet<>();
-        private final Set<String> qualityFillerNames = new LinkedHashSet<>();
-        private final Set<FillerLink> qualityFillers = new LinkedHashSet<>();
-        private final Set<String> equipmentFillerNames = new LinkedHashSet<>();
-        private final Set<FillerLink> equipmentFillers = new LinkedHashSet<>();
 
         private boolean hasBatchRecordForm() {
             return CollUtil.isNotEmpty(batchRecordForms);
@@ -739,10 +601,7 @@ public class MesProProcessServiceImpl implements MesProProcessService {
             return new BatchRecordSummary(joinNames(batchRecordFormNames), toBatchRecordFormRespVOs(batchRecordForms),
                     joinNames(lossReportFormNames), toBatchRecordFormRespVOs(lossReportForms),
                     joinNames(processInspectionFormNames), toBatchRecordFormRespVOs(processInspectionForms),
-                    joinNames(parameterRecordFormNames), toBatchRecordFormRespVOs(parameterRecordForms),
-                    joinNames(productionFillerNames), toFillerRespVOs(productionFillers),
-                    joinNames(qualityFillerNames), toFillerRespVOs(qualityFillers),
-                    joinNames(equipmentFillerNames), toFillerRespVOs(equipmentFillers));
+                    joinNames(parameterRecordFormNames), toBatchRecordFormRespVOs(parameterRecordForms));
         }
 
         private static String joinNames(Collection<String> names) {
@@ -764,20 +623,6 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                                 new MesProProcessRespVO.BatchRecordFormLinkRespVO();
                         respVO.setReportId(link.reportId());
                         respVO.setReportName(link.reportName());
-                        return respVO;
-                    })
-                    .toList();
-        }
-
-        private static List<MesProProcessRespVO.FillerLinkRespVO> toFillerRespVOs(Collection<FillerLink> links) {
-            return links.stream()
-                    .filter(link -> link != null && StrUtil.isNotBlank(link.sourceType())
-                            && link.sourceId() != null && StrUtil.isNotBlank(link.sourceName()))
-                    .map(link -> {
-                        MesProProcessRespVO.FillerLinkRespVO respVO = new MesProProcessRespVO.FillerLinkRespVO();
-                        respVO.setSourceType(link.sourceType());
-                        respVO.setSourceId(link.sourceId());
-                        respVO.setSourceName(link.sourceName());
                         return respVO;
                     })
                     .toList();

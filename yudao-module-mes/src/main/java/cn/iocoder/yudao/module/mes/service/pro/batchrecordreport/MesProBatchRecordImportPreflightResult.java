@@ -12,7 +12,13 @@ public record MesProBatchRecordImportPreflightResult(
         Long currentBatchRecordVersionId,
         String currentBatchRecordVersionNo,
         String currentBatchRecordVersionStatus,
+        Long latestBatchRecordVersionId,
+        String latestBatchRecordVersionNo,
+        String latestBatchRecordVersionStatus,
         Boolean currentBatchRecordHasMainReports,
+        String routeGovernanceStatus,
+        Boolean routeUpgradeRequired,
+        List<DuplicateRoute> duplicateRoutes,
         Long currentRouteId,
         String currentRouteCode,
         String currentRouteName,
@@ -34,6 +40,16 @@ public record MesProBatchRecordImportPreflightResult(
             Long count,
             String cleanupEntrance,
             String cleanupAction
+    ) {
+    }
+
+    @Builder
+    public record DuplicateRoute(
+            Long routeId,
+            String routeCode,
+            String routeName,
+            Long routeVersionId,
+            String routeVersionNo
     ) {
     }
 }

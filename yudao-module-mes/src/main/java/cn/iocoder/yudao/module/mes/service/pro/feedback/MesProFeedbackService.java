@@ -92,6 +92,14 @@ public interface MesProFeedbackService {
     void rejectFeedback(Long id);
 
     /**
+     * 驳回报工（审批中 → 草稿），并记录驳回原因
+     *
+     * @param id 编号
+     * @param reason 驳回原因
+     */
+    void rejectFeedback(Long id, String reason);
+
+    /**
      * 审批通过报工单，执行生产入库流程
      *
      * <p>整体流程如下：

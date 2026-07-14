@@ -44,7 +44,8 @@ final class MesProBatchRecordReportShapeRules {
     static final int DEFAULT_ROWS_LEN = 100;
     static final int DEFAULT_COLS_LEN = 100;
     static final int DEFAULT_FILL_FORM_LAYOUT_WIDTH_PX = 120;
-    static final int DEFAULT_FILL_FORM_LAYOUT_HEIGHT_PX = DEFAULT_ROW_HEIGHT;
+    static final int VISIBLE_FILL_FORM_LAYOUT_HEIGHT_PX = 36;
+    static final int DEFAULT_FILL_FORM_LAYOUT_HEIGHT_PX = VISIBLE_FILL_FORM_LAYOUT_HEIGHT_PX;
     static final int DOC_HEADER_TOP_SPACER_HEIGHT_PX = 20;
     static final int CONTINUATION_PAGE_BREAK_SPACER_HEIGHT_PX = 56;
     static final int DOC_HEADER_PRINT_MARGIN_Y = 10;

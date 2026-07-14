@@ -9,7 +9,6 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcess
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
@@ -19,19 +18,12 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProce
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.repair.MesDvRepairMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
-import cn.iocoder.yudao.module.system.api.dept.DeptApi;
-import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
-import cn.iocoder.yudao.module.system.api.permission.RoleApi;
-import cn.iocoder.yudao.module.system.api.permission.dto.RoleRespDTO;
-import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
-import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -76,14 +68,6 @@ class MesProProcessServiceImplTest {
     private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Mock
     private MesProBatchRecordReportMapper batchRecordReportMapper;
-    @Mock
-    private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
-    @Mock
-    private RoleApi roleApi;
-    @Mock
-    private AdminUserApi adminUserApi;
-    @Mock
-    private DeptApi deptApi;
     @Mock
     private MesProProcessContentService processContentService;
     @Mock
@@ -210,7 +194,7 @@ class MesProProcessServiceImplTest {
     }
 
     @Test
-    void getProcessPageWithCapacity_shouldAttachStructuredBatchRecordFormsAndFillers() {
+    void getProcessPageWithCapacity_shouldAttachStructuredBatchRecordFormsOnly() {
         MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
         MesProProcessDO process = MesProProcessDO.builder()
                 .id(30L)
@@ -246,51 +230,12 @@ class MesProProcessServiceImplTest {
         when(batchRecordReportMapper.selectListByReportIds(anyCollection())).thenReturn(List.of(
                 report("report-assembly-1", "组装Ⅰ工序生产记录")
         ));
-        when(processFormPermissionRuleMapper.selectEnabledFillRules(922665L, "report-assembly-1")).thenReturn(List.of(
-                new MesProEdhrProcessFormPermissionRuleDO()
-                        .setRuleType("FILL")
-                        .setCandidateSourceType("ROLE")
-                        .setCandidateSourceIds("910297")
-                        .setEnabled(true),
-                new MesProEdhrProcessFormPermissionRuleDO()
-                        .setRuleType("QUALITY_FILL")
-                        .setCandidateSourceType("DEPT")
-                        .setCandidateSourceIds("1001")
-                        .setEnabled(true),
-                new MesProEdhrProcessFormPermissionRuleDO()
-                        .setRuleType("EQUIPMENT_FILL")
-                        .setCandidateSourceType("USER")
-                        .setCandidateSourceIds("2001")
-                        .setEnabled(true)
-        ));
-        when(roleApi.getRoleMap(anyCollection())).thenReturn(Map.of(
-                910297L, role(910297L, "压力泵生产填写员")
-        ));
-        when(deptApi.getDeptMap(anyCollection())).thenReturn(Map.of(
-                1001L, dept(1001L, "压力泵质量部")
-        ));
-        when(adminUserApi.getUserMap(anyCollection())).thenReturn(Map.of(
-                2001L, user(2001L, "压力泵设备员")
-        ));
-
         PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
 
         MesProProcessRespVO row = result.getList().get(0);
         assertEquals("组装Ⅰ工序生产记录", row.getBatchRecordFormNames());
-        assertEquals("压力泵生产填写员", row.getProductionFillerNames());
-        assertEquals("压力泵质量部", row.getQualityFillerNames());
-        assertEquals("压力泵设备员", row.getEquipmentFillerNames());
         assertEquals("report-assembly-1", row.getBatchRecordForms().get(0).getReportId());
         assertEquals("组装Ⅰ工序生产记录", row.getBatchRecordForms().get(0).getReportName());
-        assertEquals("ROLE", row.getProductionFillers().get(0).getSourceType());
-        assertEquals(910297L, row.getProductionFillers().get(0).getSourceId());
-        assertEquals("压力泵生产填写员", row.getProductionFillers().get(0).getSourceName());
-        assertEquals("DEPT", row.getQualityFillers().get(0).getSourceType());
-        assertEquals(1001L, row.getQualityFillers().get(0).getSourceId());
-        assertEquals("压力泵质量部", row.getQualityFillers().get(0).getSourceName());
-        assertEquals("USER", row.getEquipmentFillers().get(0).getSourceType());
-        assertEquals(2001L, row.getEquipmentFillers().get(0).getSourceId());
-        assertEquals("压力泵设备员", row.getEquipmentFillers().get(0).getSourceName());
     }
 
     @Test
@@ -353,31 +298,18 @@ class MesProProcessServiceImplTest {
                 report("report-e2e", "大包装工序生产记录"),
                 report("report-pressure-pump", "大包装工序生产记录")
         ));
-        when(processFormPermissionRuleMapper.selectEnabledFillRules(922784L, "report-pressure-pump")).thenReturn(List.of(
-                new MesProEdhrProcessFormPermissionRuleDO()
-                        .setRuleType("FILL")
-                        .setCandidateSourceType("ROLE")
-                        .setCandidateSourceIds("910297")
-                        .setEnabled(true)
-        ));
-        when(roleApi.getRoleMap(anyCollection())).thenReturn(Map.of(
-                910297L, role(910297L, "压力泵生产填写员")
-        ));
-
         PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
 
         MesProProcessRespVO row = result.getList().get(0);
         assertEquals("大包装工序生产记录", row.getBatchRecordFormNames());
         assertEquals(1, row.getBatchRecordForms().size());
         assertEquals("report-pressure-pump", row.getBatchRecordForms().get(0).getReportId());
-        assertEquals("压力泵生产填写员", row.getProductionFillerNames());
-        verify(processFormPermissionRuleMapper, never()).selectEnabledFillRules(922051L, "report-e2e");
         verify(routeFlowProcessBatchRecordMapper).selectListByRouteProcessIdsAndUseType(
                 argThat(ids -> ids.size() == 1 && ids.contains(922784L)), org.mockito.ArgumentMatchers.eq("BATCH"));
     }
 
     @Test
-    void getProcessWithCapacity_shouldAttachRouteScopedBatchRecordAndFillers() {
+    void getProcessWithCapacity_shouldAttachRouteScopedBatchRecordFormsOnly() {
         Long processId = 50L;
         Long routeId = 940000L;
         MesProProcessDO process = MesProProcessDO.builder()
@@ -464,40 +396,6 @@ class MesProProcessServiceImplTest {
                 report("inspection-target", "精洗过程检验单"),
                 report("parameter-target", "精洗参数记录表")
         ));
-        when(processFormPermissionRuleMapper.selectEnabledFillRules(940001L, "main-target"))
-                .thenReturn(List.of(
-                        MesProEdhrProcessFormPermissionRuleDO.builder()
-                                .id(940101L)
-                                .routeProcessId(940001L)
-                                .batchRecordReportId("main-target")
-                                .ruleType("FILL")
-                                .candidateSourceType("ROLE")
-                                .candidateSourceIds("710")
-                                .enabled(true)
-                                .build(),
-                        MesProEdhrProcessFormPermissionRuleDO.builder()
-                                .id(940102L)
-                                .routeProcessId(940001L)
-                                .batchRecordReportId("main-target")
-                                .ruleType("QUALITY_FILL")
-                                .candidateSourceType("USER")
-                                .candidateSourceIds("720")
-                                .enabled(true)
-                                .build(),
-                        MesProEdhrProcessFormPermissionRuleDO.builder()
-                                .id(940103L)
-                                .routeProcessId(940001L)
-                                .batchRecordReportId("main-target")
-                                .ruleType("EQUIPMENT_FILL")
-                                .candidateSourceType("DEPT")
-                                .candidateSourceIds("730")
-                                .enabled(true)
-                                .build()
-                ));
-        when(roleApi.getRoleMap(List.of(710L))).thenReturn(Map.of(710L, role(710L, "生产填写角色")));
-        when(adminUserApi.getUserMap(List.of(720L))).thenReturn(Map.of(720L, user(720L, "质量填写人")));
-        when(deptApi.getDeptMap(List.of(730L))).thenReturn(Map.of(730L, dept(730L, "设备填写部门")));
-
         MesProProcessRespVO detail = processService.getProcessWithCapacity(processId, routeId);
 
         assertEquals("精洗工序生产记录", detail.getBatchRecordFormNames());
@@ -505,9 +403,6 @@ class MesProProcessServiceImplTest {
         assertEquals("精洗损耗单", detail.getLossReportFormNames());
         assertEquals("精洗过程检验单", detail.getProcessInspectionFormNames());
         assertEquals("精洗参数记录表", detail.getParameterRecordFormNames());
-        assertEquals("生产填写角色", detail.getProductionFillerNames());
-        assertEquals("质量填写人", detail.getQualityFillerNames());
-        assertEquals("设备填写部门", detail.getEquipmentFillerNames());
         assertEquals(new BigDecimal("740"), detail.getAvailableShiftCapacityTotal());
         assertEquals("WORKER", detail.getCapacitySource());
         verify(routeFlowProcessBatchRecordMapper).selectListByRouteProcessIdsAndUseType(
@@ -681,30 +576,6 @@ class MesProProcessServiceImplTest {
         reqVO.setManualShiftCapacity(new BigDecimal("740"));
         reqVO.setRemark("同名工序测试");
         return reqVO;
-    }
-
-    private RoleRespDTO role(Long id, String name) {
-        RoleRespDTO role = new RoleRespDTO();
-        role.setId(id);
-        role.setName(name);
-        role.setStatus(CommonStatusEnum.ENABLE.getStatus());
-        return role;
-    }
-
-    private DeptRespDTO dept(Long id, String name) {
-        DeptRespDTO dept = new DeptRespDTO();
-        dept.setId(id);
-        dept.setName(name);
-        dept.setStatus(CommonStatusEnum.ENABLE.getStatus());
-        return dept;
-    }
-
-    private AdminUserRespDTO user(Long id, String nickname) {
-        AdminUserRespDTO user = new AdminUserRespDTO();
-        user.setId(id);
-        user.setNickname(nickname);
-        user.setStatus(CommonStatusEnum.ENABLE.getStatus());
-        return user;
     }
 
     private MesProBatchRecordReportDO report(String reportId, String reportName) {

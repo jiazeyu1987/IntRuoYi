@@ -21,10 +21,16 @@ class MesProEdhrFormFillLogMenuContractTest {
                 StandardCharsets.UTF_8);
 
         assertTrue(sql.contains("release-migration"), "menu SQL must declare release migration metadata");
-        assertTrue(sql.contains("900432, '表单填写日志', 'mes:pro-edhr-form-fill-log:query', 2"),
+        assertTrue(sql.contains("900432, '表单日志', 'mes:pro-edhr-form-fill-log:query', 2, 6, 900220"),
                 "page menu must be read-only query permission");
-        assertTrue(sql.contains("900433, '表单填写日志查询', 'mes:pro-edhr-form-fill-log:query', 3"),
+        assertTrue(sql.contains("900433, '表单日志查询', 'mes:pro-edhr-form-fill-log:query', 3"),
                 "query button permission must exist");
+        assertTrue(sql.contains("SET `name` = '表单日志'"), "existing page menu row must be renamed idempotently");
+        assertTrue(sql.contains("`sort` = 6"), "page menu sort must place it after 放行追溯 sort=5");
+        assertTrue(sql.contains("WHERE `id` = 900303"),
+                "version governance row must be shifted when an existing DB has the same sort");
+        assertTrue(sql.contains("`sort` <= 6"),
+                "version governance shift must only apply when it blocks the requested menu position");
         assertTrue(sql.contains("900220"), "form fill log must stay under the eDHR parent menu");
         assertTrue(sql.contains("'/mes/pro/feedback/edhr-form-fill-log'"), "menu path must match frontend route");
         assertTrue(sql.contains("'mes/pro/edhr/FormFillLogPage'"), "menu component must match page file");
@@ -44,6 +50,8 @@ class MesProEdhrFormFillLogMenuContractTest {
                 "remaining route name must match menu component name");
         assertTrue(route.contains("permission: ['mes:pro-edhr-form-fill-log:query']"),
                 "remaining route must use read-only query permission");
+        assertTrue(route.contains("title: '表单日志'"),
+                "remaining route title must use the shortened menu name");
     }
 
     private static Path findProjectDir() {

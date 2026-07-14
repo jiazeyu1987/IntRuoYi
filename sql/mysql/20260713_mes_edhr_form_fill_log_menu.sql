@@ -1,17 +1,51 @@
 -- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260702_mes_edhr_seven_visible_tabs; type=menu; riskLevel=low
--- eDHR form fill log read-only menu and permission baseline.
+-- eDHR form log read-only menu and permission baseline.
 -- Fail-fast migration: no fallback, no write permission, no mock role binding.
 SET NAMES utf8mb4;
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900432, '表单填写日志', 'mes:pro-edhr-form-fill-log:query', 2, 6, 900220, '/mes/pro/feedback/edhr-form-fill-log', 'ep:document-copy', 'mes/pro/edhr/FormFillLogPage', 'MesProEdhrFormFillLogPage', 0, b'1', b'1', b'1', 'edhr-form-fill-log-menu', NOW(), 'edhr-form-fill-log-menu', NOW(), b'0'
+SELECT 900432, '表单日志', 'mes:pro-edhr-form-fill-log:query', 2, 6, 900220, '/mes/pro/feedback/edhr-form-fill-log', 'ep:document-copy', 'mes/pro/edhr/FormFillLogPage', 'MesProEdhrFormFillLogPage', 0, b'1', b'1', b'1', 'edhr-form-fill-log-menu', NOW(), 'edhr-form-fill-log-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900432 OR `path` = '/mes/pro/feedback/edhr-form-fill-log');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900433, '表单填写日志查询', 'mes:pro-edhr-form-fill-log:query', 3, 1, 900432, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-form-fill-log-menu', NOW(), 'edhr-form-fill-log-menu', NOW(), b'0'
+SELECT 900433, '表单日志查询', 'mes:pro-edhr-form-fill-log:query', 3, 1, 900432, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-form-fill-log-menu', NOW(), 'edhr-form-fill-log-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-form-fill-log:query' AND `type` = 3);
+
+UPDATE `system_menu`
+SET `name` = '表单日志',
+    `sort` = 6,
+    `parent_id` = 900220,
+    `path` = '/mes/pro/feedback/edhr-form-fill-log',
+    `icon` = 'ep:document-copy',
+    `component` = 'mes/pro/edhr/FormFillLogPage',
+    `component_name` = 'MesProEdhrFormFillLogPage',
+    `permission` = 'mes:pro-edhr-form-fill-log:query',
+    `updater` = 'edhr-form-fill-log-menu',
+    `update_time` = NOW()
+WHERE `id` = 900432
+  AND `deleted` = b'0';
+
+UPDATE `system_menu`
+SET `sort` = 7,
+    `updater` = 'edhr-form-fill-log-menu',
+    `update_time` = NOW()
+WHERE `id` = 900303
+  AND `parent_id` = 900220
+  AND `sort` <= 6
+  AND `deleted` = b'0';
+
+UPDATE `system_menu`
+SET `name` = '表单日志查询',
+    `permission` = 'mes:pro-edhr-form-fill-log:query',
+    `type` = 3,
+    `sort` = 1,
+    `parent_id` = 900432,
+    `updater` = 'edhr-form-fill-log-menu',
+    `update_time` = NOW()
+WHERE `id` = 900433
+  AND `deleted` = b'0';
 
 DROP PROCEDURE IF EXISTS ensure_mes_edhr_form_fill_log_menus;
 DELIMITER $$

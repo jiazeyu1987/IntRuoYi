@@ -14,6 +14,7 @@ public record MesProBatchRecordImportResult(
         Long sourceBatchRecordVersionId,
         String versionNo,
         String versionStatus,
+        String approvalInstanceId,
         Long routeId,
         String routeCode,
         String routeName,

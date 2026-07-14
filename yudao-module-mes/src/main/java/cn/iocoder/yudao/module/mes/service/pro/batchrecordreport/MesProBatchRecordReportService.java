@@ -41,18 +41,49 @@ public interface MesProBatchRecordReportService {
                                                          List<Long> selectedRouteProductIds,
                                                          List<String> selectedProductNames);
 
+    MesProBatchRecordImportResult recognizeUploadedRoute(MultipartFile file, String routeKey,
+                                                         String batchRecordName, String importAction,
+                                                         Long expectedSourceVersionId,
+                                                         String expectedTargetVersionNo,
+                                                         List<String> productNames,
+                                                         Boolean rebuildBatchRecord,
+                                                         List<Long> selectedRouteProductIds,
+                                                         List<String> selectedProductNames);
+
+    MesProBatchRecordImportResult recognizeUploadedRoute(MultipartFile file, String routeKey,
+                                                         String batchRecordName, String importAction,
+                                                         Long expectedSourceVersionId,
+                                                         String expectedTargetVersionNo,
+                                                         List<String> productNames,
+                                                         Boolean rebuildBatchRecord,
+                                                         List<Long> selectedRouteProductIds,
+                                                         List<String> selectedProductNames,
+                                                         Long approvalSubmitterUserId);
+
+    MesProBatchRecordImportResult recognizeUploadedRoute(MultipartFile file, String routeKey,
+                                                         String batchRecordName, String importAction,
+                                                         Long expectedSourceVersionId,
+                                                         String expectedTargetVersionNo,
+                                                         List<String> productNames,
+                                                         Boolean rebuildBatchRecord,
+                                                         List<Long> selectedRouteProductIds,
+                                                         List<String> selectedProductNames,
+                                                         Boolean routeUpgradeConfirmed,
+                                                         Long expectedRouteId,
+                                                         Long expectedRouteVersionId,
+                                                         Long approvalSubmitterUserId);
+
     MesProBatchRecordVersionApprovalResult submitBatchRecordVersionApproval(Long versionId, Long actorUserId);
-
-    List<MesProBatchRecordVersionApprovalPendingView> getPendingBatchRecordVersionApprovals();
-
-    MesProBatchRecordVersionApprovalResult reviewBatchRecordVersionApproval(Long versionId,
-                                                                           String approvalResult,
-                                                                           String rejectReason,
-                                                                           Long actorUserId);
 
     MesProBatchRecordVersionApprovalResult handleBatchRecordVersionApprovalCallback(String approvalInstanceId,
                                                                                    String approvalEventId,
                                                                                    String approvalResult,
+                                                                                   Long actorUserId);
+
+    MesProBatchRecordVersionApprovalResult handleBatchRecordVersionApprovalCallback(String approvalInstanceId,
+                                                                                   String approvalEventId,
+                                                                                   String approvalResult,
+                                                                                   String rejectReason,
                                                                                    Long actorUserId);
 
     MesProBatchRecordImportResult uploadExtraFormSlot(MultipartFile file, String batchRecordName, String formSlotType);

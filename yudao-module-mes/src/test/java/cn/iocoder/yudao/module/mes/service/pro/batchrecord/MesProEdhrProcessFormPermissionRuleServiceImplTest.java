@@ -190,14 +190,21 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     }
 
     @Test
-    void saveRule_persistsProductionEquipmentAndQualityFillRules() {
+    void saveRule_persistsSingleBatchRecordFillRuleAndRemovesLegacyFillerColumns() {
         insertRouteBatchRecord(8803L, 5301L, "REPORT-020", null);
-        when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(
-                adminUser(101L, "生产填写", CommonStatusEnum.ENABLE.getStatus())));
-        when(adminUserApi.getUserList(List.of(102L))).thenReturn(List.of(
-                adminUser(102L, "设备填写", CommonStatusEnum.ENABLE.getStatus())));
-        when(adminUserApi.getUserList(List.of(103L))).thenReturn(List.of(
-                adminUser(103L, "质量填写", CommonStatusEnum.ENABLE.getStatus())));
+        when(permissionApi.getUserRoleIdListByRoleIds(List.of(7101L))).thenReturn(Set.of(101L, 102L));
+        when(adminUserApi.getUserList(Set.of(101L, 102L))).thenReturn(List.of(
+                adminUser(101L, "角色填写甲", CommonStatusEnum.ENABLE.getStatus()),
+                adminUser(102L, "角色填写乙", CommonStatusEnum.ENABLE.getStatus())));
+
+        assertThrows(NoSuchMethodException.class,
+                () -> MesProEdhrProcessFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getEquipmentFillRule"));
+        assertThrows(NoSuchMethodException.class,
+                () -> MesProEdhrProcessFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getQualityFillRule"));
+        assertThrows(NoSuchMethodException.class,
+                () -> MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getEquipmentFillRule"));
+        assertThrows(NoSuchMethodException.class,
+                () -> MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getQualityFillRule"));
 
         MesProEdhrProcessFormPermissionRuleRespVO saved;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -207,38 +214,28 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
                     new MesProEdhrProcessFormPermissionRuleSaveReqVO()
                             .setRouteProcessId(5301L)
                             .setBatchRecordReportId("REPORT-020")
-                            .setFillRule(candidateRule("USER", List.of(101L), "ANY_ONE", 120, true, "生产"))
-                            .setEquipmentFillRule(candidateRule("USER", List.of(102L), "ANY_ONE", 90, true, "设备"))
-                            .setQualityFillRule(candidateRule("USER", List.of(103L), "ANY_ONE", 60, true, "质量")));
+                            .setFillRule(candidateRule("ROLE", List.of(7101L), "ANY_ONE", 120, true, "填写人")));
         }
 
         assertEquals("CONFIGURED", saved.getFillRuleStatus());
-        assertEquals("CONFIGURED", saved.getEquipmentFillRuleStatus());
-        assertEquals("CONFIGURED", saved.getQualityFillRuleStatus());
-        assertEquals(List.of(101L), saved.getFillRule().getCandidateSourceIds());
-        assertEquals(List.of(102L), saved.getEquipmentFillRule().getCandidateSourceIds());
-        assertEquals(List.of(103L), saved.getQualityFillRule().getCandidateSourceIds());
+        assertEquals(List.of(7101L), saved.getFillRule().getCandidateSourceIds());
+        assertEquals("角色填写甲", saved.getFillRule().getCandidateUsers().get(0).getDisplayName());
 
         List<MesProEdhrProcessFormPermissionRuleDO> persisted =
                 processFormPermissionRuleMapper.selectListByRouteProcessAndReport(5301L, "REPORT-020");
-        assertEquals(3, persisted.size());
+        assertEquals(1, persisted.size());
         assertTrue(persisted.stream().anyMatch(rule -> "FILL".equals(rule.getRuleType())));
-        assertTrue(persisted.stream().anyMatch(rule -> "EQUIPMENT_FILL".equals(rule.getRuleType())));
-        assertTrue(persisted.stream().anyMatch(rule -> "QUALITY_FILL".equals(rule.getRuleType())));
 
         List<MesProEdhrPermissionRuleDO> permissionRules =
                 permissionRuleMapper.selectListByScopeId(saved.getPermissionScopeId());
-        assertTrue(permissionRules.stream().anyMatch(rule -> Long.valueOf(101L).equals(rule.getSubjectId())
-                && "FILL".equals(rule.getAbility())));
-        assertTrue(permissionRules.stream().anyMatch(rule -> Long.valueOf(102L).equals(rule.getSubjectId())
-                && "EQUIPMENT_FILL".equals(rule.getAbility())));
-        assertTrue(permissionRules.stream().anyMatch(rule -> Long.valueOf(103L).equals(rule.getSubjectId())
-                && "QUALITY_FILL".equals(rule.getAbility())));
+        assertTrue(permissionRules.stream().anyMatch(rule -> "ROLE".equals(rule.getSubjectType())
+                && Long.valueOf(7101L).equals(rule.getSubjectId()) && "FILL".equals(rule.getAbility())));
+        assertFalse(permissionRules.stream().anyMatch(rule -> "EQUIPMENT_FILL".equals(rule.getAbility())
+                || "QUALITY_FILL".equals(rule.getAbility())));
 
         MesProEdhrProcessFormPermissionRuleRespVO queried =
                 processFormPermissionRuleService.getRule(5301L, "REPORT-020");
-        assertEquals("设备填写", queried.getEquipmentFillRule().getCandidateUsers().get(0).getDisplayName());
-        assertEquals("质量填写", queried.getQualityFillRule().getCandidateUsers().get(0).getDisplayName());
+        assertEquals("角色填写乙", queried.getFillRule().getCandidateUsers().get(1).getDisplayName());
     }
 
     @Test
@@ -248,10 +245,6 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
                 adminUser(101L, "生产旧", CommonStatusEnum.ENABLE.getStatus())));
         when(adminUserApi.getUserList(List.of(102L))).thenReturn(List.of(
                 adminUser(102L, "生产新", CommonStatusEnum.ENABLE.getStatus())));
-        when(adminUserApi.getUserList(List.of(103L))).thenReturn(List.of(
-                adminUser(103L, "设备新", CommonStatusEnum.ENABLE.getStatus())));
-        when(adminUserApi.getUserList(List.of(104L))).thenReturn(List.of(
-                adminUser(104L, "质量新", CommonStatusEnum.ENABLE.getStatus())));
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
@@ -260,28 +253,24 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
                     new MesProEdhrProcessFormPermissionRuleSaveReqVO()
                             .setRouteProcessId(5501L)
                             .setBatchRecordReportId("REPORT-040")
-                            .setFillRule(candidateRule("USER", List.of(101L), "ANY_ONE", 120, true, "旧生产"))
-                            .setEquipmentFillRule(candidateRule("USER", List.of(103L), "ANY_ONE", 90, true, "旧设备"))
-                            .setQualityFillRule(candidateRule("USER", List.of(104L), "ANY_ONE", 60, true, "旧质量")));
+                            .setFillRule(candidateRule("USER", List.of(101L), "ANY_ONE", 120, true, "旧填写人")));
 
             MesProEdhrProcessFormPermissionRuleRespVO saved = processFormPermissionRuleService.saveRule(
                     new MesProEdhrProcessFormPermissionRuleSaveReqVO()
                             .setRouteProcessId(5501L)
                             .setBatchRecordReportId("REPORT-040")
-                            .setFillRule(candidateRule("USER", List.of(102L), "ANY_ONE", 120, true, "新生产"))
-                            .setEquipmentFillRule(candidateRule("USER", List.of(103L), "ANY_ONE", 90, true, "新设备"))
-                            .setQualityFillRule(candidateRule("USER", List.of(104L), "ANY_ONE", 60, true, "新质量")));
+                            .setFillRule(candidateRule("USER", List.of(102L), "ANY_ONE", 120, true, "新填写人")));
 
             assertEquals(List.of(102L), saved.getFillRule().getCandidateSourceIds());
         }
 
         List<MesProEdhrProcessFormPermissionRuleDO> persisted =
                 processFormPermissionRuleMapper.selectListByRouteProcessAndReport(5501L, "REPORT-040");
-        assertEquals(3, persisted.size());
+        assertEquals(1, persisted.size());
         assertTrue(persisted.stream().allMatch(rule -> Boolean.TRUE.equals(rule.getEnabled())));
         assertTrue(persisted.stream().anyMatch(rule -> "FILL".equals(rule.getRuleType())
                 && "102".equals(rule.getCandidateSourceIds())));
-        assertEquals(3L, new JdbcTemplate(dataSource).queryForObject("""
+        assertEquals(1L, new JdbcTemplate(dataSource).queryForObject("""
                 SELECT COUNT(*)
                 FROM mes_pro_edhr_process_form_permission_rule
                 WHERE route_process_id = 5501

@@ -85,10 +85,10 @@ BEGIN
          'mes/pro/edhr/RecordChangePage' AS `component`, 'MesProFeedbackEdhrRecordChange' AS `component_name`,
          '重开、作废、补录、返工和异常处理统一入口' AS `remark`
   UNION ALL
-  SELECT 900260 AS `id`, '放行与归档' AS `name`, 'mes:pro-edhr-release:query' AS `permission`, 5 AS `sort`,
+  SELECT 900260 AS `id`, '放行追溯' AS `name`, 'mes:pro-edhr-release:query' AS `permission`, 5 AS `sort`,
          '/mes/pro/feedback/edhr-release' AS `path`, 'ep:finished' AS `icon`,
          'mes/pro/edhr-release/ReleasePage' AS `component`, 'MesProEdhrReleasePage' AS `component_name`,
-         '放行预检、提交放行、批准/驳回、最终归档和下载' AS `remark`;
+         '放行检查项、审批事务事件和历史状态追溯' AS `remark`;
 
   IF (SELECT COUNT(*) FROM `tmp_mes_edhr_visible_tabs`) <> 6 THEN
     SIGNAL SQLSTATE '45000'

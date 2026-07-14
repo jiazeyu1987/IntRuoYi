@@ -83,4 +83,44 @@ class ShowroomReleasePurgeServiceTest extends AbstractShowroomReleaseDbTest {
         assertEquals(reusedPreview.mimeType(), asset.contentType());
         assertEquals(reusedPreview.contentHash(), ShowroomReleaseHashSupport.sha256Hex(asset.body()));
     }
+
+    @Test
+    void shouldReuseSoftDeletedAssetTombstoneWhenAssetIsPurgedAgain() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        bindDefaultSiteStage();
+        ShowroomMaterializedRelease release1 = publisherService.publishRelease(900L, fixture.publishedAt(),
+                DEFAULT_SITE_KEY, DEFAULT_STAGE);
+        ShowroomMaterializedRelease.MaterializedAsset reusedPreview = release1.assets().stream()
+                .filter(asset -> asset.assetId().equals("product-" + fixture.productId() + "-preview"))
+                .findFirst()
+                .orElseThrow();
+
+        mockFile(103L, 11L, "showroom/product/产品封面图.png", "image/png", "product-preview-v2");
+        publisherService.publishRelease(900L, fixture.publishedAt().plusSeconds(60), DEFAULT_SITE_KEY,
+                DEFAULT_STAGE);
+        publisherService.publishRelease(900L, fixture.publishedAt().plusSeconds(120), DEFAULT_SITE_KEY,
+                DEFAULT_STAGE);
+        publisherService.publishRelease(900L, fixture.publishedAt().plusSeconds(180), DEFAULT_SITE_KEY,
+                DEFAULT_STAGE);
+
+        String resourceKey = reusedPreview.assetId() + ":" + reusedPreview.contentHash();
+        assertNotNull(tombstoneMapper.selectByScopedResource(DEFAULT_TENANT_ID, DEFAULT_SITE_KEY, DEFAULT_STAGE,
+                ShowroomReleaseConstants.RESOURCE_TYPE_ASSET, resourceKey));
+
+        mockFile(103L, 11L, "showroom/product/产品封面图.png", "image/png", "product-cover");
+        publisherService.publishRelease(900L, fixture.publishedAt().plusSeconds(240), DEFAULT_SITE_KEY,
+                DEFAULT_STAGE);
+        assertNull(tombstoneMapper.selectByScopedResource(DEFAULT_TENANT_ID, DEFAULT_SITE_KEY, DEFAULT_STAGE,
+                ShowroomReleaseConstants.RESOURCE_TYPE_ASSET, resourceKey));
+
+        mockFile(103L, 11L, "showroom/product/产品封面图.png", "image/png", "product-preview-v2");
+        publisherService.publishRelease(900L, fixture.publishedAt().plusSeconds(300), DEFAULT_SITE_KEY,
+                DEFAULT_STAGE);
+        publisherService.publishRelease(900L, fixture.publishedAt().plusSeconds(360), DEFAULT_SITE_KEY,
+                DEFAULT_STAGE);
+        assertDoesNotThrow(() -> publisherService.publishRelease(900L, fixture.publishedAt().plusSeconds(420),
+                DEFAULT_SITE_KEY, DEFAULT_STAGE));
+        assertNotNull(tombstoneMapper.selectByScopedResource(DEFAULT_TENANT_ID, DEFAULT_SITE_KEY, DEFAULT_STAGE,
+                ShowroomReleaseConstants.RESOURCE_TYPE_ASSET, resourceKey));
+    }
 }

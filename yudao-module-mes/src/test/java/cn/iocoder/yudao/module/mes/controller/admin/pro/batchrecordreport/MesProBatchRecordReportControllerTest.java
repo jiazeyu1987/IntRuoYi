@@ -88,7 +88,9 @@ class MesProBatchRecordReportControllerTest {
         when(reportService.importPilotDoc(any())).thenReturn(importResult);
         when(reportService.importImage(any())).thenReturn(importResult);
         when(reportService.recognizeUploadedRoute(any(), eq("B"), eq("测试批记录"), eq("UPGRADE"), isNull(Long.class),
-                eq(List.of("球囊扩张压力泵")), eq(true), eq(List.of(101L)), eq(List.of("球囊扩张压力泵"))))
+                isNull(String.class),
+                eq(List.of("球囊扩张压力泵")), eq(true), eq(List.of(101L)), eq(List.of("球囊扩张压力泵")),
+                eq(false), isNull(Long.class), isNull(Long.class), isNull(Long.class)))
                 .thenReturn(importResult);
         when(reportService.existsBatchRecordName("B", "测试批记录")).thenReturn(true);
         when(reportService.getBatchRecordNameOptions()).thenReturn(List.of("测试批记录", "棘突球囊"));
@@ -130,8 +132,9 @@ class MesProBatchRecordReportControllerTest {
         CommonResult<BatchRecordReportImportRespVO> imageResult = controller.importImage(docFile);
         CommonResult<BatchRecordReportImportRespVO> uploadedRouteResult =
                 controller.recognizeUploadedRoute(docFile, "B", "测试批记录", true,
-                        null, null,
-                        List.of("球囊扩张压力泵"), true, List.of(101L), List.of("球囊扩张压力泵"));
+                        null, null, null,
+                        List.of("球囊扩张压力泵"), true, List.of(101L), List.of("球囊扩张压力泵"),
+                        false, null, null);
         CommonResult<Boolean> existsResult = controller.existsBatchRecordName("B", "测试批记录");
         CommonResult<List<String>> namesResult = controller.getBatchRecordNameOptions();
         CommonResult<PageResult<BatchRecordReportRespVO>> pageResult =
@@ -191,8 +194,9 @@ class MesProBatchRecordReportControllerTest {
         assertEquals(1, deleteAllResult.getData().getSkippedBoundReportCount());
         verify(reportService).importPilotDoc(docFile);
         verify(reportService).importImage(docFile);
-        verify(reportService).recognizeUploadedRoute(docFile, "B", "测试批记录", "UPGRADE", null,
-                List.of("球囊扩张压力泵"), true, List.of(101L), List.of("球囊扩张压力泵"));
+        verify(reportService).recognizeUploadedRoute(docFile, "B", "测试批记录", "UPGRADE", null, null,
+                List.of("球囊扩张压力泵"), true, List.of(101L), List.of("球囊扩张压力泵"),
+                false, null, null, null);
         verify(reportService).existsBatchRecordName("B", "测试批记录");
         verify(reportService).getBatchRecordNameOptions();
         verify(reportService).getGeneratedReportPage(any());
@@ -271,7 +275,8 @@ class MesProBatchRecordReportControllerTest {
     void contractMappings_exposeUploadedRouteRecognitionEndpoint() throws Exception {
         Method recognizeMethod = MesProBatchRecordReportController.class.getDeclaredMethod(
                 "recognizeUploadedRoute", MultipartFile.class, String.class, String.class, Boolean.class,
-                String.class, Long.class, List.class, Boolean.class, List.class, List.class);
+                String.class, Long.class, String.class, List.class, Boolean.class, List.class, List.class,
+                Boolean.class, Long.class, Long.class);
         assertArrayEquals(new String[]{"/recognize-uploaded"}, recognizeMethod.getAnnotation(PostMapping.class).value());
         assertEquals("file", recognizeMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
         assertEquals("routeKey", recognizeMethod.getParameters()[1].getAnnotation(RequestParam.class).value());
@@ -279,11 +284,16 @@ class MesProBatchRecordReportControllerTest {
         assertEquals("upgrade", recognizeMethod.getParameters()[3].getAnnotation(RequestParam.class).value());
         assertEquals("importAction", recognizeMethod.getParameters()[4].getAnnotation(RequestParam.class).value());
         assertEquals("expectedSourceVersionId", recognizeMethod.getParameters()[5].getAnnotation(RequestParam.class).value());
-        assertEquals("productNames", recognizeMethod.getParameters()[6].getAnnotation(RequestParam.class).value());
-        assertEquals("rebuildBatchRecord", recognizeMethod.getParameters()[7].getAnnotation(RequestParam.class).value());
-        assertEquals("true", recognizeMethod.getParameters()[7].getAnnotation(RequestParam.class).defaultValue());
-        assertEquals("selectedRouteProductIds", recognizeMethod.getParameters()[8].getAnnotation(RequestParam.class).value());
-        assertEquals("selectedProductNames", recognizeMethod.getParameters()[9].getAnnotation(RequestParam.class).value());
+        assertEquals("expectedTargetVersionNo", recognizeMethod.getParameters()[6].getAnnotation(RequestParam.class).value());
+        assertEquals("productNames", recognizeMethod.getParameters()[7].getAnnotation(RequestParam.class).value());
+        assertEquals("rebuildBatchRecord", recognizeMethod.getParameters()[8].getAnnotation(RequestParam.class).value());
+        assertEquals("true", recognizeMethod.getParameters()[8].getAnnotation(RequestParam.class).defaultValue());
+        assertEquals("selectedRouteProductIds", recognizeMethod.getParameters()[9].getAnnotation(RequestParam.class).value());
+        assertEquals("selectedProductNames", recognizeMethod.getParameters()[10].getAnnotation(RequestParam.class).value());
+        assertEquals("routeUpgradeConfirmed", recognizeMethod.getParameters()[11].getAnnotation(RequestParam.class).value());
+        assertEquals("false", recognizeMethod.getParameters()[11].getAnnotation(RequestParam.class).defaultValue());
+        assertEquals("expectedRouteId", recognizeMethod.getParameters()[12].getAnnotation(RequestParam.class).value());
+        assertEquals("expectedRouteVersionId", recognizeMethod.getParameters()[13].getAnnotation(RequestParam.class).value());
 
         Method preflightMethod = MesProBatchRecordReportController.class.getDeclaredMethod(
                 "preflightUploadedRoute", String.class, String.class, List.class);
@@ -344,7 +354,7 @@ class MesProBatchRecordReportControllerTest {
     }
 
     @Test
-    void contractMappings_exposeVersionApprovalEndpointsWithApprovalPermission() throws Exception {
+    void contractMappings_exposesVersionApprovalSubmitEndpointWithApprovalPermission() throws Exception {
         Method submitApproval = MesProBatchRecordReportController.class.getDeclaredMethod(
                 "submitBatchRecordVersionApproval", Long.class);
         assertArrayEquals(new String[]{"/version-approval/submit"},
@@ -352,19 +362,6 @@ class MesProBatchRecordReportControllerTest {
         assertEquals("versionId", submitApproval.getParameters()[0].getAnnotation(RequestParam.class).value());
         assertEquals("@ss.hasPermission('mes:pro-batch-record-template:version-approve')",
                 submitApproval.getAnnotation(PreAuthorize.class).value());
-
-        Method approvalCallback = MesProBatchRecordReportController.class.getDeclaredMethod(
-                "handleBatchRecordVersionApprovalCallback", String.class, String.class, String.class);
-        assertArrayEquals(new String[]{"/version-approval/callback"},
-                approvalCallback.getAnnotation(PostMapping.class).value());
-        assertEquals("approvalInstanceId",
-                approvalCallback.getParameters()[0].getAnnotation(RequestParam.class).value());
-        assertEquals("approvalEventId",
-                approvalCallback.getParameters()[1].getAnnotation(RequestParam.class).value());
-        assertEquals("approvalResult",
-                approvalCallback.getParameters()[2].getAnnotation(RequestParam.class).value());
-        assertEquals("@ss.hasPermission('mes:pro-batch-record-template:version-approve')",
-                approvalCallback.getAnnotation(PreAuthorize.class).value());
     }
 
     @Test
@@ -377,24 +374,29 @@ class MesProBatchRecordReportControllerTest {
                 .batchRecordVersionId(20L)
                 .sourceBatchRecordVersionId(19L)
                 .versionNo("V2.0")
-                .versionStatus("PRECHECK_PASSED")
+                .versionStatus("PENDING_APPROVAL")
+                .approvalInstanceId("BRV-20-1")
                 .reports(List.of())
                 .build();
         when(reportService.recognizeUploadedRoute(any(), eq("B"), eq("测试批记录"), eq("UPGRADE"), isNull(Long.class),
-                eq(List.of("球囊扩张压力泵")), eq(true), eq(List.of()), eq(List.of("球囊扩张压力泵"))))
+                isNull(String.class),
+                eq(List.of("球囊扩张压力泵")), eq(true), eq(List.<Long>of()), eq(List.of("球囊扩张压力泵")),
+                eq(false), isNull(Long.class), isNull(Long.class), isNull(Long.class)))
                 .thenReturn(importResult);
 
         CommonResult<BatchRecordReportImportRespVO> importResponse = controller.recognizeUploadedRoute(
                 new MockMultipartFile("file", "phase-one.doc", "application/msword", new byte[]{1}),
-                "B", "测试批记录", true, null, null,
-                List.of("球囊扩张压力泵"), true, List.of(), List.of("球囊扩张压力泵"));
+                "B", "测试批记录", true, null, null, null,
+                List.of("球囊扩张压力泵"), true, List.of(), List.of("球囊扩张压力泵"),
+                false, null, null);
 
         assertTrue(importResponse.isSuccess());
         assertEquals(10L, importResponse.getData().getBatchRecordDefinitionId());
         assertEquals(20L, importResponse.getData().getBatchRecordVersionId());
         assertEquals(19L, importResponse.getData().getSourceBatchRecordVersionId());
         assertEquals("V2.0", importResponse.getData().getVersionNo());
-        assertEquals("PRECHECK_PASSED", importResponse.getData().getVersionStatus());
+        assertEquals("PENDING_APPROVAL", importResponse.getData().getVersionStatus());
+        assertEquals("BRV-20-1", importResponse.getData().getApprovalInstanceId());
 
         MesProBatchRecordVersionApprovalResult approvalResult = MesProBatchRecordVersionApprovalResult.builder()
                 .definitionId(10L)
@@ -416,8 +418,11 @@ class MesProBatchRecordReportControllerTest {
                 .routeKey("B")
                 .batchRecordDefinitionId(10L)
                 .currentBatchRecordVersionId(20L)
-                .currentBatchRecordVersionNo("V2.0")
+                .currentBatchRecordVersionNo("V1.0")
                 .currentBatchRecordVersionStatus("APPROVED")
+                .latestBatchRecordVersionId(21L)
+                .latestBatchRecordVersionNo("V2.0")
+                .latestBatchRecordVersionStatus("PENDING_APPROVAL")
                 .currentBatchRecordHasMainReports(true)
                 .currentRouteId(1001L)
                 .currentRouteCode("ROUTE-IMPORT-1")
@@ -456,7 +461,10 @@ class MesProBatchRecordReportControllerTest {
                 controller.preflightUploadedRoute("B", "测试批记录", List.of("球囊扩张压力泵"));
 
         assertTrue(response.isSuccess());
-        assertEquals("V2.0", response.getData().getCurrentBatchRecordVersionNo());
+        assertEquals("V1.0", response.getData().getCurrentBatchRecordVersionNo());
+        assertEquals(21L, response.getData().getLatestBatchRecordVersionId());
+        assertEquals("V2.0", response.getData().getLatestBatchRecordVersionNo());
+        assertEquals("PENDING_APPROVAL", response.getData().getLatestBatchRecordVersionStatus());
         assertEquals(true, response.getData().getCurrentBatchRecordHasMainReports());
         assertEquals("V3", response.getData().getCurrentRouteVersionNo());
         assertEquals(true, response.getData().getHasHistoricalReferences());

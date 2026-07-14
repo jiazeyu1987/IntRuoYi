@@ -566,6 +566,21 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
     // ==================== approveFeedback 测试 ====================
 
     @Test
+    public void testRejectFeedback_shouldReturnToDraftAndPersistRejectReason() {
+        MesProFeedbackDO feedback = randomPojo(MesProFeedbackDO.class, o -> {
+            o.setStatus(MesProFeedbackStatusEnum.APPROVING.getStatus());
+            o.setRemark(null);
+        });
+        feedbackMapper.insert(feedback);
+
+        feedbackService.rejectFeedback(feedback.getId(), "数量不一致");
+
+        MesProFeedbackDO updated = feedbackMapper.selectById(feedback.getId());
+        assertEquals(MesProFeedbackStatusEnum.PREPARE.getStatus(), updated.getStatus());
+        assertEquals("数量不一致", updated.getRemark());
+    }
+
+    @Test
     public void testApproveFeedback_shouldUseCanonicalProcessForLegacyFeedbackSnapshot() {
         Long routeId = randomLongId();
         Long legacyProcessId = randomLongId();

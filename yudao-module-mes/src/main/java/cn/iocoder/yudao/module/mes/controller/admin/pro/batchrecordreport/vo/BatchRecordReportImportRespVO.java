@@ -33,6 +33,9 @@ public class BatchRecordReportImportRespVO {
     @Schema(description = "本次导入生成或复用的批记录版本状态", example = "PRECHECK_PASSED")
     private String versionStatus;
 
+    @Schema(description = "升版导入自动提交后生成的审批实例 ID", example = "BRV-2001-1")
+    private String approvalInstanceId;
+
     @Schema(description = "本次自动生成的工艺路线 ID", example = "1001")
     private Long routeId;
 

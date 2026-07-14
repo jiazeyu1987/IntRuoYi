@@ -17,7 +17,7 @@ def test_form_fill_log_menu_declares_readonly_page_and_permission() -> None:
         "release-migration: allowedEnvironments=test,backup,prod",
         "900432",
         "900433",
-        "表单填写日志",
+        "表单日志",
         "/mes/pro/feedback/edhr-form-fill-log",
         "mes/pro/edhr/FormFillLogPage",
         "MesProEdhrFormFillLogPage",
@@ -35,6 +35,13 @@ def test_form_fill_log_menu_declares_readonly_page_and_permission() -> None:
     ]
     for forbidden in forbidden_permissions:
         assert forbidden not in text
+
+    assert "900432, '表单日志', 'mes:pro-edhr-form-fill-log:query', 2, 6, 900220" in text
+    assert "900433, '表单日志查询', 'mes:pro-edhr-form-fill-log:query', 3" in text
+    assert "SET `name` = '表单日志'" in text
+    assert "`sort` = 6" in text
+    assert "WHERE `id` = 900303" in text
+    assert "`sort` <= 6" in text
 
 
 def test_form_fill_log_menu_is_bound_to_packages_and_tenant_admin() -> None:

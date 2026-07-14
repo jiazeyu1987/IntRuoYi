@@ -22,6 +22,8 @@ class MesProBatchRecordReportJsonBuilderTest {
     private static final String REPORT_CODE = "EBR_TEST_T01";
     private static final Path FIXED_SAMPLE = Path.of(
             "D:\\ProjectPackage\\Int\\IntRuoyi\\resource\\批记录模板.doc");
+    private static final Path PRESSURE_PUMP_SAMPLE = Path.of(
+            "C:\\Users\\BJB110\\Desktop\\文档\\批记录压力泵.doc");
     private static final List<String> REPEATED_EQUIPMENT_MATRIX_LABELS = List.of(
             "封口热合机", "热合机", "自动热合机", "□是", "□否");
 
@@ -967,6 +969,51 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals("APPROVE", approveSignature.getString("actionType"));
         assertEquals("复核人/日期", approveSignature.getString("label"));
         assertEquals("ACTOR_SIGNED_AT", approveSignature.getString("displayFormat"));
+    }
+
+    @Test
+    void build_shouldGrowVisibleEditablePlaceholderRowsToInputControlHeight() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("visible-input-grid")
+                .rowCount(2)
+                .columnCount(3)
+                .rows(List.of(
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("图号").widthPx(90).heightPx(22).build(),
+                                MesProBatchRecordParsedCell.builder()
+                                        .text("")
+                                        .widthPx(120)
+                                        .heightPx(22)
+                                        .placeholder("请填写")
+                                        .build(),
+                                MesProBatchRecordParsedCell.builder().text("生产周期").widthPx(90).heightPx(22).build()
+                        ),
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("记录人").widthPx(90).heightPx(22).build(),
+                                MesProBatchRecordParsedCell.builder()
+                                        .text("")
+                                        .widthPx(120)
+                                        .heightPx(22)
+                                        .placeholder("请填写")
+                                        .build(),
+                                MesProBatchRecordParsedCell.builder().text("复核人").widthPx(90).heightPx(22).build()
+                        )
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject fillFormLayout = root.getJSONObject("fillFormInfo").getJSONObject("layout");
+
+        assertEquals(36, fillFormLayout.getIntValue("height"),
+                "visible fill controls must use an input-sized layout height");
+        assertEquals("请填写", root.getJSONObject("rows").getJSONObject("0")
+                .getJSONObject("cells").getJSONObject("1")
+                .getJSONObject("fillForm").getString("placeholder"));
+        assertTrue(root.getJSONObject("rows").getJSONObject("0").getIntValue("height") >= 36,
+                "row height must fit the visible 请填写 input control");
+        assertTrue(root.getJSONObject("rows").getJSONObject("1").getIntValue("height") >= 36,
+                "all visible editable rows must fit the input control");
     }
 
     @Test
@@ -1997,6 +2044,35 @@ class MesProBatchRecordReportJsonBuilderTest {
 
         assertEquals(1120, root.getIntValue("dataRectWidth"));
         assertEquals(1120, root.getJSONObject("area").getIntValue("width"));
+    }
+
+    @Test
+    void build_shouldKeepActualPressurePumpSummaryMaterialRowsAtVisibleInputHeight() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PRESSURE_PUMP_SAMPLE),
+                "pressure pump source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PRESSURE_PUMP_SAMPLE);
+        MesProBatchRecordRouteBRecognizer recognizer = new MesProBatchRecordRouteBRecognizer();
+        MesProBatchRecordParsedTable parsedTable = recognizer.recognize(
+                        PRESSURE_PUMP_SAMPLE, bytes, PRESSURE_PUMP_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(item -> "产品信息".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        int fillFormHeight = root.getJSONObject("fillFormInfo").getJSONObject("layout").getIntValue("height");
+        int materialRowIndex = findRenderedRowIndexes(root, row -> renderedRowText(row).contains("手柄"))
+                .stream()
+                .findFirst()
+                .orElseThrow();
+        int materialRowHeight = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(materialRowIndex))
+                .getIntValue("height");
+
+        assertTrue(materialRowHeight >= fillFormHeight,
+                "summary material rows must not render lower than visible input controls; rowText="
+                        + renderedRowText(root.getJSONObject("rows").getJSONObject(String.valueOf(materialRowIndex))));
     }
 
     @Test

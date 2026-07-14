@@ -6,6 +6,8 @@ import com.alibaba.fastjson.JSONObject;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
+import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRuleVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesReqVO;
@@ -54,6 +56,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -70,6 +73,13 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
 
     private static final String IMPORT_ACTION_REBUILD_V1 = "REBUILD_V1";
     private static final String IMPORT_ACTION_UPGRADE = "UPGRADE";
+    private static final String ROUTE_GOVERNANCE_CREATE_REQUIRED = "CREATE_REQUIRED";
+    private static final String ROUTE_GOVERNANCE_UPGRADE_REQUIRED = "UPGRADE_REQUIRED";
+    private static final String ROUTE_GOVERNANCE_DUPLICATE_BLOCKED = "DUPLICATE_BLOCKED";
+    public static final String BATCH_RECORD_VERSION_APPROVAL_PROCESS_DEFINITION_KEY =
+            "mes-batch-record-version-approval-v1";
+    private static final String BATCH_RECORD_VERSION_APPROVAL_BUSINESS_TYPE =
+            "BATCH_RECORD_VERSION_APPROVAL";
 
     static final String FIXED_SAMPLE_KEY = "FIXED_DOC";
     static final int JIMU_REPORT_NAME_MAX_LENGTH = 50;
@@ -126,6 +136,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     private MesProBatchRecordJimuReportGateway jimuReportGateway;
     @Resource
     private MesProBatchRecordFormProfileRegistry formProfileRegistry;
+    @Resource
+    private BpmProcessInstanceApi bpmProcessInstanceApi;
     @Autowired(required = false)
     private List<MesProBatchRecordRouteRecognizer> routeRecognizers = List.of();
 
@@ -216,7 +228,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                                                                 List<String> productNames) {
         return recognizeUploadedRoute(file, routeKey, batchRecordName,
                 Boolean.TRUE.equals(upgrade) ? IMPORT_ACTION_UPGRADE : IMPORT_ACTION_REBUILD_V1,
-                null, productNames,
+                null, null, productNames,
                 true, List.of(), productNames);
     }
 
@@ -229,10 +241,16 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         }
         String normalizedBatchRecordName = normalizeBatchRecordName(batchRecordName);
         List<String> normalizedProductNames = normalizeRouteProductNames(productNames);
+        validateDccProjectNameMatchesBatchRecordName(normalizedBatchRecordName, normalizedProductNames);
         MesProBatchRecordDefinitionDO definition = definitionMapper.selectByNameAndRouteKey(
                 normalizedBatchRecordName, normalizedRouteKey);
+        List<MesProBatchRecordVersionDO> definitionVersions = definition == null
+                ? List.of() : versionMapper.selectListByDefinitionId(definition.getId());
         MesProBatchRecordVersionDO currentVersion = definition == null || definition.getCurrentVersionId() == null
-                ? null : versionMapper.selectById(definition.getCurrentVersionId());
+                ? null : definitionVersions.stream()
+                .filter(version -> Objects.equals(version.getId(), definition.getCurrentVersionId()))
+                .findFirst()
+                .orElse(null);
         boolean currentBatchRecordHasMainReports = false;
         List<VersionResetBlocker> blockers = List.of();
         if (currentVersion != null) {
@@ -242,14 +260,19 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 currentVersion = null;
             }
         }
+        MesProBatchRecordVersionDO latestVersion = currentVersion == null
+                ? null : latestBatchRecordVersion(definitionVersions);
         List<String> allowedActions = buildAllowedImportActions(currentVersion, currentBatchRecordHasMainReports,
                 blockers);
         String recommendedAction = allowedActions.contains(IMPORT_ACTION_UPGRADE)
                 && (currentBatchRecordHasMainReports || !blockers.isEmpty())
                 ? IMPORT_ACTION_UPGRADE : IMPORT_ACTION_REBUILD_V1;
-        Long routeId = currentVersion == null ? null : currentVersion.getRouteId();
-        MesProRouteDO route = routeId == null ? null : routeMapper.selectById(routeId);
-        MesProRouteVersionDO routeVersion = routeId == null ? null : routeVersionMapper.selectActiveByRouteId(routeId);
+        List<MesProRouteDO> governedRoutes = routeMapper.selectListByName(normalizedBatchRecordName);
+        MesProRouteDO route = governedRoutes.size() == 1 ? governedRoutes.get(0) : null;
+        MesProRouteVersionDO routeVersion = route == null ? null : routeVersionMapper.selectActiveByRouteId(route.getId());
+        String routeGovernanceStatus = resolveRouteGovernanceStatus(governedRoutes);
+        List<String> effectiveAllowedActions = ROUTE_GOVERNANCE_DUPLICATE_BLOCKED.equals(routeGovernanceStatus)
+                ? List.of() : allowedActions;
 
         return MesProBatchRecordImportPreflightResult.builder()
                 .routeKey(normalizedRouteKey)
@@ -258,7 +281,13 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .currentBatchRecordVersionId(currentVersion == null ? null : currentVersion.getId())
                 .currentBatchRecordVersionNo(currentVersion == null ? null : currentVersion.getVersionNo())
                 .currentBatchRecordVersionStatus(currentVersion == null ? null : currentVersion.getStatus())
+                .latestBatchRecordVersionId(latestVersion == null ? null : latestVersion.getId())
+                .latestBatchRecordVersionNo(latestVersion == null ? null : latestVersion.getVersionNo())
+                .latestBatchRecordVersionStatus(latestVersion == null ? null : latestVersion.getStatus())
                 .currentBatchRecordHasMainReports(currentVersion != null && currentBatchRecordHasMainReports)
+                .routeGovernanceStatus(routeGovernanceStatus)
+                .routeUpgradeRequired(ROUTE_GOVERNANCE_UPGRADE_REQUIRED.equals(routeGovernanceStatus))
+                .duplicateRoutes(toDuplicateRoutes(governedRoutes))
                 .currentRouteId(route == null ? null : route.getId())
                 .currentRouteCode(route == null ? null : route.getCode())
                 .currentRouteName(route == null ? null : route.getName())
@@ -267,11 +296,82 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .currentRouteVersionActive(routeVersion == null ? null : routeVersion.getActive())
                 .hasHistoricalReferences(!blockers.isEmpty())
                 .referenceBlockers(toReferenceBlockers(blockers))
-                .allowedActions(allowedActions)
-                .recommendedAction(recommendedAction)
-                .nextVersionNo(currentVersion == null ? "V1.0" : nextVersionNo(definition.getId()))
-                .routeProductOptions(buildRouteProductOptions(route, routeVersion, normalizedProductNames))
+                .allowedActions(effectiveAllowedActions)
+                .recommendedAction(ROUTE_GOVERNANCE_DUPLICATE_BLOCKED.equals(routeGovernanceStatus)
+                        ? null : recommendedAction)
+                .nextVersionNo(currentVersion == null ? "V1.0" : nextVersionNo(definitionVersions))
+                .routeProductOptions(ROUTE_GOVERNANCE_DUPLICATE_BLOCKED.equals(routeGovernanceStatus)
+                        ? List.of() : buildRouteProductOptions(route, routeVersion, normalizedProductNames))
                 .build();
+    }
+
+    private String resolveRouteGovernanceStatus(List<MesProRouteDO> routes) {
+        if (routes.isEmpty()) {
+            return ROUTE_GOVERNANCE_CREATE_REQUIRED;
+        }
+        if (routes.size() == 1) {
+            return ROUTE_GOVERNANCE_UPGRADE_REQUIRED;
+        }
+        return ROUTE_GOVERNANCE_DUPLICATE_BLOCKED;
+    }
+
+    private void ensureNoDuplicateRouteForProjectName(String projectName) {
+        List<MesProRouteDO> routes = routeMapper.selectListByName(projectName);
+        if (routes.size() <= 1) {
+            return;
+        }
+        String routeCodes = routes.stream()
+                .map(route -> StrUtil.blankToDefault(route.getCode(), String.valueOf(route.getId()))
+                        + "/" + route.getId())
+                .collect(java.util.stream.Collectors.joining("、"));
+        throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_DUPLICATE,
+                projectName, routeCodes);
+    }
+
+    private void ensureRouteUpgradeConfirmedIfNeeded(String projectName, boolean routeRebuildRequested,
+                                                     Boolean routeUpgradeConfirmed, Long expectedRouteId,
+                                                     Long expectedRouteVersionId) {
+        if (!routeRebuildRequested) {
+            return;
+        }
+        List<MesProRouteDO> routes = routeMapper.selectListByName(projectName);
+        if (routes.isEmpty()) {
+            if (expectedRouteId != null || expectedRouteVersionId != null) {
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_UPGRADE_TARGET_CHANGED,
+                        expectedRouteId, expectedRouteVersionId, null, null);
+            }
+            return;
+        }
+        MesProRouteDO route = routes.get(0);
+        MesProRouteVersionDO activeVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
+        if (!Boolean.TRUE.equals(routeUpgradeConfirmed)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_UPGRADE_CONFIRM_REQUIRED,
+                    projectName);
+        }
+        Long currentVersionId = activeVersion == null ? null : activeVersion.getId();
+        if (!Objects.equals(expectedRouteId, route.getId())
+                || !Objects.equals(expectedRouteVersionId, currentVersionId)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_UPGRADE_TARGET_CHANGED,
+                    expectedRouteId, expectedRouteVersionId, route.getId(), currentVersionId);
+        }
+    }
+
+    private List<MesProBatchRecordImportPreflightResult.DuplicateRoute> toDuplicateRoutes(List<MesProRouteDO> routes) {
+        if (routes.size() <= 1) {
+            return List.of();
+        }
+        return routes.stream()
+                .map(route -> {
+                    MesProRouteVersionDO activeVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
+                    return MesProBatchRecordImportPreflightResult.DuplicateRoute.builder()
+                            .routeId(route.getId())
+                            .routeCode(route.getCode())
+                            .routeName(route.getName())
+                            .routeVersionId(activeVersion == null ? null : activeVersion.getId())
+                            .routeVersionNo(activeVersion == null ? null : activeVersion.getVersionNo())
+                            .build();
+                })
+                .toList();
     }
 
     @Override
@@ -284,7 +384,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                                                                 List<String> selectedProductNames) {
         return recognizeUploadedRoute(file, routeKey, batchRecordName,
                 Boolean.TRUE.equals(upgrade) ? IMPORT_ACTION_UPGRADE : IMPORT_ACTION_REBUILD_V1,
-                null, productNames, rebuildBatchRecord, selectedRouteProductIds, selectedProductNames);
+                null, null, productNames, rebuildBatchRecord, selectedRouteProductIds, selectedProductNames);
     }
 
     @Override
@@ -296,18 +396,72 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                                                                 Boolean rebuildBatchRecord,
                                                                 List<Long> selectedRouteProductIds,
                                                                 List<String> selectedProductNames) {
+        return recognizeUploadedRoute(file, routeKey, batchRecordName, importAction, expectedSourceVersionId,
+                null, productNames, rebuildBatchRecord, selectedRouteProductIds, selectedProductNames);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProBatchRecordImportResult recognizeUploadedRoute(MultipartFile file, String routeKey,
+                                                                String batchRecordName, String importAction,
+                                                                Long expectedSourceVersionId,
+                                                                String expectedTargetVersionNo,
+                                                                List<String> productNames,
+                                                                Boolean rebuildBatchRecord,
+                                                                List<Long> selectedRouteProductIds,
+                                                                List<String> selectedProductNames) {
+        return recognizeUploadedRoute(file, routeKey, batchRecordName, importAction, expectedSourceVersionId,
+                expectedTargetVersionNo, productNames, rebuildBatchRecord, selectedRouteProductIds,
+                selectedProductNames, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProBatchRecordImportResult recognizeUploadedRoute(MultipartFile file, String routeKey,
+                                                                String batchRecordName, String importAction,
+                                                                Long expectedSourceVersionId,
+                                                                String expectedTargetVersionNo,
+                                                                List<String> productNames,
+                                                                Boolean rebuildBatchRecord,
+                                                                List<Long> selectedRouteProductIds,
+                                                                List<String> selectedProductNames,
+                                                                Long approvalSubmitterUserId) {
+        return recognizeUploadedRoute(file, routeKey, batchRecordName, importAction, expectedSourceVersionId,
+                expectedTargetVersionNo, productNames, rebuildBatchRecord, selectedRouteProductIds,
+                selectedProductNames, false, null, null, approvalSubmitterUserId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProBatchRecordImportResult recognizeUploadedRoute(MultipartFile file, String routeKey,
+                                                                String batchRecordName, String importAction,
+                                                                Long expectedSourceVersionId,
+                                                                String expectedTargetVersionNo,
+                                                                List<String> productNames,
+                                                                Boolean rebuildBatchRecord,
+                                                                List<Long> selectedRouteProductIds,
+                                                                List<String> selectedProductNames,
+                                                                Boolean routeUpgradeConfirmed,
+                                                                Long expectedRouteId,
+                                                                Long expectedRouteVersionId,
+                                                                Long approvalSubmitterUserId) {
         String normalizedRouteKey = MesProBatchRecordRecognitionRouteKeys.normalize(routeKey);
         if (!MesProBatchRecordRecognitionRouteKeys.isFixedRoute(normalizedRouteKey)) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_INVALID, routeKey);
         }
         String normalizedBatchRecordName = normalizeBatchRecordName(batchRecordName);
+        ensureNoDuplicateRouteForProjectName(normalizedBatchRecordName);
         List<String> normalizedProductNames = normalizeRouteProductNames(productNames);
+        validateDccProjectNameMatchesBatchRecordName(normalizedBatchRecordName, normalizedProductNames);
         String normalizedImportAction = normalizeImportAction(importAction);
+        String normalizedExpectedTargetVersionNo = normalizeExpectedTargetVersionNo(expectedTargetVersionNo);
         boolean upgradeImport = IMPORT_ACTION_UPGRADE.equals(normalizedImportAction);
         boolean rebuildRecord = Boolean.TRUE.equals(rebuildBatchRecord);
         List<Long> normalizedRouteProductIds = normalizeSelectedRouteProductIds(selectedRouteProductIds);
         List<String> normalizedSelectedProductNames = normalizeOptionalRouteProductNames(selectedProductNames);
         boolean routeRebuildRequested = !normalizedRouteProductIds.isEmpty() || !normalizedSelectedProductNames.isEmpty();
+        ensureRouteUpgradeConfirmedIfNeeded(normalizedBatchRecordName, routeRebuildRequested,
+                routeUpgradeConfirmed, expectedRouteId, expectedRouteVersionId);
         if (!rebuildRecord && !routeRebuildRequested) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMPORT_SCOPE_EMPTY);
         }
@@ -321,32 +475,61 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         MesProBatchRecordDefinitionDO definition = rebuildRecord && !upgradeImport
                 ? getOrCreateDefinition(normalizedBatchRecordName, normalizedRouteKey)
                 : definitionMapper.selectByNameAndRouteKey(normalizedBatchRecordName, normalizedRouteKey);
-        if (definition == null) {
-            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_REBUILD_VERSION_REQUIRED,
-                    normalizedBatchRecordName);
-        }
-        MesProBatchRecordVersionDO sourceVersion = definition.getCurrentVersionId() == null
+        MesProBatchRecordVersionDO sourceVersion = definition == null || definition.getCurrentVersionId() == null
                 ? null : versionMapper.selectById(definition.getCurrentVersionId());
+        boolean routeOnlyWithoutBatchRecordVersion = routeRebuildRequested && !rebuildRecord && !upgradeImport
+                && sourceVersion == null;
+        if (definition == null) {
+            if (!routeOnlyWithoutBatchRecordVersion) {
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_REBUILD_VERSION_REQUIRED,
+                        normalizedBatchRecordName);
+            }
+        }
         if (!rebuildRecord && sourceVersion == null) {
-            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_REBUILD_VERSION_REQUIRED,
-                    normalizedBatchRecordName);
+            if (!routeOnlyWithoutBatchRecordVersion) {
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_REBUILD_VERSION_REQUIRED,
+                        normalizedBatchRecordName);
+            }
         }
         if (upgradeImport) {
             validateUpgradeImportAllowed(definition, sourceVersion, expectedSourceVersionId);
         }
+        if (definition != null) {
+            validateImportActionAllowed(definition, sourceVersion, normalizedImportAction);
+        }
+        MesProBatchRecordVersionDO targetSourceVersion = sourceVersion;
+        String targetVersionNo = rebuildRecord ? resolveTargetVersionNo(definition, normalizedExpectedTargetVersionNo)
+                : null;
         MesProBatchRecordVersionDO reusablePendingVersion = upgradeImport && rebuildRecord
                 ? versionMapper.selectReusablePendingByHash(definition.getId(), sha256) : null;
+        if (reusablePendingVersion != null && normalizedExpectedTargetVersionNo != null
+                && !Objects.equals(normalizedExpectedTargetVersionNo, reusablePendingVersion.getVersionNo())) {
+            if (canSupersedeReusablePendingVersion(reusablePendingVersion)) {
+                voidSupersededReusablePendingVersion(reusablePendingVersion, normalizedExpectedTargetVersionNo);
+                targetSourceVersion = reusablePendingVersion;
+                reusablePendingVersion = null;
+            } else {
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_TARGET_CHANGED,
+                        normalizedExpectedTargetVersionNo, reusablePendingVersion.getVersionNo());
+            }
+        }
         if (reusablePendingVersion != null && hasGeneratedReports(definition.getId(), reusablePendingVersion.getId())) {
             if (Objects.equals(sourceVersion == null ? null : sourceVersion.getSourceFileSha256(), sha256)) {
                 return buildReusableImportResult(definition, reusablePendingVersion,
-                        resolveReportProductName(normalizedProductNames));
+                        resolveReportProductName(normalizedProductNames), approvalSubmitterUserId);
             }
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FORM_SLOT_EXISTS,
                     normalizedBatchRecordName, "主批记录");
         }
+        Long routeProductScopeRouteId = resolveRouteProductScopeRouteId(sourceVersion, normalizedBatchRecordName,
+                expectedRouteId, expectedRouteVersionId);
         List<String> routeProductNames = routeRebuildRequested
-                ? resolveSelectedRouteProductNames(sourceVersion, normalizedRouteProductIds, normalizedSelectedProductNames)
+                ? resolveSelectedRouteProductNames(routeProductScopeRouteId, normalizedRouteProductIds,
+                normalizedSelectedProductNames)
                 : List.of();
+        if (routeRebuildRequested) {
+            validateDccProjectNameMatchesBatchRecordName(normalizedBatchRecordName, routeProductNames);
+        }
 
         MesProBatchRecordRouteRecognizer recognizer = routeRecognizerMap().get(normalizedRouteKey);
         if (recognizer == null) {
@@ -358,11 +541,12 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         routeGenerationService.validateUploadedWordRoute(parsedTables);
 
         MesProBatchRecordVersionDO targetVersion = rebuildRecord ? createPrecheckVersion(
-                definition, upgradeImport ? sourceVersion : null, sourceFileName, sha256) : sourceVersion;
+                definition, upgradeImport ? targetSourceVersion : null, sourceFileName, sha256, targetVersionNo)
+                : sourceVersion;
         if (upgradeImport && rebuildRecord && hasGeneratedReports(definition.getId(), targetVersion.getId())) {
-            if (Objects.equals(sourceVersion == null ? null : sourceVersion.getSourceFileSha256(), sha256)) {
+            if (Objects.equals(targetSourceVersion == null ? null : targetSourceVersion.getSourceFileSha256(), sha256)) {
                 return buildReusableImportResult(definition, targetVersion,
-                        resolveReportProductName(normalizedProductNames));
+                        resolveReportProductName(normalizedProductNames), approvalSubmitterUserId);
             }
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FORM_SLOT_EXISTS,
                     normalizedBatchRecordName, "主批记录");
@@ -373,41 +557,52 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 normalizedRouteKey, normalizedBatchRecordName, GeneratedReportSource.UPLOADED_DOC, false,
                 MesProBatchRecordFormSlotType.MAIN.getType(), definition.getId(), targetVersion.getId(), true,
                 resolveReportProductName(normalizedProductNames))
-                : buildCurrentVersionImportResult(definition, targetVersion);
+                : targetVersion == null ? emptyImportResult() : buildCurrentVersionImportResult(definition, targetVersion);
         MesProBatchRecordRouteGenerationResult routeResult = null;
         if (routeRebuildRequested) {
-            List<MesProBatchRecordReportView> reportsForRoute = rebuildRecord
-                    ? importResult.reports()
-                    : loadCurrentVersionReports(definition.getId(), targetVersion.getId());
-            routeResult = routeGenerationService.generateForUploadedWord(
-                    normalizedBatchRecordName, parsedTables, reportsForRoute, routeProductNames,
-                    definition.getId(), targetVersion.getId());
-            targetVersion.setRouteId(routeResult.routeId());
-            targetVersion.setSourceRouteId(sourceVersion == null ? null : sourceVersion.getRouteId());
-            versionMapper.updateById(targetVersion);
+            if (routeOnlyWithoutBatchRecordVersion) {
+                routeResult = routeGenerationService.generateRouteOnlyForUploadedWord(
+                        normalizedBatchRecordName, parsedTables, routeProductNames,
+                        expectedRouteId, expectedRouteVersionId, routeUpgradeConfirmed);
+            } else {
+                List<MesProBatchRecordReportView> reportsForRoute = rebuildRecord
+                        ? importResult.reports()
+                        : loadCurrentVersionReports(definition.getId(), targetVersion.getId());
+                routeResult = routeGenerationService.generateForUploadedWord(
+                        normalizedBatchRecordName, parsedTables, reportsForRoute, routeProductNames,
+                        definition.getId(), targetVersion.getId(),
+                        expectedRouteId, expectedRouteVersionId, routeUpgradeConfirmed);
+                targetVersion.setRouteId(routeResult.routeId());
+                targetVersion.setSourceRouteId(targetSourceVersion == null ? null : targetSourceVersion.getRouteId());
+                versionMapper.updateById(targetVersion);
+            }
         }
         if (rebuildRecord) {
             writePhaseOneMigrationEvidence(definition.getId(), targetVersion.getId(),
-                    upgradeImport ? sourceVersion.getId() : null,
-                    upgradeImport ? sourceVersion.getSourceFileSha256() : null, sha256,
+                    upgradeImport ? targetSourceVersion.getId() : null,
+                    upgradeImport ? targetSourceVersion.getSourceFileSha256() : null, sha256,
                     importResult.importedCount());
             if (migrationItemMapper.countBlockingItems(targetVersion.getId()) > 0) {
                 targetVersion.setStatus("PRECHECK_FAILED");
                 versionMapper.updateById(targetVersion);
             } else if (!upgradeImport) {
                 activateInitialVersionWithoutApproval(targetVersion);
+            } else if (approvalSubmitterUserId != null) {
+                submitPrecheckVersionForApproval(targetVersion, approvalSubmitterUserId);
             }
         }
-        RouteDisplay routeDisplay = routeResult == null ? loadRouteDisplay(targetVersion.getRouteId()) : null;
+        RouteDisplay routeDisplay = routeResult == null && targetVersion != null
+                ? loadRouteDisplay(targetVersion.getRouteId()) : RouteDisplay.empty();
         return MesProBatchRecordImportResult.builder()
                 .importedCount(importResult.importedCount())
                 .createdCount(importResult.createdCount())
                 .updatedCount(importResult.updatedCount())
-                .batchRecordDefinitionId(definition.getId())
-                .batchRecordVersionId(targetVersion.getId())
-                .sourceBatchRecordVersionId(targetVersion.getSourceVersionId())
-                .versionNo(targetVersion.getVersionNo())
-                .versionStatus(targetVersion.getStatus())
+                .batchRecordDefinitionId(definition == null ? null : definition.getId())
+                .batchRecordVersionId(targetVersion == null ? null : targetVersion.getId())
+                .sourceBatchRecordVersionId(targetVersion == null ? null : targetVersion.getSourceVersionId())
+                .versionNo(targetVersion == null ? null : targetVersion.getVersionNo())
+                .versionStatus(targetVersion == null ? null : targetVersion.getStatus())
+                .approvalInstanceId(targetVersion == null ? null : targetVersion.getApprovalInstanceId())
                 .routeId(routeResult == null ? routeDisplay.routeId() : routeResult.routeId())
                 .routeCode(routeResult == null ? routeDisplay.routeCode() : routeResult.routeCode())
                 .routeName(routeResult == null ? routeDisplay.routeName() : routeResult.routeName())
@@ -442,16 +637,69 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         return normalized;
     }
 
+    private String normalizeExpectedTargetVersionNo(String expectedTargetVersionNo) {
+        String normalized = StrUtil.trimToNull(expectedTargetVersionNo);
+        if (normalized == null) {
+            return null;
+        }
+        String upper = normalized.toUpperCase(Locale.ROOT);
+        if (!upper.matches("V\\d+(\\.0)?")) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_NO_INVALID,
+                    expectedTargetVersionNo);
+        }
+        return upper.contains(".") ? upper : upper + ".0";
+    }
+
+    private String resolveTargetVersionNo(MesProBatchRecordDefinitionDO definition, String expectedTargetVersionNo) {
+        String currentTargetVersionNo = nextVersionNo(definition.getId());
+        if (expectedTargetVersionNo != null && !Objects.equals(expectedTargetVersionNo, currentTargetVersionNo)) {
+            MesProBatchRecordVersionDO reusableExpectedVersion =
+                    versionMapper.selectByDefinitionIdAndVersionNo(definition.getId(), expectedTargetVersionNo);
+            if (reusableExpectedVersion == null
+                    || !List.of("DRAFT", "PRECHECK_PASSED", "PENDING_APPROVAL")
+                    .contains(reusableExpectedVersion.getStatus())) {
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_TARGET_CHANGED,
+                        expectedTargetVersionNo, currentTargetVersionNo);
+            }
+            return expectedTargetVersionNo;
+        }
+        return expectedTargetVersionNo == null ? currentTargetVersionNo : expectedTargetVersionNo;
+    }
+
+    private boolean canSupersedeReusablePendingVersion(MesProBatchRecordVersionDO version) {
+        return version != null && List.of("DRAFT", "PRECHECK_PASSED").contains(version.getStatus());
+    }
+
+    private void voidSupersededReusablePendingVersion(MesProBatchRecordVersionDO version, String expectedTargetVersionNo) {
+        version.setStatus("VOIDED");
+        version.setRemark("同文件重新导入生成 " + expectedTargetVersionNo + "，自动作废未提交预检快照");
+        versionMapper.updateById(version);
+    }
+
     private void validateUpgradeImportAllowed(MesProBatchRecordDefinitionDO definition,
-                                              MesProBatchRecordVersionDO sourceVersion,
-                                              Long expectedSourceVersionId) {
-        if (sourceVersion == null) {
+                                               MesProBatchRecordVersionDO sourceVersion,
+                                               Long expectedSourceVersionId) {
+        if (sourceVersion == null || expectedSourceVersionId == null) {
             throw exception(MesProBatchRecordReportErrorCodeConstants
                     .PRO_BATCH_RECORD_REPORT_VERSION_UPGRADE_SOURCE_REQUIRED, definition.getBatchRecordName());
         }
         if (expectedSourceVersionId != null && !Objects.equals(expectedSourceVersionId, sourceVersion.getId())) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_CURRENT_CHANGED,
                     definition.getId());
+        }
+    }
+
+    private void validateImportActionAllowed(MesProBatchRecordDefinitionDO definition,
+                                             MesProBatchRecordVersionDO sourceVersion,
+                                             String importAction) {
+        boolean hasMainReports = sourceVersion != null
+                && hasVisibleMainReport(definition.getId(), sourceVersion.getId());
+        List<VersionResetBlocker> blockers = sourceVersion == null ? List.of()
+                : findVersionResetBlockers(List.of(sourceVersion));
+        List<String> allowedActions = buildAllowedImportActions(sourceVersion, hasMainReports, blockers);
+        if (!allowedActions.contains(importAction)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants
+                    .PRO_BATCH_RECORD_REPORT_IMPORT_ACTION_NOT_ALLOWED, importAction);
         }
     }
 
@@ -496,6 +744,16 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_NAME_REQUIRED);
         }
         return normalized;
+    }
+
+    private void validateDccProjectNameMatchesBatchRecordName(String batchRecordName, List<String> dccProjectNames) {
+        if (dccProjectNames == null || dccProjectNames.size() != 1
+                || !Objects.equals(batchRecordName, dccProjectNames.get(0))) {
+            String projectNameText = dccProjectNames == null || dccProjectNames.isEmpty()
+                    ? "" : String.join("、", dccProjectNames);
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_DCC_PROJECT_NAME_REQUIRED,
+                    batchRecordName, projectNameText);
+        }
     }
 
     private List<String> normalizeOptionalRouteProductNames(List<String> productNames) {
@@ -564,14 +822,40 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         return new ArrayList<>(options.values());
     }
 
-    private List<String> resolveSelectedRouteProductNames(MesProBatchRecordVersionDO sourceVersion,
+    private Long resolveRouteProductScopeRouteId(MesProBatchRecordVersionDO sourceVersion, String projectName,
+                                                 Long expectedRouteId, Long expectedRouteVersionId) {
+        if (sourceVersion != null && sourceVersion.getRouteId() != null) {
+            return sourceVersion.getRouteId();
+        }
+        if (expectedRouteId == null) {
+            return null;
+        }
+        List<MesProRouteDO> routes = routeMapper.selectListByName(projectName);
+        if (routes.size() != 1 || !Objects.equals(routes.get(0).getId(), expectedRouteId)) {
+            Long currentRouteId = routes.size() == 1 ? routes.get(0).getId() : null;
+            MesProRouteVersionDO activeVersion = currentRouteId == null
+                    ? null : routeVersionMapper.selectActiveByRouteId(currentRouteId);
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_UPGRADE_TARGET_CHANGED,
+                    expectedRouteId, expectedRouteVersionId, currentRouteId,
+                    activeVersion == null ? null : activeVersion.getId());
+        }
+        MesProRouteVersionDO activeVersion = routeVersionMapper.selectActiveByRouteId(expectedRouteId);
+        Long currentVersionId = activeVersion == null ? null : activeVersion.getId();
+        if (!Objects.equals(expectedRouteVersionId, currentVersionId)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_UPGRADE_TARGET_CHANGED,
+                    expectedRouteId, expectedRouteVersionId, expectedRouteId, currentVersionId);
+        }
+        return expectedRouteId;
+    }
+
+    private List<String> resolveSelectedRouteProductNames(Long routeProductScopeRouteId,
                                                           List<Long> selectedRouteProductIds,
                                                           List<String> selectedProductNames) {
         LinkedHashSet<String> productNames = new LinkedHashSet<>(selectedProductNames);
         if (!selectedRouteProductIds.isEmpty()) {
-            if (sourceVersion == null || sourceVersion.getRouteId() == null) {
-                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_REBUILD_VERSION_REQUIRED,
-                        sourceVersion == null ? "" : sourceVersion.getVersionNo());
+            if (routeProductScopeRouteId == null) {
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_SCOPE_INVALID,
+                        selectedRouteProductIds);
             }
             List<MesProRouteProductDO> routeProducts = selectedRouteProductIds.stream()
                     .map(routeProductMapper::selectById)
@@ -579,7 +863,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             List<Long> invalidRouteProductIds = new ArrayList<>();
             for (int index = 0; index < routeProducts.size(); index++) {
                 MesProRouteProductDO routeProduct = routeProducts.get(index);
-                if (routeProduct == null || !Objects.equals(routeProduct.getRouteId(), sourceVersion.getRouteId())) {
+                if (routeProduct == null || !Objects.equals(routeProduct.getRouteId(), routeProductScopeRouteId)) {
                     invalidRouteProductIds.add(selectedRouteProductIds.get(index));
                 }
             }
@@ -614,13 +898,22 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     }
 
     private MesProBatchRecordImportResult buildCurrentVersionImportResult(MesProBatchRecordDefinitionDO definition,
-                                                                          MesProBatchRecordVersionDO version) {
+                                                                           MesProBatchRecordVersionDO version) {
         List<MesProBatchRecordReportView> reports = loadCurrentVersionReports(definition.getId(), version.getId());
         return MesProBatchRecordImportResult.builder()
                 .importedCount(reports.size())
                 .createdCount(0)
                 .updatedCount(0)
                 .reports(reports)
+                .build();
+    }
+
+    private MesProBatchRecordImportResult emptyImportResult() {
+        return MesProBatchRecordImportResult.builder()
+                .importedCount(0)
+                .createdCount(0)
+                .updatedCount(0)
+                .reports(List.of())
                 .build();
     }
 
@@ -653,66 +946,80 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_NOT_EXISTS,
                     versionId);
         }
-        if (!Objects.equals("PRECHECK_PASSED", version.getStatus())) {
-            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_STATUS_INVALID,
-                    versionId, version.getStatus());
-        }
-        if (migrationItemMapper.countBlockingItems(versionId) > 0) {
-            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_MIGRATION_BLOCKED,
-                    versionId);
-        }
-        String approvalInstanceId = "BRV-" + versionId + "-" + System.currentTimeMillis();
-        version.setStatus("PENDING_APPROVAL");
-        version.setSubmittedBy(actorUserId);
-        version.setSubmittedAt(LocalDateTime.now());
-        version.setApprovalInstanceId(approvalInstanceId);
-        versionMapper.updateById(version);
+        submitPrecheckVersionForApproval(version, actorUserId);
         return approvalResult(version, null, null, "SUBMITTED");
     }
 
-    @Override
-    public List<MesProBatchRecordVersionApprovalPendingView> getPendingBatchRecordVersionApprovals() {
-        return versionMapper.selectListByStatus("PENDING_APPROVAL").stream()
-                .map(this::toPendingApprovalView)
-                .toList();
+    private void submitPrecheckVersionForApproval(MesProBatchRecordVersionDO version, Long actorUserId) {
+        Long submitterUserId = Objects.requireNonNull(actorUserId,
+                "PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_SUBMITTER_REQUIRED");
+        if (!Objects.equals("PRECHECK_PASSED", version.getStatus())) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_STATUS_INVALID,
+                    version.getId(), version.getStatus());
+        }
+        if (migrationItemMapper.countBlockingItems(version.getId()) > 0) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_MIGRATION_BLOCKED,
+                    version.getId());
+        }
+        LocalDateTime submittedAt = LocalDateTime.now();
+        String processInstanceId = bpmProcessInstanceApi.createProcessInstance(submitterUserId,
+                buildBatchRecordVersionApprovalProcessCreateReq(version, submitterUserId, submittedAt));
+        if (StrUtil.isBlank(processInstanceId)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants
+                            .PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_PROCESS_NOT_STARTED,
+                    BATCH_RECORD_VERSION_APPROVAL_PROCESS_DEFINITION_KEY);
+        }
+        try {
+            version.setStatus("PENDING_APPROVAL");
+            version.setSubmittedBy(submitterUserId);
+            version.setSubmittedAt(submittedAt);
+            version.setApprovalInstanceId(processInstanceId);
+            versionMapper.updateById(version);
+        } catch (RuntimeException ex) {
+            cancelCreatedVersionApprovalProcess(submitterUserId, processInstanceId, version.getId(), ex);
+            throw ex;
+        }
     }
 
-    private MesProBatchRecordVersionApprovalPendingView toPendingApprovalView(MesProBatchRecordVersionDO version) {
+    private BpmProcessInstanceCreateReqDTO buildBatchRecordVersionApprovalProcessCreateReq(
+            MesProBatchRecordVersionDO version, Long submitterUserId, LocalDateTime submittedAt) {
         MesProBatchRecordDefinitionDO definition = definitionMapper.selectById(version.getDefinitionId());
+        if (definition == null) {
+            throw new IllegalStateException("Batch record definition is missing for version " + version.getId());
+        }
         MesProBatchRecordVersionDO sourceVersion = version.getSourceVersionId() == null
                 ? null : versionMapper.selectById(version.getSourceVersionId());
-        return new MesProBatchRecordVersionApprovalPendingView(
-                version.getDefinitionId(),
-                definition == null ? null : definition.getBatchRecordName(),
-                definition == null ? null : definition.getRouteKey(),
-                definition == null ? null : definition.getCurrentVersionId(),
-                version.getSourceVersionId(),
-                sourceVersion == null ? null : sourceVersion.getVersionNo(),
-                version.getId(),
-                version.getVersionNo(),
-                version.getStatus(),
-                version.getSourceFileName(),
-                version.getSubmittedBy(),
-                version.getSubmittedAt(),
-                version.getApprovalInstanceId());
+        Map<String, Object> variables = new HashMap<>();
+        variables.put("businessType", BATCH_RECORD_VERSION_APPROVAL_BUSINESS_TYPE);
+        variables.put("batchRecordDefinitionId", version.getDefinitionId());
+        variables.put("batchRecordName", definition.getBatchRecordName());
+        variables.put("routeKey", definition.getRouteKey());
+        variables.put("batchRecordVersionId", version.getId());
+        variables.put("versionNo", version.getVersionNo());
+        variables.put("sourceVersionId", version.getSourceVersionId());
+        variables.put("sourceVersionNo", sourceVersion == null ? null : sourceVersion.getVersionNo());
+        variables.put("sourceFileName", version.getSourceFileName());
+        variables.put("routeId", version.getRouteId());
+        variables.put("sourceRouteId", version.getSourceRouteId());
+        variables.put("submittedBy", submitterUserId);
+        variables.put("submittedAt", submittedAt.toString());
+        variables.put("tenantId", TenantContextHolder.getTenantId());
+        variables.put("allowSubmitterApproval", true);
+        return new BpmProcessInstanceCreateReqDTO()
+                .setProcessDefinitionKey(BATCH_RECORD_VERSION_APPROVAL_PROCESS_DEFINITION_KEY)
+                .setBusinessKey(String.valueOf(version.getId()))
+                .setVariables(variables);
     }
 
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public MesProBatchRecordVersionApprovalResult reviewBatchRecordVersionApproval(Long versionId,
-                                                                                  String approvalResult,
-                                                                                  String rejectReason,
-                                                                                  Long actorUserId) {
-        MesProBatchRecordVersionDO version = versionMapper.selectByIdForUpdate(versionId);
-        if (version == null) {
-            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_NOT_EXISTS,
-                    versionId);
+    private void cancelCreatedVersionApprovalProcess(Long userId, String processInstanceId, Long versionId,
+                                                     RuntimeException submitFailure) {
+        try {
+            bpmProcessInstanceApi.cancelProcessInstance(userId, processInstanceId,
+                    "batch record version approval submit compensation: versionId=" + versionId);
+        } catch (RuntimeException compensationFailure) {
+            compensationFailure.addSuppressed(submitFailure);
+            throw compensationFailure;
         }
-        String normalizedApprovalResult = validateApprovalResult(approvalResult);
-        validatePendingApprovalReviewer(version, actorUserId);
-        String approvalEventId = "MANUAL-" + versionId + "-" + actorUserId + "-" + System.currentTimeMillis();
-        return processBatchRecordVersionApproval(version, version.getApprovalInstanceId(), approvalEventId,
-                normalizedApprovalResult, rejectReason, actorUserId);
     }
 
     @Override
@@ -720,6 +1027,17 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     public MesProBatchRecordVersionApprovalResult handleBatchRecordVersionApprovalCallback(String approvalInstanceId,
                                                                                           String approvalEventId,
                                                                                           String approvalResult,
+                                                                                          Long actorUserId) {
+        return handleBatchRecordVersionApprovalCallback(approvalInstanceId, approvalEventId, approvalResult,
+                null, actorUserId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProBatchRecordVersionApprovalResult handleBatchRecordVersionApprovalCallback(String approvalInstanceId,
+                                                                                          String approvalEventId,
+                                                                                          String approvalResult,
+                                                                                          String rejectReason,
                                                                                           Long actorUserId) {
         MesProBatchRecordVersionApprovalEventDO existingEvent =
                 approvalEventMapper.selectByApprovalEvent(approvalInstanceId, approvalEventId);
@@ -736,7 +1054,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         }
         validatePendingApprovalReviewer(version, actorUserId);
         return processBatchRecordVersionApproval(version, approvalInstanceId, approvalEventId,
-                normalizedApprovalResult, null, actorUserId);
+                normalizedApprovalResult, rejectReason, actorUserId);
     }
 
     private String validateApprovalResult(String approvalResult) {
@@ -753,9 +1071,6 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         if (!Objects.equals("PENDING_APPROVAL", version.getStatus())) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_STATUS_INVALID,
                     version.getId(), version.getStatus());
-        }
-        if (Objects.equals(version.getSubmittedBy(), actorUserId)) {
-            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_APPROVER_SELF);
         }
     }
 
@@ -791,7 +1106,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
 
     private void approveVersion(MesProBatchRecordVersionDO version, Long actorUserId) {
         int updated = definitionMapper.updateCurrentVersionIfMatch(
-                version.getDefinitionId(), version.getSourceVersionId(), version.getId());
+                version.getDefinitionId(), resolveExpectedCurrentVersionId(version), version.getId());
         if (updated != 1) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_CURRENT_CHANGED,
                     version.getDefinitionId());
@@ -800,6 +1115,19 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         version.setApprovedBy(actorUserId);
         version.setApprovedAt(LocalDateTime.now());
         versionMapper.updateById(version);
+    }
+
+    private Long resolveExpectedCurrentVersionId(MesProBatchRecordVersionDO version) {
+        if (version == null || version.getSourceVersionId() == null) {
+            return null;
+        }
+        MesProBatchRecordVersionDO sourceVersion = versionMapper.selectById(version.getSourceVersionId());
+        if (sourceVersion != null
+                && Objects.equals("VOIDED", sourceVersion.getStatus())
+                && sourceVersion.getSourceVersionId() != null) {
+            return sourceVersion.getSourceVersionId();
+        }
+        return version.getSourceVersionId();
     }
 
     private MesProBatchRecordVersionApprovalResult approvalResult(MesProBatchRecordVersionDO version,
@@ -826,7 +1154,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         if (reportMapper.selectOneByBatchRecordNameAndFormSlotType(normalizedBatchRecordName,
                 normalizedFormSlotType) != null) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FORM_SLOT_EXISTS,
-                    normalizedBatchRecordName, normalizedFormSlotType);
+                    normalizedBatchRecordName, MesProBatchRecordFormSlotType.displayName(normalizedFormSlotType));
         }
         validateExtraSlotWordFile(file);
         byte[] bytes = getBytes(file);
@@ -1440,8 +1768,9 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     private MesProBatchRecordVersionDO createPrecheckVersion(MesProBatchRecordDefinitionDO definition,
                                                              MesProBatchRecordVersionDO sourceVersion,
                                                              String sourceFileName,
-                                                             String sha256) {
-        String versionNo = nextVersionNo(definition.getId());
+                                                             String sha256,
+                                                             String targetVersionNo) {
+        String versionNo = StrUtil.blankToDefault(targetVersionNo, nextVersionNo(definition.getId()));
         MesProBatchRecordVersionDO version = MesProBatchRecordVersionDO.builder()
                 .definitionId(definition.getId())
                 .versionNo(versionNo)
@@ -1456,7 +1785,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         } catch (DuplicateKeyException duplicateKeyException) {
             MesProBatchRecordVersionDO concurrent =
                     versionMapper.selectReusablePendingByHash(definition.getId(), sha256);
-            if (concurrent == null) {
+            if (concurrent == null || !Objects.equals(versionNo, concurrent.getVersionNo())) {
                 throw duplicateKeyException;
             }
             return concurrent;
@@ -1467,6 +1796,16 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     private MesProBatchRecordImportResult buildReusableImportResult(MesProBatchRecordDefinitionDO definition,
                                                                     MesProBatchRecordVersionDO reusableVersion,
                                                                     String productName) {
+        return buildReusableImportResult(definition, reusableVersion, productName, null);
+    }
+
+    private MesProBatchRecordImportResult buildReusableImportResult(MesProBatchRecordDefinitionDO definition,
+                                                                    MesProBatchRecordVersionDO reusableVersion,
+                                                                    String productName,
+                                                                    Long approvalSubmitterUserId) {
+        if (approvalSubmitterUserId != null && Objects.equals("PRECHECK_PASSED", reusableVersion.getStatus())) {
+            submitPrecheckVersionForApproval(reusableVersion, approvalSubmitterUserId);
+        }
         List<MesProBatchRecordReportDO> reusableReports = reportMapper.selectListByDefinitionIdAndVersionId(
                 definition.getId(), reusableVersion.getId());
         String normalizedProductName = StrUtil.trim(productName);
@@ -1490,6 +1829,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .sourceBatchRecordVersionId(reusableVersion.getSourceVersionId())
                 .versionNo(reusableVersion.getVersionNo())
                 .versionStatus(reusableVersion.getStatus())
+                .approvalInstanceId(reusableVersion.getApprovalInstanceId())
                 .routeId(reusableVersion.getRouteId())
                 .routeCode(routeDisplay.routeCode())
                 .routeName(routeDisplay.routeName())
@@ -1507,8 +1847,44 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     }
 
     private String nextVersionNo(Long definitionId) {
-        long nextMajor = versionMapper.countByDefinitionId(definitionId) + 1;
+        return nextVersionNo(versionMapper.selectListByDefinitionId(definitionId));
+    }
+
+    private String nextVersionNo(List<MesProBatchRecordVersionDO> versions) {
+        int nextMajor = versions.stream()
+                .mapToInt(this::parseBatchRecordVersionMajor)
+                .max()
+                .orElse(0) + 1;
         return "V" + nextMajor + ".0";
+    }
+
+    private MesProBatchRecordVersionDO latestBatchRecordVersion(List<MesProBatchRecordVersionDO> versions) {
+        return versions.stream()
+                .max(this::compareBatchRecordVersion)
+                .orElse(null);
+    }
+
+    private int compareBatchRecordVersion(MesProBatchRecordVersionDO left, MesProBatchRecordVersionDO right) {
+        int versionCompare = Integer.compare(parseBatchRecordVersionMajor(left), parseBatchRecordVersionMajor(right));
+        if (versionCompare != 0) {
+            return versionCompare;
+        }
+        return Long.compare(left.getId() == null ? 0L : left.getId(), right.getId() == null ? 0L : right.getId());
+    }
+
+    private int parseBatchRecordVersionMajor(MesProBatchRecordVersionDO version) {
+        String versionNo = version == null ? null : version.getVersionNo();
+        String normalized = StrUtil.trimToEmpty(versionNo).toUpperCase(Locale.ROOT);
+        if (!normalized.matches("V\\d+(\\.0)?")) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_NO_INVALID,
+                    versionNo);
+        }
+        String numericPart = normalized.substring(1);
+        int dotIndex = numericPart.indexOf('.');
+        if (dotIndex >= 0) {
+            numericPart = numericPart.substring(0, dotIndex);
+        }
+        return Integer.parseInt(numericPart);
     }
 
     private void writePhaseOneMigrationEvidence(Long definitionId, Long versionId, Long sourceVersionId,

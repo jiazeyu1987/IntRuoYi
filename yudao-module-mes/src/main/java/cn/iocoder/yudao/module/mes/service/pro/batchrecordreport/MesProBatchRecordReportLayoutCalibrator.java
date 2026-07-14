@@ -2628,10 +2628,10 @@ public class MesProBatchRecordReportLayoutCalibrator {
     private List<MesProBatchRecordParsedCell> normalizeSparseOverviewLabelValueSymmetry(
             List<MesProBatchRecordParsedCell> row, int columnCount, int renderWidth) {
         if (row == null || row.size() != 4 || columnCount <= 0 || columnCount % 2 != 0
-                || textOf(row.get(0)).isBlank()
-                || !textOf(row.get(1)).isBlank()
-                || textOf(row.get(2)).isBlank()
-                || !textOf(row.get(3)).isBlank()) {
+                || !isShortLabelText(textOf(row.get(0)))
+                || !isShortLabelText(textOf(row.get(2)))
+                || looksLikeParagraphText(textOf(row.get(1)))
+                || looksLikeParagraphText(textOf(row.get(3)))) {
             return row;
         }
         int leftLabelSpan = Math.max(1, row.get(0).getColSpan());

@@ -4,8 +4,10 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskResultSupport;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext;
@@ -126,6 +128,9 @@ public class SrmSupplierPortalApprovalTaskAdapter implements ApprovalTaskProvide
         Map<String, String> detailQuery = new LinkedHashMap<>();
         detailQuery.put("applicationId", String.valueOf(applicationId));
         String status = application.getApplicationStatus();
+        ApprovalTaskReviewResult approvalResult = ApprovalTaskResultSupport.fromApprovedRejectedStatus(status,
+                SrmSupplierPortalApplicationStatusEnum.APPROVED.getStatus(),
+                SrmSupplierPortalApplicationStatusEnum.REJECTED.getStatus());
         return ApprovalTaskSummary.builder()
                 .id("SRM:" + SOURCE_TASK_TYPE + ":" + applicationId)
                 .moduleCode(ApprovalModuleCode.SRM)
@@ -143,6 +148,9 @@ public class SrmSupplierPortalApprovalTaskAdapter implements ApprovalTaskProvide
                 .initiatedAt(application.getSubmittedTime())
                 .taskCreatedAt(application.getSubmittedTime())
                 .taskCompletedAt(isDone(status) ? application.getAuditTime() : null)
+                .approvalResult(approvalResult)
+                .approvalRemark(ApprovalTaskResultSupport.rejectRemark(approvalResult,
+                        application.getAuditRemark()))
                 .requiresSignature(Boolean.FALSE)
                 .detailRoute(DETAIL_ROUTE)
                 .detailQuery(detailQuery)

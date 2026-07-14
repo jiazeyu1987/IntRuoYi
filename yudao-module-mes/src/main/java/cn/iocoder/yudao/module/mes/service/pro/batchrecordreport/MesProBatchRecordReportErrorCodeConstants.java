@@ -72,8 +72,6 @@ public interface MesProBatchRecordReportErrorCodeConstants {
             new ErrorCode(1_040_509_046, "批记录版本存在阻断迁移项，不能提交审批：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_NOT_EXISTS =
             new ErrorCode(1_040_509_047, "批记录版本审批实例不存在：{}");
-    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_APPROVER_SELF =
-            new ErrorCode(1_040_509_048, "导入/提交人不能审批自己提交的批记录版本");
     ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_RESULT_INVALID =
             new ErrorCode(1_040_509_049, "批记录版本审批结果无效：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_CURRENT_CHANGED =
@@ -98,4 +96,18 @@ public interface MesProBatchRecordReportErrorCodeConstants {
             new ErrorCode(1_040_509_059, "当前批记录状态不允许执行 Word 导入动作：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_UPGRADE_SOURCE_REQUIRED =
             new ErrorCode(1_040_509_060, "升版导入必须存在当前源版本：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_NO_INVALID =
+            new ErrorCode(1_040_509_061, "批记录版本号无效：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_TARGET_CHANGED =
+            new ErrorCode(1_040_509_062, "批记录目标版本已变化，请重新预检后再导入：预期 {}，当前 {}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_PROCESS_NOT_STARTED =
+            new ErrorCode(1_040_509_063, "批记录升版 BPM 流程未成功启动，请确认流程设计器已部署并启用流程定义：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_DUPLICATE =
+            new ErrorCode(1_040_509_064, "DCC项目「{}」存在多条同名工艺路线，请先人工保留唯一路线：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_UPGRADE_CONFIRM_REQUIRED =
+            new ErrorCode(1_040_509_065, "工艺路线「{}」已存在，请确认是否升版本");
+    ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_UPGRADE_TARGET_CHANGED =
+            new ErrorCode(1_040_509_066, "工艺路线已变化，请重新预检后再导入：预期路线 {}/版本 {}，当前路线 {}/版本 {}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_DCC_PROJECT_NAME_REQUIRED =
+            new ErrorCode(1_040_509_067, "一次只能导入一个 DCC 项目，且批记录名称必须等于 DCC 项目名称：{} / {}");
 }

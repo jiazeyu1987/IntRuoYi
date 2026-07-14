@@ -1,6 +1,8 @@
 from pathlib import Path
 
 
+WORKSPACE_ROOT = Path(__file__).resolve().parents[3]
+
 SQL_FILES = [
     Path("ruoyi-vue-pro/sql/mysql/20260513_dcc_base_schema.sql"),
     Path("ruoyi-vue-pro/sql/mysql/20260516_dcc_training_closed_loop_menu.sql"),
@@ -8,6 +10,7 @@ SQL_FILES = [
     Path("ruoyi-vue-pro/sql/mysql/20260529_dcc_audit_menu_permission.sql"),
     Path("ruoyi-vue-pro/sql/mysql/20260529_dcc_training_mine_menu_restore.sql"),
     Path("ruoyi-vue-pro/sql/mysql/20260629_dcc_subtab_four_char_rename.sql"),
+    Path("ruoyi-vue-pro/sql/mysql/20260714_dcc_personal_file_decommission.sql"),
 ]
 
 EXPECTED_NAMES = [
@@ -16,7 +19,6 @@ EXPECTED_NAMES = [
     "流程路线",
     "文件提交",
     "文件查阅",
-    "个人文件",
     "我的培训",
     "模板配置",
     "文件审计",
@@ -27,6 +29,7 @@ REMOVED_NAMES = [
     "DCC审批路线",
     "DCC受控上传",
     "DCC受控浏览",
+    "个人文件",
     "DCC我的文件",
     "DCC我的培训",
     "DCC审批打印模板",
@@ -35,7 +38,7 @@ REMOVED_NAMES = [
 
 
 def read_text(path: Path) -> str:
-    return path.read_text(encoding="utf-8")
+    return (WORKSPACE_ROOT / path).read_text(encoding="utf-8")
 
 
 def test_dcc_menu_sql_uses_four_char_names():

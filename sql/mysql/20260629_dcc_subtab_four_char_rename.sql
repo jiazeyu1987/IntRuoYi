@@ -44,13 +44,6 @@ WHERE `path` = 'controlled-file/browser'
   AND `deleted` = b'0';
 
 UPDATE `system_menu`
-SET `name` = '个人文件',
-    `updater` = '1',
-    `update_time` = NOW()
-WHERE `path` = 'controlled-file/mine'
-  AND `deleted` = b'0';
-
-UPDATE `system_menu`
 SET `name` = '文件审计',
     `updater` = '1',
     `update_time` = NOW()

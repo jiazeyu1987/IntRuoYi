@@ -15,8 +15,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
-import cn.iocoder.yudao.module.system.api.dept.DeptApi;
-import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -46,15 +44,11 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROC
 public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdhrProcessFormPermissionRuleService {
 
     private static final String RULE_TYPE_FILL = "FILL";
-    private static final String RULE_TYPE_EQUIPMENT_FILL = "EQUIPMENT_FILL";
-    private static final String RULE_TYPE_QUALITY_FILL = "QUALITY_FILL";
     private static final String SOURCE_TYPE_USER = "USER";
     private static final String SOURCE_TYPE_USERS = "USERS";
     private static final String SOURCE_TYPE_ROLE = "ROLE";
-    private static final String SOURCE_TYPE_DEPT = "DEPT";
-    private static final String SOURCE_TYPE_DEPT_LEADER = "DEPT_LEADER";
     private static final Set<String> SUPPORTED_SOURCE_TYPES = Set.of(
-            SOURCE_TYPE_USER, SOURCE_TYPE_USERS, SOURCE_TYPE_ROLE, SOURCE_TYPE_DEPT, SOURCE_TYPE_DEPT_LEADER);
+            SOURCE_TYPE_USER, SOURCE_TYPE_USERS, SOURCE_TYPE_ROLE);
     private static final Set<String> SUPPORTED_COMPLETION_POLICIES = Set.of("ANY_ONE", "ALL");
     private static final String STATUS_NOT_CONFIGURED = "NOT_CONFIGURED";
     private static final String STATUS_CONFIGURED = "CONFIGURED";
@@ -79,8 +73,6 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
     private AdminUserApi adminUserApi;
     @Resource
     private PermissionApi permissionApi;
-    @Resource
-    private DeptApi deptApi;
 
     @Override
     public MesProEdhrProcessFormPermissionRuleRespVO getRule(Long routeProcessId, String batchRecordReportId) {
@@ -96,21 +88,13 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
                 .collect(Collectors.toMap(MesProEdhrProcessFormPermissionRuleDO::getRuleType,
                         this::toCandidateResp, (first, ignored) -> first));
         MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule fillRule = ruleMap.get(RULE_TYPE_FILL);
-        MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule equipmentFillRule =
-                ruleMap.get(RULE_TYPE_EQUIPMENT_FILL);
-        MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule qualityFillRule =
-                ruleMap.get(RULE_TYPE_QUALITY_FILL);
         return new MesProEdhrProcessFormPermissionRuleRespVO()
                 .setRouteProcessId(routeProcessId)
                 .setBatchRecordReportId(batchRecordReportId)
                 .setFillRuleStatus(fillRule == null ? STATUS_NOT_CONFIGURED : STATUS_CONFIGURED)
-                .setEquipmentFillRuleStatus(equipmentFillRule == null ? STATUS_NOT_CONFIGURED : STATUS_CONFIGURED)
-                .setQualityFillRuleStatus(qualityFillRule == null ? STATUS_NOT_CONFIGURED : STATUS_CONFIGURED)
                 .setSignatureRuleStatus(STATUS_NOT_CONFIGURED)
                 .setPermissionScopeId(routeBatchRecord == null ? null : routeBatchRecord.getPermissionScopeId())
                 .setFillRule(fillRule)
-                .setEquipmentFillRule(equipmentFillRule)
-                .setQualityFillRule(qualityFillRule)
                 .setSignatureRules(List.of());
     }
 
@@ -118,22 +102,10 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
     @Transactional(rollbackFor = Exception.class)
     public MesProEdhrProcessFormPermissionRuleRespVO saveRule(MesProEdhrProcessFormPermissionRuleSaveReqVO reqVO) {
         normalizeCandidateRuleDueMinutes(reqVO.getFillRule());
-        normalizeCandidateRuleDueMinutes(reqVO.getEquipmentFillRule());
-        normalizeCandidateRuleDueMinutes(reqVO.getQualityFillRule());
         validateCandidateRule(reqVO.getFillRule());
-        validateOptionalCandidateRule(reqVO.getEquipmentFillRule());
-        validateOptionalCandidateRule(reqVO.getQualityFillRule());
         processFormPermissionRuleMapper.physicalDeleteByRouteProcessAndReport(
                 reqVO.getRouteProcessId(), reqVO.getBatchRecordReportId());
         processFormPermissionRuleMapper.insert(toDO(reqVO, RULE_TYPE_FILL, "", null, reqVO.getFillRule()));
-        if (reqVO.getEquipmentFillRule() != null) {
-            processFormPermissionRuleMapper.insert(toDO(reqVO, RULE_TYPE_EQUIPMENT_FILL, "", null,
-                    reqVO.getEquipmentFillRule()));
-        }
-        if (reqVO.getQualityFillRule() != null) {
-            processFormPermissionRuleMapper.insert(toDO(reqVO, RULE_TYPE_QUALITY_FILL, "", null,
-                    reqVO.getQualityFillRule()));
-        }
         bindPermissionScope(reqVO);
         return getRule(reqVO.getRouteProcessId(), reqVO.getBatchRecordReportId());
     }
@@ -248,8 +220,6 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
             MesProEdhrProcessFormPermissionRuleSaveReqVO reqVO) {
         List<MesProEdhrPermissionRuleCommand> rules = new ArrayList<>();
         addRuleCommands(rules, reqVO.getFillRule(), List.of("VIEW", "FILL"), 10);
-        addRuleCommands(rules, reqVO.getEquipmentFillRule(), List.of("VIEW", "FILL", "EQUIPMENT_FILL"), 20);
-        addRuleCommands(rules, reqVO.getQualityFillRule(), List.of("VIEW", "FILL", "QUALITY_FILL"), 30);
         return rules;
     }
 
@@ -284,14 +254,6 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
         }
         if (SOURCE_TYPE_ROLE.equals(candidateRule.getCandidateSourceType())) {
             return Map.of("ROLE", sourceIds);
-        }
-        if (SOURCE_TYPE_DEPT.equals(candidateRule.getCandidateSourceType())) {
-            return Map.of("DEPT", sourceIds);
-        }
-        if (SOURCE_TYPE_DEPT_LEADER.equals(candidateRule.getCandidateSourceType())) {
-            return Map.of("USER", resolveEnabledUsers(SOURCE_TYPE_DEPT_LEADER, sourceIds).stream()
-                    .map(AdminUserRespDTO::getId)
-                    .toList());
         }
         throw exception(PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_SOURCE_INVALID,
                 candidateRule.getCandidateSourceType());
@@ -342,12 +304,6 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
         }
     }
 
-    private void validateOptionalCandidateRule(MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule rule) {
-        if (rule != null) {
-            validateCandidateRule(rule);
-        }
-    }
-
     private List<AdminUserRespDTO> resolveEnabledUsers(String sourceType, List<Long> sourceIds) {
         List<AdminUserRespDTO> users;
         if (SOURCE_TYPE_USER.equals(sourceType) || SOURCE_TYPE_USERS.equals(sourceType)) {
@@ -355,16 +311,6 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
         } else if (SOURCE_TYPE_ROLE.equals(sourceType)) {
             Set<Long> userIds = permissionApi.getUserRoleIdListByRoleIds(sourceIds);
             users = CollUtil.isEmpty(userIds) ? List.of() : adminUserApi.getUserList(userIds);
-        } else if (SOURCE_TYPE_DEPT.equals(sourceType)) {
-            users = adminUserApi.getUserListByDeptIds(sourceIds);
-        } else if (SOURCE_TYPE_DEPT_LEADER.equals(sourceType)) {
-            List<Long> leaderUserIds = deptApi.getDeptList(sourceIds).stream()
-                    .filter(dept -> CommonStatusEnum.ENABLE.getStatus().equals(dept.getStatus()))
-                    .map(DeptRespDTO::getLeaderUserId)
-                    .filter(Objects::nonNull)
-                    .distinct()
-                    .toList();
-            users = leaderUserIds.isEmpty() ? List.of() : adminUserApi.getUserList(leaderUserIds);
         } else {
             throw exception(PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_SOURCE_INVALID, sourceType);
         }

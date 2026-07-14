@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.approval;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
@@ -17,6 +18,8 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskSer
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,8 +32,7 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
     private static final String SOURCE_TASK_TYPE = "EDHR_WORK_TASK";
     private static final Set<ApprovalTaskViewType> SUPPORTED_VIEWS = Set.of(
             ApprovalTaskViewType.TODO,
-            ApprovalTaskViewType.DONE,
-            ApprovalTaskViewType.SIGNATURE_PENDING
+            ApprovalTaskViewType.DONE
     );
     private static final Set<ApprovalTaskCapability> CAPABILITIES = Set.of(
             ApprovalTaskCapability.TIMELINE,
@@ -77,12 +79,12 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
 
     @Override
     public PageResult<ApprovalTaskSummary> page(ApprovalTaskQueryContext context) {
+        if (context.getViewType() == ApprovalTaskViewType.TODO) {
+            return pageTodo(context);
+        }
         MesProEdhrWorkTaskPageReqVO reqVO = toReqVO(context);
         PageResult<MesProEdhrWorkTaskRespVO> page = switch (context.getViewType()) {
-            case TODO -> workTaskService.getApprovalCenterTodoPage(reqVO, context.isGlobalView());
             case DONE -> workTaskService.getApprovalCenterDonePage(reqVO, context.isGlobalView());
-            case SIGNATURE_PENDING -> workTaskService.getApprovalCenterCandidateSignatureTodoPage(reqVO,
-                    context.isGlobalView());
             default -> throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: EDHR does not support "
                     + context.getViewType());
         };
@@ -112,11 +114,47 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
                 .toList();
     }
 
+    private PageResult<ApprovalTaskSummary> pageTodo(ApprovalTaskQueryContext context) {
+        MesProEdhrWorkTaskPageReqVO reqVO = toMergedTodoReqVO(context);
+        PageResult<MesProEdhrWorkTaskRespVO> workTaskPage =
+                workTaskService.getApprovalCenterTodoPage(reqVO, context.isGlobalView());
+        Objects.requireNonNull(workTaskPage, "APPROVAL_ADAPTER_PAGE_REQUIRED: EDHR");
+        Objects.requireNonNull(workTaskPage.getList(), "APPROVAL_ADAPTER_PAGE_LIST_REQUIRED: EDHR");
+        PageResult<MesProEdhrWorkTaskRespVO> candidateSignaturePage =
+                workTaskService.getApprovalCenterCandidateSignatureTodoPage(reqVO, context.isGlobalView());
+        Objects.requireNonNull(candidateSignaturePage, "APPROVAL_ADAPTER_PAGE_REQUIRED: EDHR candidate signature");
+        Objects.requireNonNull(candidateSignaturePage.getList(),
+                "APPROVAL_ADAPTER_PAGE_LIST_REQUIRED: EDHR candidate signature");
+        Map<String, ApprovalTaskSummary> summaryMap = new LinkedHashMap<>();
+        workTaskPage.getList().stream().map(this::toSummary)
+                .forEach(summary -> summaryMap.putIfAbsent(summary.getId(), summary));
+        candidateSignaturePage.getList().stream().map(this::toSummary)
+                .forEach(summary -> summaryMap.putIfAbsent(summary.getId(), summary));
+        List<ApprovalTaskSummary> summaries = new ArrayList<>(summaryMap.values());
+        summaries.sort(Comparator.comparing(MesProEdhrApprovalTaskAdapter::sortTime,
+                Comparator.nullsLast(Comparator.reverseOrder())));
+        long duplicateFetchedCount = workTaskPage.getList().size()
+                + candidateSignaturePage.getList().size()
+                - summaries.size();
+        return new PageResult<>(slicePageRows(summaries, context.getPageNo(), context.getPageSize()),
+                safeTotal(workTaskPage) + safeTotal(candidateSignaturePage)
+                        - Math.max(duplicateFetchedCount, 0L));
+    }
+
     private static MesProEdhrWorkTaskPageReqVO toReqVO(ApprovalTaskQueryContext context) {
         MesProEdhrWorkTaskPageReqVO reqVO = new MesProEdhrWorkTaskPageReqVO();
         reqVO.setPageNo(context.getPageNo() == null ? 1 : context.getPageNo());
         reqVO.setPageSize(context.getPageSize() == null ? 10 : context.getPageSize());
         reqVO.setBatchCode(context.getKeyword());
+        return reqVO;
+    }
+
+    private static MesProEdhrWorkTaskPageReqVO toMergedTodoReqVO(ApprovalTaskQueryContext context) {
+        MesProEdhrWorkTaskPageReqVO reqVO = toReqVO(context);
+        int safePageNo = context.getPageNo() == null || context.getPageNo() < 1 ? 1 : context.getPageNo();
+        int safePageSize = context.getPageSize() == null || context.getPageSize() < 1 ? 10 : context.getPageSize();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(safePageNo * safePageSize);
         return reqVO;
     }
 
@@ -144,6 +182,7 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
                 .processInstanceId(task.getExecutionId() == null ? null : String.valueOf(task.getExecutionId()))
                 .taskCreatedAt(task.getCreateTime())
                 .taskCompletedAt(task.getCompletedAt())
+                .approvalResult(resolveApprovalResult(task.getStatus()))
                 .requiresSignature(task.getSignatureCellKey() != null)
                 .detailRoute("/mes/pro/edhr-work-task")
                 .detailQuery(detailQuery)
@@ -189,6 +228,27 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
         return value != null && !value.isBlank();
     }
 
+    private static List<ApprovalTaskSummary> slicePageRows(List<ApprovalTaskSummary> rows,
+                                                           Integer pageNo,
+                                                           Integer pageSize) {
+        int safePageNo = pageNo == null || pageNo < 1 ? 1 : pageNo;
+        int safePageSize = pageSize == null || pageSize < 1 ? 10 : pageSize;
+        int fromIndex = Math.min((safePageNo - 1) * safePageSize, rows.size());
+        int toIndex = Math.min(fromIndex + safePageSize, rows.size());
+        return rows.subList(fromIndex, toIndex);
+    }
+
+    private static LocalDateTime sortTime(ApprovalTaskSummary summary) {
+        if (summary.getTaskCreatedAt() != null) {
+            return summary.getTaskCreatedAt();
+        }
+        return summary.getInitiatedAt();
+    }
+
+    private static long safeTotal(PageResult<?> page) {
+        return page.getTotal() == null ? 0L : page.getTotal();
+    }
+
     private static void requireSourceTaskType(String sourceTaskType) {
         if (!SOURCE_TASK_TYPE.equals(sourceTaskType)) {
             throw new IllegalArgumentException("APPROVAL_SOURCE_TASK_TYPE_UNSUPPORTED: EDHR does not support "
@@ -231,6 +291,10 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
             return "CURRENT";
         }
         return status;
+    }
+
+    private static ApprovalTaskReviewResult resolveApprovalResult(String status) {
+        return MesProEdhrWorkTaskStatus.DONE.equals(status) ? ApprovalTaskReviewResult.APPROVE : null;
     }
 
     private static String resolveActionLabel(String status) {

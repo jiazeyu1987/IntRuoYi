@@ -1,9 +1,12 @@
 package cn.iocoder.yudao.module.dcc.signature.governance;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.governance.SignatureGovernanceController;
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.governance.vo.SignatureGovernanceRecordPageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.governance.vo.SignatureGovernanceRecordRespVO;
 import cn.iocoder.yudao.module.dcc.signature.core.SignatureGovernanceModuleCode;
 import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvBlocker;
 import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvBlockerCode;
@@ -24,6 +27,7 @@ import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernanceP
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyBlockerCode;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyOverview;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyService;
+import cn.iocoder.yudao.module.dcc.signature.service.records.SignatureGovernanceRecordService;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRecoveryRehearsalResult;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionBlocker;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionBlockerCode;
@@ -40,6 +44,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -48,6 +53,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -62,6 +68,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static cn.iocoder.yudao.framework.common.util.date.DateUtils.FORMAT_YEAR_MONTH_DAY_HOUR_MINUTE_SECOND;
 
 class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
 
@@ -75,6 +82,8 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
     private SignatureGovernancePolicyService policyService;
     @Mock
     private SignatureGovernancePortalService portalService;
+    @Mock
+    private SignatureGovernanceRecordService recordService;
     @InjectMocks
     private SignatureGovernanceController controller;
 
@@ -359,6 +368,55 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void signatureRecordsPage_usesUnifiedRecordServiceAndReturnsSourceLabels() {
+        SignatureGovernanceRecordRespVO row = new SignatureGovernanceRecordRespVO();
+        row.setGlobalId("BATCH_RECORD-88001");
+        row.setSourceCode("BATCH_RECORD");
+        row.setSourceLabel("批记录");
+        row.setSourceTable("mes_pro_batch_record_execution_signature");
+        row.setSourceRecordId(88001L);
+        row.setBusinessRecordCode("BR-20260714-001");
+        row.setBusinessRecordName("批记录执行");
+        row.setSignerName("李四");
+        row.setActorDeptNameSnapshot("生产部");
+        row.setActorPostNamesSnapshot("班长");
+        row.setActorRoleNamesSnapshot("eDHR审核人");
+        row.setActionCode("APPROVE");
+        row.setActionLabel("最终批准");
+        row.setMeaningLabel("最终批准");
+        row.setComment("通过");
+        row.setSignedAt(LocalDateTime.of(2026, 7, 14, 9, 30));
+        row.setEvidenceHash("batch-record-hash");
+        row.setEvidenceStatus("VALID");
+        when(recordService.getPage(any())).thenReturn(new PageResult<>(List.of(row), 1L));
+
+        SignatureGovernanceRecordPageReqVO reqVO = new SignatureGovernanceRecordPageReqVO();
+        reqVO.setSourceCodes(List.of("BATCH_RECORD"));
+        reqVO.setKeyword("BR-20260714");
+        reqVO.setSignerKeyword("李四");
+        reqVO.setActionCode("APPROVE");
+
+        CommonResult<PageResult<SignatureGovernanceRecordRespVO>> result = controller.getSignatureRecordPage(reqVO);
+
+        assertEquals(1L, result.getData().getTotal());
+        assertEquals("BATCH_RECORD-88001", result.getData().getList().get(0).getGlobalId());
+        assertEquals("批记录", result.getData().getList().get(0).getSourceLabel());
+        assertEquals("mes_pro_batch_record_execution_signature",
+                result.getData().getList().get(0).getSourceTable());
+        verify(recordService).getPage(reqVO);
+    }
+
+    @Test
+    void signatureRecordsPageReqVo_usesProjectDateTimeFormatForSignedAtRange() throws Exception {
+        DateTimeFormat dateTimeFormat = SignatureGovernanceRecordPageReqVO.class
+                .getDeclaredField("signedAt")
+                .getAnnotation(DateTimeFormat.class);
+
+        assertNotNull(dateTimeFormat);
+        assertEquals(FORMAT_YEAR_MONTH_DAY_HOUR_MINUTE_SECOND, dateTimeFormat.pattern());
+    }
+
+    @Test
     void endpointsExposeGovernanceRoutesAndPermissions() {
         assertEndpoint(PostMapping.class, "/signature-governance/retention/precheck",
                 "signature-governance:retention:query");
@@ -375,6 +433,8 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
         assertEndpoint(GetMapping.class, "/signature-governance/policies/current",
                 "signature-governance:policy:query");
         assertEndpoint(GetMapping.class, "/signature-governance/portal/overview",
+                "signature-governance:policy:query");
+        assertEndpoint(GetMapping.class, "/signature-governance/signature-records/page",
                 "signature-governance:policy:query");
     }
 

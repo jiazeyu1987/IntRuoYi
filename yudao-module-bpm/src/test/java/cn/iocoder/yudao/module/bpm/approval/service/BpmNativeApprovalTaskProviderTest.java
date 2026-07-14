@@ -2,10 +2,13 @@ package cn.iocoder.yudao.module.bpm.approval.service;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.instance.BpmProcessInstanceCopyPageReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.instance.BpmProcessInstancePageReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskApproveReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskPageReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskRejectReqVO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.task.BpmProcessInstanceCopyDO;
 import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceCopyService;
 import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceService;
@@ -23,8 +26,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.LocalDateTime;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -67,10 +72,60 @@ class BpmNativeApprovalTaskProviderTest {
         assertEquals("/bpm/process-instance/detail", summary.getDetailRoute());
         assertEquals("pi-100", summary.getDetailQuery().get("id"));
         assertEquals("task-100", summary.getDetailQuery().get("taskId"));
+        assertTrue(summary.getAvailableActions().contains("OPEN_DETAIL"));
+        assertTrue(summary.getAvailableActions().contains("APPROVE"));
+        assertTrue(summary.getAvailableActions().contains("REJECT"));
 
         ArgumentCaptor<BpmTaskPageReqVO> captor = ArgumentCaptor.forClass(BpmTaskPageReqVO.class);
         verify(taskService).getTaskTodoPage(eq(100L), captor.capture());
         assertEquals("通用", captor.getValue().getName());
+    }
+
+    @Test
+    void pageTodoUsesBatchRecordVersionVariablesForBusinessTitle() {
+        Task task = mock(Task.class);
+        when(task.getId()).thenReturn("task-batch-version");
+        when(task.getName()).thenReturn("批记录升版审核");
+        when(task.getTaskDefinitionKey()).thenReturn("batchRecordVersionApprove");
+        when(task.getProcessInstanceId()).thenReturn("pi-batch-version");
+        when(task.getCreateTime()).thenReturn(new Date(1782180000000L));
+        when(task.getProcessVariables()).thenReturn(Map.of(
+                "businessType", "BATCH_RECORD_VERSION_APPROVAL",
+                "batchRecordName", "球囊扩张压力泵",
+                "versionNo", "V4.0"));
+        when(taskService.getTaskTodoPage(eq(100L), any(BpmTaskPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(task), 1L));
+
+        PageResult<ApprovalTaskSummary> page = provider.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.BPM, "球囊", 1, 10));
+
+        assertEquals(1L, page.getTotal());
+        ApprovalTaskSummary summary = page.getList().get(0);
+        assertEquals("批记录升版 球囊扩张压力泵 V4.0", summary.getBusinessTitle());
+        assertEquals("批记录升版审核", summary.getCurrentNodeName());
+    }
+
+    @Test
+    void reviewApprovesNativeBpmTodoTaskThroughTaskService() {
+        provider.review(ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.BPM,
+                "BPM_TASK_TODO", "task-approve-100", "pi-approve-100", "pi-approve-100",
+                ApprovalTaskReviewResult.APPROVE, null, "secret", false));
+
+        ArgumentCaptor<BpmTaskApproveReqVO> captor = ArgumentCaptor.forClass(BpmTaskApproveReqVO.class);
+        verify(taskService).approveTask(eq(100L), captor.capture());
+        assertEquals("task-approve-100", captor.getValue().getId());
+    }
+
+    @Test
+    void reviewRejectsNativeBpmTodoTaskThroughTaskService() {
+        provider.review(ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.BPM,
+                "BPM_TASK_TODO", "task-reject-100", "pi-reject-100", "pi-reject-100",
+                ApprovalTaskReviewResult.REJECT, "资料不完整", "secret", false));
+
+        ArgumentCaptor<BpmTaskRejectReqVO> captor = ArgumentCaptor.forClass(BpmTaskRejectReqVO.class);
+        verify(taskService).rejectTask(eq(100L), captor.capture());
+        assertEquals("task-reject-100", captor.getValue().getId());
+        assertEquals("资料不完整", captor.getValue().getReason());
     }
 
     @Test
@@ -82,6 +137,7 @@ class BpmNativeApprovalTaskProviderTest {
         when(task.getProcessInstanceId()).thenReturn("pi-done-100");
         when(task.getCreateTime()).thenReturn(new Date(1782180000000L));
         when(task.getEndTime()).thenReturn(new Date(1782180300000L));
+        when(task.getTaskLocalVariables()).thenReturn(Map.of("TASK_STATUS", 3, "TASK_REASON", "资料不完整"));
         when(taskService.getTaskDonePage(eq(100L), any(BpmTaskPageReqVO.class)))
                 .thenReturn(new PageResult<>(List.of(task), 1L));
 
@@ -94,6 +150,8 @@ class BpmNativeApprovalTaskProviderTest {
         assertEquals("BPM_TASK_DONE", summary.getSourceTaskType());
         assertEquals("已办审批", summary.getBusinessTitle());
         assertEquals("DONE", summary.getBusinessStatus());
+        assertEquals(ApprovalTaskReviewResult.REJECT, summary.getApprovalResult());
+        assertEquals("资料不完整", summary.getApprovalRemark());
         assertEquals("pi-done-100", summary.getDetailQuery().get("id"));
         assertEquals("task-done-100", summary.getDetailQuery().get("taskId"));
 

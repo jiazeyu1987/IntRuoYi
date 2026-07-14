@@ -41,9 +41,14 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
             ApprovalTaskCapability.TIMELINE,
             ApprovalTaskCapability.AUDIT
     );
-    private static final List<Integer> DONE_STATUSES = List.of(
+    private static final List<Integer> APPROVED_DONE_STATUSES = List.of(
             MesProFeedbackStatusEnum.UNCHECK.getStatus(),
             MesProFeedbackStatusEnum.FINISHED.getStatus()
+    );
+    private static final List<Integer> DONE_QUERY_STATUSES = List.of(
+            MesProFeedbackStatusEnum.UNCHECK.getStatus(),
+            MesProFeedbackStatusEnum.FINISHED.getStatus(),
+            MesProFeedbackStatusEnum.PREPARE.getStatus()
     );
     private static final List<Integer> ACTIVE_STATUSES = List.of(
             MesProFeedbackStatusEnum.APPROVING.getStatus(),
@@ -97,7 +102,9 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
             case TODO -> feedbackMapper.selectUnifiedApprovalList(resolveApproveUserId(context), null,
                     List.of(MesProFeedbackStatusEnum.APPROVING.getStatus()), context.getKeyword());
             case DONE -> feedbackMapper.selectUnifiedApprovalList(resolveApproveUserId(context), null,
-                    DONE_STATUSES, context.getKeyword());
+                    DONE_QUERY_STATUSES, context.getKeyword()).stream()
+                    .filter(MesProFeedbackApprovalTaskAdapter::isApprovalDone)
+                    .toList();
             case MY_INITIATED -> feedbackMapper.selectUnifiedApprovalList(null, resolveFeedbackUserId(context),
                     ACTIVE_STATUSES, context.getKeyword());
             default -> throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: MES_FEEDBACK does not support "
@@ -136,6 +143,8 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
                 .initiatedAt(feedback.getCreateTime())
                 .taskCreatedAt(feedback.getCreateTime())
                 .taskCompletedAt(resolveCompletedAt(feedback))
+                .approvalResult(resolveApprovalResult(feedback))
+                .approvalRemark(resolveApprovalRemark(feedback))
                 .requiresSignature(Boolean.TRUE)
                 .detailRoute(DETAIL_ROUTE)
                 .detailQuery(detailQuery)
@@ -182,17 +191,18 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
                     .build());
             return entries;
         }
-        if (DONE_STATUSES.contains(feedback.getStatus())) {
+        ApprovalTaskReviewResult approvalResult = resolveApprovalResult(feedback);
+        if (approvalResult != null) {
             entries.add(ApprovalTaskTimelineEntry.builder()
-                    .id("MES_FEEDBACK:" + feedbackId + ":APPROVED")
+                    .id("MES_FEEDBACK:" + feedbackId + ":" + resolveApprovalTimelineAction(approvalResult))
                     .moduleCode(ApprovalModuleCode.MES_FEEDBACK)
                     .sourceTaskType(SOURCE_TASK_TYPE)
                     .sourceTaskId(String.valueOf(feedbackId))
                     .businessKey(String.valueOf(feedbackId))
                     .nodeCode(resolveCurrentNodeCode(feedback.getStatus()))
                     .nodeName("报工审批")
-                    .action("APPROVED")
-                    .actionLabel("审批通过")
+                    .action(resolveApprovalTimelineAction(approvalResult))
+                    .actionLabel(resolveApprovalTimelineLabel(approvalResult))
                     .actorUserId(feedback.getApproveUserId())
                     .actedAt(resolveCompletedAt(feedback))
                     .status(resolveStatusName(feedback.getStatus()))
@@ -214,7 +224,7 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
             return;
         }
         if (context.getResult() == ApprovalTaskReviewResult.REJECT) {
-            feedbackService.rejectFeedback(feedbackId);
+            feedbackService.rejectFeedback(feedbackId, context.getReason());
             return;
         }
         throw new IllegalArgumentException("APPROVAL_REVIEW_RESULT_UNSUPPORTED: " + context.getResult());
@@ -332,10 +342,49 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
     }
 
     private static LocalDateTime resolveCompletedAt(MesProFeedbackDO feedback) {
-        if (DONE_STATUSES.contains(feedback.getStatus())) {
+        if (resolveApprovalResult(feedback) != null) {
             return feedback.getUpdateTime();
         }
         return null;
+    }
+
+    private static boolean isApprovalDone(MesProFeedbackDO feedback) {
+        return APPROVED_DONE_STATUSES.contains(feedback.getStatus()) || isRejectedFeedback(feedback);
+    }
+
+    private static boolean isRejectedFeedback(MesProFeedbackDO feedback) {
+        return Objects.equals(feedback.getStatus(), MesProFeedbackStatusEnum.PREPARE.getStatus())
+                && feedback.getApproveUserId() != null
+                && (hasText(feedback.getRemark()) || isUpdatedAfterCreation(feedback));
+    }
+
+    private static ApprovalTaskReviewResult resolveApprovalResult(MesProFeedbackDO feedback) {
+        if (APPROVED_DONE_STATUSES.contains(feedback.getStatus())) {
+            return ApprovalTaskReviewResult.APPROVE;
+        }
+        return isRejectedFeedback(feedback) ? ApprovalTaskReviewResult.REJECT : null;
+    }
+
+    private static String resolveApprovalRemark(MesProFeedbackDO feedback) {
+        return isRejectedFeedback(feedback) && hasText(feedback.getRemark()) ? feedback.getRemark().trim() : null;
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    private static boolean isUpdatedAfterCreation(MesProFeedbackDO feedback) {
+        return feedback.getCreateTime() != null
+                && feedback.getUpdateTime() != null
+                && feedback.getUpdateTime().isAfter(feedback.getCreateTime());
+    }
+
+    private static String resolveApprovalTimelineAction(ApprovalTaskReviewResult result) {
+        return result == ApprovalTaskReviewResult.REJECT ? "REJECTED" : "APPROVED";
+    }
+
+    private static String resolveApprovalTimelineLabel(ApprovalTaskReviewResult result) {
+        return result == ApprovalTaskReviewResult.REJECT ? "审批驳回" : "审批通过";
     }
 
     private static PageResult<ApprovalTaskSummary> pageRows(List<ApprovalTaskSummary> rows,

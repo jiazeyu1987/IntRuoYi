@@ -21,7 +21,6 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchReco
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportView;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordVersionApprovalResult;
-import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordVersionApprovalPendingView;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -80,14 +79,19 @@ public class MesProBatchRecordReportController {
             @RequestParam("upgrade") Boolean upgrade,
             @RequestParam(value = "importAction", required = false) String importAction,
             @RequestParam(value = "expectedSourceVersionId", required = false) Long expectedSourceVersionId,
+            @RequestParam(value = "expectedTargetVersionNo", required = false) String expectedTargetVersionNo,
             @RequestParam("productNames") List<String> productNames,
             @RequestParam(value = "rebuildBatchRecord", defaultValue = "true") Boolean rebuildBatchRecord,
             @RequestParam(value = "selectedRouteProductIds", required = false) List<Long> selectedRouteProductIds,
-            @RequestParam(value = "selectedProductNames", required = false) List<String> selectedProductNames) {
+            @RequestParam(value = "selectedProductNames", required = false) List<String> selectedProductNames,
+            @RequestParam(value = "routeUpgradeConfirmed", defaultValue = "false") Boolean routeUpgradeConfirmed,
+            @RequestParam(value = "expectedRouteId", required = false) Long expectedRouteId,
+            @RequestParam(value = "expectedRouteVersionId", required = false) Long expectedRouteVersionId) {
         return success(toImportRespVO(batchRecordReportService.recognizeUploadedRoute(
                 file, routeKey, batchRecordName, resolveImportAction(importAction, upgrade), expectedSourceVersionId,
-                productNames,
-                rebuildBatchRecord, selectedRouteProductIds, selectedProductNames)));
+                expectedTargetVersionNo, productNames,
+                rebuildBatchRecord, selectedRouteProductIds, selectedProductNames,
+                routeUpgradeConfirmed, expectedRouteId, expectedRouteVersionId, getLoginUserId())));
     }
 
     @GetMapping("/recognize-uploaded/preflight")
@@ -106,35 +110,6 @@ public class MesProBatchRecordReportController {
     public CommonResult<MesProBatchRecordVersionApprovalResult> submitBatchRecordVersionApproval(
             @RequestParam("versionId") Long versionId) {
         return success(batchRecordReportService.submitBatchRecordVersionApproval(versionId, getLoginUserId()));
-    }
-
-    @GetMapping("/version-approval/pending")
-    @Operation(summary = "查询待审核批记录升版")
-    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:version-approve')")
-    public CommonResult<List<MesProBatchRecordVersionApprovalPendingView>> getPendingBatchRecordVersionApprovals() {
-        return success(batchRecordReportService.getPendingBatchRecordVersionApprovals());
-    }
-
-    @PostMapping("/version-approval/review")
-    @Operation(summary = "人工审核批记录升版")
-    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:version-approve')")
-    public CommonResult<MesProBatchRecordVersionApprovalResult> reviewBatchRecordVersionApproval(
-            @RequestParam("versionId") Long versionId,
-            @RequestParam("approvalResult") String approvalResult,
-            @RequestParam(value = "rejectReason", required = false) String rejectReason) {
-        return success(batchRecordReportService.reviewBatchRecordVersionApproval(
-                versionId, approvalResult, rejectReason, getLoginUserId()));
-    }
-
-    @PostMapping("/version-approval/callback")
-    @Operation(summary = "处理批记录版本升版审批回调")
-    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:version-approve')")
-    public CommonResult<MesProBatchRecordVersionApprovalResult> handleBatchRecordVersionApprovalCallback(
-            @RequestParam("approvalInstanceId") String approvalInstanceId,
-            @RequestParam("approvalEventId") String approvalEventId,
-            @RequestParam("approvalResult") String approvalResult) {
-        return success(batchRecordReportService.handleBatchRecordVersionApprovalCallback(
-                approvalInstanceId, approvalEventId, approvalResult, getLoginUserId()));
     }
 
     @PostMapping("/upload-extra-slot")
@@ -276,6 +251,7 @@ public class MesProBatchRecordReportController {
         response.setSourceBatchRecordVersionId(result.sourceBatchRecordVersionId());
         response.setVersionNo(result.versionNo());
         response.setVersionStatus(result.versionStatus());
+        response.setApprovalInstanceId(result.approvalInstanceId());
         response.setRouteId(result.routeId());
         response.setRouteCode(result.routeCode());
         response.setRouteName(result.routeName());
@@ -298,7 +274,23 @@ public class MesProBatchRecordReportController {
         response.setCurrentBatchRecordVersionId(result.currentBatchRecordVersionId());
         response.setCurrentBatchRecordVersionNo(result.currentBatchRecordVersionNo());
         response.setCurrentBatchRecordVersionStatus(result.currentBatchRecordVersionStatus());
+        response.setLatestBatchRecordVersionId(result.latestBatchRecordVersionId());
+        response.setLatestBatchRecordVersionNo(result.latestBatchRecordVersionNo());
+        response.setLatestBatchRecordVersionStatus(result.latestBatchRecordVersionStatus());
         response.setCurrentBatchRecordHasMainReports(result.currentBatchRecordHasMainReports());
+        response.setRouteGovernanceStatus(result.routeGovernanceStatus());
+        response.setRouteUpgradeRequired(result.routeUpgradeRequired());
+        response.setDuplicateRoutes(result.duplicateRoutes() == null ? List.of()
+                : result.duplicateRoutes().stream().map(route -> {
+                    BatchRecordReportImportPreflightRespVO.DuplicateRouteRespVO item =
+                            new BatchRecordReportImportPreflightRespVO.DuplicateRouteRespVO();
+                    item.setRouteId(route.routeId());
+                    item.setRouteCode(route.routeCode());
+                    item.setRouteName(route.routeName());
+                    item.setRouteVersionId(route.routeVersionId());
+                    item.setRouteVersionNo(route.routeVersionNo());
+                    return item;
+                }).toList());
         response.setCurrentRouteId(result.currentRouteId());
         response.setCurrentRouteCode(result.currentRouteCode());
         response.setCurrentRouteName(result.currentRouteName());

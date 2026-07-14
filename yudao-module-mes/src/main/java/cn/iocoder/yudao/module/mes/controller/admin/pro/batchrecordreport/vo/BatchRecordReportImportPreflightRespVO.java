@@ -27,8 +27,26 @@ public class BatchRecordReportImportPreflightRespVO {
     @Schema(description = "当前批记录版本状态", example = "APPROVED")
     private String currentBatchRecordVersionStatus;
 
+    @Schema(description = "最新已生成批记录版本 ID", example = "2002")
+    private Long latestBatchRecordVersionId;
+
+    @Schema(description = "最新已生成批记录版本号", example = "V3.0")
+    private String latestBatchRecordVersionNo;
+
+    @Schema(description = "最新已生成批记录版本状态", example = "PENDING_APPROVAL")
+    private String latestBatchRecordVersionStatus;
+
     @Schema(description = "当前批记录版本是否仍有主批记录表单", example = "true")
     private Boolean currentBatchRecordHasMainReports;
+
+    @Schema(description = "路线治理状态：CREATE_REQUIRED/UPGRADE_REQUIRED/DUPLICATE_BLOCKED", example = "UPGRADE_REQUIRED")
+    private String routeGovernanceStatus;
+
+    @Schema(description = "是否需要确认工艺路线升版本", example = "true")
+    private Boolean routeUpgradeRequired;
+
+    @Schema(description = "重复同名工艺路线")
+    private List<DuplicateRouteRespVO> duplicateRoutes;
 
     @Schema(description = "当前工艺路线 ID", example = "3001")
     private Long currentRouteId;
@@ -84,5 +102,25 @@ public class BatchRecordReportImportPreflightRespVO {
 
         @Schema(description = "处理方式", example = "删除或作废执行记录")
         private String cleanupAction;
+    }
+
+    @Schema(description = "重复同名工艺路线")
+    @Data
+    public static class DuplicateRouteRespVO {
+
+        @Schema(description = "工艺路线 ID", example = "3001")
+        private Long routeId;
+
+        @Schema(description = "工艺路线编码", example = "RT000030")
+        private String routeCode;
+
+        @Schema(description = "工艺路线名称", example = "球囊扩张压力泵")
+        private String routeName;
+
+        @Schema(description = "当前工艺路线版本 ID", example = "4001")
+        private Long routeVersionId;
+
+        @Schema(description = "当前工艺路线版本号", example = "V2")
+        private String routeVersionNo;
     }
 }

@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.approval;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
@@ -126,6 +127,7 @@ class DccApprovalTaskAdapterTest {
         when(task.getProcessInstanceId()).thenReturn("historic-pi-1");
         when(task.getCreateTime()).thenReturn(new Date(1782180000000L));
         when(task.getEndTime()).thenReturn(new Date(1782180300000L));
+        when(task.getTaskLocalVariables()).thenReturn(Map.of("TASK_STATUS", 2));
         when(bpmTaskService.getTaskDonePage(eq(100L), any(BpmTaskPageReqVO.class)))
                 .thenReturn(new PageResult<>(List.of(task), 1L));
 
@@ -156,6 +158,7 @@ class DccApprovalTaskAdapterTest {
         assertEquals("DCC-6002", summary.getBusinessCode());
         assertEquals("WITHDRAWN", summary.getBusinessStatus());
         assertEquals(Boolean.TRUE, summary.getBusinessDeleted());
+        assertEquals(ApprovalTaskReviewResult.APPROVE, summary.getApprovalResult());
         assertEquals(Boolean.TRUE, summary.getRequiresSignature());
         assertEquals("/dcc/controlled-file/detail/6002", summary.getDetailRoute());
 

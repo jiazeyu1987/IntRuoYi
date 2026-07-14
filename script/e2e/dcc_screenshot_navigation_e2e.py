@@ -21,7 +21,7 @@ def run_dcc_navigation_smoke() -> None:
     pages = [
         ("/dcc/controlled-file/upload", ["文件提交", "文件类别", "提交审批"]),
         ("/dcc/controlled-file/browser", ["文件查阅", "文件类别"]),
-        ("/dcc/controlled-file/mine", ["个人文件", "处理状态"]),
+        ("/dcc/controlled-file/browser", ["文件查阅"]),
         ("/dcc/controlled-file/approval-tasks", ["DCC审批任务", "任务名称"]),
         ("/dcc/controlled-file/distribution", ["文件分发规则", "文件类别"]),
         ("/dcc/controlled-file/training", ["文件培训规则", "文件类别"]),

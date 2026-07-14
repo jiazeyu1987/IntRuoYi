@@ -3,14 +3,17 @@ package cn.iocoder.yudao.module.dcc.approval;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskResultSupport;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskPageReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskRespVO;
+import cn.iocoder.yudao.module.bpm.framework.flowable.core.util.FlowableUtils;
 import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceService;
 import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
@@ -40,8 +43,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
     private static final String SOURCE_TASK_TYPE = "DCC_CONTROLLED_FILE_TASK";
     private static final Set<ApprovalTaskViewType> SUPPORTED_VIEWS = Set.of(
             ApprovalTaskViewType.TODO,
-            ApprovalTaskViewType.DONE,
-            ApprovalTaskViewType.SIGNATURE_PENDING
+            ApprovalTaskViewType.DONE
     );
     private static final Set<ApprovalTaskCapability> CAPABILITIES = Set.of(
             ApprovalTaskCapability.TIMELINE,
@@ -99,7 +101,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
     @Override
     public PageResult<ApprovalTaskSummary> page(ApprovalTaskQueryContext context) {
         return switch (context.getViewType()) {
-            case TODO, SIGNATURE_PENDING -> pageTodo(context);
+            case TODO -> pageTodo(context);
             case DONE -> pageDone(context);
             default -> throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: DCC does not support "
                     + context.getViewType());
@@ -195,6 +197,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
         if (file == null) {
             return toDeletedHistoricalSummary(task, processInstance, businessKey);
         }
+        ApprovalTaskReviewResult approvalResult = resolveApprovalResult(task, "DCC done ");
         return ApprovalTaskSummary.builder()
                 .id("DCC:" + SOURCE_TASK_TYPE + ":" + task.getId())
                 .moduleCode(ApprovalModuleCode.DCC)
@@ -211,6 +214,9 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
                 .processInstanceId(task.getProcessInstanceId())
                 .taskCreatedAt(toLocalDateTime(task.getCreateTime()))
                 .taskCompletedAt(toLocalDateTime(task.getEndTime()))
+                .approvalResult(approvalResult)
+                .approvalRemark(ApprovalTaskResultSupport.rejectRemark(approvalResult,
+                        FlowableUtils.getTaskReason(task)))
                 .requiresSignature(Boolean.TRUE)
                 .detailRoute("/dcc/controlled-file/detail/" + businessKey)
                 .availableActions(Set.of("PROCESS_IN_MODULE"))
@@ -221,6 +227,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
     private ApprovalTaskSummary toDeletedHistoricalSummary(HistoricTaskInstance task,
                                                            HistoricProcessInstance processInstance,
                                                            String businessKey) {
+        ApprovalTaskReviewResult approvalResult = resolveApprovalResult(task, "DCC deleted done ");
         return ApprovalTaskSummary.builder()
                 .id("DCC:" + SOURCE_TASK_TYPE + ":" + task.getId())
                 .moduleCode(ApprovalModuleCode.DCC)
@@ -237,6 +244,9 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
                 .processInstanceId(task.getProcessInstanceId())
                 .taskCreatedAt(toLocalDateTime(task.getCreateTime()))
                 .taskCompletedAt(toLocalDateTime(task.getEndTime()))
+                .approvalResult(approvalResult)
+                .approvalRemark(ApprovalTaskResultSupport.rejectRemark(approvalResult,
+                        FlowableUtils.getTaskReason(task)))
                 .requiresSignature(Boolean.TRUE)
                 .detailRoute("/dcc/controlled-file/detail/" + businessKey)
                 .availableActions(Set.of("PROCESS_IN_MODULE"))
@@ -378,6 +388,11 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
 
     private static LocalDateTime toLocalDateTime(Date date) {
         return date == null ? null : LocalDateTime.ofInstant(date.toInstant(), ZoneId.systemDefault());
+    }
+
+    private static ApprovalTaskReviewResult resolveApprovalResult(HistoricTaskInstance task, String sourcePrefix) {
+        return ApprovalTaskResultSupport.fromBpmTaskStatus(FlowableUtils.getTaskStatus(task),
+                sourcePrefix + task.getId());
     }
 
     private static Long resolveQueryUserId(ApprovalTaskQueryContext context) {

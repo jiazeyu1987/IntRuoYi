@@ -5,6 +5,5 @@ public enum ApprovalTaskViewType {
     TODO,
     DONE,
     MY_INITIATED,
-    CC,
-    SIGNATURE_PENDING
+    CC
 }

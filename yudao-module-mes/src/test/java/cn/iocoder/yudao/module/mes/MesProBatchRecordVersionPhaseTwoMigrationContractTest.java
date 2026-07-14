@@ -103,8 +103,10 @@ class MesProBatchRecordVersionPhaseTwoMigrationContractTest {
                 "draft reupload must not accept metadata-only JSON replacement requests");
         assertTrue(serviceSource.contains("batchRecordReportService.recognizeUploadedRoute"),
                 "draft reupload must reuse the real Word import route recognition service");
-        assertTrue(serviceSource.contains("file, definition.getRouteKey(), definition.getBatchRecordName(), true, productNames"),
-                "draft reupload must pass the uploaded file and selected products into real import");
+        assertTrue(serviceSource.contains("file, definition.getRouteKey(), definition.getBatchRecordName(), \"UPGRADE\","),
+                "draft reupload must use the explicit upgrade import action");
+        assertTrue(serviceSource.contains("oldVersion.getSourceVersionId(), productNames, true, List.of(), productNames"),
+                "draft reupload must pass the uploaded file, source version, and selected products into real import");
         assertFalse(serviceSource.contains("buildReuploadVersionNo("),
                 "draft reupload must not synthesize a new version from sourceFileName/sourceFileSha256 metadata");
         assertFalse(serviceSource.contains("setSourceFileSha256(reqVO.getSourceFileSha256())"),
@@ -120,9 +122,9 @@ class MesProBatchRecordVersionPhaseTwoMigrationContractTest {
         String reportServiceSource = Files.readString(reportServicePath, StandardCharsets.UTF_8);
         String governanceServiceSource = Files.readString(governanceServicePath, StandardCharsets.UTF_8);
 
-        assertTrue(reportServiceSource.contains("migrationItemMapper.countBlockingItems(pendingVersion.getId()) > 0"),
+        assertTrue(reportServiceSource.contains("migrationItemMapper.countBlockingItems(targetVersion.getId()) > 0"),
                 "real upgrade import must check blocking migration items before returning the version status");
-        assertTrue(reportServiceSource.contains("pendingVersion.setStatus(\"PRECHECK_FAILED\")"),
+        assertTrue(reportServiceSource.contains("targetVersion.setStatus(\"PRECHECK_FAILED\")"),
                 "CONFIRM_REQUIRED migration items must keep the uploaded version in PRECHECK_FAILED");
         assertTrue(governanceServiceSource.contains("promotePrecheckFailedVersionWhenMigrationReady(versionId)"),
                 "migration confirmation must re-evaluate precheck readiness");

@@ -3,8 +3,10 @@ package cn.iocoder.yudao.module.showroom.approval;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskResultSupport;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext;
@@ -32,8 +34,7 @@ public class ShowroomApprovalTaskAdapter implements ApprovalTaskProvider {
     private static final Set<ApprovalTaskViewType> SUPPORTED_VIEWS = Set.of(
             ApprovalTaskViewType.TODO,
             ApprovalTaskViewType.DONE,
-            ApprovalTaskViewType.MY_INITIATED,
-            ApprovalTaskViewType.SIGNATURE_PENDING
+            ApprovalTaskViewType.MY_INITIATED
     );
     private static final Set<ApprovalTaskCapability> CAPABILITIES = Set.of(
             ApprovalTaskCapability.TIMELINE,
@@ -82,7 +83,7 @@ public class ShowroomApprovalTaskAdapter implements ApprovalTaskProvider {
     @Override
     public PageResult<ApprovalTaskSummary> page(ApprovalTaskQueryContext context) {
         List<ShowroomChangeRequest> rows = switch (context.getViewType()) {
-            case TODO, SIGNATURE_PENDING -> context.isGlobalView()
+            case TODO -> context.isGlobalView()
                     ? listGlobalPendingApprovals()
                     : workflowFacade.listPendingApprovalsForReviewer(context.getLoginUserId());
             case MY_INITIATED -> context.isGlobalView()
@@ -126,6 +127,7 @@ public class ShowroomApprovalTaskAdapter implements ApprovalTaskProvider {
         }
         Map<String, String> detailQuery = new LinkedHashMap<>();
         detailQuery.put("changeRequestId", String.valueOf(request.changeRequestId()));
+        ApprovalTaskReviewResult approvalResult = resolveApprovalResult(request.status());
         return ApprovalTaskSummary.builder()
                 .id("SHOWROOM:" + SOURCE_TASK_TYPE + ":" + request.changeRequestId())
                 .moduleCode(ApprovalModuleCode.SHOWROOM)
@@ -142,6 +144,9 @@ public class ShowroomApprovalTaskAdapter implements ApprovalTaskProvider {
                 .processInstanceId(request.processInstanceId())
                 .initiatedAt(toLocalDateTime(request.submittedAt()))
                 .taskCreatedAt(toLocalDateTime(request.submittedAt()))
+                .approvalResult(approvalResult)
+                .approvalRemark(ApprovalTaskResultSupport.rejectRemark(approvalResult,
+                        resolveRejectedComment(request)))
                 .requiresSignature(Boolean.TRUE)
                 .detailRoute("/showroom/approval")
                 .detailQuery(detailQuery)
@@ -341,6 +346,28 @@ public class ShowroomApprovalTaskAdapter implements ApprovalTaskProvider {
             return request.gaoxinUserId();
         }
         return null;
+    }
+
+    private static ApprovalTaskReviewResult resolveApprovalResult(String status) {
+        if ("REJECTED".equals(status)) {
+            return ApprovalTaskReviewResult.REJECT;
+        }
+        if ("PUBLISHED".equals(status) || "APPROVED".equals(status)) {
+            return ApprovalTaskReviewResult.APPROVE;
+        }
+        return null;
+    }
+
+    private String resolveRejectedComment(ShowroomChangeRequest request) {
+        if (!"REJECTED".equals(request.status()) || request.changeRequestId() == null) {
+            return null;
+        }
+        return workflowFacade.getApproval(request.changeRequestId()).signatureRecords().stream()
+                .filter(signature -> "REJECT".equalsIgnoreCase(signature.actionType()))
+                .map(ShowroomApprovalSignatureRecord::comment)
+                .filter(comment -> comment != null && !comment.isBlank())
+                .findFirst()
+                .orElse(null);
     }
 
     private static String resolveCurrentNodeName(String status) {

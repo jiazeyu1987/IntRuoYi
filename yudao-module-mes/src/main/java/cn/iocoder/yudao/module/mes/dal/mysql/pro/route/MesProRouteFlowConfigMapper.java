@@ -25,4 +25,10 @@ public interface MesProRouteFlowConfigMapper extends BaseMapperX<MesProRouteFlow
                 .in(MesProRouteFlowConfigDO::getRouteId, routeIds));
     }
 
+    default void deleteByRouteIdAndUseType(Long routeId, String useType) {
+        delete(new LambdaQueryWrapperX<MesProRouteFlowConfigDO>()
+                .eq(MesProRouteFlowConfigDO::getRouteId, routeId)
+                .eq(MesProRouteFlowConfigDO::getUseType, useType));
+    }
+
 }

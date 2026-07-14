@@ -9,6 +9,8 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+import java.util.List;
+
 @Mapper
 public interface MesProBatchRecordDefinitionMapper extends BaseMapperX<MesProBatchRecordDefinitionDO> {
 
@@ -16,6 +18,12 @@ public interface MesProBatchRecordDefinitionMapper extends BaseMapperX<MesProBat
         return selectOne(new LambdaQueryWrapperX<MesProBatchRecordDefinitionDO>()
                 .eq(MesProBatchRecordDefinitionDO::getBatchRecordName, batchRecordName)
                 .eq(MesProBatchRecordDefinitionDO::getRouteKey, routeKey));
+    }
+
+    default List<MesProBatchRecordDefinitionDO> selectListByBatchRecordName(String batchRecordName) {
+        return selectList(new LambdaQueryWrapperX<MesProBatchRecordDefinitionDO>()
+                .eq(MesProBatchRecordDefinitionDO::getBatchRecordName, batchRecordName)
+                .orderByAsc(MesProBatchRecordDefinitionDO::getId));
     }
 
     @Select("SELECT * FROM mes_pro_batch_record_definition WHERE id = #{id} FOR UPDATE")

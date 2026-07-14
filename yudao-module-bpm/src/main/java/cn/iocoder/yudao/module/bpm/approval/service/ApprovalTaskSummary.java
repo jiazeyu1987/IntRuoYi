@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.bpm.approval.service;
 
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -54,6 +55,10 @@ public class ApprovalTaskSummary {
     private LocalDateTime taskCreatedAt;
 
     private LocalDateTime taskCompletedAt;
+
+    private ApprovalTaskReviewResult approvalResult;
+
+    private String approvalRemark;
 
     private Boolean requiresSignature;
 

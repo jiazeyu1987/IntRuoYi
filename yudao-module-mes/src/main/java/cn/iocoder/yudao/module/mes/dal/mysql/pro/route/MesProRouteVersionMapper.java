@@ -25,6 +25,12 @@ public interface MesProRouteVersionMapper extends BaseMapperX<MesProRouteVersion
                 .eq(MesProRouteVersionDO::getVersionNo, versionNo));
     }
 
+    default List<MesProRouteVersionDO> selectListByRouteId(Long routeId) {
+        return selectList(new LambdaQueryWrapperX<MesProRouteVersionDO>()
+                .eq(MesProRouteVersionDO::getRouteId, routeId)
+                .orderByDesc(MesProRouteVersionDO::getId));
+    }
+
     default List<MesProRouteVersionDO> selectListByRouteIds(Collection<Long> routeIds) {
         if (routeIds == null || routeIds.isEmpty()) {
             return Collections.emptyList();

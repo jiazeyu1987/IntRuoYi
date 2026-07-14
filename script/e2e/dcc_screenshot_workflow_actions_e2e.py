@@ -464,7 +464,7 @@ def _wait_for_file_status_change(file_id: int, previous_status: str, timeout_sec
 
 def _verify_applicant_return_blocker(page: Page, submitted: SubmittedFile) -> dict[str, Any]:
     file_row = _controlled_file_row(submitted.id)
-    page.goto(f"{FRONTEND_BASE_URL}/dcc/controlled-file/mine", wait_until="domcontentloaded", timeout=30000)
+    page.goto(f"{FRONTEND_BASE_URL}/dcc/controlled-file/browser", wait_until="domcontentloaded", timeout=30000)
     _wait_quiet(page, 20000)
     page.goto(
         f"{FRONTEND_BASE_URL}/dcc/controlled-file/detail/{submitted.id}",

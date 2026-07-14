@@ -24,12 +24,6 @@ public class MesProEdhrProcessFormPermissionRuleSaveReqVO {
     private CandidateRule fillRule;
 
     @Valid
-    private CandidateRule equipmentFillRule;
-
-    @Valid
-    private CandidateRule qualityFillRule;
-
-    @Valid
     private List<SignatureRule> signatureRules;
 
     @Data

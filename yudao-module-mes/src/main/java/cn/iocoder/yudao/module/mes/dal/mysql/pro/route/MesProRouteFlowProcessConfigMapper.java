@@ -50,6 +50,12 @@ public interface MesProRouteFlowProcessConfigMapper extends BaseMapperX<MesProRo
         return selectCount(MesProRouteFlowProcessConfigDO::getBatchRecordReportId, batchRecordReportId);
     }
 
+    default void deleteByRouteIdAndUseType(Long routeId, String useType) {
+        delete(new LambdaQueryWrapperX<MesProRouteFlowProcessConfigDO>()
+                .eq(MesProRouteFlowProcessConfigDO::getRouteId, routeId)
+                .eq(MesProRouteFlowProcessConfigDO::getUseType, useType));
+    }
+
     @Update({
             "<script>",
             "UPDATE mes_pro_route_flow_process_config ",
