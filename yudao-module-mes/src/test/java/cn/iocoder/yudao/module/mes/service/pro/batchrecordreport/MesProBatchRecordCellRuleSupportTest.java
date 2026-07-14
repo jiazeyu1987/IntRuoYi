@@ -112,6 +112,61 @@ class MesProBatchRecordCellRuleSupportTest {
         assertEquals("复核人", findRule(suggestions, 0, 9).getLabel());
     }
 
+    @Test
+    void buildSuggestions_includesStaticCheckboxTextCellsAsBooleanCandidates() {
+        JSONObject root = JSON.parseObject("""
+                {
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"操作日期"},
+                        "1":{"text":"物料编码"},
+                        "2":{"text":"物料名称"},
+                        "3":{"text":"批号"}
+                      }
+                    },
+                    "1":{
+                      "cells":{
+                        "0":{"text":""},
+                        "1":{"text":"/"},
+                        "2":{"text":"□30atm压力表"},
+                        "3":{"text":""}
+                      }
+                    },
+                    "2":{
+                      "cells":{
+                        "0":{"text":""},
+                        "1":{"text":"/"},
+                        "2":{"text":"□40atm压力表"},
+                        "3":{"text":""}
+                      }
+                    },
+                    "3":{
+                      "cells":{
+                        "0":{"text":"检查结果"},
+                        "1":{"text":"□是 □否"}
+                      }
+                    }
+                  }
+                }
+                """);
+
+        List<BatchRecordReportCellRuleVO> suggestions = MesProBatchRecordCellRuleSupport.buildSuggestions(root);
+
+        BatchRecordReportCellRuleVO pressure30 = findRule(suggestions, 1, 2);
+        assertEquals("BOOLEAN", pressure30.getValueType());
+        assertEquals("checkbox", pressure30.getComponentFlag());
+        assertEquals("30atm压力表", pressure30.getLabel());
+        assertEquals(3, MesProBatchRecordCellRuleSupport.countUnreviewedFillableCells(root));
+
+        JSONObject checkboxCell = MesProBatchRecordCellRuleSupport.requireCell(root, 1, 2);
+        MesProBatchRecordCellRuleSupport.ensureManualFillForm(pressure30, checkboxCell, "REPORT-CHECK");
+        JSONObject fillForm = checkboxCell.getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY);
+        assertEquals("checkbox", fillForm.getString("componentFlag"));
+        assertEquals(Boolean.FALSE, fillForm.get("value"));
+        assertEquals(Boolean.FALSE, fillForm.get("defaultValue"));
+    }
+
     private BatchRecordReportCellRuleVO findRule(List<BatchRecordReportCellRuleVO> suggestions,
                                                  int rowIndex,
                                                  int columnIndex) {

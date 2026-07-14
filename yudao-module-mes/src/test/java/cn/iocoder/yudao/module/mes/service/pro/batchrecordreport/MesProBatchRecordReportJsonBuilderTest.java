@@ -767,6 +767,41 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldGenerateCheckboxFillFormForRecognizedCheckboxChoiceCells() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("checkbox")
+                .rowCount(2)
+                .columnCount(4)
+                .rows(List.of(
+                        row("操作日期", "物料编码", "物料名称", "批号"),
+                        row("", "/", "□30atm压力表", "")
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject checkboxCell = root.getJSONObject("rows")
+                .getJSONObject("1")
+                .getJSONObject("cells")
+                .getJSONObject("2");
+        JSONObject fillForm = checkboxCell.getJSONObject("fillForm");
+        JSONObject cellRule = checkboxCell.getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY);
+
+        assertNotNull(fillForm);
+        assertNotNull(cellRule);
+        assertEquals("□30atm压力表", checkboxCell.getString("text"));
+        assertEquals("checkbox", fillForm.getString("componentFlag"));
+        assertEquals(Boolean.FALSE, fillForm.get("value"));
+        assertEquals(Boolean.FALSE, fillForm.get("defaultValue"));
+        assertEquals("", fillForm.getString("placeholder"));
+        assertEquals("30atm压力表", fillForm.getString("labelText"));
+        assertEquals("BOOLEAN", cellRule.getString("valueType"));
+        assertEquals("checkbox", cellRule.getString("componentFlag"));
+        assertEquals("30atm压力表", cellRule.getString("label"));
+        assertEquals(true, cellRule.getBoolean("reviewed"));
+    }
+
+    @Test
     void build_shouldNotSynthesizeBlankCellsOutsideSourceCoverageBounds() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)

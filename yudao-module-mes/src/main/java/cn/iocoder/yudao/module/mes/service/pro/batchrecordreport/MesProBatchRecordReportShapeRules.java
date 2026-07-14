@@ -64,6 +64,7 @@ final class MesProBatchRecordReportShapeRules {
     static final String EDITABLE_PLACEHOLDER_TEXT = "\u8bf7\u586b\u5199";
     static final String INPUT_TYPE_INPUT = "Input";
     static final String INPUT_TYPE_TEXTAREA = "Textarea";
+    static final String INPUT_TYPE_CHECKBOX = "Checkbox";
 
     private MesProBatchRecordReportShapeRules() {
     }

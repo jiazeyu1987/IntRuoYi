@@ -57,6 +57,58 @@ public final class MesProBatchRecordCellRuleSupport {
         return fillForm != null && StrUtil.isNotBlank(fillForm.getString("field"));
     }
 
+    public static boolean isStaticCheckboxChoiceCell(JSONObject cell) {
+        return cell != null && !isFillableCell(cell) && isCheckboxChoiceText(cellText(cell));
+    }
+
+    public static boolean isFillableCandidateCell(JSONObject cell) {
+        return isFillableCell(cell) || isStaticCheckboxChoiceCell(cell);
+    }
+
+    public static boolean isCheckboxChoiceText(String text) {
+        String normalized = StrUtil.blankToDefault(text, "").trim();
+        if (normalized.isBlank() || !containsAny(normalized, "□", "☐")) {
+            return false;
+        }
+        if (containsAny(normalized, "☑", "☒")) {
+            return false;
+        }
+        int markerIndex = firstCheckboxMarkerIndex(normalized);
+        if (markerIndex > 0 && !Character.isWhitespace(normalized.charAt(markerIndex - 1))) {
+            return false;
+        }
+        if (!normalizeCheckboxChoiceLabel(normalized).matches(".*[\\u4e00-\\u9fa5].*")) {
+            return false;
+        }
+        if (normalized.length() > 40 || normalized.contains("\n") || normalized.contains("\r")) {
+            return false;
+        }
+        return true;
+    }
+
+    private static int firstCheckboxMarkerIndex(String text) {
+        int squareIndex = text.indexOf('□');
+        int ballotIndex = text.indexOf('☐');
+        if (squareIndex < 0) {
+            return ballotIndex;
+        }
+        if (ballotIndex < 0) {
+            return squareIndex;
+        }
+        return Math.min(squareIndex, ballotIndex);
+    }
+
+    public static String normalizeCheckboxChoiceLabel(String text) {
+        String label = StrUtil.blankToDefault(text, "")
+                .replace("□", " ")
+                .replace("☐", " ")
+                .replace("☑", " ")
+                .replace("☒", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+        return StrUtil.blankToDefault(label, "勾选");
+    }
+
     public static boolean isManualFillCell(JSONObject cell) {
         JSONObject fillForm = cell == null ? null : cell.getJSONObject(FILL_FORM_KEY);
         return fillForm != null && Boolean.TRUE.equals(fillForm.getBoolean(MANUAL_FILL_CELL_KEY));
@@ -91,7 +143,7 @@ public final class MesProBatchRecordCellRuleSupport {
         List<BatchRecordReportCellRuleVO> suggestions = new ArrayList<>();
         JSONObject rows = root.getJSONObject("rows");
         forEachCell(root, (rowIndex, columnIndex, cell) -> {
-            if (!isFillableCell(cell)) {
+            if (!isFillableCandidateCell(cell)) {
                 return;
             }
             JSONObject existing = cell.getJSONObject(CELL_RULE_KEY);
@@ -108,7 +160,7 @@ public final class MesProBatchRecordCellRuleSupport {
     public static int countUnreviewedFillableCells(JSONObject root) {
         Counter counter = new Counter();
         forEachCell(root, (rowIndex, columnIndex, cell) -> {
-            if (!isFillableCell(cell)) {
+            if (!isFillableCandidateCell(cell)) {
                 return;
             }
             if (hasValidSignatureMarker(cell)) {
@@ -208,8 +260,9 @@ public final class MesProBatchRecordCellRuleSupport {
         fillForm.put("component", "Input");
         fillForm.put("field", buildManualFieldName(reportCode, rule.getRowIndex(), rule.getColumnIndex()));
         fillForm.put("componentFlag", defaultComponentFlag(valueType, rule.getComponentFlag()));
-        fillForm.put("value", "");
-        fillForm.put("defaultValue", "");
+        Object defaultValue = "BOOLEAN".equals(valueType) ? Boolean.FALSE : "";
+        fillForm.put("value", defaultValue);
+        fillForm.put("defaultValue", defaultValue);
         fillForm.put("placeholder", "");
         fillForm.put("required", Boolean.TRUE.equals(rule.getRequired()));
         fillForm.put("requiredTip", "不能为空~");
@@ -278,7 +331,7 @@ public final class MesProBatchRecordCellRuleSupport {
     public static List<String> unreviewedFillableCoordinates(JSONObject root) {
         List<String> coordinates = new ArrayList<>();
         forEachCell(root, (rowIndex, columnIndex, cell) -> {
-            if (!isFillableCell(cell) || hasValidSignatureMarker(cell)) {
+            if (!isFillableCandidateCell(cell) || hasValidSignatureMarker(cell)) {
                 return;
             }
             if (!isReviewedRule(cell.getJSONObject(CELL_RULE_KEY))) {
@@ -312,9 +365,15 @@ public final class MesProBatchRecordCellRuleSupport {
                                                            JSONObject cell) {
         JSONObject fillForm = cell.getJSONObject("fillForm");
         String existingComponent = fillForm == null ? null : fillForm.getString("componentFlag");
-        String label = resolveNeighborLabel(rows, rowIndex, columnIndex);
+        String ownText = cellText(cell);
+        String label = isCheckboxChoiceText(ownText)
+                ? normalizeCheckboxChoiceLabel(ownText)
+                : resolveNeighborLabel(rows, rowIndex, columnIndex);
         if (hasValidSignatureMarker(cell)) {
             return baseSuggestion(rowIndex, columnIndex, "SIGNATURE", "signature", label, null, 0.99, true);
+        }
+        if (isCheckboxChoiceText(ownText)) {
+            return baseSuggestion(rowIndex, columnIndex, "BOOLEAN", "checkbox", label, null, 0.92, false);
         }
         String compactLabel = compact(label);
         String unit = resolveUnit(label);

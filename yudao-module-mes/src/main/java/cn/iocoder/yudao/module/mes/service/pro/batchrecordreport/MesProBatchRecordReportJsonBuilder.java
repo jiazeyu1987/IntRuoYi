@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRuleVO;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
@@ -195,6 +196,7 @@ public class MesProBatchRecordReportJsonBuilder {
                 if (shouldUseVisibleFillFormControl(cell.cell(), rowType, sourceRow, effectiveWidth,
                         fillFormLayoutSpec.compact())
                         || (sharedOverviewLikeTable && preferSourceRowHeight
+                        && !isRecognizedCheckboxChoiceCell(cell.cell())
                         && shouldRenderFillForm(cell.cell(), rowType, sourceRow, effectiveWidth))) {
                     visibleFillControlRowHeightFloor = Math.max(visibleFillControlRowHeightFloor,
                             fillFormLayoutSpec.height());
@@ -221,7 +223,7 @@ public class MesProBatchRecordReportJsonBuilder {
             rowHeightFloor = Math.max(rowHeightFloor, visibleFillControlRowHeightFloor);
             rowHeightFloor = Math.max(rowHeightFloor, resolveProtectedOperationBandRowHeightFloor(rowIndex, rowTypes));
             rowHeightFloor = Math.max(rowHeightFloor, multiLineRowHeightFloor);
-            if (preferSourceRowHeight && visibleFillControlRowHeightFloor <= 0) {
+            if (preferSourceRowHeight && visibleFillControlRowHeightFloor <= rowHeight) {
                 rowHeightFloor = Math.min(rowHeightFloor, rowHeight);
             }
             if (compactRowHeightFloor > 0) {
@@ -765,10 +767,30 @@ public class MesProBatchRecordReportJsonBuilder {
             cellObject.put("text", visibleText);
             cellObject.put("fillForm", buildFillForm(cell, reportCode, rowIndex, columnIndex, effectiveWidth,
                     compactFillLayout, shouldUseVisuallyQuietBlankFillForm(cell, rowType, sourceRow)));
+            if (isRecognizedCheckboxChoiceCell(cell)) {
+                cellObject.put(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY,
+                        MesProBatchRecordCellRuleSupport.toRuleJson(buildCheckboxCellRule(cell, rowIndex, columnIndex)));
+            }
         } else {
             cellObject.put("text", normalizeRenderableText(visibleText));
         }
         return cellObject;
+    }
+
+    private BatchRecordReportCellRuleVO buildCheckboxCellRule(MesProBatchRecordParsedCell cell,
+                                                              int rowIndex,
+                                                              int columnIndex) {
+        return new BatchRecordReportCellRuleVO()
+                .setRowIndex(rowIndex)
+                .setColumnIndex(columnIndex)
+                .setValueType("BOOLEAN")
+                .setComponentFlag("checkbox")
+                .setRequired(false)
+                .setLabel(MesProBatchRecordCellRuleSupport.normalizeCheckboxChoiceLabel(cell.getText()))
+                .setConstraints(Map.of())
+                .setSource("AUTO")
+                .setConfidence(0.92)
+                .setReviewed(true);
     }
 
     private boolean shouldUseVisibleFillFormControl(MesProBatchRecordParsedCell cell,
@@ -1085,6 +1107,14 @@ public class MesProBatchRecordReportJsonBuilder {
                                          MesProBatchRecordSharedRowTypeRules.RowType rowType,
                                          List<MesProBatchRecordParsedCell> sourceRow,
                                          int effectiveWidth) {
+        if (isRecognizedCheckboxChoiceCell(cell)) {
+            if (isRepeatedEquipmentMatrixRow(sourceRow)) {
+                return false;
+            }
+            return rowType != MesProBatchRecordSharedRowTypeRules.RowType.TITLE
+                    && rowType != MesProBatchRecordSharedRowTypeRules.RowType.SUMMARY
+                    && rowType != MesProBatchRecordSharedRowTypeRules.RowType.FOOTER;
+        }
         if (!MesProBatchRecordReportShapeRules.isFillable(cell)) {
             return false;
         }
@@ -1098,6 +1128,12 @@ public class MesProBatchRecordReportJsonBuilder {
             return true;
         }
         return shouldAutoFillBlankCells(rowType, sourceRow);
+    }
+
+    private boolean isRecognizedCheckboxChoiceCell(MesProBatchRecordParsedCell cell) {
+        return cell != null
+                && !cell.isVisualBlank()
+                && MesProBatchRecordCellRuleSupport.isCheckboxChoiceText(cell.getText());
     }
 
     private boolean shouldUseVisuallyQuietBlankFillForm(MesProBatchRecordParsedCell cell,
@@ -2243,18 +2279,26 @@ public class MesProBatchRecordReportJsonBuilder {
         String inputType = resolveFillInputType(cell, effectiveWidth);
         boolean compactFillCell = compactFillLayout
                 && MesProBatchRecordReportShapeRules.isCompactFillableCell(cell, effectiveWidth);
+        boolean checkboxFillCell = MesProBatchRecordReportShapeRules.INPUT_TYPE_CHECKBOX.equals(inputType);
+        Object defaultValue = checkboxFillCell ? Boolean.FALSE : "";
         fillForm.put("component", "Input");
         fillForm.put("field", buildFieldName(reportCode, rowIndex, columnIndex));
-        fillForm.put("componentFlag", MesProBatchRecordReportShapeRules.INPUT_TYPE_TEXTAREA.equals(inputType)
+        fillForm.put("componentFlag", checkboxFillCell
+                ? "checkbox"
+                : MesProBatchRecordReportShapeRules.INPUT_TYPE_TEXTAREA.equals(inputType)
                 ? "input-textarea"
                 : "input-text");
-        fillForm.put("value", "");
-        fillForm.put("defaultValue", "");
-        fillForm.put("placeholder", resolveFillPlaceholder(cell, effectiveWidth, compactFillLayout, visuallyQuietFillCell));
+        fillForm.put("value", defaultValue);
+        fillForm.put("defaultValue", defaultValue);
+        fillForm.put("placeholder", checkboxFillCell
+                ? ""
+                : resolveFillPlaceholder(cell, effectiveWidth, compactFillLayout, visuallyQuietFillCell));
         fillForm.put("required", false);
         fillForm.put("requiredTip", "\u4e0d\u80fd\u4e3a\u7a7a~");
         fillForm.put("label", "");
-        fillForm.put("labelText", "");
+        fillForm.put("labelText", checkboxFillCell
+                ? MesProBatchRecordCellRuleSupport.normalizeCheckboxChoiceLabel(cell.getText())
+                : "");
         fillForm.put("pattern", "");
         fillForm.put("patternErrorTip", "");
         fillForm.put("requiredRelevanceCell", "");
@@ -2268,6 +2312,9 @@ public class MesProBatchRecordReportJsonBuilder {
     }
 
     private String resolveFillInputType(MesProBatchRecordParsedCell cell, int effectiveWidth) {
+        if (isRecognizedCheckboxChoiceCell(cell)) {
+            return MesProBatchRecordReportShapeRules.INPUT_TYPE_CHECKBOX;
+        }
         if (isWideBlankNarrativeArea(cell, effectiveWidth)) {
             return MesProBatchRecordReportShapeRules.INPUT_TYPE_TEXTAREA;
         }
@@ -2276,6 +2323,9 @@ public class MesProBatchRecordReportJsonBuilder {
 
     private String resolveFillPlaceholder(MesProBatchRecordParsedCell cell, int effectiveWidth,
                                           boolean compactFillLayout, boolean visuallyQuietFillCell) {
+        if (isRecognizedCheckboxChoiceCell(cell)) {
+            return "";
+        }
         if (visuallyQuietFillCell) {
             return "";
         }
