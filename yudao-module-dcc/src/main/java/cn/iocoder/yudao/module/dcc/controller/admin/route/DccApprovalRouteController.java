@@ -63,6 +63,14 @@ public class DccApprovalRouteController {
         return success(routeAdminService.saveRoute(categoryId, reqVO).getId());
     }
 
+    @DeleteMapping("/{id}")
+    @Operation(summary = "删除审批路线版本")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:route:manage')")
+    public CommonResult<Boolean> deleteRoute(@PathVariable("id") Long id) {
+        routeAdminService.deleteRoute(id);
+        return success(true);
+    }
+
     @PostMapping("/preview")
     @Operation(summary = "预览审批路线")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:route:manage')")

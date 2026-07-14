@@ -14,5 +14,6 @@ public interface DccApprovalRouteAdminService {
     PageResult<DccApprovalRouteRespVO> getRoutePage(DccApprovalRoutePageReqVO reqVO);
     List<DccCategoryApprovalRouteDO> getRoutes(Long categoryId);
     DccCategoryApprovalRouteDO saveRoute(Long categoryId, DccApprovalRouteSaveReqVO reqVO);
+    void deleteRoute(Long id);
     List<DccApprovalRoutePreviewRespVO> previewRoute(DccApprovalRoutePreviewReqVO reqVO);
 }

@@ -32,9 +32,11 @@ import java.util.List;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_ROUTE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.ROUTE_PREVIEW_APPROVER_NOT_FOUND;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.when;
 
 @Import(DccApprovalRouteAdminServiceImpl.class)
@@ -253,6 +255,27 @@ class DccApprovalRouteAdminServiceImplTest extends BaseDbUnitTest {
 
         assertEquals(4, preview.size());
         assertEquals(List.of(), preview.get(0).getResolvedUserIds());
+    }
+
+    @Test
+    void testDeleteRoute_deletesCurrentRouteVersionAndNodes() {
+        DccFileCategoryDO category = createCategory("DEL");
+        DccCategoryApprovalRouteDO route = createRoute(category.getId());
+        DccCategoryApprovalRouteNodeDO node = createRouteNode(route.getId(), 1, "DOC_CONTROL_REVIEW", "文控审核",
+                "USER", 200L, "ANY", false, 1);
+        routeNodeMapper.insert(node);
+
+        routeAdminService.deleteRoute(route.getId());
+
+        assertNull(routeMapper.selectById(route.getId()));
+        assertNull(routeNodeMapper.selectById(node.getId()));
+        assertEquals(0L, routeMapper.selectCount(DccCategoryApprovalRouteDO::getCategoryId, category.getId()));
+        assertEquals(0, routeNodeMapper.selectListByRouteId(route.getId()).size());
+    }
+
+    @Test
+    void testDeleteRoute_missingRoute_throwsNotExists() {
+        assertServiceException(() -> routeAdminService.deleteRoute(randomLongId()), APPROVAL_ROUTE_NOT_EXISTS);
     }
 
     private DccFileCategoryDO createCategory(String code) {

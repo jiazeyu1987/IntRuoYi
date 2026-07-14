@@ -43,6 +43,7 @@ import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_ROUTE_NODE_EMPTY;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_ROUTE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.ROUTE_PREVIEW_APPROVER_NOT_FOUND;
 
@@ -136,6 +137,17 @@ public class DccApprovalRouteAdminServiceImpl implements DccApprovalRouteAdminSe
         CollectionUtils.convertList(reqVO.getNodes(), nodeReq -> toRouteNode(route.getId(), nodeReq))
                 .forEach(routeNodeMapper::insert);
         return route;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteRoute(Long id) {
+        DccCategoryApprovalRouteDO route = routeMapper.selectById(id);
+        if (route == null) {
+            throw exception(APPROVAL_ROUTE_NOT_EXISTS);
+        }
+        routeNodeMapper.delete(DccCategoryApprovalRouteNodeDO::getRouteId, id);
+        routeMapper.deleteById(id);
     }
 
     @Override
