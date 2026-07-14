@@ -40,6 +40,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROC
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_COMPLETION_POLICY_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_ROUTE_BINDING_MISSING;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_SOURCE_INVALID;
+import static cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper.FORM_LEVEL_ROUTE_PROCESS_ID;
 
 @Service
 public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdhrProcessFormPermissionRuleService {
@@ -85,6 +86,10 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
             rules = processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
                     routeBatchRecord.getRouteProcessId(), batchRecordReportId);
         }
+        if (rules.isEmpty()) {
+            rules = processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
+                    FORM_LEVEL_ROUTE_PROCESS_ID, batchRecordReportId);
+        }
         Map<String, MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule> ruleMap = rules.stream()
                 .collect(Collectors.toMap(MesProEdhrProcessFormPermissionRuleDO::getRuleType,
                         this::toCandidateResp, (first, ignored) -> first));
@@ -109,11 +114,14 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         MesProEdhrProcessFormPermissionRuleDO fillRuleDO =
-                processFormPermissionRuleMapper.selectEnabledFillRulesByReportId(reportId)
+                processFormPermissionRuleMapper.selectEnabledFillRule(FORM_LEVEL_ROUTE_PROCESS_ID, reportId);
+        if (fillRuleDO == null) {
+            fillRuleDO = processFormPermissionRuleMapper.selectEnabledFillRulesByReportId(reportId)
                         .stream()
                         .filter(rule -> enabledRouteProcessIds.contains(rule.getRouteProcessId()))
                         .findFirst()
                         .orElse(null);
+        }
         MesProRouteFlowProcessBatchRecordDO firstBinding = routeBatchRecords.isEmpty() ? null : routeBatchRecords.get(0);
         MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule fillRule =
                 fillRuleDO == null ? null : toCandidateResp(fillRuleDO);
@@ -150,17 +158,31 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
         validateCandidateRule(reqVO.getFillRule());
         String reportId = StrUtil.trim(reqVO.getBatchRecordReportId());
         List<MesProRouteFlowProcessBatchRecordDO> routeBatchRecords = findRouteBatchRecordsByReport(reportId);
-        if (routeBatchRecords.isEmpty()) {
-            throw exception(PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_ROUTE_BINDING_MISSING, null, reportId);
-        }
+        saveReportLevelRule(reportId, reqVO.getFillRule(), routeBatchRecords);
         for (MesProRouteFlowProcessBatchRecordDO routeBatchRecord : routeBatchRecords) {
-            saveRuleForRouteBinding(new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+            bindPermissionScope(new MesProEdhrProcessFormPermissionRuleSaveReqVO()
                     .setRouteProcessId(routeBatchRecord.getRouteProcessId())
                     .setBatchRecordReportId(reportId)
                     .setFillRule(reqVO.getFillRule())
                     .setSignatureRules(List.of()), routeBatchRecord);
         }
         return getRuleByReport(reportId).setAffectedRouteBindingCount(routeBatchRecords.size());
+    }
+
+    private void saveReportLevelRule(
+            String reportId,
+            MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule fillRule,
+            List<MesProRouteFlowProcessBatchRecordDO> routeBatchRecords) {
+        processFormPermissionRuleMapper.physicalDeleteByRouteProcessAndReport(
+                FORM_LEVEL_ROUTE_PROCESS_ID, reportId);
+        MesProRouteFlowProcessBatchRecordDO firstBinding =
+                routeBatchRecords.isEmpty() ? null : routeBatchRecords.get(0);
+        processFormPermissionRuleMapper.insert(toDO(new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+                        .setRouteProcessId(FORM_LEVEL_ROUTE_PROCESS_ID)
+                        .setBatchRecordReportId(reportId)
+                        .setFillRule(fillRule)
+                        .setSignatureRules(List.of()),
+                firstBinding, RULE_TYPE_FILL, "", null, fillRule));
     }
 
     private MesProEdhrProcessFormPermissionRuleRespVO saveRuleForRouteBinding(
@@ -337,8 +359,8 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
         return new MesProEdhrProcessFormPermissionRuleDO()
                 .setRouteProcessId(reqVO.getRouteProcessId())
                 .setBatchRecordReportId(reqVO.getBatchRecordReportId())
-                .setBatchRecordDefinitionId(routeBatchRecord.getBatchRecordDefinitionId())
-                .setBatchRecordVersionId(routeBatchRecord.getBatchRecordVersionId())
+                .setBatchRecordDefinitionId(routeBatchRecord == null ? null : routeBatchRecord.getBatchRecordDefinitionId())
+                .setBatchRecordVersionId(routeBatchRecord == null ? null : routeBatchRecord.getBatchRecordVersionId())
                 .setRuleType(ruleType)
                 .setSignatureCellKey(StrUtil.blankToDefault(signatureCellKey, ""))
                 .setSignatureRole(signatureRole)

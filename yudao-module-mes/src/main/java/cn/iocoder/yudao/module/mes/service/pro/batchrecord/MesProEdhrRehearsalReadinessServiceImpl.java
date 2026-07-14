@@ -374,10 +374,10 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
                                              MesProRouteFlowProcessBatchRecordDO record,
                                              Long currentRouteProcessId,
                                              Long executorUserId) {
-        MesProEdhrProcessFormPermissionRuleDO fillRule = processFormPermissionRuleMapper.selectEnabledFillRule(
+        MesProEdhrProcessFormPermissionRuleDO fillRule = processFormPermissionRuleMapper.selectEnabledFillRuleForRouteOrReport(
                 currentRouteProcessId, record.getBatchRecordReportId());
         if (fillRule == null && !Objects.equals(currentRouteProcessId, record.getRouteProcessId())) {
-            fillRule = processFormPermissionRuleMapper.selectEnabledFillRule(
+            fillRule = processFormPermissionRuleMapper.selectEnabledFillRuleForRouteOrReport(
                     record.getRouteProcessId(), record.getBatchRecordReportId());
         }
         if (fillRule == null) {

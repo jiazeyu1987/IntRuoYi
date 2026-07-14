@@ -2263,7 +2263,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             return Map.of();
         }
         Map<String, MesProEdhrProcessFormPermissionRuleDO> latestRuleMap =
-                processFormPermissionRuleMapper.selectEnabledFillRules(
+                processFormPermissionRuleMapper.selectEnabledFillRulesForRouteOrReport(
                                 currentProcessTask.getRouteProcessId(), currentProcessTask.getBatchRecordReportId())
                         .stream()
                         .collect(Collectors.toMap(MesProEdhrProcessFormPermissionRuleDO::getRuleType,

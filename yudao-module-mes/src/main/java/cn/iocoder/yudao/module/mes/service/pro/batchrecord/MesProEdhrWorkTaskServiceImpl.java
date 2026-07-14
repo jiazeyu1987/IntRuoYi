@@ -1310,7 +1310,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 || batchTask == null || StrUtil.isBlank(batchTask.getBatchRecordReportId())) {
             return null;
         }
-        return processFormPermissionRuleMapper.selectEnabledFillRule(
+        return processFormPermissionRuleMapper.selectEnabledFillRuleForRouteOrReport(
                 currentRouteProcess.getId(), batchTask.getBatchRecordReportId());
     }
 

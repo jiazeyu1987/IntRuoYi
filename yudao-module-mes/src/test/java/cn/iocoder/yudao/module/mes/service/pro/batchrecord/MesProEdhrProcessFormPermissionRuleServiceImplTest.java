@@ -365,7 +365,7 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     }
 
     @Test
-    void saveRuleByReport_savesFillRuleToEveryRouteBindingFromBatchRecordFormList() {
+    void saveRuleByReport_savesFormLevelRuleAndSyncsEveryRouteBindingPermissionScope() {
         insertRouteBatchRecord(8811L, 5811L, "REPORT-FORM-LIST", null, 70001L, 70002L);
         insertRouteBatchRecord(8812L, 5812L, "REPORT-FORM-LIST", null, 70001L, 70002L);
         when(adminUserApi.getUserList(List.of(301L))).thenReturn(List.of(
@@ -384,12 +384,12 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         assertEquals("CONFIGURED", saved.getFillRuleStatus());
         assertEquals(2, saved.getAffectedRouteBindingCount());
         assertEquals(List.of(301L), saved.getFillRule().getCandidateSourceIds());
-        assertEquals(1L, processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
-                5811L, "REPORT-FORM-LIST").stream()
-                .filter(rule -> "FILL".equals(rule.getRuleType())).count());
-        assertEquals(1L, processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
-                5812L, "REPORT-FORM-LIST").stream()
-                .filter(rule -> "FILL".equals(rule.getRuleType())).count());
+        assertEquals(1, processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
+                0L, "REPORT-FORM-LIST").size());
+        assertTrue(processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
+                5811L, "REPORT-FORM-LIST").isEmpty());
+        assertTrue(processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
+                5812L, "REPORT-FORM-LIST").isEmpty());
         assertNotNull(routeFlowProcessBatchRecordMapper.selectById(8811L).getPermissionScopeId());
         assertNotNull(routeFlowProcessBatchRecordMapper.selectById(8812L).getPermissionScopeId());
     }
@@ -415,10 +415,36 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         assertEquals("CONFIGURED", saved.getFillRuleStatus());
         assertEquals(1, saved.getAffectedRouteBindingCount());
         assertEquals(List.of(302L), saved.getFillRule().getCandidateSourceIds());
-        assertEquals(1L, processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
-                5814L, "REPORT-FORM-LIST-DISABLED").stream()
-                .filter(rule -> "FILL".equals(rule.getRuleType())).count());
+        assertEquals(1, processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
+                0L, "REPORT-FORM-LIST-DISABLED").size());
+        assertTrue(processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
+                5814L, "REPORT-FORM-LIST-DISABLED").isEmpty());
         assertNotNull(routeFlowProcessBatchRecordMapper.selectById(8814L).getPermissionScopeId());
+    }
+
+    @Test
+    void saveRuleByReport_persistsFormLevelFillRuleWithoutRouteBinding() {
+        when(adminUserApi.getUserList(List.of(303L))).thenReturn(List.of(
+                adminUser(303L, "未绑定表单填写人", CommonStatusEnum.ENABLE.getStatus())));
+
+        MesProEdhrProcessFormPermissionRuleRespVO saved =
+                processFormPermissionRuleService.saveRuleByReport(
+                        new MesProEdhrBatchRecordFormPermissionRuleSaveReqVO()
+                                .setBatchRecordReportId("REPORT-FORM-UNBOUND")
+                                .setFillRule(candidateRule("USERS", List.of(303L), "ANY_ONE", null, true,
+                                        "未绑定路线表单填写人")));
+
+        assertEquals("CONFIGURED", saved.getFillRuleStatus());
+        assertEquals(0, saved.getAffectedRouteBindingCount());
+        assertEquals(List.of(303L), saved.getFillRule().getCandidateSourceIds());
+        assertEquals("未绑定表单填写人", saved.getFillRule().getCandidateUsers().get(0).getDisplayName());
+        assertEquals(1, processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
+                0L, "REPORT-FORM-UNBOUND").size());
+
+        MesProEdhrProcessFormPermissionRuleRespVO queried =
+                processFormPermissionRuleService.getRuleByReport("REPORT-FORM-UNBOUND");
+        assertEquals("CONFIGURED", queried.getFillRuleStatus());
+        assertEquals(List.of(303L), queried.getFillRule().getCandidateSourceIds());
     }
 
     @Test
@@ -444,6 +470,31 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         assertEquals("CONFIGURED", result.getFillRuleStatus());
         assertEquals(1, result.getAffectedRouteBindingCount());
         assertEquals("回显填写人", result.getFillRule().getCandidateUsers().get(0).getDisplayName());
+    }
+
+    @Test
+    void getRule_returnsFormLevelFillRuleWhenRouteBindingHasNoRouteSpecificRule() {
+        insertRouteBatchRecord(8815L, 5815L, "REPORT-FORM-FALLBACK", 9915L);
+        processFormPermissionRuleMapper.insert(new MesProEdhrProcessFormPermissionRuleDO()
+                .setRouteProcessId(0L)
+                .setBatchRecordReportId("REPORT-FORM-FALLBACK")
+                .setRuleType("FILL")
+                .setSignatureCellKey("")
+                .setCandidateSourceType("USER")
+                .setCandidateSourceIds("402")
+                .setCompletionPolicy("ANY_ONE")
+                .setDueMinutes(Integer.MAX_VALUE)
+                .setEnabled(true)
+                .setRemark("表单级填写人"));
+        when(adminUserApi.getUserList(List.of(402L))).thenReturn(List.of(
+                adminUser(402L, "表单级回显填写人", CommonStatusEnum.ENABLE.getStatus())));
+
+        MesProEdhrProcessFormPermissionRuleRespVO result =
+                processFormPermissionRuleService.getRule(5815L, "REPORT-FORM-FALLBACK");
+
+        assertEquals("CONFIGURED", result.getFillRuleStatus());
+        assertEquals(1, result.getAffectedRouteBindingCount());
+        assertEquals("表单级回显填写人", result.getFillRule().getCandidateUsers().get(0).getDisplayName());
     }
 
     private MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule candidateRule(String sourceType,
