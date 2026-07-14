@@ -1,17 +1,23 @@
 package cn.iocoder.yudao.module.dcc.service.route;
 
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.collection.CollectionUtils;
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRouteNodeRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRoutePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRouteNodeSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRoutePreviewReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRoutePreviewRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRouteRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRouteSaveReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccApprovalPositionDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccPositionAssignmentDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteNodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccApprovalPositionMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
@@ -30,6 +36,8 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -52,6 +60,8 @@ public class DccApprovalRouteAdminServiceImpl implements DccApprovalRouteAdminSe
     @Resource
     private DccCategoryApprovalRouteNodeMapper routeNodeMapper;
     @Resource
+    private DccApprovalPositionMapper approvalPositionMapper;
+    @Resource
     private DccPositionAssignmentMapper positionAssignmentMapper;
     @Resource
     private AdminUserApi adminUserApi;
@@ -64,6 +74,29 @@ public class DccApprovalRouteAdminServiceImpl implements DccApprovalRouteAdminSe
             new FixedStageDefinition(3, DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode(), 3, false),
             new FixedStageDefinition(4, DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode(), 4, false)
     ).stream().collect(Collectors.toMap(FixedStageDefinition::stageNo, Function.identity()));
+
+    @Override
+    public PageResult<DccApprovalRouteRespVO> getRoutePage(DccApprovalRoutePageReqVO reqVO) {
+        PageResult<DccCategoryApprovalRouteDO> routePage = routeMapper.selectPage(reqVO);
+        if (routePage.getList().isEmpty()) {
+            return new PageResult<>(List.of(), routePage.getTotal());
+        }
+        List<DccCategoryApprovalRouteDO> routeList = routePage.getList();
+        Map<Long, DccFileCategoryDO> categoryMap = categoryMapper.selectBatchIds(routeList.stream()
+                        .map(DccCategoryApprovalRouteDO::getCategoryId)
+                        .distinct()
+                        .toList())
+                .stream()
+                .collect(Collectors.toMap(DccFileCategoryDO::getId, Function.identity()));
+        List<Long> routeIds = routeList.stream().map(DccCategoryApprovalRouteDO::getId).toList();
+        List<DccCategoryApprovalRouteNodeDO> routeNodes = routeNodeMapper.selectListByRouteIds(routeIds);
+        Map<Long, List<DccCategoryApprovalRouteNodeDO>> routeNodeMap = routeNodes.stream()
+                .collect(Collectors.groupingBy(DccCategoryApprovalRouteNodeDO::getRouteId));
+        Map<Long, DccApprovalPositionDO> positionMap = loadPositionMap(routeNodes);
+        return new PageResult<>(CollectionUtils.convertList(routeList,
+                route -> toRouteResp(route, categoryMap.get(route.getCategoryId()),
+                        routeNodeMap.getOrDefault(route.getId(), List.of()), positionMap)), routePage.getTotal());
+    }
 
     @Override
     public List<DccCategoryApprovalRouteDO> getRoutes(Long categoryId) {
@@ -133,6 +166,112 @@ public class DccApprovalRouteAdminServiceImpl implements DccApprovalRouteAdminSe
             return reqNode;
         }).toList());
         return CollectionUtils.convertList(nodes, this::previewNode);
+    }
+
+    private DccApprovalRouteRespVO toRouteResp(DccCategoryApprovalRouteDO route, DccFileCategoryDO category,
+                                               List<DccCategoryApprovalRouteNodeDO> nodes,
+                                               Map<Long, DccApprovalPositionDO> positionMap) {
+        DccApprovalRouteRespVO respVO = new DccApprovalRouteRespVO();
+        respVO.setId(route.getId());
+        respVO.setCategoryId(route.getCategoryId());
+        respVO.setCategoryName(category == null ? null : category.getName());
+        respVO.setVersionNo(route.getVersionNo());
+        respVO.setActive(route.getActive());
+        respVO.setStatusLabel(Boolean.TRUE.equals(route.getActive()) ? "启用" : "停用");
+        respVO.setEffectiveTime(route.getEffectiveTime());
+        respVO.setRemark(route.getRemark());
+        List<DccApprovalRouteNodeRespVO> nodeRespList = CollectionUtils.convertList(sortNodes(nodes), this::toRouteNodeResp);
+        respVO.setNodeCount(nodeRespList.size());
+        respVO.setNodeSummary(buildNodeSummary(nodeRespList, positionMap));
+        respVO.setNodes(nodeRespList);
+        return respVO;
+    }
+
+    private DccApprovalRouteNodeRespVO toRouteNodeResp(DccCategoryApprovalRouteNodeDO node) {
+        DccApprovalRouteNodeRespVO respVO = new DccApprovalRouteNodeRespVO();
+        respVO.setId(node.getId());
+        respVO.setRouteId(node.getRouteId());
+        respVO.setStageNo(node.getStageNo());
+        respVO.setStageCode(node.getStageCode());
+        respVO.setStageName(node.getStageName());
+        respVO.setStageOrder(node.getStageOrder());
+        respVO.setCandidateSourceType(node.getCandidateSourceType());
+        respVO.setCandidateSourceId(node.getCandidateSourceId());
+        respVO.setCandidateSourceIds(readCandidateSourceIds(node.getCandidateSourceIds(), node.getCandidateSourceId()));
+        respVO.setApproveMethod(node.getApproveMethod());
+        respVO.setApproveRatio(node.getApproveRatio());
+        respVO.setRequireAllApprovals(node.getRequireAllApprovals());
+        respVO.setRequired(node.getRequired());
+        respVO.setSort(node.getSort());
+        respVO.setStageType(node.getStageType());
+        respVO.setSubjectLabel(node.getSubjectLabel());
+        respVO.setMarker(node.getMarker());
+        respVO.setSubjectType(node.getSubjectType());
+        respVO.setSubjectId(node.getSubjectId());
+        respVO.setSubjectName(node.getSubjectName());
+        respVO.setSubjectDepartmentPath(node.getSubjectDepartmentPath());
+        respVO.setRuleRemark(node.getRuleRemark());
+        return respVO;
+    }
+
+    private List<DccCategoryApprovalRouteNodeDO> sortNodes(List<DccCategoryApprovalRouteNodeDO> nodes) {
+        return nodes.stream()
+                .sorted(Comparator.comparing(DccCategoryApprovalRouteNodeDO::getStageOrder,
+                                Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(DccCategoryApprovalRouteNodeDO::getSort,
+                                Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(DccCategoryApprovalRouteNodeDO::getStageNo,
+                                Comparator.nullsLast(Integer::compareTo)))
+                .toList();
+    }
+
+    private Map<Long, DccApprovalPositionDO> loadPositionMap(List<DccCategoryApprovalRouteNodeDO> nodes) {
+        Set<Long> positionIds = nodes.stream()
+                .filter(node -> "POSITION".equalsIgnoreCase(node.getCandidateSourceType()))
+                .flatMap(node -> readCandidateSourceIds(node.getCandidateSourceIds(), node.getCandidateSourceId()).stream())
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (positionIds.isEmpty()) {
+            return Map.of();
+        }
+        return approvalPositionMapper.selectBatchIds(positionIds).stream()
+                .collect(Collectors.toMap(DccApprovalPositionDO::getId, Function.identity(), (left, right) -> left));
+    }
+
+    private String buildNodeSummary(List<DccApprovalRouteNodeRespVO> nodes,
+                                    Map<Long, DccApprovalPositionDO> positionMap) {
+        if (nodes.isEmpty()) {
+            return "未配置节点";
+        }
+        return nodes.stream()
+                .map(node -> String.format("%s. %s：%s",
+                        node.getStageNo() == null ? "-" : node.getStageNo(),
+                        StrUtil.blankToDefault(node.getStageName(), "未命名阶段"),
+                        buildCandidateSummary(node, positionMap)))
+                .collect(Collectors.joining(" / "));
+    }
+
+    private String buildCandidateSummary(DccApprovalRouteNodeRespVO node,
+                                         Map<Long, DccApprovalPositionDO> positionMap) {
+        if (StrUtil.isNotBlank(node.getSubjectName())) {
+            return node.getSubjectName();
+        }
+        List<Long> candidateIds = node.getCandidateSourceIds() == null ? List.of() : node.getCandidateSourceIds();
+        if (candidateIds.isEmpty()) {
+            return "-";
+        }
+        if ("POSITION".equalsIgnoreCase(node.getCandidateSourceType())) {
+            return candidateIds.stream()
+                    .map(id -> {
+                        DccApprovalPositionDO position = positionMap.get(id);
+                        return position == null ? "岗位#" + id : position.getName();
+                    })
+                    .collect(Collectors.joining("、"));
+        }
+        if ("USER".equalsIgnoreCase(node.getCandidateSourceType())) {
+            return candidateIds.stream().map(id -> "用户#" + id).collect(Collectors.joining("、"));
+        }
+        return candidateIds.stream().map(String::valueOf).collect(Collectors.joining("、"));
     }
 
     private DccApprovalRoutePreviewRespVO previewNode(DccCategoryApprovalRouteNodeDO node) {

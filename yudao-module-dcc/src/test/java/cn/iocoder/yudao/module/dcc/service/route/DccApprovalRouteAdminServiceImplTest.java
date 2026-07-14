@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.dcc.service.route;
 
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRoutePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRouteRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRouteNodeSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRoutePreviewReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRoutePreviewRespVO;
@@ -110,6 +113,41 @@ class DccApprovalRouteAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals("USER", preview.get(0).getCandidateSourceType());
         assertEquals(List.of(200L), preview.get(0).getCandidateSourceIds());
         assertEquals(List.of(200L), preview.get(0).getResolvedUserIds());
+    }
+
+    @Test
+    void testGetRoutePage_listsAllCategoriesAndFiltersByCategory() {
+        DccFileCategoryDO sopCategory = createCategory("SOP");
+        DccFileCategoryDO formCategory = createCategory("FORM");
+        DccApprovalPositionDO docControlPosition = createPosition("DOC_CTRL", "文控岗位");
+        DccCategoryApprovalRouteDO sopRoute = createRoute(sopCategory.getId());
+        createRoute(formCategory.getId());
+        routeNodeMapper.insert(createRouteNode(sopRoute.getId(), 1, "DOC_CONTROL_REVIEW", "文控审核",
+                "POSITION", docControlPosition.getId(), "ANY", false, 1));
+
+        DccApprovalRoutePageReqVO allReqVO = new DccApprovalRoutePageReqVO();
+        allReqVO.setPageNo(1);
+        allReqVO.setPageSize(10);
+
+        PageResult<DccApprovalRouteRespVO> allPage = routeAdminService.getRoutePage(allReqVO);
+
+        assertEquals(2L, allPage.getTotal());
+        assertEquals(List.of(sopCategory.getId(), formCategory.getId()).stream().sorted().toList(),
+                allPage.getList().stream().map(DccApprovalRouteRespVO::getCategoryId).sorted().toList());
+
+        DccApprovalRoutePageReqVO filteredReqVO = new DccApprovalRoutePageReqVO();
+        filteredReqVO.setPageNo(1);
+        filteredReqVO.setPageSize(10);
+        filteredReqVO.setCategoryId(sopCategory.getId());
+
+        PageResult<DccApprovalRouteRespVO> filteredPage = routeAdminService.getRoutePage(filteredReqVO);
+
+        assertEquals(1L, filteredPage.getTotal());
+        assertEquals("SOP", filteredPage.getList().get(0).getCategoryName());
+        assertEquals(1, filteredPage.getList().get(0).getNodes().size());
+        assertEquals(1, filteredPage.getList().get(0).getNodeCount());
+        assertEquals("启用", filteredPage.getList().get(0).getStatusLabel());
+        assertEquals("1. 文控审核：文控岗位", filteredPage.getList().get(0).getNodeSummary());
     }
 
     @Test
@@ -227,6 +265,7 @@ class DccApprovalRouteAdminServiceImplTest extends BaseDbUnitTest {
                 .sort(1)
                 .source("LOCAL")
                 .remark("category")
+                .lifecycleStage("PLAN")
                 .build();
         categoryMapper.insert(category);
         return category;
