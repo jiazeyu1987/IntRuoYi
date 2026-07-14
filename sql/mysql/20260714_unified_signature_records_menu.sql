@@ -61,6 +61,7 @@ SET `name` = '签名记录',
     `component` = 'signature-governance/index',
     `component_name` = 'SignatureGovernanceSignatureRecords',
     `visible` = b'1',
+    `always_show` = b'0',
     `deleted` = b'0',
     `update_time` = NOW()
 WHERE `id` = @unified_signature_records_menu_id
@@ -75,13 +76,15 @@ WHERE `id` = @legacy_batch_signature_menu_id;
 
 UPDATE `system_menu`
 SET `parent_id` = @unified_signature_records_menu_id,
+    `visible` = b'0',
+    `always_show` = b'0',
     `deleted` = b'0',
     `update_time` = NOW()
 WHERE `permission` IN (
     'dcc:controlled-file:signature:manage',
     'mes:pro-batch-record-execution:signature-query'
 )
-  AND `name` IN ('文件签名记录', '批记录签名记录')
+  AND `type` = 3
   AND `id` NOT IN (@unified_signature_records_menu_id, @legacy_batch_signature_menu_id);
 
 INSERT INTO `system_role_menu` (`role_id`, `menu_id`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`)
