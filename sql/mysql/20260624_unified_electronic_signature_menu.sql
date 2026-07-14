@@ -96,7 +96,6 @@ CREATE TEMPORARY TABLE `tmp_unified_signature_child_menu_ids` (
 
 INSERT INTO `tmp_unified_signature_child_menu_ids` (`menu_id`)
 VALUES
-    (900410),
     (900411),
     (900412),
     (900413),
@@ -113,50 +112,44 @@ SELECT child_def.`id`, child_def.`name`, child_def.`permission`, child_def.`type
        child_def.`visible`, child_def.`keep_alive`, child_def.`always_show`, child_def.`creator`, NOW(),
        child_def.`updater`, NOW(), child_def.`deleted`
 FROM (
-    SELECT 900410 AS `id`, '总览' AS `name`, 'signature-governance:policy:query' AS `permission`, 2 AS `type`,
-           1 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'overview' AS `path`, 'ep:data-analysis' AS `icon`,
-           'signature-governance/index' AS `component`, 'SignatureGovernanceOverview' AS `component_name`,
-           0 AS `status`, b'1' AS `visible`, b'1' AS `keep_alive`, b'1' AS `always_show`,
-           'unified-signature' AS `creator`, 'unified-signature' AS `updater`, b'0' AS `deleted`
-    UNION ALL
     SELECT 900411 AS `id`, '文件签名记录' AS `name`, 'dcc:controlled-file:signature:manage' AS `permission`, 2 AS `type`,
-           2 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'file-signatures' AS `path`, 'ep:document-checked' AS `icon`,
+           1 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'file-signatures' AS `path`, 'ep:document-checked' AS `icon`,
            'signature-governance/index' AS `component`, 'SignatureGovernanceFileSignatures' AS `component_name`,
            0 AS `status`, b'1' AS `visible`, b'1' AS `keep_alive`, b'1' AS `always_show`,
            'unified-signature' AS `creator`, 'unified-signature' AS `updater`, b'0' AS `deleted`
     UNION ALL
     SELECT 900412 AS `id`, '批记录签名记录' AS `name`, 'mes:pro-batch-record-execution:signature-query' AS `permission`, 2 AS `type`,
-           3 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'batch-signatures' AS `path`, 'ep:list' AS `icon`,
+           2 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'batch-signatures' AS `path`, 'ep:list' AS `icon`,
            'signature-governance/index' AS `component`, 'SignatureGovernanceBatchSignatures' AS `component_name`,
            0 AS `status`, b'1' AS `visible`, b'1' AS `keep_alive`, b'1' AS `always_show`,
            'unified-signature' AS `creator`, 'unified-signature' AS `updater`, b'0' AS `deleted`
     UNION ALL
     SELECT 900413 AS `id`, '用户授权' AS `name`, 'dcc:controlled-file:signature:manage' AS `permission`, 2 AS `type`,
-           4 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'authorizations' AS `path`, 'ep:user' AS `icon`,
+           3 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'authorizations' AS `path`, 'ep:user' AS `icon`,
            'signature-governance/index' AS `component`, 'SignatureGovernanceAuthorizations' AS `component_name`,
            0 AS `status`, b'1' AS `visible`, b'1' AS `keep_alive`, b'1' AS `always_show`,
            'unified-signature' AS `creator`, 'unified-signature' AS `updater`, b'0' AS `deleted`
     UNION ALL
     SELECT 900414 AS `id`, '长期留存' AS `name`, 'signature-governance:retention:query' AS `permission`, 2 AS `type`,
-           5 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'retention' AS `path`, 'ep:collection' AS `icon`,
+           4 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'retention' AS `path`, 'ep:collection' AS `icon`,
            'signature-governance/index' AS `component`, 'SignatureGovernanceRetention' AS `component_name`,
            0 AS `status`, b'1' AS `visible`, b'1' AS `keep_alive`, b'1' AS `always_show`,
            'unified-signature' AS `creator`, 'unified-signature' AS `updater`, b'0' AS `deleted`
     UNION ALL
     SELECT 900415 AS `id`, '周期复核' AS `name`, 'signature-governance:periodic-review:query' AS `permission`, 2 AS `type`,
-           6 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'periodic-review' AS `path`, 'ep:refresh' AS `icon`,
+           5 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'periodic-review' AS `path`, 'ep:refresh' AS `icon`,
            'signature-governance/index' AS `component`, 'SignatureGovernancePeriodicReview' AS `component_name`,
            0 AS `status`, b'1' AS `visible`, b'1' AS `keep_alive`, b'1' AS `always_show`,
            'unified-signature' AS `creator`, 'unified-signature' AS `updater`, b'0' AS `deleted`
     UNION ALL
     SELECT 900416 AS `id`, 'CSV质量包' AS `name`, 'signature-governance:csv-package:query' AS `permission`, 2 AS `type`,
-           7 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'csv-package' AS `path`, 'ep:document-copy' AS `icon`,
+           6 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'csv-package' AS `path`, 'ep:document-copy' AS `icon`,
            'signature-governance/index' AS `component`, 'SignatureGovernanceCsvPackage' AS `component_name`,
            0 AS `status`, b'1' AS `visible`, b'1' AS `keep_alive`, b'1' AS `always_show`,
            'unified-signature' AS `creator`, 'unified-signature' AS `updater`, b'0' AS `deleted`
     UNION ALL
     SELECT 900417 AS `id`, '统一策略' AS `name`, 'signature-governance:policy:query' AS `permission`, 2 AS `type`,
-           8 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'policy' AS `path`, 'ep:setting' AS `icon`,
+           7 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'policy' AS `path`, 'ep:setting' AS `icon`,
            'signature-governance/index' AS `component`, 'SignatureGovernancePolicy' AS `component_name`,
            0 AS `status`, b'1' AS `visible`, b'1' AS `keep_alive`, b'1' AS `always_show`,
            'unified-signature' AS `creator`, 'unified-signature' AS `updater`, b'0' AS `deleted`
@@ -178,6 +171,18 @@ ON DUPLICATE KEY UPDATE
   `updater` = VALUES(`updater`),
   `update_time` = VALUES(`update_time`),
   `deleted` = VALUES(`deleted`);
+
+UPDATE `system_menu`
+SET `visible` = b'0',
+    `deleted` = b'1',
+    `updater` = 'unified-signature',
+    `update_time` = NOW()
+WHERE `id` = @unified_signature_overview_menu_id
+  AND `deleted` = b'0'
+  AND `name` = '总览'
+  AND `path` = 'overview'
+  AND COALESCE(`component`, '') = 'signature-governance/index'
+  AND COALESCE(`component_name`, '') = 'SignatureGovernanceOverview';
 
 UPDATE `system_menu`
 SET `name` = '文件签名记录',
@@ -268,5 +273,12 @@ WHERE src.`deleted` = b'0'
         AND existing.`tenant_id` = src.`tenant_id`
         AND existing.`deleted` = b'0'
   );
+
+UPDATE `system_role_menu`
+SET `deleted` = b'1',
+    `updater` = 'unified-signature',
+    `update_time` = NOW()
+WHERE `menu_id` = @unified_signature_overview_menu_id
+  AND `deleted` = b'0';
 
 DROP TEMPORARY TABLE IF EXISTS `tmp_unified_signature_child_menu_ids`;

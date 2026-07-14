@@ -5,7 +5,6 @@ ROOT = Path(__file__).resolve().parents[2]
 SQL_PATH = ROOT / "sql" / "mysql" / "20260624_unified_electronic_signature_menu.sql"
 
 CHILD_MENUS = (
-    ("@unified_signature_overview_menu_id", "900410", "总览", "overview", "SignatureGovernanceOverview"),
     ("@unified_signature_file_menu_id", "900411", "文件签名记录", "file-signatures", "SignatureGovernanceFileSignatures"),
     ("@unified_signature_batch_menu_id", "900412", "批记录签名记录", "batch-signatures", "SignatureGovernanceBatchSignatures"),
     ("@unified_signature_authorization_menu_id", "900413", "用户授权", "authorizations", "SignatureGovernanceAuthorizations"),
@@ -13,6 +12,13 @@ CHILD_MENUS = (
     ("@unified_signature_periodic_review_menu_id", "900415", "周期复核", "periodic-review", "SignatureGovernancePeriodicReview"),
     ("@unified_signature_csv_package_menu_id", "900416", "CSV质量包", "csv-package", "SignatureGovernanceCsvPackage"),
     ("@unified_signature_policy_menu_id", "900417", "统一策略", "policy", "SignatureGovernancePolicy"),
+)
+REMOVED_OVERVIEW_MENU = (
+    "@unified_signature_overview_menu_id",
+    "900410",
+    "总览",
+    "overview",
+    "SignatureGovernanceOverview",
 )
 
 
@@ -48,7 +54,7 @@ def test_unified_electronic_signature_menu_declares_visible_child_menus():
     assert "UNION ALL" in sql
     assert "ON DUPLICATE KEY UPDATE" in sql
     assert "(@unified_signature_overview_menu_id)," not in sql
-    assert "(900410)," in sql
+    assert "(900410)," not in sql
     assert "(900411)," in sql
     assert "(900412)," in sql
     assert "(900413)," in sql
@@ -64,11 +70,17 @@ def test_unified_electronic_signature_menu_declares_visible_child_menus():
         assert f"'{route_path}'" in sql
         assert "'signature-governance/index'" in sql
         assert f"'{component_name}'" in sql
+    overview_variable, overview_id, overview_label, overview_path, overview_component = REMOVED_OVERVIEW_MENU
+    assert f"SET {overview_variable} := {overview_id};" in sql
+    assert f"SELECT {overview_id} AS `id`, '{overview_label}'" not in sql
+    assert f"'{overview_path}' AS `path`" not in sql
+    assert "`id` = @unified_signature_overview_menu_id" in sql
+    assert "`deleted` = b'1'" in sql
     assert "'DCC电子签名管理'" not in sql
     assert "'eDHR签名记录'" not in sql
     assert "OR `parent_id` <> @unified_signature_menu_id" not in sql
     assert "(@unified_signature_overview_menu_id, '总览'" not in sql
-    assert "SELECT 900410 AS `id`, '总览'" in sql
+    assert "SELECT 900410 AS `id`, '总览'" not in sql
     assert "SELECT 900411 AS `id`, '文件签名记录'" in sql
     assert "SELECT 900412 AS `id`, '批记录签名记录'" in sql
     assert "SELECT 900413 AS `id`, '用户授权'" in sql
@@ -112,6 +124,7 @@ def test_signature_governance_permissions_are_moved_to_matching_child_menus():
     assert "`id` NOT IN (" in sql
     for variable_name, *_ in CHILD_MENUS:
         assert variable_name in sql
+    assert "@unified_signature_overview_menu_id" in sql
 
 
 def test_role_menu_bindings_are_copied_to_visible_child_menus():
@@ -122,6 +135,9 @@ def test_role_menu_bindings_are_copied_to_visible_child_menus():
     assert "SELECT DISTINCT" in sql
     assert "src.`role_id`" in sql
     assert "child.`menu_id`" in sql
-    assert "(900410)" in sql
+    assert "(900410)" not in sql
     assert "(900417)" in sql
     assert "existing.`menu_id` = child.`menu_id`" in sql
+    assert "UPDATE `system_role_menu`" in sql
+    assert "`menu_id` = @unified_signature_overview_menu_id" in sql
+    assert "`deleted` = b'1'" in sql
