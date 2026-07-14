@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_batch_execution` (
   `work_order_id` bigint NOT NULL COMMENT '工单ID',
   `work_order_code` varchar(64) DEFAULT NULL COMMENT '工单编码快照',
   `batch_code` varchar(128) NOT NULL COMMENT '批次号',
+  `active_context_key` varchar(255) DEFAULT NULL COMMENT '活动态上下文唯一键',
   `product_id` bigint DEFAULT NULL COMMENT '产品ID',
   `product_code` varchar(64) DEFAULT NULL COMMENT '产品编码快照',
   `product_name` varchar(255) DEFAULT NULL COMMENT '产品名称快照',
@@ -31,7 +32,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_batch_execution` (
   `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
   `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT '租户编号',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_mes_pro_edhr_batch_execution_context` (`tenant_id`, `work_order_id`, `batch_code`, `route_id`, `deleted`),
+  UNIQUE KEY `uk_mes_pro_edhr_batch_execution_active_context` (`tenant_id`, `active_context_key`),
   KEY `idx_mes_pro_edhr_batch_execution_status` (`tenant_id`, `status`, `create_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='MES eDHR批次执行';
 

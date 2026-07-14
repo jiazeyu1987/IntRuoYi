@@ -50,6 +50,9 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 public class AuthController {
 
     private static final String SRM_ROOT_PATH = "/srm";
+    private static final String ADMIN_USERNAME = "admin";
+    private static final String DCC_ADMIN_MENU_PATH = "controlled-file/admin";
+    private static final String DCC_ADMIN_MENU_COMPONENT_NAME = "DccControlledFileAdmin";
 
     @Resource
     private AdminAuthService authService;
@@ -122,11 +125,40 @@ public class AuthController {
             permissionMenuList = filterSrmMenus(permissionMenuList);
             menuList = filterSrmMenus(menuList);
         }
+        if (!isAdminUser(user)) {
+            permissionMenuList = filterDccAdminMenu(permissionMenuList);
+            menuList = filterDccAdminMenu(menuList);
+        }
 
         // 2. 拼接结果返回
         AuthPermissionInfoRespVO respVO = AuthConvert.INSTANCE.convert(user, roles, menuList);
         respVO.setPermissions(convertSet(permissionMenuList, MenuDO::getPermission));
         return success(respVO);
+    }
+
+    private static boolean isAdminUser(AdminUserDO user) {
+        return user != null && ADMIN_USERNAME.equals(user.getUsername());
+    }
+
+    private static List<MenuDO> filterDccAdminMenu(List<MenuDO> menuList) {
+        return menuList.stream()
+                .filter(menu -> !isDccAdminMenu(menu))
+                .collect(Collectors.toList());
+    }
+
+    private static boolean isDccAdminMenu(MenuDO menu) {
+        if (menu == null) {
+            return false;
+        }
+        return DCC_ADMIN_MENU_PATH.equals(normalizeMenuPath(menu.getPath()))
+                || DCC_ADMIN_MENU_COMPONENT_NAME.equals(menu.getComponentName());
+    }
+
+    private static String normalizeMenuPath(String path) {
+        if (path == null) {
+            return "";
+        }
+        return path.replace("\\", "/").replaceAll("^/+", "").replaceAll("/+$", "");
     }
 
     private static List<MenuDO> filterSrmMenus(List<MenuDO> menuList) {

@@ -1247,7 +1247,7 @@ WHERE `permission` = 'dcc:controlled-file:position:manage'
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6805, '流程路线', 'dcc:controlled-file:route:manage', 2, 5, 6800, 'controlled-file/routes', 'ep:share', 'dcc/controlled-file/routes/index', 'DccControlledFileRoutes', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6805, '上传审批', 'dcc:controlled-file:route:manage', 2, 5, 6800, 'controlled-file/routes', 'ep:share', 'dcc/controlled-file/routes/index', 'DccControlledFileRoutes', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:route:manage');
 
 INSERT INTO `system_menu`
@@ -1282,12 +1282,12 @@ WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 6815 OR `path` = 'con
 
 INSERT INTO `system_menu`
 (`name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT '我的培训', 'dcc:controlled-file:training:mine', 2, 13, 6800, 'controlled-file/training-mine', 'ep:reading', 'dcc/controlled-file/training/mine/index', 'DccControlledFileTrainingMine', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT '我的培训', 'dcc:controlled-file:training:mine', 2, 13, 6800, 'controlled-file/training-mine', 'ep:reading', 'dcc/controlled-file/training/mine/index', 'DccControlledFileTrainingMine', 0, b'0', b'1', b'0', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `path` = 'controlled-file/training-mine');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6817, '模板配置', 'dcc:controlled-file:print-template:manage', 2, 14, 6800, 'controlled-file/print-template', 'ep:printer', 'dcc/controlled-file/print-template/index', 'DccApprovalPrintTemplate', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6817, '模板配置', 'dcc:controlled-file:print-template:manage', 2, 14, 6800, 'controlled-file/print-template', 'ep:printer', 'dcc/controlled-file/print-template/index', 'DccApprovalPrintTemplate', 0, b'0', b'1', b'0', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (
   SELECT 1 FROM `system_menu`
   WHERE `id` = 6817

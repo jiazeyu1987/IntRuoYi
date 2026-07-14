@@ -158,6 +158,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
     @BeforeEach
     void setUp() {
+        jdbcTemplate().execute("DELETE FROM mes_pro_route_process_flow_edge");
         jdbcTemplate().execute("DELETE FROM mes_pro_route_flow_process_batch_record");
         jdbcTemplate().execute("DELETE FROM mes_pro_route_flow_process_config");
         jdbcTemplate().execute("DELETE FROM mes_pro_route_flow_config");
@@ -822,6 +823,145 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void recognizeUploadedRoute_whenUpgradingRoute_preservesStableProcessConnectionInfo() {
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "粗洗工序"),
+                TestBatchRecordFixtures.parsedTable(3, "精洗工序"),
+                TestBatchRecordFixtures.parsedTable(4, "终检工序"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            return TestBatchRecordFixtures.generatedReport(
+                    "route-upgrade-link-report-" + saveReq.parsedTable().getSourceTableIndex(),
+                    saveReq.reportCode(),
+                    saveReq.reportName());
+        });
+        seedDccProjectCode("连接信息保留批记录", "BRP-LINK-PRESERVE");
+        Long currentItemId = seedProductItem("连接信息保留批记录", "BRP-LINK-PRESERVE");
+        MesProRouteDO currentRoute = MesProRouteDO.builder()
+                .code("ROUTE-LINK-PRESERVE")
+                .name("连接信息保留批记录")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        routeMapper.insert(currentRoute);
+        MesProRouteVersionDO currentRouteVersion = MesProRouteVersionDO.builder()
+                .routeId(currentRoute.getId())
+                .versionNo("V1")
+                .active(true)
+                .routeSnapshotJson("{}")
+                .remark("带连接信息的当前路线")
+                .build();
+        routeVersionMapper.insert(currentRouteVersion);
+        MesProRouteProductDO currentRouteProduct = MesProRouteProductDO.builder()
+                .routeId(currentRoute.getId())
+                .itemId(currentItemId)
+                .quantity(1)
+                .build();
+        routeProductMapper.insert(currentRouteProduct);
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_process
+                (id, code, name, status, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, 931001L, "PROC-LINK-A", "粗洗工序", CommonStatusEnum.ENABLE.getStatus(),
+                "tester", "tester", false, 1L);
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_process
+                (id, code, name, status, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, 931002L, "PROC-LINK-B", "精洗工序", CommonStatusEnum.ENABLE.getStatus(),
+                "tester", "tester", false, 1L);
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_process
+                (id, code, name, status, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, 931003L, "PROC-LINK-C", "终检工序", CommonStatusEnum.ENABLE.getStatus(),
+                "tester", "tester", false, 1L);
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_route_process
+                (id, route_id, process_id, sort, next_process_id, link_type, prepare_time, wait_time,
+                 color_code, key_flag, check_flag, remark, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, 932001L, currentRoute.getId(), 931001L, 1, 932003L, 2, 15, 5,
+                "#00AA00", true, false, "人工维护连接起点", "tester", "tester", false, 1L);
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_route_process
+                (id, route_id, process_id, sort, key_flag, check_flag, remark, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, 932002L, currentRoute.getId(), 931002L, 2, false, false,
+                "人工维护中间工序", "tester", "tester", false, 1L);
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_route_process
+                (id, route_id, process_id, sort, key_flag, check_flag, remark, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, 932003L, currentRoute.getId(), 931003L, 3, false, true,
+                "人工维护连接终点", "tester", "tester", false, 1L);
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_route_process_flow_edge
+                (route_id, graph_version, source_route_process_id, target_route_process_id, relation_type,
+                 sort, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, currentRoute.getId(), 7L, 932001L, 932003L, "MANUAL_SKIP", 9,
+                "tester", "tester", false, 1L);
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("连接信息保留批记录");
+        MesProBatchRecordVersionDO currentVersion = insertVersion(definition.getId(), "V1.0", "APPROVED",
+                null, "link-source.doc", "link-source-sha", currentRoute.getId(), null);
+        definition.setCurrentVersionId(currentVersion.getId());
+        definitionMapper.updateById(definition);
+        for (int sourceTableIndex = 2; sourceTableIndex <= 4; sourceTableIndex++) {
+            MesProBatchRecordReportDO existing = TestBatchRecordFixtures.metadataReport(
+                    (long) sourceTableIndex, "LINK_SCOPE", sourceTableIndex,
+                    "route-upgrade-link-existing-" + sourceTableIndex,
+                    "EBR_LINK_T" + sourceTableIndex, "既有连接表" + sourceTableIndex, "link-source.doc");
+            existing.setRouteKey(MesProBatchRecordRecognitionRouteKeys.B);
+            existing.setBatchRecordName("连接信息保留批记录");
+            existing.setBatchRecordDefinitionId(definition.getId());
+            existing.setBatchRecordVersionId(currentVersion.getId());
+            existing.setFormSlotType(MesProBatchRecordFormSlotType.MAIN.getType());
+            reportMapper.insert(existing);
+            when(jimuReportGateway.getReportInfo("route-upgrade-link-existing-" + sourceTableIndex))
+                    .thenReturn(TestBatchRecordFixtures.reportInfo(
+                            "route-upgrade-link-existing-" + sourceTableIndex,
+                            "EBR_LINK_T" + sourceTableIndex,
+                            "既有连接表" + sourceTableIndex,
+                            LocalDateTime.now()));
+        }
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "route-upgrade-link.doc", "application/msword",
+                "route-upgrade-link-word-bytes".getBytes(StandardCharsets.UTF_8));
+
+        MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
+                file, MesProBatchRecordRecognitionRouteKeys.B, "连接信息保留批记录", "UPGRADE",
+                currentVersion.getId(), null, List.of("连接信息保留批记录"), true,
+                List.of(currentRouteProduct.getId()), List.of(), true,
+                currentRoute.getId(), currentRouteVersion.getId(), null);
+
+        Long newStartRouteProcessId = jdbcTemplate().queryForObject("""
+                SELECT id FROM mes_pro_route_process
+                WHERE route_id = ? AND process_id = ? AND deleted = FALSE
+                """, Long.class, currentRoute.getId(), 931001L);
+        Long newEndRouteProcessId = jdbcTemplate().queryForObject("""
+                SELECT id FROM mes_pro_route_process
+                WHERE route_id = ? AND process_id = ? AND deleted = FALSE
+                """, Long.class, currentRoute.getId(), 931003L);
+        assertEquals(currentRoute.getId(), result.routeId());
+        assertNotEquals(932001L, newStartRouteProcessId);
+        assertNotEquals(932003L, newEndRouteProcessId);
+        assertEquals(1, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_route_process
+                WHERE id = ? AND next_process_id = ? AND link_type = ? AND prepare_time = ?
+                  AND wait_time = ? AND color_code = ? AND key_flag = TRUE AND deleted = FALSE
+                """, newStartRouteProcessId, newEndRouteProcessId, 2, 15, 5, "#00AA00"));
+        assertEquals(1, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_route_process_flow_edge
+                WHERE route_id = ? AND source_route_process_id = ? AND target_route_process_id = ?
+                  AND graph_version = ? AND relation_type = ? AND sort = ? AND deleted = FALSE
+                """, currentRoute.getId(), newStartRouteProcessId, newEndRouteProcessId,
+                7L, "MANUAL_SKIP", 9));
+    }
+
+    @Test
     void recognizeUploadedRoute_whenSelectedProductIdBelongsToPreflightRoute_acceptsProductIdentity() {
         List<MesProBatchRecordParsedTable> parsedTables = List.of(
                 TestBatchRecordFixtures.parsedTable(1, "产品信息"),
@@ -1058,6 +1198,51 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 JOIN mes_md_item item ON item.id = rp.item_id
                 WHERE rp.route_id = ? AND item.code = ? AND item.name = ?
                 """, result.routeId(), "DCC-BRP-001", "DCC球囊扩张压力泵"));
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenDccProjectProductAlreadyBoundToOtherRoute_rollsBackGeneratedContent() {
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "粗洗工序"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            return TestBatchRecordFixtures.generatedReport(
+                    "route-product-conflict-report-" + saveReq.parsedTable().getSourceTableIndex(),
+                    saveReq.reportCode(),
+                    saveReq.reportName());
+        });
+        Long itemId = seedWorkOrderProduct("球囊扩张压力泵", "BRP-CONFLICT");
+        seedDccProjectCode("球囊扩张压力泵", "BRP-CONFLICT");
+        MesProRouteDO otherRoute = MesProRouteDO.builder()
+                .code("ROUTE-OTHER-PRODUCT")
+                .name("其它项目路线")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        routeMapper.insert(otherRoute);
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .routeId(otherRoute.getId())
+                .itemId(itemId)
+                .quantity(1)
+                .build());
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "route-product-conflict.doc", "application/msword",
+                "route-product-conflict-bytes".getBytes(StandardCharsets.UTF_8));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.recognizeUploadedRoute(
+                        file, MesProBatchRecordRecognitionRouteKeys.B, "球囊扩张压力泵", false,
+                        List.of("球囊扩张压力泵")));
+
+        assertEquals(PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_BIND_FAILED.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("产品已绑定其他工艺路线"));
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route WHERE id = ?", otherRoute.getId()));
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route_product WHERE route_id = ? AND item_id = ?",
+                otherRoute.getId(), itemId));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route WHERE code LIKE 'ROUTE-IMPORT-%'"));
+        assertEquals(0L, reportMapper.selectCount());
     }
 
     @Test
@@ -1698,6 +1883,16 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
             existing.setBatchRecordVersionId(currentVersion.getId());
             reportMapper.insert(existing);
         }
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_edhr_process_form_permission_rule
+                (route_process_id, batch_record_report_id, batch_record_definition_id, batch_record_version_id,
+                 rule_type, signature_cell_key, signature_role, candidate_source_type, candidate_source_ids,
+                 completion_policy, due_minutes, enabled, remark, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                0L, "existing-report-1", definition.getId(), currentVersion.getId(), "FILL", "", "",
+                "USERS", "101,102", "ANY_ONE", 0, true, "source filler rule",
+                "tester", "tester", false, 1L);
         when(jimuReportGateway.getReportInfo("existing-report-1"))
                 .thenReturn(TestBatchRecordFixtures.reportInfo(
                         "existing-report-1", "EBR_B_T01", "既有表1", LocalDateTime.now()));
@@ -1738,6 +1933,19 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         MesProBatchRecordReportDO firstNew = reportMapper.selectByReportId("new-version-report-1");
         assertEquals("new.doc", firstNew.getSourceFileName());
         assertEquals(pendingVersion.getId(), firstNew.getBatchRecordVersionId());
+        assertEquals(1, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_edhr_process_form_permission_rule
+                WHERE route_process_id = 0
+                  AND batch_record_report_id = ?
+                  AND batch_record_definition_id = ?
+                  AND batch_record_version_id = ?
+                  AND rule_type = 'FILL'
+                  AND candidate_source_type = 'USERS'
+                  AND candidate_source_ids = '101,102'
+                  AND completion_policy = 'ANY_ONE'
+                  AND due_minutes = 0
+                  AND enabled = TRUE
+                """, "new-version-report-1", definition.getId(), pendingVersion.getId()));
         assertTrue(firstNew.getSampleKey().contains("BATCH_VERSION_"),
                 "version snapshot sample_key must be scoped by version to avoid real MySQL unique-key collision");
         assertTrue(firstNew.getSampleKey().contains("_TN"),
@@ -3537,7 +3745,11 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
         BatchRecordReportCellRulesRespVO cellRules = reportService.getCellRules("legacy-loss-report-1");
 
-        assertEquals(47, cellRules.getSuggestions().size());
+        assertEquals(55, cellRules.getSuggestions().size());
+        assertEquals(8, cellRules.getSuggestions().stream()
+                .filter(rule -> "checkbox".equals(rule.getComponentFlag())
+                        && Boolean.TRUE.equals(rule.getReviewed()))
+                .count());
         JSONObject layout = JSONObject.parseObject(cellRules.getSheetLayoutJson());
         assertEquals(13, layout.getJSONObject("rows").keySet().stream()
                 .filter(StrUtil::isNumeric)
@@ -3560,8 +3772,11 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("0").containsKey("fillForm"));
         assertEquals("□报废   □其他：", layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("4").getString("text"));
-        assertFalse(layout.getJSONObject("rows")
+        assertTrue(layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("4").containsKey("fillForm"));
+        assertEquals("checkbox", layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("4")
+                .getJSONObject("fillForm").getString("componentFlag"));
         assertTrue(layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("5").containsKey("fillForm"));
         assertEquals(List.of(7, 0), layout.getJSONObject("rows")
@@ -3598,7 +3813,11 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
         BatchRecordReportCellRulesRespVO cellRules = reportService.getCellRules("legacy-loss-report-vertical-1");
 
-        assertEquals(47, cellRules.getSuggestions().size());
+        assertEquals(55, cellRules.getSuggestions().size());
+        assertEquals(8, cellRules.getSuggestions().stream()
+                .filter(rule -> "checkbox".equals(rule.getComponentFlag())
+                        && Boolean.TRUE.equals(rule.getReviewed()))
+                .count());
         JSONObject layout = JSONObject.parseObject(cellRules.getSheetLayoutJson());
         assertEquals("损耗描述：", layout.getJSONObject("rows")
                 .getJSONObject("1").getJSONObject("cells").getJSONObject("0").getString("text"));
@@ -3616,8 +3835,11 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 .getJSONObject("2").getJSONObject("cells").getJSONObject("7").getString("text").contains("检验人员"));
         assertEquals("□报废   □其他：", layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("4").getString("text"));
-        assertFalse(layout.getJSONObject("rows")
+        assertTrue(layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("4").containsKey("fillForm"));
+        assertEquals("checkbox", layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("4")
+                .getJSONObject("fillForm").getString("componentFlag"));
         assertTrue(layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("5").containsKey("fillForm"));
         assertEquals(List.of(7, 0), layout.getJSONObject("rows")

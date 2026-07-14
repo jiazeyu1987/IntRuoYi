@@ -11,12 +11,13 @@ SQL_FILES = [
     Path("ruoyi-vue-pro/sql/mysql/20260529_dcc_training_mine_menu_restore.sql"),
     Path("ruoyi-vue-pro/sql/mysql/20260629_dcc_subtab_four_char_rename.sql"),
     Path("ruoyi-vue-pro/sql/mysql/20260714_dcc_personal_file_decommission.sql"),
+    Path("ruoyi-vue-pro/sql/mysql/20260714_dcc_route_upload_approval_rename.sql"),
 ]
 
 EXPECTED_NAMES = [
     "文档目录",
     "文控权限",
-    "流程路线",
+    "上传审批",
     "文件提交",
     "文件查阅",
     "我的培训",
@@ -27,6 +28,7 @@ EXPECTED_NAMES = [
 REMOVED_NAMES = [
     "DCC目录管理",
     "DCC审批路线",
+    "流程路线",
     "DCC受控上传",
     "DCC受控浏览",
     "个人文件",

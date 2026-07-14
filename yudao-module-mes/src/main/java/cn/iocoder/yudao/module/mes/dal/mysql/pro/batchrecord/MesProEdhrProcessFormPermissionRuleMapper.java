@@ -14,6 +14,7 @@ public interface MesProEdhrProcessFormPermissionRuleMapper
         extends BaseMapperX<MesProEdhrProcessFormPermissionRuleDO> {
 
     Long FORM_LEVEL_ROUTE_PROCESS_ID = 0L;
+    List<String> PROCESS_FORM_FILL_RULE_TYPES = List.of("FILL", "EQUIPMENT_FILL", "QUALITY_FILL");
 
     default List<MesProEdhrProcessFormPermissionRuleDO> selectListByRouteProcessAndReport(
             Long routeProcessId, String batchRecordReportId) {
@@ -40,7 +41,7 @@ public interface MesProEdhrProcessFormPermissionRuleMapper
         return selectList(new LambdaQueryWrapperX<MesProEdhrProcessFormPermissionRuleDO>()
                 .eq(MesProEdhrProcessFormPermissionRuleDO::getRouteProcessId, routeProcessId)
                 .eq(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordReportId, batchRecordReportId)
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getRuleType, "FILL")
+                .in(MesProEdhrProcessFormPermissionRuleDO::getRuleType, PROCESS_FORM_FILL_RULE_TYPES)
                 .eq(MesProEdhrProcessFormPermissionRuleDO::getEnabled, true)
                 .orderByAsc(MesProEdhrProcessFormPermissionRuleDO::getRuleType)
                 .orderByDesc(MesProEdhrProcessFormPermissionRuleDO::getId));

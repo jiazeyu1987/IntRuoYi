@@ -44,6 +44,10 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_417, "仅批次负责人可关闭 eDHR 批次：{}");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_TASK_NOT_VISIBLE =
             new ErrorCode(1_040_750_419, "当前用户无权查看该 eDHR 批次工序任务");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_PRODUCT_ROUTE_DUPLICATE =
+            new ErrorCode(1_040_750_420, "eDHR 批次工单产品对应多条同名工艺路线，请先清理唯一保留路线：{}");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_ROUTE_MISMATCH =
+            new ErrorCode(1_040_750_421, "eDHR 批次请求工艺路线与工单产品对应路线不一致：{}");
     ErrorCode PRO_EDHR_RELEASE_PRECHECK_REQUIRED =
             new ErrorCode(1_040_750_430, "eDHR 放行前检查未通过，禁止提交放行");
     ErrorCode PRO_EDHR_RELEASE_STATUS_INVALID =

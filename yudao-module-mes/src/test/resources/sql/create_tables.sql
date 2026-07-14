@@ -1856,6 +1856,7 @@ CREATE TABLE IF NOT EXISTS "mes_pro_edhr_batch_execution" (
     "work_order_id" bigint NOT NULL,
     "work_order_code" varchar(64) DEFAULT NULL,
     "batch_code" varchar(128) NOT NULL,
+    "active_context_key" varchar(255) DEFAULT NULL,
     "product_id" bigint DEFAULT NULL,
     "product_code" varchar(64) DEFAULT NULL,
     "product_name" varchar(255) DEFAULT NULL,
@@ -1882,7 +1883,7 @@ CREATE TABLE IF NOT EXISTS "mes_pro_edhr_batch_execution" (
     "deleted" bit NOT NULL DEFAULT FALSE,
     "tenant_id" bigint NOT NULL DEFAULT 0,
     PRIMARY KEY ("id"),
-    CONSTRAINT "uk_mes_pro_edhr_batch_execution_context" UNIQUE ("tenant_id", "work_order_id", "batch_code", "route_id", "deleted")
+    CONSTRAINT "uk_mes_pro_edhr_batch_execution_active_context" UNIQUE ("tenant_id", "active_context_key")
 );
 
 CREATE TABLE IF NOT EXISTS "mes_pro_edhr_batch_execution_task" (

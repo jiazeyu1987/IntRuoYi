@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkerVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordDefinitionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionApprovalEventDO;
@@ -558,6 +559,10 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 MesProBatchRecordFormSlotType.MAIN.getType(), definition.getId(), targetVersion.getId(), true,
                 resolveReportProductName(normalizedProductNames))
                 : targetVersion == null ? emptyImportResult() : buildCurrentVersionImportResult(definition, targetVersion);
+        if (upgradeImport && rebuildRecord) {
+            copySourceVersionReportFillRules(definition.getId(), targetSourceVersion, targetVersion,
+                    importResult.reports());
+        }
         MesProBatchRecordRouteGenerationResult routeResult = null;
         if (routeRebuildRequested) {
             if (routeOnlyWithoutBatchRecordVersion) {
@@ -1613,6 +1618,74 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .updatedCount(updatedCount)
                 .reports(reports)
                 .build();
+    }
+
+    private void copySourceVersionReportFillRules(Long definitionId,
+                                                  MesProBatchRecordVersionDO sourceVersion,
+                                                  MesProBatchRecordVersionDO targetVersion,
+                                                  List<MesProBatchRecordReportView> targetReports) {
+        if (definitionId == null || sourceVersion == null || targetVersion == null || targetReports.isEmpty()) {
+            return;
+        }
+        Map<String, MesProBatchRecordReportDO> sourceReports = reportMapper
+                .selectListByDefinitionIdAndVersionId(definitionId, sourceVersion.getId())
+                .stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        report -> buildVersionReportMatchKey(report.getFormSlotType(), report.getSourceTableIndex()),
+                        report -> report,
+                        (left, right) -> left,
+                        LinkedHashMap::new));
+        for (MesProBatchRecordReportView targetReport : targetReports) {
+            MesProBatchRecordReportDO sourceReport = sourceReports.get(
+                    buildVersionReportMatchKey(targetReport.formSlotType(), targetReport.sourceTableIndex()));
+            if (sourceReport == null || StrUtil.isBlank(sourceReport.getReportId())
+                    || StrUtil.isBlank(targetReport.reportId())) {
+                continue;
+            }
+            List<MesProEdhrProcessFormPermissionRuleDO> sourceFillRules = processFormPermissionRuleMapper
+                    .selectListByRouteProcessAndReport(
+                            MesProEdhrProcessFormPermissionRuleMapper.FORM_LEVEL_ROUTE_PROCESS_ID,
+                            sourceReport.getReportId())
+                    .stream()
+                    .filter(rule -> Objects.equals("FILL", rule.getRuleType()))
+                    .toList();
+            if (sourceFillRules.isEmpty()) {
+                continue;
+            }
+            processFormPermissionRuleMapper.physicalDeleteByRouteProcessAndReport(
+                    MesProEdhrProcessFormPermissionRuleMapper.FORM_LEVEL_ROUTE_PROCESS_ID,
+                    targetReport.reportId());
+            for (MesProEdhrProcessFormPermissionRuleDO sourceFillRule : sourceFillRules) {
+                processFormPermissionRuleMapper.insert(copyReportFillRule(
+                        sourceFillRule, targetReport.reportId(), definitionId, targetVersion.getId()));
+            }
+        }
+    }
+
+    private String buildVersionReportMatchKey(String formSlotType, Integer sourceTableIndex) {
+        return StrUtil.blankToDefault(formSlotType, MesProBatchRecordFormSlotType.MAIN.getType())
+                + "|" + sourceTableIndex;
+    }
+
+    private MesProEdhrProcessFormPermissionRuleDO copyReportFillRule(
+            MesProEdhrProcessFormPermissionRuleDO sourceRule,
+            String targetReportId,
+            Long targetDefinitionId,
+            Long targetVersionId) {
+        return new MesProEdhrProcessFormPermissionRuleDO()
+                .setRouteProcessId(MesProEdhrProcessFormPermissionRuleMapper.FORM_LEVEL_ROUTE_PROCESS_ID)
+                .setBatchRecordReportId(targetReportId)
+                .setBatchRecordDefinitionId(targetDefinitionId)
+                .setBatchRecordVersionId(targetVersionId)
+                .setRuleType(sourceRule.getRuleType())
+                .setSignatureCellKey(StrUtil.blankToDefault(sourceRule.getSignatureCellKey(), ""))
+                .setSignatureRole(sourceRule.getSignatureRole())
+                .setCandidateSourceType(sourceRule.getCandidateSourceType())
+                .setCandidateSourceIds(sourceRule.getCandidateSourceIds())
+                .setCompletionPolicy(sourceRule.getCompletionPolicy())
+                .setDueMinutes(sourceRule.getDueMinutes())
+                .setEnabled(Boolean.TRUE.equals(sourceRule.getEnabled()))
+                .setRemark(sourceRule.getRemark());
     }
 
     private MesProBatchRecordDefinitionDO getOrCreateDefinition(String batchRecordName, String routeKey) {

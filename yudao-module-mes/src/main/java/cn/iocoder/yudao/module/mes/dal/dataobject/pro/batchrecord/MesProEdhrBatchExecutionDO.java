@@ -36,6 +36,8 @@ public class MesProEdhrBatchExecutionDO extends BaseDO {
 
     private String batchCode;
 
+    private String activeContextKey;
+
     private Long productId;
 
     private String productCode;

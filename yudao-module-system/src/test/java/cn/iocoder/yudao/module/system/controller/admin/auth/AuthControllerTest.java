@@ -20,6 +20,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 
+import java.util.List;
 import java.util.Set;
 
 import static cn.hutool.core.collection.ListUtil.toList;
@@ -153,6 +154,82 @@ class AuthControllerTest extends BaseMockitoUnitTest {
             assertTrue(respVO.getPermissions().contains("bpm:task:query"));
             assertTrue(respVO.getMenus().isEmpty());
         }
+    }
+
+    @Test
+    void getPermissionInfoHidesDccAdminMenuWhenUserIsNotAdmin() {
+        Long loginUserId = 100L;
+        AdminUserDO user = randomPojo(AdminUserDO.class).setId(loginUserId).setUsername("aoteman");
+        RoleDO dccRole = randomPojo(RoleDO.class)
+                .setId(3L)
+                .setCode("doc_control")
+                .setStatus(CommonStatusEnum.ENABLE.getStatus());
+        MenuDO dccRoot = menu(6800L, 0L, "文控中心", "/dcc", null, MenuTypeEnum.DIR.getType());
+        MenuDO dccCategories = menu(6803L, 6800L, "文控权限", "controlled-file/categories",
+                "dcc:controlled-file:category:manage", MenuTypeEnum.MENU.getType());
+        MenuDO dccAdmin = menu(6819L, 6800L, "文控管理员", "controlled-file/admin",
+                "dcc:controlled-file:category:manage", MenuTypeEnum.MENU.getType());
+
+        when(userService.getUser(eq(loginUserId))).thenReturn(user);
+        when(permissionService.getUserRoleIdListByUserId(eq(loginUserId))).thenReturn(Set.of(3L));
+        when(roleService.getRoleList(eq(Set.of(3L)))).thenReturn(toList(dccRole));
+        when(permissionService.getRoleMenuListByRoleId(eq(Set.of(3L)))).thenReturn(asSet(6800L, 6803L, 6819L));
+        when(menuService.getMenuList(anyCollection()))
+                .thenReturn(toList(dccRoot, dccCategories, dccAdmin));
+        when(menuService.filterDisableMenus(anyList()))
+                .thenReturn(toList(dccRoot, dccCategories, dccAdmin));
+
+        try (MockedStatic<SecurityFrameworkUtils> mockedSecurity = mockStatic(SecurityFrameworkUtils.class)) {
+            mockedSecurity.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(loginUserId);
+
+            AuthPermissionInfoRespVO respVO = authController.getPermissionInfo().getData();
+
+            assertTrue(respVO.getPermissions().contains("dcc:controlled-file:category:manage"));
+            assertFalse(containsMenuPath(respVO.getMenus(), "controlled-file/admin"));
+            assertTrue(containsMenuPath(respVO.getMenus(), "controlled-file/categories"));
+        }
+    }
+
+    @Test
+    void getPermissionInfoKeepsDccAdminMenuWhenUserIsAdmin() {
+        Long loginUserId = 1L;
+        AdminUserDO user = randomPojo(AdminUserDO.class).setId(loginUserId).setUsername("admin");
+        RoleDO superAdminRole = randomPojo(RoleDO.class)
+                .setId(1L)
+                .setCode(RoleCodeEnum.SUPER_ADMIN.getCode())
+                .setStatus(CommonStatusEnum.ENABLE.getStatus());
+        MenuDO dccRoot = menu(6800L, 0L, "文控中心", "/dcc", null, MenuTypeEnum.DIR.getType());
+        MenuDO dccAdmin = menu(6819L, 6800L, "文控管理员", "controlled-file/admin",
+                "dcc:controlled-file:category:manage", MenuTypeEnum.MENU.getType());
+
+        when(userService.getUser(eq(loginUserId))).thenReturn(user);
+        when(permissionService.getUserRoleIdListByUserId(eq(loginUserId))).thenReturn(Set.of(1L));
+        when(roleService.getRoleList(eq(Set.of(1L)))).thenReturn(toList(superAdminRole));
+        when(permissionService.getRoleMenuListByRoleId(eq(Set.of(1L)))).thenReturn(asSet(6800L, 6819L));
+        when(menuService.getMenuList(anyCollection()))
+                .thenReturn(toList(dccRoot, dccAdmin));
+        when(menuService.filterDisableMenus(anyList()))
+                .thenReturn(toList(dccRoot, dccAdmin));
+
+        try (MockedStatic<SecurityFrameworkUtils> mockedSecurity = mockStatic(SecurityFrameworkUtils.class)) {
+            mockedSecurity.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(loginUserId);
+
+            AuthPermissionInfoRespVO respVO = authController.getPermissionInfo().getData();
+
+            assertTrue(containsMenuPath(respVO.getMenus(), "controlled-file/admin"));
+        }
+    }
+
+    private static boolean containsMenuPath(List<AuthPermissionInfoRespVO.MenuVO> menus, String path) {
+        if (menus == null) {
+            return false;
+        }
+        for (AuthPermissionInfoRespVO.MenuVO menu : menus) {
+            if (path.equals(menu.getPath()) || containsMenuPath(menu.getChildren(), path)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static MenuDO menu(Long id, Long parentId, String name, String path, String permission, Integer type) {

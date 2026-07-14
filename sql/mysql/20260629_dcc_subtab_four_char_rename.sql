@@ -9,7 +9,7 @@ WHERE `path` = 'controlled-file/directories'
   AND `deleted` = b'0';
 
 UPDATE `system_menu`
-SET `name` = '流程路线',
+SET `name` = '上传审批',
     `updater` = '1',
     `update_time` = NOW()
 WHERE `path` = 'controlled-file/routes'

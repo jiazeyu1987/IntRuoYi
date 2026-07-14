@@ -666,6 +666,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
         batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
                 .setId(batch.getId())
                 .setStatus(BATCH_STATUS_VOIDED));
+        batchExecutionMapper.clearActiveContextKey(batch.getId());
         MesProEdhrBatchExecutionArchiveDO archive = latestBatchArchive(batch.getId());
         if (archive != null) {
             batchArchiveMapper.updateById(new MesProEdhrBatchExecutionArchiveDO()

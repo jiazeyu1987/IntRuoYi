@@ -25,6 +25,8 @@ class MesProBatchRecordDocParserTest {
             "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01\uFF08A 1\uFF09\u7403\u56CA\u6269\u5F20\u538B\u529B\u6CF5\u751F\u4EA7\u8BB0\u5F55(1).doc");
     private static final Path FIXED_SAMPLE = Path.of(
             "D:\\ProjectPackage\\Int\\IntRuoyi\\resource\\\u6279\u8bb0\u5f55\u6a21\u677f.doc");
+    private static final Path PRESSURE_PUMP_SAMPLE = Path.of(
+            "C:\\Users\\BJB110\\Desktop\\\u6587\u6863\\\u6279\u8bb0\u5f55\u538b\u529b\u6cf5.doc");
 
     private static final List<String> EXPECTED_TITLES = List.of(
             "\u4ea7\u54c1\u4fe1\u606f",
@@ -202,6 +204,20 @@ class MesProBatchRecordDocParserTest {
                         .flatMap(List::stream)
                         .anyMatch(cell -> cell.getColSpan() > 20),
                 "wide merged cells should span the visual grid rather than the small logical column count");
+    }
+
+    @Test
+    void parsePressurePumpDoc_preservesEmptyCheckboxSymbolsInCleanProcessMaterialNames() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PRESSURE_PUMP_SAMPLE),
+                "pressure pump sample doc fixture is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PRESSURE_PUMP_SAMPLE);
+
+        List<MesProBatchRecordParsedTable> tables = parser.parse(bytes);
+
+        MesProBatchRecordParsedTable cleanTable = tableByTitle(tables,
+                "\u6e05\u6d01\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55");
+        assertContainsText(cleanTable, "\u25a130atm\u538b\u529b\u8868");
+        assertContainsText(cleanTable, "\u25a140atm\u538b\u529b\u8868");
     }
 
     @SuppressWarnings("unchecked")

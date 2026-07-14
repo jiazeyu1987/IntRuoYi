@@ -35,6 +35,7 @@ import org.springframework.validation.annotation.Validated;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -190,8 +191,11 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                     .build();
             routeMapper.insert(route);
         } else {
+            RouteUpgradePreservedData preservedData = loadPreservedData(route.getId());
             refreshExistingRouteForUploadedWord(route.getId());
+            target = new RouteGenerationTarget(route, sourceRouteVersion, true, preservedData);
         }
+        RouteUpgradePreservedData preservedData = target.preservedData();
         MesProRouteVersionDO routeVersion = createNextActiveRouteVersion(route, sourceRouteVersion);
 
         List<MesProProcessDO> processes = new ArrayList<>(bindings.size());
@@ -209,30 +213,31 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
         routeFlowConfigMapper.insert(flowConfig);
 
         int bindingCount = 0;
-        MesProRouteProcessDO previousRouteProcess = null;
+        List<MesProRouteProcessDO> generatedRouteProcesses = new ArrayList<>(bindings.size());
+        Map<Long, Long> preservedRouteProcessIdMap = new LinkedHashMap<>();
+        Map<Long, Integer> preservedProcessIndexes = new HashMap<>();
         for (int index = 0; index < bindings.size(); index++) {
             RouteProcessReportBinding binding = bindings.get(index);
             MesProProcessDO process = processes.get(index);
+            PreservedRouteProcess preservedRouteProcess =
+                    consumePreservedProcess(preservedData, preservedProcessIndexes, process.getId());
             MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
                     .routeId(route.getId())
                     .processId(process.getId())
                     .sort(index + 1)
-                    .keyFlag(false)
-                    .checkFlag(false)
-                    .remark("eDHR Word导入自动生成")
+                    .prepareTime(preservedRouteProcess == null ? null : preservedRouteProcess.prepareTime())
+                    .waitTime(preservedRouteProcess == null ? null : preservedRouteProcess.waitTime())
+                    .colorCode(preservedRouteProcess == null ? null : preservedRouteProcess.colorCode())
+                    .keyFlag(preservedRouteProcess != null && Boolean.TRUE.equals(preservedRouteProcess.keyFlag()))
+                    .checkFlag(preservedRouteProcess != null && Boolean.TRUE.equals(preservedRouteProcess.checkFlag()))
+                    .remark(preservedRouteProcess == null ? "eDHR Word导入自动生成"
+                            : StrUtil.blankToDefault(preservedRouteProcess.remark(), "eDHR Word导入自动生成"))
                     .build();
             routeProcessMapper.insert(routeProcess);
-            if (previousRouteProcess != null) {
-                routeProcessFlowEdgeMapper.insert(MesProRouteProcessFlowEdgeDO.builder()
-                        .routeId(route.getId())
-                        .graphVersion(1L)
-                        .sourceRouteProcessId(previousRouteProcess.getId())
-                        .targetRouteProcessId(routeProcess.getId())
-                        .relationType("NORMAL")
-                        .sort(index)
-                        .build());
+            generatedRouteProcesses.add(routeProcess);
+            if (preservedRouteProcess != null) {
+                preservedRouteProcessIdMap.put(preservedRouteProcess.id(), routeProcess.getId());
             }
-            previousRouteProcess = routeProcess;
 
             MesProRouteFlowProcessConfigDO processConfig = MesProRouteFlowProcessConfigDO.builder()
                     .routeFlowConfigId(flowConfig.getId())
@@ -269,6 +274,8 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                 bindingCount++;
             }
         }
+        preserveRouteProcessConnections(preservedData, preservedRouteProcessIdMap);
+        insertRouteProcessFlowEdges(route.getId(), generatedRouteProcesses, preservedData, preservedRouteProcessIdMap);
         RouteProductBindingResult productBindingResult = bindRouteProducts(route.getId(), normalizedProductNames);
 
         return MesProBatchRecordRouteGenerationResult.builder()
@@ -316,6 +323,131 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                     expectedRouteId, expectedRouteVersionId, route.getId(), currentVersionId);
         }
         return new RouteGenerationTarget(route, activeVersion, true);
+    }
+
+    private RouteUpgradePreservedData loadPreservedData(Long routeId) {
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(routeId);
+        List<MesProRouteProcessFlowEdgeDO> edges = routeProcessFlowEdgeMapper.selectListByRouteId(routeId);
+        if (CollUtil.isEmpty(routeProcesses) && CollUtil.isEmpty(edges)) {
+            return RouteUpgradePreservedData.empty();
+        }
+        Map<Long, List<PreservedRouteProcess>> processesByProcessId = routeProcesses.stream()
+                .filter(routeProcess -> routeProcess.getProcessId() != null)
+                .map(routeProcess -> new PreservedRouteProcess(
+                        routeProcess.getId(),
+                        routeProcess.getProcessId(),
+                        routeProcess.getNextProcessId(),
+                        routeProcess.getLinkType(),
+                        routeProcess.getPrepareTime(),
+                        routeProcess.getWaitTime(),
+                        routeProcess.getColorCode(),
+                        routeProcess.getKeyFlag(),
+                        routeProcess.getCheckFlag(),
+                        routeProcess.getRemark()))
+                .collect(Collectors.groupingBy(PreservedRouteProcess::processId, LinkedHashMap::new,
+                        Collectors.toList()));
+        return new RouteUpgradePreservedData(processesByProcessId, edges);
+    }
+
+    private PreservedRouteProcess consumePreservedProcess(RouteUpgradePreservedData preservedData,
+                                                          Map<Long, Integer> preservedProcessIndexes,
+                                                          Long processId) {
+        List<PreservedRouteProcess> preservedProcesses = preservedData.processesByProcessId().get(processId);
+        if (CollUtil.isEmpty(preservedProcesses)) {
+            return null;
+        }
+        int index = preservedProcessIndexes.getOrDefault(processId, 0);
+        if (index >= preservedProcesses.size()) {
+            return null;
+        }
+        preservedProcessIndexes.put(processId, index + 1);
+        return preservedProcesses.get(index);
+    }
+
+    private void preserveRouteProcessConnections(RouteUpgradePreservedData preservedData,
+                                                 Map<Long, Long> preservedRouteProcessIdMap) {
+        for (List<PreservedRouteProcess> preservedProcesses : preservedData.processesByProcessId().values()) {
+            for (PreservedRouteProcess preservedProcess : preservedProcesses) {
+                Long newRouteProcessId = preservedRouteProcessIdMap.get(preservedProcess.id());
+                Long newNextRouteProcessId = preservedRouteProcessIdMap.get(preservedProcess.nextProcessId());
+                if (newRouteProcessId == null || newNextRouteProcessId == null) {
+                    continue;
+                }
+                MesProRouteProcessDO update = new MesProRouteProcessDO();
+                update.setId(newRouteProcessId);
+                update.setNextProcessId(newNextRouteProcessId);
+                update.setLinkType(preservedProcess.linkType());
+                routeProcessMapper.updateById(update);
+            }
+        }
+    }
+
+    private void insertRouteProcessFlowEdges(Long routeId, List<MesProRouteProcessDO> routeProcesses,
+                                             RouteUpgradePreservedData preservedData,
+                                             Map<Long, Long> preservedRouteProcessIdMap) {
+        Set<String> insertedPairs = new LinkedHashSet<>();
+        for (int index = 1; index < routeProcesses.size(); index++) {
+            MesProRouteProcessDO source = routeProcesses.get(index - 1);
+            MesProRouteProcessDO target = routeProcesses.get(index);
+            MesProRouteProcessFlowEdgeDO preservedEdge = findPreservedEdge(
+                    preservedData.edges(), preservedRouteProcessIdMap, source.getId(), target.getId());
+            if (preservedEdge != null) {
+                insertMappedEdge(routeId, preservedEdge, preservedRouteProcessIdMap, insertedPairs);
+                continue;
+            }
+            String pairKey = edgePairKey(source.getId(), target.getId());
+            insertedPairs.add(pairKey);
+            routeProcessFlowEdgeMapper.insert(MesProRouteProcessFlowEdgeDO.builder()
+                    .routeId(routeId)
+                    .graphVersion(1L)
+                    .sourceRouteProcessId(source.getId())
+                    .targetRouteProcessId(target.getId())
+                    .relationType("NORMAL")
+                    .sort(index)
+                    .build());
+        }
+        for (MesProRouteProcessFlowEdgeDO preservedEdge : preservedData.edges()) {
+            insertMappedEdge(routeId, preservedEdge, preservedRouteProcessIdMap, insertedPairs);
+        }
+    }
+
+    private MesProRouteProcessFlowEdgeDO findPreservedEdge(List<MesProRouteProcessFlowEdgeDO> preservedEdges,
+                                                            Map<Long, Long> preservedRouteProcessIdMap,
+                                                            Long sourceRouteProcessId,
+                                                            Long targetRouteProcessId) {
+        for (MesProRouteProcessFlowEdgeDO preservedEdge : preservedEdges) {
+            Long mappedSource = preservedRouteProcessIdMap.get(preservedEdge.getSourceRouteProcessId());
+            Long mappedTarget = preservedRouteProcessIdMap.get(preservedEdge.getTargetRouteProcessId());
+            if (Objects.equals(mappedSource, sourceRouteProcessId) && Objects.equals(mappedTarget, targetRouteProcessId)) {
+                return preservedEdge;
+            }
+        }
+        return null;
+    }
+
+    private void insertMappedEdge(Long routeId, MesProRouteProcessFlowEdgeDO preservedEdge,
+                                  Map<Long, Long> preservedRouteProcessIdMap, Set<String> insertedPairs) {
+        Long mappedSource = preservedRouteProcessIdMap.get(preservedEdge.getSourceRouteProcessId());
+        Long mappedTarget = preservedRouteProcessIdMap.get(preservedEdge.getTargetRouteProcessId());
+        if (mappedSource == null || mappedTarget == null) {
+            return;
+        }
+        String pairKey = edgePairKey(mappedSource, mappedTarget);
+        if (!insertedPairs.add(pairKey)) {
+            return;
+        }
+        routeProcessFlowEdgeMapper.insert(MesProRouteProcessFlowEdgeDO.builder()
+                .routeId(routeId)
+                .graphVersion(preservedEdge.getGraphVersion())
+                .sourceRouteProcessId(mappedSource)
+                .targetRouteProcessId(mappedTarget)
+                .relationType(preservedEdge.getRelationType())
+                .sort(preservedEdge.getSort())
+                .build());
+    }
+
+    private String edgePairKey(Long sourceRouteProcessId, Long targetRouteProcessId) {
+        return sourceRouteProcessId + "->" + targetRouteProcessId;
     }
 
     private void refreshExistingRouteForUploadedWord(Long routeId) {
@@ -394,6 +526,13 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
         if (boundItemIds.isEmpty()) {
             throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_EMPTY, String.join("、", productNames));
         }
+        List<MesProRouteProductDO> conflictBindings = routeProductMapper.selectListByItemIds(boundItemIds).stream()
+                .filter(binding -> !Objects.equals(binding.getRouteId(), routeId))
+                .toList();
+        if (!conflictBindings.isEmpty()) {
+            throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_BIND_FAILED,
+                    "产品已绑定其他工艺路线：" + formatRouteProductConflicts(conflictBindings));
+        }
         try {
             for (Long itemId : boundItemIds) {
                 if (routeProductMapper.selectByRouteIdAndItemId(routeId, itemId) != null) {
@@ -410,6 +549,27 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
             throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_BIND_FAILED, ex.getMessage());
         }
         return new RouteProductBindingResult(boundProductNames.size(), boundItemIds.size(), skippedProductNames);
+    }
+
+    private String formatRouteProductConflicts(List<MesProRouteProductDO> bindings) {
+        Set<Long> itemIds = bindings.stream()
+                .map(MesProRouteProductDO::getItemId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, MesMdItemDO> itemMap = itemIds.isEmpty() ? Map.of()
+                : itemMapper.selectListByIds(itemIds).stream()
+                        .filter(item -> item.getId() != null)
+                        .collect(Collectors.toMap(MesMdItemDO::getId, item -> item, (left, right) -> left,
+                                LinkedHashMap::new));
+        return bindings.stream()
+                .map(binding -> {
+                    MesMdItemDO item = itemMap.get(binding.getItemId());
+                    String itemName = item == null ? String.valueOf(binding.getItemId())
+                            : StrUtil.blankToDefault(item.getName(), item.getCode());
+                    return itemName + "(routeId=" + binding.getRouteId() + ")";
+                })
+                .distinct()
+                .collect(Collectors.joining("、"));
     }
 
     private List<Long> resolveDccProjectProductIds(String productName) {
@@ -563,7 +723,25 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
     private record RouteProcessReportBinding(String processName, MesProBatchRecordReportView report) {
     }
 
-    private record RouteGenerationTarget(MesProRouteDO route, MesProRouteVersionDO activeVersion, boolean existing) {
+    private record RouteGenerationTarget(MesProRouteDO route, MesProRouteVersionDO activeVersion, boolean existing,
+                                         RouteUpgradePreservedData preservedData) {
+
+        private RouteGenerationTarget(MesProRouteDO route, MesProRouteVersionDO activeVersion, boolean existing) {
+            this(route, activeVersion, existing, RouteUpgradePreservedData.empty());
+        }
+    }
+
+    private record RouteUpgradePreservedData(Map<Long, List<PreservedRouteProcess>> processesByProcessId,
+                                             List<MesProRouteProcessFlowEdgeDO> edges) {
+
+        private static RouteUpgradePreservedData empty() {
+            return new RouteUpgradePreservedData(Map.of(), List.of());
+        }
+    }
+
+    private record PreservedRouteProcess(Long id, Long processId, Long nextProcessId, Integer linkType,
+                                         Integer prepareTime, Integer waitTime, String colorCode,
+                                         Boolean keyFlag, Boolean checkFlag, String remark) {
     }
 
     private record RouteProductBindingResult(int boundProductNameCount, int boundProductCodeCount,

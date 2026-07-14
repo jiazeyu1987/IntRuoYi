@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS `dcc_approval_print_template` (
 
 INSERT INTO `system_menu`
 (`name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT '模板配置', 'dcc:controlled-file:print-template:manage', 2, 14, 6800, 'controlled-file/print-template', 'ep:printer', 'dcc/controlled-file/print-template/index', 'DccApprovalPrintTemplate', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT '模板配置', 'dcc:controlled-file:print-template:manage', 2, 14, 6800, 'controlled-file/print-template', 'ep:printer', 'dcc/controlled-file/print-template/index', 'DccApprovalPrintTemplate', 0, b'0', b'1', b'0', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (
   SELECT 1 FROM `system_menu`
   WHERE `permission` = 'dcc:controlled-file:print-template:manage'

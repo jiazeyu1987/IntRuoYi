@@ -7,6 +7,8 @@ import cn.iocoder.yudao.framework.mybatis.core.query.QuickFilterUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 import java.util.Map;
@@ -14,11 +16,17 @@ import java.util.Map;
 @Mapper
 public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBatchExecutionDO> {
 
+    int BATCH_STATUS_VOIDED = 60;
+
+    @Update("UPDATE mes_pro_edhr_batch_execution SET active_context_key = NULL WHERE id = #{id}")
+    void clearActiveContextKey(@Param("id") Long id);
+
     default MesProEdhrBatchExecutionDO selectByContext(Long workOrderId, String batchCode, Long routeId) {
         return selectOne(new LambdaQueryWrapperX<MesProEdhrBatchExecutionDO>()
                 .eq(MesProEdhrBatchExecutionDO::getWorkOrderId, workOrderId)
                 .eq(MesProEdhrBatchExecutionDO::getBatchCode, batchCode)
                 .eq(MesProEdhrBatchExecutionDO::getRouteId, routeId)
+                .notIn(MesProEdhrBatchExecutionDO::getStatus, BATCH_STATUS_VOIDED)
                 .orderByDesc(MesProEdhrBatchExecutionDO::getId));
     }
 
@@ -27,6 +35,7 @@ public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBa
         return selectList(new LambdaQueryWrapperX<MesProEdhrBatchExecutionDO>()
                 .eq(MesProEdhrBatchExecutionDO::getWorkOrderId, workOrderId)
                 .eq(MesProEdhrBatchExecutionDO::getBatchCode, batchCode)
+                .notIn(MesProEdhrBatchExecutionDO::getStatus, BATCH_STATUS_VOIDED)
                 .orderByDesc(MesProEdhrBatchExecutionDO::getId));
     }
 
@@ -56,7 +65,7 @@ public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBa
     default List<MesProEdhrBatchExecutionDO> selectUnarchivedListByBatchCode(String batchCode) {
         return selectList(new LambdaQueryWrapperX<MesProEdhrBatchExecutionDO>()
                 .eq(MesProEdhrBatchExecutionDO::getBatchCode, batchCode)
-                .notIn(MesProEdhrBatchExecutionDO::getStatus, 40, 50)
+                .notIn(MesProEdhrBatchExecutionDO::getStatus, 40, 50, BATCH_STATUS_VOIDED)
                 .orderByDesc(MesProEdhrBatchExecutionDO::getId));
     }
 }
