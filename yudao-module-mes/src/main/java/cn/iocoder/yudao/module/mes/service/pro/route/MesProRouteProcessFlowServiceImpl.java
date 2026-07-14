@@ -519,10 +519,6 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
         if (routeProcessIds.size() > 1 && !isolated.isEmpty()) {
             messages.add(message("ERROR", "ISOLATED_NODE", "存在未连接工序", isolated));
         }
-        if (expectedStartTargets.size() != 1) {
-            messages.add(message("ERROR", "MULTI_START", "只能存在一个开始工序",
-                    expectedStartTargets.stream().toList()));
-        }
         if (startTargets.isEmpty()) {
             messages.add(message("ERROR", "START_BOUNDARY_MISSING", "工序开始至少需要连接一个首工序",
                     expectedStartTargets.stream().toList()));

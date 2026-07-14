@@ -223,7 +223,27 @@ class MesProRouteProcessFlowServiceImplTest {
     }
 
     @Test
-    void validateGraph_shouldRejectCycleDuplicateSelfCrossRouteIsolatedAndMultiStart() {
+    void validateGraph_shouldAcceptStartBoundaryMultipleRootProcesses() {
+        Long routeId = 9009L;
+        when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
+        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
+                process(91L, routeId, 901L, 1, true),
+                process(92L, routeId, 902L, 2, false),
+                process(93L, routeId, 903L, 3, false),
+                process(94L, routeId, 904L, 4, false)
+        ));
+
+        MesProRouteProcessFlowValidationRespVO result = flowService.validateGraph(saveReq(routeId, 0L,
+                List.of(edge(91L, 93L), edge(92L, 94L)),
+                List.of(layout(91L, 0, 0), layout(92L, 0, 100), layout(93L, 200, 0), layout(94L, 200, 100))));
+
+        assertTrue(result.getValid());
+        assertEquals("VALID", result.getValidationStatus());
+        assertTrue(result.getValidationMessages().isEmpty());
+    }
+
+    @Test
+    void validateGraph_shouldRejectCycleDuplicateSelfCrossRouteAndIsolatedBoundaries() {
         Long routeId = 9003L;
         when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
         when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
@@ -244,7 +264,6 @@ class MesProRouteProcessFlowServiceImplTest {
         assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("SELF_LOOP")));
         assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("CROSS_ROUTE_EDGE")));
         assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("ISOLATED_NODE")));
-        assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("MULTI_START")));
         assertTrue(result.getValidationMessages().stream()
                 .anyMatch(msg -> msg.getCode().equals("START_BOUNDARY_MISMATCH")));
         assertTrue(result.getValidationMessages().stream()
