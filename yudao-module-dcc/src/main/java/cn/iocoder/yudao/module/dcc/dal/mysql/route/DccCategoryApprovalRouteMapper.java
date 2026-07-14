@@ -6,6 +6,8 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRoutePageReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteDO;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 import java.util.Comparator;
 
@@ -29,4 +31,11 @@ public interface DccCategoryApprovalRouteMapper extends BaseMapperX<DccCategoryA
                 .max(Comparator.comparing(DccCategoryApprovalRouteDO::getVersionNo))
                 .orElse(null);
     }
+
+    @Select("""
+            SELECT COALESCE(MAX(version_no), 0)
+            FROM dcc_category_approval_route
+            WHERE category_id = #{categoryId}
+            """)
+    Integer selectMaxVersionNoIncludingDeleted(@Param("categoryId") Long categoryId);
 }

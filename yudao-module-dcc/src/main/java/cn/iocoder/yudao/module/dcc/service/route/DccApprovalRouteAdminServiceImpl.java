@@ -113,10 +113,7 @@ public class DccApprovalRouteAdminServiceImpl implements DccApprovalRouteAdminSe
             throw exception(APPROVAL_ROUTE_NODE_EMPTY);
         }
         validateFixedStages(reqVO.getNodes());
-        Integer maxVersion = routeMapper.selectList(DccCategoryApprovalRouteDO::getCategoryId, categoryId).stream()
-                .map(DccCategoryApprovalRouteDO::getVersionNo)
-                .max(Integer::compareTo)
-                .orElse(0);
+        Integer maxVersion = routeMapper.selectMaxVersionNoIncludingDeleted(categoryId);
         DccCategoryApprovalRouteDO route = DccCategoryApprovalRouteDO.builder()
                 .categoryId(categoryId)
                 .versionNo(maxVersion + 1)

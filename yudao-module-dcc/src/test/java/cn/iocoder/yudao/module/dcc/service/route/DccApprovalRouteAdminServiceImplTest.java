@@ -36,6 +36,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_ROUT
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.ROUTE_PREVIEW_APPROVER_NOT_FOUND;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.when;
 
@@ -276,6 +277,27 @@ class DccApprovalRouteAdminServiceImplTest extends BaseDbUnitTest {
     @Test
     void testDeleteRoute_missingRoute_throwsNotExists() {
         assertServiceException(() -> routeAdminService.deleteRoute(randomLongId()), APPROVAL_ROUTE_NOT_EXISTS);
+    }
+
+    @Test
+    void testSaveRoute_afterDeletingRouteVersion_usesNextHistoricalVersionNumber() {
+        DccFileCategoryDO category = createCategory("RESAVE");
+        DccCategoryApprovalRouteDO route = createRoute(category.getId());
+        DccApprovalRouteSaveReqVO reqVO = new DccApprovalRouteSaveReqVO();
+        reqVO.setEffectiveTime(LocalDateTime.now());
+        reqVO.setRemark("resave after delete");
+        reqVO.setNodes(List.of(
+                createNodeReq(1, "文控审核", "USER", 200L, "ANY", 1),
+                createNodeReq(2, "会签审核", "USER", 201L, "ALL", 2),
+                createNodeReq(3, "会签批准", "USER", 202L, "ALL", 3),
+                createNodeReq(4, "文控批准", "USER", 203L, "ANY", 4)));
+
+        routeAdminService.deleteRoute(route.getId());
+        DccCategoryApprovalRouteDO savedRoute = routeAdminService.saveRoute(category.getId(), reqVO);
+
+        assertNotNull(savedRoute.getId());
+        assertEquals(2, savedRoute.getVersionNo());
+        assertEquals(4, routeNodeMapper.selectListByRouteId(savedRoute.getId()).size());
     }
 
     private DccFileCategoryDO createCategory(String code) {
