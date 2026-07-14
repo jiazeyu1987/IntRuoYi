@@ -12,12 +12,15 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRec
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionArchiveDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionArchiveMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionArchiveMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -39,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -59,12 +63,16 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     @Resource
     private MesProEdhrBatchExecutionArchiveMapper batchArchiveMapper;
     @Resource
+    private MesProEdhrBatchExecutionSignatureMapper batchSignatureMapper;
+    @Resource
     private MesProEdhrRecordChangeEventMapper changeEventMapper;
 
     @MockitoBean
     private MesProBatchRecordExecutionSignatureService signatureService;
     @MockitoBean
     private BpmProcessInstanceApi processInstanceApi;
+    @MockitoBean
+    private AdminUserApi adminUserApi;
 
     @BeforeEach
     void setUpBpm() {
@@ -248,10 +256,8 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void voidBatchExecution_rowRequestStartsBpmWithBatchAndWorkOrderContext() {
+    void voidBatchExecution_rowRequestStartsBpmWithBatchSignatureAndWorkOrderContext() {
         MesProEdhrBatchExecutionDO batch = insertActiveBatchExecution();
-        when(signatureService.recordSubmitSignature(eq(0L), eq("request-pass"), eq("void comment")))
-                .thenReturn(9301L);
         when(processInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("void-process-1");
 
@@ -276,8 +282,20 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
         MesProEdhrRecordChangeEventDO event = changeEventMapper.selectById(response.getId());
         assertEquals("10", event.getPreviousStatus());
         assertEquals("60", event.getNewStatus());
-        assertEquals(9301L, event.getRequestSignatureId());
+        assertNotNull(event.getRequestSignatureId());
         assertEquals(ACTOR_ID, event.getRequestedBy());
+        verify(adminUserApi).validatePassword(ACTOR_ID, "request-pass");
+        verify(signatureService, never()).recordSubmitSignature(eq(0L), eq("request-pass"), any());
+
+        MesProEdhrBatchExecutionSignatureDO signature =
+                batchSignatureMapper.selectById(event.getRequestSignatureId());
+        assertNotNull(signature);
+        assertEquals(batch.getId(), signature.getBatchExecutionId());
+        assertEquals(ACTOR_ID, signature.getActorId());
+        assertEquals("BATCH_VOID_REQUEST", signature.getActionType());
+        assertEquals("PASSWORD", signature.getSignatureMode());
+        assertEquals("void comment", signature.getComment());
+        assertEquals(batch.getAggregateHash(), signature.getAggregateHash());
 
         ArgumentCaptor<BpmProcessInstanceCreateReqDTO> bpmCaptor =
                 ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);

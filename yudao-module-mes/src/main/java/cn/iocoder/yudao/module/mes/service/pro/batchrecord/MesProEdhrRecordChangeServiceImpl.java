@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.hutool.core.util.StrUtil;
+import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
@@ -16,12 +17,15 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRec
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionArchiveDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionArchiveMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionArchiveMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,6 +45,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CHANGE_REASON_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CHANGE_STATUS_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID;
 
 @Service
@@ -65,6 +70,8 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
     private static final String CHANGE_STATUS_REJECTED = "REJECTED";
     private static final String TARGET_SCOPE_EXECUTION = "EXECUTION";
     private static final String TARGET_SCOPE_BATCH = "BATCH";
+    private static final String BATCH_SIGNATURE_ACTION_VOID_REQUEST = "BATCH_VOID_REQUEST";
+    private static final String SIGNATURE_MODE_PASSWORD = "PASSWORD";
     private static final Set<String> OPEN_CHANGE_STATUSES = Set.of("DRAFT", "SUBMITTED", "APPROVED");
 
     @Resource
@@ -76,11 +83,15 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
     @Resource
     private MesProEdhrBatchExecutionArchiveMapper batchArchiveMapper;
     @Resource
+    private MesProEdhrBatchExecutionSignatureMapper batchSignatureMapper;
+    @Resource
     private MesProEdhrRecordChangeEventMapper changeEventMapper;
     @Resource
     private MesProBatchRecordExecutionSignatureService signatureService;
     @Resource
     private BpmProcessInstanceApi processInstanceApi;
+    @Resource
+    private AdminUserApi adminUserApi;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -178,7 +189,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
         assertNoOpenBatchChange(batch.getId(), CHANGE_TYPE_VOID);
 
         Long actorUserId = SecurityFrameworkUtils.getLoginUserId();
-        Long signatureId = signatureService.recordSubmitSignature(0L, reqVO.getPassword(), reqVO.getComment());
+        Long signatureId = recordBatchVoidRequestSignature(batch, actorUserId, reqVO.getPassword(), reqVO.getComment());
         MesProEdhrBatchExecutionArchiveDO archive = latestBatchArchive(batch.getId());
         MesProEdhrRecordChangeEventDO event = buildBatchVoidChangeEvent(reqVO, batch, archive, signatureId, actorUserId);
         String processInstanceId = processInstanceApi.createProcessInstance(actorUserId,
@@ -578,6 +589,47 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                 .build();
     }
 
+    private Long recordBatchVoidRequestSignature(MesProEdhrBatchExecutionDO batch, Long actorUserId,
+                                                 String password, String comment) {
+        if (batch == null || batch.getId() == null || actorUserId == null || StrUtil.isBlank(password)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        }
+        adminUserApi.validatePassword(actorUserId, password);
+        LocalDateTime signedAt = now();
+        MesProEdhrBatchExecutionSignatureDO signature = new MesProEdhrBatchExecutionSignatureDO()
+                .setBatchExecutionId(batch.getId())
+                .setActorId(actorUserId)
+                .setActorName(String.valueOf(actorUserId))
+                .setActionType(BATCH_SIGNATURE_ACTION_VOID_REQUEST)
+                .setSignatureMode(SIGNATURE_MODE_PASSWORD)
+                .setPasswordVerified(Boolean.TRUE)
+                .setComment(StrUtil.blankToDefault(StrUtil.trim(comment), null))
+                .setSignedAt(signedAt)
+                .setSignatureDisplayAt(signedAt)
+                .setSignatureTimeMode(MesProBatchRecordExecutionSignatureService.SIGNATURE_TIME_MODE_SERVER)
+                .setSelectedTimeZone("Asia/Shanghai")
+                .setSelectedTimeReason("")
+                .setSelectedTimePolicyVersion(MesProBatchRecordExecutionSignatureService.SIGNATURE_TIME_POLICY_VERSION)
+                .setSelectedTimeAuditHash(DigestUtil.sha256Hex(String.join("|",
+                        MesProBatchRecordExecutionSignatureService.SIGNATURE_TIME_POLICY_VERSION,
+                        value(batch.getId()),
+                        BATCH_SIGNATURE_ACTION_VOID_REQUEST,
+                        value(actorUserId),
+                        value(signedAt),
+                        MesProBatchRecordExecutionSignatureService.SIGNATURE_TIME_MODE_SERVER,
+                        value(signedAt),
+                        "",
+                        "Asia/Shanghai",
+                        "")))
+                .setSignatureChallengeHash(DigestUtil.sha256Hex(batch.getId() + ":" + password))
+                .setAggregateHash(batch.getAggregateHash());
+        int inserted = batchSignatureMapper.insert(signature);
+        if (inserted <= 0 || signature.getId() == null) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        }
+        return signature.getId();
+    }
+
     private BpmProcessInstanceCreateReqDTO buildBatchVoidProcessCreateReq(MesProEdhrBatchExecutionDO batch,
                                                                           MesProEdhrRecordChangeEventDO event,
                                                                           EdhrRecordChangeRequestReqVO reqVO,
@@ -670,5 +722,9 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
 
     private LocalDateTime now() {
         return LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+    }
+
+    private String value(Object value) {
+        return value == null ? "" : String.valueOf(value);
     }
 }
