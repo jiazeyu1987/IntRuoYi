@@ -3,6 +3,8 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
+import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeApproveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeRequestReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeRespVO;
@@ -16,7 +18,9 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordEx
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionArchiveMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -27,9 +31,11 @@ import java.util.List;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CHANGE_REASON_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_PROCESS_DEFINITION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
@@ -57,6 +63,13 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
 
     @MockitoBean
     private MesProBatchRecordExecutionSignatureService signatureService;
+    @MockitoBean
+    private BpmProcessInstanceApi processInstanceApi;
+
+    @BeforeEach
+    void setUpBpm() {
+        when(processInstanceApi.createProcessInstance(any(), any())).thenReturn("void-process-default");
+    }
 
     @Test
     void voidExecution_approvedExecution_createsSignedChangeEventAndMarksExecutionVoided() {
@@ -232,6 +245,107 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
                         .setReasonText("已归档批次不得重开。")
                         .setPassword("request-pass")),
                 PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+    }
+
+    @Test
+    void voidBatchExecution_rowRequestStartsBpmWithBatchAndWorkOrderContext() {
+        MesProEdhrBatchExecutionDO batch = insertActiveBatchExecution();
+        when(signatureService.recordSubmitSignature(eq(0L), eq("request-pass"), eq("void comment")))
+                .thenReturn(9301L);
+        when(processInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("void-process-1");
+
+        EdhrRecordChangeRespVO response;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            response = changeService.requestVoidBatchExecution(new EdhrRecordChangeRequestReqVO()
+                    .setBatchExecutionId(batch.getId())
+                    .setReasonCategory("ORDER_CANCELLED")
+                    .setReasonText("工单对应批次执行需要按 BPM 作废。")
+                    .setPassword("request-pass")
+                    .setComment("void comment"));
+        }
+
+        assertEquals("VOID", response.getChangeType());
+        assertEquals("BATCH", response.getTargetScope());
+        assertEquals("SUBMITTED", response.getChangeStatus());
+        assertEquals(batch.getId(), response.getBatchExecutionId());
+        assertNull(response.getExecutionId());
+        assertEquals("void-process-1", response.getBpmProcessInstanceId());
+        assertEquals(10, batchExecutionMapper.selectById(batch.getId()).getStatus());
+
+        MesProEdhrRecordChangeEventDO event = changeEventMapper.selectById(response.getId());
+        assertEquals("10", event.getPreviousStatus());
+        assertEquals("60", event.getNewStatus());
+        assertEquals(9301L, event.getRequestSignatureId());
+        assertEquals(ACTOR_ID, event.getRequestedBy());
+
+        ArgumentCaptor<BpmProcessInstanceCreateReqDTO> bpmCaptor =
+                ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
+        verify(processInstanceApi).createProcessInstance(eq(ACTOR_ID), bpmCaptor.capture());
+        BpmProcessInstanceCreateReqDTO bpmReq = bpmCaptor.getValue();
+        assertEquals("mes-edhr-batch-execution-void-v1", bpmReq.getProcessDefinitionKey());
+        assertEquals("EDHR_BATCH_EXECUTION_VOID:" + batch.getId(), bpmReq.getBusinessKey());
+        assertEquals(batch.getId(), bpmReq.getVariables().get("batchExecutionId"));
+        assertEquals(batch.getBatchExecutionCode(), bpmReq.getVariables().get("batchExecutionCode"));
+        assertEquals(batch.getWorkOrderId(), bpmReq.getVariables().get("workOrderId"));
+        assertEquals(batch.getWorkOrderCode(), bpmReq.getVariables().get("workOrderCode"));
+        assertEquals("ORDER_CANCELLED", bpmReq.getVariables().get("reasonCategory"));
+    }
+
+    @Test
+    void voidBatchExecution_approvedBpmCallbackMarksBatchVoidedAndArchiveInvalid() {
+        MesProEdhrBatchExecutionDO batch = insertClosedBatchExecution();
+        MesProEdhrBatchExecutionArchiveDO archive = insertSealedBatchArchive(batch.getId());
+        when(signatureService.recordSubmitSignature(eq(0L), eq("request-pass"), any()))
+                .thenReturn(9351L);
+        when(processInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("void-process-2");
+
+        EdhrRecordChangeRespVO request;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            request = changeService.requestVoidBatchExecution(new EdhrRecordChangeRequestReqVO()
+                    .setBatchExecutionId(batch.getId())
+                    .setReasonCategory("ORDER_CANCELLED")
+                    .setReasonText("关闭后的批次执行作废。")
+                    .setPassword("request-pass"));
+            changeService.handleVoidBatchExecutionApprovalCallback("void-process-2",
+                    "event-approved", "APPROVED", "同意作废", ACTOR_ID);
+        }
+
+        MesProEdhrBatchExecutionDO updatedBatch = batchExecutionMapper.selectById(batch.getId());
+        assertEquals(60, updatedBatch.getStatus());
+        MesProEdhrBatchExecutionArchiveDO updatedArchive = batchArchiveMapper.selectById(archive.getId());
+        assertEquals(Boolean.FALSE, updatedArchive.getArchiveValidFlag());
+        assertEquals("VOIDED", updatedArchive.getArchiveValidStatus());
+        assertEquals(request.getId(), updatedArchive.getInvalidatedByChangeEventId());
+        MesProEdhrRecordChangeEventDO event = changeEventMapper.selectById(request.getId());
+        assertEquals("EFFECTIVE", event.getChangeStatus());
+        assertEquals("void-process-2", event.getBpmProcessInstanceId());
+        assertEquals(ACTOR_ID, event.getApprovedBy());
+        assertNotNull(event.getEffectiveAt());
+    }
+
+    @Test
+    void voidBatchExecution_bpmProcessNotStartedFailsWithoutPersistingEvent() {
+        MesProEdhrBatchExecutionDO batch = insertActiveBatchExecution();
+        when(signatureService.recordSubmitSignature(eq(0L), eq("request-pass"), any()))
+                .thenReturn(9401L);
+        when(processInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn(" ");
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            assertServiceException(() -> changeService.requestVoidBatchExecution(new EdhrRecordChangeRequestReqVO()
+                            .setBatchExecutionId(batch.getId())
+                            .setReasonCategory("ORDER_CANCELLED")
+                            .setReasonText("BPM 未启动时不能创建作废事件。")
+                            .setPassword("request-pass")),
+                    PRO_BATCH_RECORD_EXECUTION_APPROVAL_PROCESS_DEFINITION_NOT_EXISTS);
+        }
+
+        Long count = changeEventMapper.selectCount(new LambdaQueryWrapperX<MesProEdhrRecordChangeEventDO>()
+                .eq(MesProEdhrRecordChangeEventDO::getBatchExecutionId, batch.getId())
+                .eq(MesProEdhrRecordChangeEventDO::getChangeType, "VOID"));
+        assertEquals(0L, count);
     }
 
     @Test
@@ -434,6 +548,14 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
         batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
                 .setId(batch.getId())
                 .setStatus(30));
+        return batchExecutionMapper.selectById(batch.getId());
+    }
+
+    private MesProEdhrBatchExecutionDO insertActiveBatchExecution() {
+        MesProEdhrBatchExecutionDO batch = insertArchivedBatchExecution();
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
+                .setId(batch.getId())
+                .setStatus(10));
         return batchExecutionMapper.selectById(batch.getId());
     }
 

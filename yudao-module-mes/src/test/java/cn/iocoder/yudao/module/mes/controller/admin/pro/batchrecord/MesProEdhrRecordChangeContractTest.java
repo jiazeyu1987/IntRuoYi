@@ -34,6 +34,8 @@ class MesProEdhrRecordChangeContractTest {
                 "/void-execution/request", "mes:pro-edhr-change:void");
         assertPost("approveVoidExecution", new Class[]{EdhrRecordChangeApproveReqVO.class},
                 "/void-execution/approve", "mes:pro-edhr-change:approve");
+        assertPost("requestVoidBatchExecution", new Class[]{EdhrRecordChangeRequestReqVO.class},
+                "/void-batch-execution/request", "mes:pro-edhr-change:void");
         assertPost("requestReopenBatch", new Class[]{EdhrRecordChangeRequestReqVO.class},
                 "/reopen-batch/request", "mes:pro-edhr-change:reopen");
         assertPost("approveReopenBatch", new Class[]{EdhrRecordChangeApproveReqVO.class},
@@ -65,6 +67,10 @@ class MesProEdhrRecordChangeContractTest {
     void serviceContract_declaresControlledChangeMethods() throws Exception {
         MesProEdhrRecordChangeService.class.getDeclaredMethod("requestVoidExecution", EdhrRecordChangeRequestReqVO.class);
         MesProEdhrRecordChangeService.class.getDeclaredMethod("approveVoidExecution", EdhrRecordChangeApproveReqVO.class);
+        MesProEdhrRecordChangeService.class.getDeclaredMethod("requestVoidBatchExecution",
+                EdhrRecordChangeRequestReqVO.class);
+        MesProEdhrRecordChangeService.class.getDeclaredMethod("handleVoidBatchExecutionApprovalCallback",
+                String.class, String.class, String.class, String.class, Long.class);
         MesProEdhrRecordChangeService.class.getDeclaredMethod("requestReopenBatch", EdhrRecordChangeRequestReqVO.class);
         MesProEdhrRecordChangeService.class.getDeclaredMethod("approveReopenBatch", EdhrRecordChangeApproveReqVO.class);
         MesProEdhrRecordChangeService.class.getDeclaredMethod("requestReopenExecution", EdhrRecordChangeRequestReqVO.class);

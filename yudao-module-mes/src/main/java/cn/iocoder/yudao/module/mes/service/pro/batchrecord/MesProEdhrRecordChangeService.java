@@ -12,6 +12,14 @@ public interface MesProEdhrRecordChangeService {
 
     EdhrRecordChangeRespVO approveVoidExecution(EdhrRecordChangeApproveReqVO reqVO);
 
+    EdhrRecordChangeRespVO requestVoidBatchExecution(EdhrRecordChangeRequestReqVO reqVO);
+
+    EdhrRecordChangeRespVO handleVoidBatchExecutionApprovalCallback(String approvalInstanceId,
+                                                                     String approvalEventId,
+                                                                     String approvalResult,
+                                                                     String rejectReason,
+                                                                     Long actorUserId);
+
     EdhrRecordChangeRespVO requestReopenBatch(EdhrRecordChangeRequestReqVO reqVO);
 
     EdhrRecordChangeRespVO approveReopenBatch(EdhrRecordChangeApproveReqVO reqVO);
