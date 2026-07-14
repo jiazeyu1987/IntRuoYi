@@ -2380,6 +2380,41 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void trackingPage_shouldNotResolveHistoricalRouteProcessThroughCurrentIdentity() {
+        MesProBatchRecordExecutionDO execution = insertExecution(3,
+                "BRE-TRACK-HISTORICAL-ROUTE-001", "BATCH-TRACK-HISTORICAL-ROUTE");
+        insertBatchForExecution(execution);
+        signatureMapper.insert(MesProBatchRecordExecutionSignatureDO.builder()
+                .executionId(execution.getId())
+                .actorId(88L)
+                .actorName("审计人")
+                .actionType("FORM_REVIEW")
+                .signatureMode("PASSWORD")
+                .passwordVerified(Boolean.TRUE)
+                .comment("历史复核")
+                .signedAt(LocalDateTime.of(2026, 7, 14, 9, 30))
+                .build());
+        when(routeProcessService.resolveCurrentRouteProcess(execution.getRouteProcessId(), execution.getRouteId(), null))
+                .thenThrow(new IllegalStateException("无法解析当前工艺路线工序，routeId=900022，sourceProcessId=900333，routeProcessId=900055，processCode=B030"));
+
+        MesProBatchRecordExecutionTrackingPageReqVO trackingReqVO = new MesProBatchRecordExecutionTrackingPageReqVO();
+        trackingReqVO.setPageNo(1);
+        trackingReqVO.setPageSize(10);
+        trackingReqVO.setExecutionCode("BRE-TRACK-HISTORICAL-ROUTE-001");
+        PageResult<MesProBatchRecordExecutionTrackingRespVO> trackingPage =
+                executionService.getTrackingPage(trackingReqVO);
+
+        assertEquals(1L, trackingPage.getTotal());
+        MesProBatchRecordExecutionTrackingRespVO row = trackingPage.getList().get(0);
+        assertEquals(execution.getId(), row.getExecutionId());
+        assertEquals("焊接", row.getProcessName());
+        assertEquals("焊接", row.getCurrentNodeName());
+        assertEquals(List.of("审计人"), row.getCurrentAssigneeNames());
+        verify(routeProcessService, never()).resolveCurrentRouteProcess(
+                execution.getRouteProcessId(), execution.getRouteId(), null);
+    }
+
+    @Test
     void executionAggregate_contractRequiresRouteProcessAndDefaultReportContext() {
         requireGetter(MesProBatchRecordExecutionDO.class, "getRouteProcessId");
         requireGetter(MesProBatchRecordExecutionDO.class, "getTaskId");

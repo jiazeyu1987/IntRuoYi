@@ -1860,7 +1860,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     }
 
     private MesProBatchRecordExecutionTrackingRespVO buildTrackingResp(MesProBatchRecordExecutionDO execution) {
-        MesProBatchRecordExecutionRespVO detail = buildResp(execution);
+        String processName = resolveTrackingProcessName(execution);
+        String workstationName = resolveTrackingWorkstationName(execution);
         MesProBatchRecordExecutionTrackingRespVO respVO = new MesProBatchRecordExecutionTrackingRespVO();
         respVO.setExecutionId(execution.getId());
         respVO.setExecutionCode(execution.getExecutionCode());
@@ -1868,14 +1869,14 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         respVO.setWorkOrderCode(execution.getWorkOrderCode());
         respVO.setBatchId(resolveTrackingBatchId(execution));
         respVO.setBatchCode(execution.getBatchCode());
-        respVO.setProcessName(detail.getProcessName());
-        respVO.setWorkstationName(detail.getWorkstationName());
+        respVO.setProcessName(processName);
+        respVO.setWorkstationName(workstationName);
         respVO.setStatus(execution.getStatus());
         respVO.setProcessInstanceId(execution.getProcessInstanceId());
         respVO.setClosedAt(execution.getClosedAt());
         MesProBatchRecordExecutionSignatureDO lastSignature = signatureMapper.selectListByExecutionId(execution.getId())
                 .stream().findFirst().orElse(null);
-        fillTrackingLastOperationFields(respVO, detail, execution, lastSignature);
+        fillTrackingLastOperationFields(respVO, processName, execution, lastSignature);
         respVO.setLastEventType(lastSignature == null ? null : lastSignature.getActionType());
         respVO.setLastEvidenceCategory(lastSignature == null ? null : resolveTrackingEvidenceCategory(lastSignature.getActionType()));
         respVO.setLastEvidenceCategoryName(lastSignature == null ? null : resolveTrackingEvidenceCategoryName(lastSignature.getActionType()));
@@ -1894,8 +1895,28 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         return batch == null ? null : batch.getId();
     }
 
+    private String resolveTrackingProcessName(MesProBatchRecordExecutionDO execution) {
+        if (execution.getRouteProcessId() == null) {
+            return null;
+        }
+        MesProRouteProcessDO routeProcess = routeProcessMapper.selectById(execution.getRouteProcessId());
+        if (routeProcess == null || routeProcess.getProcessId() == null) {
+            return null;
+        }
+        MesProProcessDO process = processMapper.selectById(routeProcess.getProcessId());
+        return process == null ? null : process.getName();
+    }
+
+    private String resolveTrackingWorkstationName(MesProBatchRecordExecutionDO execution) {
+        if (execution.getWorkstationId() == null) {
+            return null;
+        }
+        MesMdWorkstationDO workstation = workstationMapper.selectById(execution.getWorkstationId());
+        return workstation == null ? null : workstation.getName();
+    }
+
     private void fillTrackingLastOperationFields(MesProBatchRecordExecutionTrackingRespVO respVO,
-                                                 MesProBatchRecordExecutionRespVO detail,
+                                                 String processName,
                                                  MesProBatchRecordExecutionDO execution,
                                                  MesProBatchRecordExecutionSignatureDO lastSignature) {
         if (lastSignature == null) {
@@ -1903,7 +1924,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             respVO.setCurrentAssigneeNames(List.of());
             return;
         }
-        String currentNodeName = resolveTrackingCurrentNodeName(detail, lastSignature);
+        String currentNodeName = resolveTrackingCurrentNodeName(processName, lastSignature);
         if (StrUtil.isBlank(currentNodeName)) {
             throw new IllegalStateException("eDHR 追踪最后操作缺少工序名称: executionId=" + execution.getId());
         }
@@ -1915,15 +1936,19 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         respVO.setCurrentAssigneeNames(List.of(lastSignature.getActorName()));
     }
 
-    private String resolveTrackingCurrentNodeName(MesProBatchRecordExecutionRespVO detail,
-                                                  MesProBatchRecordExecutionSignatureDO lastSignature) {
-        String processName = StrUtil.trim(detail.getProcessName());
-        if (StrUtil.isNotBlank(processName)) {
-            return processName;
+    private String resolveTrackingCurrentNodeName(String processName,
+                                                   MesProBatchRecordExecutionSignatureDO lastSignature) {
+        String normalizedProcessName = StrUtil.trim(processName);
+        if (StrUtil.isNotBlank(normalizedProcessName)) {
+            return normalizedProcessName;
         }
         String bpmTaskName = StrUtil.trim(lastSignature.getBpmTaskName());
         if (StrUtil.isNotBlank(bpmTaskName)) {
             return bpmTaskName;
+        }
+        String eventReason = resolveLastEventReason(lastSignature);
+        if (StrUtil.isNotBlank(eventReason)) {
+            return eventReason;
         }
         return resolveSignatureMeaning(lastSignature.getActionType());
     }
