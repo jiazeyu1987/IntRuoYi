@@ -26,6 +26,8 @@ public class MesProEdhrProcessFormPermissionRuleRespVO {
 
     private LocalDateTime updateTime;
 
+    private Integer affectedRouteBindingCount;
+
     @Data
     @Accessors(chain = true)
     public static class CandidateRule {

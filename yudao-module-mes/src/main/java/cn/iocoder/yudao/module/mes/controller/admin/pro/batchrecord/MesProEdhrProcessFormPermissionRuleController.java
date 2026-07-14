@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrBatchRecordFormPermissionRuleSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrProcessFormPermissionRuleRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrProcessFormPermissionRuleSaveReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrProcessFormPermissionRuleService;
@@ -35,10 +36,24 @@ public class MesProEdhrProcessFormPermissionRuleController {
         return success(processFormPermissionRuleService.getRule(routeProcessId, batchRecordReportId));
     }
 
+    @GetMapping("/get-by-report")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-process-form-permission-rule:query')")
+    public CommonResult<MesProEdhrProcessFormPermissionRuleRespVO> getRuleByReport(
+            @RequestParam("batchRecordReportId") String batchRecordReportId) {
+        return success(processFormPermissionRuleService.getRuleByReport(batchRecordReportId));
+    }
+
     @PostMapping("/save")
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-process-form-permission-rule:update')")
     public CommonResult<MesProEdhrProcessFormPermissionRuleRespVO> saveRule(
             @Valid @RequestBody MesProEdhrProcessFormPermissionRuleSaveReqVO reqVO) {
         return success(processFormPermissionRuleService.saveRule(reqVO));
+    }
+
+    @PostMapping("/save-by-report")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-process-form-permission-rule:update')")
+    public CommonResult<MesProEdhrProcessFormPermissionRuleRespVO> saveRuleByReport(
+            @Valid @RequestBody MesProEdhrBatchRecordFormPermissionRuleSaveReqVO reqVO) {
+        return success(processFormPermissionRuleService.saveRuleByReport(reqVO));
     }
 }

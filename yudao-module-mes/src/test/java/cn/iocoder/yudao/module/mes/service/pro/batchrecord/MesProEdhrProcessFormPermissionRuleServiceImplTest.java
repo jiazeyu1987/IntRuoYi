@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrOperationAuditRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrBatchRecordFormPermissionRuleSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrProcessFormPermissionRuleRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrProcessFormPermissionRuleSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
@@ -363,6 +364,88 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         assertEquals(permissionScopeId, result.getPermissionScopeId());
     }
 
+    @Test
+    void saveRuleByReport_savesFillRuleToEveryRouteBindingFromBatchRecordFormList() {
+        insertRouteBatchRecord(8811L, 5811L, "REPORT-FORM-LIST", null, 70001L, 70002L);
+        insertRouteBatchRecord(8812L, 5812L, "REPORT-FORM-LIST", null, 70001L, 70002L);
+        when(adminUserApi.getUserList(List.of(301L))).thenReturn(List.of(
+                adminUser(301L, "批记录填写人", CommonStatusEnum.ENABLE.getStatus())));
+
+        MesProEdhrProcessFormPermissionRuleRespVO saved;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+            saved = processFormPermissionRuleService.saveRuleByReport(
+                    new MesProEdhrBatchRecordFormPermissionRuleSaveReqVO()
+                            .setBatchRecordReportId("REPORT-FORM-LIST")
+                            .setFillRule(candidateRule("USERS", List.of(301L), "ANY_ONE", null, true, "表单页填写人")));
+        }
+
+        assertEquals("CONFIGURED", saved.getFillRuleStatus());
+        assertEquals(2, saved.getAffectedRouteBindingCount());
+        assertEquals(List.of(301L), saved.getFillRule().getCandidateSourceIds());
+        assertEquals(1L, processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
+                5811L, "REPORT-FORM-LIST").stream()
+                .filter(rule -> "FILL".equals(rule.getRuleType())).count());
+        assertEquals(1L, processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
+                5812L, "REPORT-FORM-LIST").stream()
+                .filter(rule -> "FILL".equals(rule.getRuleType())).count());
+        assertNotNull(routeFlowProcessBatchRecordMapper.selectById(8811L).getPermissionScopeId());
+        assertNotNull(routeFlowProcessBatchRecordMapper.selectById(8812L).getPermissionScopeId());
+    }
+
+    @Test
+    void saveRuleByReport_allowsFormListConfigurationBeforeBatchRouteIsEnabled() {
+        insertRouteBatchRecord(8814L, 5814L, "REPORT-FORM-LIST-DISABLED", null,
+                false, true, 70011L, 70012L);
+        when(adminUserApi.getUserList(List.of(302L))).thenReturn(List.of(
+                adminUser(302L, "列表页填写人", CommonStatusEnum.ENABLE.getStatus())));
+
+        MesProEdhrProcessFormPermissionRuleRespVO saved;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+            saved = processFormPermissionRuleService.saveRuleByReport(
+                    new MesProEdhrBatchRecordFormPermissionRuleSaveReqVO()
+                            .setBatchRecordReportId("REPORT-FORM-LIST-DISABLED")
+                            .setFillRule(candidateRule("USERS", List.of(302L), "ANY_ONE", null, true,
+                                    "表单列表未启用路线预配置")));
+        }
+
+        assertEquals("CONFIGURED", saved.getFillRuleStatus());
+        assertEquals(1, saved.getAffectedRouteBindingCount());
+        assertEquals(List.of(302L), saved.getFillRule().getCandidateSourceIds());
+        assertEquals(1L, processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
+                5814L, "REPORT-FORM-LIST-DISABLED").stream()
+                .filter(rule -> "FILL".equals(rule.getRuleType())).count());
+        assertNotNull(routeFlowProcessBatchRecordMapper.selectById(8814L).getPermissionScopeId());
+    }
+
+    @Test
+    void getRuleByReport_returnsConfiguredFillRuleForBatchRecordFormListColumn() {
+        insertRouteBatchRecord(8813L, 5813L, "REPORT-FORM-QUERY", 9913L);
+        processFormPermissionRuleMapper.insert(new MesProEdhrProcessFormPermissionRuleDO()
+                .setRouteProcessId(5813L)
+                .setBatchRecordReportId("REPORT-FORM-QUERY")
+                .setRuleType("FILL")
+                .setSignatureCellKey("")
+                .setCandidateSourceType("USER")
+                .setCandidateSourceIds("401")
+                .setCompletionPolicy("ANY_ONE")
+                .setDueMinutes(Integer.MAX_VALUE)
+                .setEnabled(true)
+                .setRemark("表单列表回显"));
+        when(adminUserApi.getUserList(List.of(401L))).thenReturn(List.of(
+                adminUser(401L, "回显填写人", CommonStatusEnum.ENABLE.getStatus())));
+
+        MesProEdhrProcessFormPermissionRuleRespVO result =
+                processFormPermissionRuleService.getRuleByReport("REPORT-FORM-QUERY");
+
+        assertEquals("CONFIGURED", result.getFillRuleStatus());
+        assertEquals(1, result.getAffectedRouteBindingCount());
+        assertEquals("回显填写人", result.getFillRule().getCandidateUsers().get(0).getDisplayName());
+    }
+
     private MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule candidateRule(String sourceType,
                                                                                      List<Long> sourceIds,
                                                                                      String completionPolicy,
@@ -401,6 +484,19 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
 
     private void insertRouteBatchRecord(Long id, Long routeProcessId, String reportId, Long permissionScopeId,
                                         boolean flowEnabled, boolean processEnabled) {
+        insertRouteBatchRecord(id, routeProcessId, reportId, permissionScopeId, flowEnabled, processEnabled,
+                null, null);
+    }
+
+    private void insertRouteBatchRecord(Long id, Long routeProcessId, String reportId, Long permissionScopeId,
+                                        Long batchRecordDefinitionId, Long batchRecordVersionId) {
+        insertRouteBatchRecord(id, routeProcessId, reportId, permissionScopeId, true, true,
+                batchRecordDefinitionId, batchRecordVersionId);
+    }
+
+    private void insertRouteBatchRecord(Long id, Long routeProcessId, String reportId, Long permissionScopeId,
+                                        boolean flowEnabled, boolean processEnabled,
+                                        Long batchRecordDefinitionId, Long batchRecordVersionId) {
         MesProRouteFlowConfigDO flowConfig = MesProRouteFlowConfigDO.builder()
                 .routeId(id)
                 .useType("BATCH")
@@ -424,6 +520,8 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
                 .routeProcessId(routeProcessId)
                 .useType("BATCH")
                 .batchRecordReportId(reportId)
+                .batchRecordDefinitionId(batchRecordDefinitionId)
+                .batchRecordVersionId(batchRecordVersionId)
                 .recordCategory("BATCH_RECORD")
                 .validationProfile("CONTROLLED_BATCH")
                 .permissionScopeId(permissionScopeId)

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord;
 
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrProcessFormPermissionRuleRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrBatchRecordFormPermissionRuleSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrProcessFormPermissionRuleSaveReqVO;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -16,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class MesProEdhrProcessFormPermissionRuleControllerContractTest {
 
@@ -34,6 +36,19 @@ class MesProEdhrProcessFormPermissionRuleControllerContractTest {
         assertArrayEquals(new String[]{"/save"}, saveRule.getAnnotation(PostMapping.class).value());
         assertEquals("@ss.hasPermission('mes:pro-edhr-process-form-permission-rule:update')",
                 saveRule.getAnnotation(PreAuthorize.class).value());
+
+        Method getRuleByReport = MesProEdhrProcessFormPermissionRuleController.class.getDeclaredMethod(
+                "getRuleByReport", String.class);
+        assertArrayEquals(new String[]{"/get-by-report"}, getRuleByReport.getAnnotation(GetMapping.class).value());
+        assertEquals("batchRecordReportId", getRuleByReport.getParameters()[0].getAnnotation(RequestParam.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-edhr-process-form-permission-rule:query')",
+                getRuleByReport.getAnnotation(PreAuthorize.class).value());
+
+        Method saveRuleByReport = MesProEdhrProcessFormPermissionRuleController.class.getDeclaredMethod(
+                "saveRuleByReport", MesProEdhrBatchRecordFormPermissionRuleSaveReqVO.class);
+        assertArrayEquals(new String[]{"/save-by-report"}, saveRuleByReport.getAnnotation(PostMapping.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-edhr-process-form-permission-rule:update')",
+                saveRuleByReport.getAnnotation(PreAuthorize.class).value());
     }
 
     @Test
@@ -41,9 +56,13 @@ class MesProEdhrProcessFormPermissionRuleControllerContractTest {
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getRouteProcessId"));
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getBatchRecordReportId"));
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getFillRule"));
-        assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getEquipmentFillRule"));
-        assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getQualityFillRule"));
+        assertThrows(NoSuchMethodException.class,
+                () -> MesProEdhrProcessFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getEquipmentFillRule"));
+        assertThrows(NoSuchMethodException.class,
+                () -> MesProEdhrProcessFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getQualityFillRule"));
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getSignatureRules"));
+        assertNotNull(MesProEdhrBatchRecordFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getBatchRecordReportId"));
+        assertNotNull(MesProEdhrBatchRecordFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getFillRule"));
 
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule.class.getDeclaredMethod("getCandidateSourceType"));
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule.class.getDeclaredMethod("getCandidateSourceIds"));
@@ -59,11 +78,16 @@ class MesProEdhrProcessFormPermissionRuleControllerContractTest {
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.SignatureRule.class.getDeclaredMethod("getRule"));
 
         assertNotNull(MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getFillRuleStatus"));
-        assertNotNull(MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getEquipmentFillRuleStatus"));
-        assertNotNull(MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getQualityFillRuleStatus"));
+        assertThrows(NoSuchMethodException.class,
+                () -> MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getEquipmentFillRuleStatus"));
+        assertThrows(NoSuchMethodException.class,
+                () -> MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getQualityFillRuleStatus"));
         assertNotNull(MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getSignatureRuleStatus"));
-        assertNotNull(MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getEquipmentFillRule"));
-        assertNotNull(MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getQualityFillRule"));
+        assertThrows(NoSuchMethodException.class,
+                () -> MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getEquipmentFillRule"));
+        assertThrows(NoSuchMethodException.class,
+                () -> MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getQualityFillRule"));
         assertNotNull(MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule.class.getDeclaredMethod("getCandidateUsers"));
+        assertNotNull(MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getAffectedRouteBindingCount"));
     }
 }

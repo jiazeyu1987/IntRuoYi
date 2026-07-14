@@ -55,6 +55,16 @@ public interface MesProRouteFlowProcessBatchRecordMapper
         return selectCount(MesProRouteFlowProcessBatchRecordDO::getBatchRecordReportId, batchRecordReportId);
     }
 
+    default List<MesProRouteFlowProcessBatchRecordDO> selectListByBatchRecordReportIdAndUseType(
+            String batchRecordReportId, String useType) {
+        return selectList(new LambdaQueryWrapperX<MesProRouteFlowProcessBatchRecordDO>()
+                .eq(MesProRouteFlowProcessBatchRecordDO::getBatchRecordReportId, batchRecordReportId)
+                .eq(MesProRouteFlowProcessBatchRecordDO::getUseType, useType)
+                .orderByAsc(MesProRouteFlowProcessBatchRecordDO::getRouteProcessId)
+                .orderByAsc(MesProRouteFlowProcessBatchRecordDO::getReportSort)
+                .orderByAsc(MesProRouteFlowProcessBatchRecordDO::getId));
+    }
+
     default Long countByBatchRecordVersionId(Long batchRecordVersionId) {
         return selectCount(MesProRouteFlowProcessBatchRecordDO::getBatchRecordVersionId, batchRecordVersionId);
     }
