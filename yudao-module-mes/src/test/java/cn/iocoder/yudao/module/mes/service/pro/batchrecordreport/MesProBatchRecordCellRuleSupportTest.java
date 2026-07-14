@@ -167,6 +167,57 @@ class MesProBatchRecordCellRuleSupportTest {
         assertEquals(Boolean.FALSE, fillForm.get("defaultValue"));
     }
 
+    @Test
+    void ensureStaticCheckboxFillableCells_promotesLegacyStaticCheckboxTextForRuntimeSnapshot() {
+        JSONObject root = JSON.parseObject("""
+                {
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"物料名称"},
+                        "1":{"text":"□30atm压力表"},
+                        "2":{"text":"封口热合机：□A05199"},
+                        "3":{"text":"☑关键/特殊工序"}
+                      }
+                    },
+                    "1":{
+                      "cells":{
+                        "0":{"text":"结果"},
+                        "1":{"text":"□是 □否"}
+                      }
+                    }
+                  }
+                }
+                """);
+
+        MesProBatchRecordCellRuleSupport.ensureStaticCheckboxFillableCells(root, "REPORT-CHECK");
+
+        JSONObject pressureCell = MesProBatchRecordCellRuleSupport.requireCell(root, 0, 1);
+        JSONObject pressureFillForm = pressureCell.getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY);
+        JSONObject pressureRule = pressureCell.getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY);
+        assertNotNull(pressureFillForm);
+        assertNotNull(pressureRule);
+        assertEquals("checkbox", pressureFillForm.getString("componentFlag"));
+        assertEquals(Boolean.FALSE, pressureFillForm.get("value"));
+        assertEquals("30atm压力表", pressureFillForm.getString("labelText"));
+        assertEquals("BOOLEAN", pressureRule.getString("valueType"));
+        assertEquals("checkbox", pressureRule.getString("componentFlag"));
+        assertEquals(true, pressureRule.getBoolean("reviewed"));
+
+        JSONObject yesNoCell = MesProBatchRecordCellRuleSupport.requireCell(root, 1, 1);
+        assertEquals("checkbox", yesNoCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
+                .getString("componentFlag"));
+        assertEquals("是 否", yesNoCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY)
+                .getString("label"));
+
+        assertTrue(!MesProBatchRecordCellRuleSupport.requireCell(root, 0, 2)
+                .containsKey(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY));
+        assertTrue(!MesProBatchRecordCellRuleSupport.requireCell(root, 0, 3)
+                .containsKey(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY));
+    }
+
     private BatchRecordReportCellRuleVO findRule(List<BatchRecordReportCellRuleVO> suggestions,
                                                  int rowIndex,
                                                  int columnIndex) {

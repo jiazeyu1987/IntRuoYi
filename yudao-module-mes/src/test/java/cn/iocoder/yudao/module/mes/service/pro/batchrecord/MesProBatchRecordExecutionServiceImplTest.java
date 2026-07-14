@@ -2649,6 +2649,57 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openOrCreateByContext_promotesLegacyStaticCheckboxCellsIntoExecutionSnapshot() {
+        MesProWorkOrderDO workOrder = insertWorkOrder();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .routeId(1001L)
+                .processId(2002L)
+                .sort(1)
+                .batchRecordReportId("report-legacy-static-checkbox")
+                .remark("default binding")
+                .build();
+        routeProcessMapper.insert(routeProcess);
+        MesProBatchRecordReportDO report = report("report-legacy-static-checkbox");
+        report.setReportCode("EBR-CHECKBOX");
+        report.setReportName("历史静态 checkbox 报表");
+        reportMapper.insert(report);
+        when(jimuReportGateway.getReportJson("report-legacy-static-checkbox"))
+                .thenReturn(sampleLegacyStaticCheckboxReportJson());
+
+        MesProBatchRecordExecutionOpenOrCreateByContextRespVO resp = executionService.openOrCreateByContext(
+                new MesProBatchRecordExecutionOpenOrCreateByContextReqVO()
+                        .setWorkOrderId(workOrder.getId())
+                        .setRouteProcessId(routeProcess.getId())
+                        .setBatchRecordReportId("report-legacy-static-checkbox")
+                        .setBatchCode("BATCH-CHECKBOX-01"));
+
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(resp.getId());
+        JSONObject snapshot = JSON.parseObject(execution.getExecutionSnapshotJson());
+        JSONArray fields = snapshot.getJSONArray("fields");
+
+        assertEquals(2, fields.size());
+        JSONObject pressureField = findSnapshotField(fields, 0, 1);
+        assertEquals("BOOLEAN", pressureField.getString("valueType"));
+        assertEquals("checkbox", pressureField.getString("component"));
+        assertEquals("30atm压力表", pressureField.getString("label"));
+        assertEquals(Boolean.FALSE, pressureField.get("defaultValue"));
+        assertEquals(Boolean.FALSE, pressureField.get("value"));
+        assertEquals("checkbox", pressureField.getJSONObject("edhrCellRule").getString("componentFlag"));
+
+        JSONObject yesNoField = findSnapshotField(fields, 1, 1);
+        assertEquals("BOOLEAN", yesNoField.getString("valueType"));
+        assertEquals("checkbox", yesNoField.getString("component"));
+        assertEquals("是 否", yesNoField.getString("label"));
+
+        JSONObject layoutCells = snapshot.getJSONObject("layout")
+                .getJSONObject("rows").getJSONObject("0").getJSONObject("cells");
+        assertEquals("checkbox", layoutCells.getJSONObject("1")
+                .getJSONObject("fillForm").getString("componentFlag"));
+        assertTrue(!layoutCells.getJSONObject("2").containsKey("fillForm"));
+        assertTrue(!layoutCells.getJSONObject("3").containsKey("fillForm"));
+    }
+
+    @Test
     void openOrCreateByContext_persistsInternalRecordMetadataToExecutionAndResponse() {
         MesProWorkOrderDO workOrder = insertWorkOrder();
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
@@ -3818,6 +3869,43 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 """;
     }
 
+    private String sampleLegacyStaticCheckboxReportJson() {
+        return """
+                {
+                  "name":"legacy-static-checkbox-demo",
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"物料名称"},
+                        "1":{"text":"□30atm压力表"},
+                        "2":{"text":"封口热合机：□A05199"},
+                        "3":{"text":"☑关键/特殊工序"}
+                      },
+                      "height":24
+                    },
+                    "1":{
+                      "cells":{
+                        "0":{"text":"结果"},
+                        "1":{"text":"□是 □否"}
+                      },
+                      "height":24
+                    }
+                  },
+                  "cols":{
+                    "0":{"width":100},
+                    "1":{"width":140},
+                    "2":{"width":180},
+                    "3":{"width":140},
+                    "len":4
+                  },
+                  "merges":[],
+                  "fillFormInfo":{"layout":{"direction":"horizontal","width":180,"height":32}},
+                  "printConfig":{"paper":"A4"},
+                  "dataRectWidth":560
+                }
+                """;
+    }
+
     private String sampleEditableReportJsonWithReviewedNumberAndDateRules() {
         return """
                 {
@@ -3934,5 +4022,16 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .map(rows::getJSONObject)
                 .anyMatch(row -> row != null && row.getJSONObject("cells") != null
                         && !row.getJSONObject("cells").isEmpty());
+    }
+
+    private JSONObject findSnapshotField(JSONArray fields, int rowIndex, int columnIndex) {
+        for (int index = 0; index < fields.size(); index++) {
+            JSONObject field = fields.getJSONObject(index);
+            if (field.getIntValue("rowIndex") == rowIndex
+                    && field.getIntValue("columnIndex") == columnIndex) {
+                return field;
+            }
+        }
+        throw new AssertionError("missing snapshot field row " + rowIndex + " column " + columnIndex);
     }
 }

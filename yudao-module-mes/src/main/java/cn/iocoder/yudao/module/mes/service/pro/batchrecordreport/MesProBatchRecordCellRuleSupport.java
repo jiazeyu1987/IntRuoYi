@@ -65,6 +65,21 @@ public final class MesProBatchRecordCellRuleSupport {
         return isFillableCell(cell) || isStaticCheckboxChoiceCell(cell);
     }
 
+    public static void ensureStaticCheckboxFillableCells(JSONObject root, String reportCode) {
+        if (root == null) {
+            return;
+        }
+        forEachCell(root, (rowIndex, columnIndex, cell) -> {
+            if (!isStaticCheckboxChoiceCell(cell)) {
+                return;
+            }
+            BatchRecordReportCellRuleVO rule = baseSuggestion(rowIndex, columnIndex, "BOOLEAN", "checkbox",
+                    normalizeCheckboxChoiceLabel(cellText(cell)), null, 0.92, true);
+            ensureManualFillForm(rule, cell, reportCode);
+            cell.put(CELL_RULE_KEY, toRuleJson(rule));
+        });
+    }
+
     public static boolean isCheckboxChoiceText(String text) {
         String normalized = StrUtil.blankToDefault(text, "").trim();
         if (normalized.isBlank() || !containsAny(normalized, "□", "☐")) {

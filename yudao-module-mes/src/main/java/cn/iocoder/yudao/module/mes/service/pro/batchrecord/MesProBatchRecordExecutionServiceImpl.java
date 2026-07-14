@@ -2276,6 +2276,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             throw exception(PRO_BATCH_RECORD_EXECUTION_SNAPSHOT_SOURCE_UNAVAILABLE);
         }
         JSONObject root = JSON.parseObject(reportJson);
+        MesProBatchRecordCellRuleSupport.ensureStaticCheckboxFillableCells(root, report.getReportCode());
         validateConfirmedCellRules(root);
         JSONObject layout = buildSnapshotLayout(root);
         JSONObject meta = buildSnapshotMeta(root, report);
