@@ -797,6 +797,25 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getAuthorizationPage_usesUsernameWhenNicknameIsUnreadableMojibake() {
+        DccElectronicSignatureAuthorizationPageReqVO reqVO = new DccElectronicSignatureAuthorizationPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        AdminUserDO user = AdminUserDO.builder()
+                .id(102L).username("aoteman").nickname("??1").build();
+        when(adminUserService.getUserPage(any())).thenReturn(new PageResult<>(List.of(user), 1L));
+        when(authorizationMapper.selectListByUserIds(Set.of(102L))).thenReturn(List.of());
+        when(authorizationAuditMapper.selectList(any())).thenReturn(List.of());
+
+        PageResult<DccElectronicSignatureAuthorizationRespVO> result = service.getAuthorizationPage(reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals("??1", result.getList().get(0).getNickname());
+        assertEquals("aoteman", result.getList().get(0).getUserName());
+        assertEquals("aoteman", result.getList().get(0).getUsername());
+    }
+
+    @Test
     void getAuthorizationPage_treatsExpiredLockAsEnabledAndNotLocked() {
         DccElectronicSignatureAuthorizationPageReqVO reqVO = new DccElectronicSignatureAuthorizationPageReqVO();
         reqVO.setPageNo(1);

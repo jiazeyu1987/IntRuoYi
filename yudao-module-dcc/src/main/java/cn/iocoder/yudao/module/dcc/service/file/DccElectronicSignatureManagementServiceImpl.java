@@ -899,9 +899,9 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
 
     private static String readableSignerName(Map<String, Object> signature) {
         String nickname = value(signature.get("signerNickname"));
-        if (isUnreadablePdfValue(nickname)) {
+        if (isUnreadableDisplayValue(nickname)) {
             String username = value(signature.get("signerUsername"));
-            if (!isUnreadablePdfValue(username)) {
+            if (!isUnreadableDisplayValue(username)) {
                 return username;
             }
             return "用户 " + value(signature.get("signerUserId"));
@@ -909,7 +909,7 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
         return nickname;
     }
 
-    private static boolean isUnreadablePdfValue(String value) {
+    private static boolean isUnreadableDisplayValue(String value) {
         if (StrUtil.isBlank(value) || "-".equals(value)) {
             return true;
         }
@@ -1182,7 +1182,12 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
         if (user == null) {
             return null;
         }
-        return StrUtil.isNotBlank(user.getNickname()) ? user.getNickname() : user.getUsername();
+        String nickname = StrUtil.trimToNull(user.getNickname());
+        String username = StrUtil.trimToNull(user.getUsername());
+        if (!isUnreadableDisplayValue(nickname)) {
+            return nickname;
+        }
+        return StrUtil.isNotBlank(username) ? username : nickname;
     }
 
     private static void append(StringBuilder payload, String field, String value) {
