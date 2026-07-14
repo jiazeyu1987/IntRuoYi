@@ -861,16 +861,16 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             List<Long> invalidRouteProductIds = new ArrayList<>();
             for (Long selectedRouteProductId : selectedRouteProductIds) {
                 MesProRouteProductDO routeProduct = routeProductMapper.selectById(selectedRouteProductId);
-                if (routeProduct != null) {
-                    if (!Objects.equals(routeProduct.getRouteId(), routeProductScopeRouteId)) {
-                        invalidRouteProductIds.add(selectedRouteProductId);
-                    } else {
-                        routeProductById.putIfAbsent(routeProduct.getId(), routeProduct);
-                    }
+                if (routeProduct != null && Objects.equals(routeProduct.getRouteId(), routeProductScopeRouteId)) {
+                    routeProductById.putIfAbsent(routeProduct.getId(), routeProduct);
                     continue;
                 }
                 MesProRouteProductDO routeProductByItem = routeProductMapper.selectByRouteIdAndItemId(
                         routeProductScopeRouteId, selectedRouteProductId);
+                if (routeProductByItem == null && routeProduct != null && routeProduct.getItemId() != null) {
+                    routeProductByItem = routeProductMapper.selectByRouteIdAndItemId(
+                            routeProductScopeRouteId, routeProduct.getItemId());
+                }
                 if (routeProductByItem == null) {
                     invalidRouteProductIds.add(selectedRouteProductId);
                 } else {

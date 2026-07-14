@@ -896,6 +896,97 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void recognizeUploadedRoute_whenSelectedProductItemIdCollidesWithOtherRouteProductId_acceptsCurrentRouteProduct() {
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "粗洗工序"),
+                TestBatchRecordFixtures.parsedTable(3, "精洗工序"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        seedDccProjectCode("球囊扩张压力泵", "BRP-COLLISION-922198");
+        Long selectedProductItemId = 922198L;
+        jdbcTemplate().update("""
+                INSERT INTO mes_md_item
+                (id, code, name, specification, unit_measure_id, item_type_id, status, safe_stock_flag,
+                 min_stock, max_stock, high_value, batch_flag, remark, creator, updater, deleted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                selectedProductItemId, "BRP-COLLISION-922198", "球囊扩张压力泵", "测试规格", null, null,
+                CommonStatusEnum.ENABLE.getStatus(), false, null, null, false, true,
+                "批记录表单测试产品", "tester", "tester", false);
+        Long unrelatedItemId = seedProductItem("其它产品", "BRP-COLLISION-OTHER");
+        MesProRouteDO otherRoute = MesProRouteDO.builder()
+                .code("ROUTE-OTHER-COLLISION")
+                .name("其它项目路线")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        routeMapper.insert(otherRoute);
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .id(selectedProductItemId)
+                .routeId(otherRoute.getId())
+                .itemId(unrelatedItemId)
+                .quantity(1)
+                .build());
+        MesProRouteDO currentRoute = MesProRouteDO.builder()
+                .code("ROUTE-CURRENT-COLLISION")
+                .name("球囊扩张压力泵")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        routeMapper.insert(currentRoute);
+        MesProRouteVersionDO currentRouteVersion = MesProRouteVersionDO.builder()
+                .routeId(currentRoute.getId())
+                .versionNo("V1")
+                .active(true)
+                .routeSnapshotJson("{}")
+                .remark("当前预检路线")
+                .build();
+        routeVersionMapper.insert(currentRouteVersion);
+        MesProRouteProductDO currentRouteProduct = MesProRouteProductDO.builder()
+                .routeId(currentRoute.getId())
+                .itemId(selectedProductItemId)
+                .quantity(1)
+                .build();
+        routeProductMapper.insert(currentRouteProduct);
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("球囊扩张压力泵");
+        MesProBatchRecordVersionDO currentVersion = insertVersion(definition.getId(), "V1.0", "APPROVED",
+                null, "current-collision.doc", "sha-current-collision", otherRoute.getId(), null);
+        definition.setCurrentVersionId(currentVersion.getId());
+        definitionMapper.updateById(definition);
+        for (int sourceTableIndex = 2; sourceTableIndex <= 3; sourceTableIndex++) {
+            MesProBatchRecordReportDO existing = TestBatchRecordFixtures.metadataReport(
+                    (long) sourceTableIndex, "CURRENT_COLLISION_SCOPE", sourceTableIndex,
+                    "current-collision-report-" + sourceTableIndex,
+                    "EBR_COLLISION_T" + sourceTableIndex, "既有表" + sourceTableIndex, "current-collision.doc");
+            existing.setRouteKey(MesProBatchRecordRecognitionRouteKeys.B);
+            existing.setBatchRecordName("球囊扩张压力泵");
+            existing.setBatchRecordDefinitionId(definition.getId());
+            existing.setBatchRecordVersionId(currentVersion.getId());
+            existing.setFormSlotType(MesProBatchRecordFormSlotType.MAIN.getType());
+            reportMapper.insert(existing);
+            when(jimuReportGateway.getReportInfo("current-collision-report-" + sourceTableIndex))
+                    .thenReturn(TestBatchRecordFixtures.reportInfo(
+                            "current-collision-report-" + sourceTableIndex,
+                            "EBR_COLLISION_T" + sourceTableIndex,
+                            "既有表" + sourceTableIndex,
+                            LocalDateTime.now()));
+        }
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "current-collision.doc", "application/msword",
+                "current-collision-word-bytes".getBytes(StandardCharsets.UTF_8));
+
+        MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
+                file, MesProBatchRecordRecognitionRouteKeys.B, "球囊扩张压力泵", "UPGRADE",
+                currentVersion.getId(), null, List.of("球囊扩张压力泵"), false,
+                List.of(selectedProductItemId), List.of(), true,
+                currentRoute.getId(), currentRouteVersion.getId(), null);
+
+        assertEquals(currentRoute.getId(), result.routeId());
+        assertEquals("ROUTE-CURRENT-COLLISION", result.routeCode());
+        assertEquals(2, result.routeProcessCount());
+        assertEquals(2, result.batchRecordRouteBindingCount());
+        assertEquals(currentRoute.getId(), versionMapper.selectById(currentVersion.getId()).getRouteId());
+    }
+
+    @Test
     void recognizeUploadedRoute_whenSelectedProductIdNotBoundToPreflightRoute_stillFailsFast() {
         seedDccProjectCode("球囊扩张压力泵", "BRP-CURRENT-STRICT");
         Long unrelatedItemId = seedProductItem("其它产品", "BRP-OTHER-STRICT");
