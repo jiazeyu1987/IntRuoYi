@@ -84,7 +84,9 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBa
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_REVIEW_SOURCE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_EMPTY;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_BIND_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_NAME_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_SCOPE_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_PROCESS_NOT_STARTED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_CURRENT_CHANGED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_MIGRATION_BLOCKED;
@@ -741,6 +743,189 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 route.getId(), "V2"));
         assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route_version WHERE id = ? AND active = FALSE",
                 routeVersion.getId()));
+        verifyNoInteractions(jimuReportGateway);
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenCurrentVersionRouteDiffersFromPreflightRoute_acceptsSelectedCurrentRouteProduct() {
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "粗洗工序"),
+                TestBatchRecordFixtures.parsedTable(3, "精洗工序"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        seedDccProjectCode("球囊扩张压力泵", "BRP-CURRENT-ROUTE");
+        Long currentItemId = seedProductItem("球囊扩张压力泵", "BRP-CURRENT-ROUTE");
+        MesProRouteDO staleRoute = MesProRouteDO.builder()
+                .code("ROUTE-STALE-LINK")
+                .name("历史批记录路线")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        routeMapper.insert(staleRoute);
+        MesProRouteDO currentRoute = MesProRouteDO.builder()
+                .code("ROUTE-CURRENT-PREFLIGHT")
+                .name("球囊扩张压力泵")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        routeMapper.insert(currentRoute);
+        MesProRouteVersionDO currentRouteVersion = MesProRouteVersionDO.builder()
+                .routeId(currentRoute.getId())
+                .versionNo("V1")
+                .active(true)
+                .routeSnapshotJson("{}")
+                .remark("当前预检路线")
+                .build();
+        routeVersionMapper.insert(currentRouteVersion);
+        MesProRouteProductDO currentRouteProduct = MesProRouteProductDO.builder()
+                .routeId(currentRoute.getId())
+                .itemId(currentItemId)
+                .quantity(1)
+                .build();
+        routeProductMapper.insert(currentRouteProduct);
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("球囊扩张压力泵");
+        MesProBatchRecordVersionDO currentVersion = insertVersion(definition.getId(), "V1.0", "APPROVED",
+                null, "current.doc", "sha-current", staleRoute.getId(), null);
+        definition.setCurrentVersionId(currentVersion.getId());
+        definitionMapper.updateById(definition);
+        for (int sourceTableIndex = 2; sourceTableIndex <= 3; sourceTableIndex++) {
+            MesProBatchRecordReportDO existing = TestBatchRecordFixtures.metadataReport(
+                    (long) sourceTableIndex, "CURRENT_ROUTE_SCOPE", sourceTableIndex,
+                    "current-route-scope-report-" + sourceTableIndex,
+                    "EBR_SCOPE_T" + sourceTableIndex, "既有表" + sourceTableIndex, "current.doc");
+            existing.setRouteKey(MesProBatchRecordRecognitionRouteKeys.B);
+            existing.setBatchRecordName("球囊扩张压力泵");
+            existing.setBatchRecordDefinitionId(definition.getId());
+            existing.setBatchRecordVersionId(currentVersion.getId());
+            existing.setFormSlotType(MesProBatchRecordFormSlotType.MAIN.getType());
+            reportMapper.insert(existing);
+            when(jimuReportGateway.getReportInfo("current-route-scope-report-" + sourceTableIndex))
+                    .thenReturn(TestBatchRecordFixtures.reportInfo(
+                            "current-route-scope-report-" + sourceTableIndex,
+                            "EBR_SCOPE_T" + sourceTableIndex,
+                            "既有表" + sourceTableIndex,
+                            LocalDateTime.now()));
+        }
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "current-route-scope.doc", "application/msword",
+                "current-route-scope-word-bytes".getBytes(StandardCharsets.UTF_8));
+
+        MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
+                file, MesProBatchRecordRecognitionRouteKeys.B, "球囊扩张压力泵", "UPGRADE",
+                currentVersion.getId(), null, List.of("球囊扩张压力泵"), false,
+                List.of(currentRouteProduct.getId()), List.of(), true,
+                currentRoute.getId(), currentRouteVersion.getId(), null);
+
+        assertEquals(currentRoute.getId(), result.routeId());
+        assertEquals("ROUTE-CURRENT-PREFLIGHT", result.routeCode());
+        assertEquals(2, result.routeProcessCount());
+        assertEquals(2, result.batchRecordRouteBindingCount());
+        assertEquals(currentRoute.getId(), versionMapper.selectById(currentVersion.getId()).getRouteId());
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenSelectedProductIdBelongsToPreflightRoute_acceptsProductIdentity() {
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "粗洗工序"),
+                TestBatchRecordFixtures.parsedTable(3, "精洗工序"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        seedDccProjectCode("球囊扩张压力泵", "BRP-CURRENT-ITEM");
+        Long currentItemId = seedProductItem("球囊扩张压力泵", "BRP-CURRENT-ITEM");
+        MesProRouteDO staleRoute = MesProRouteDO.builder()
+                .code("ROUTE-STALE-ITEM")
+                .name("历史批记录路线")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        routeMapper.insert(staleRoute);
+        MesProRouteDO currentRoute = MesProRouteDO.builder()
+                .code("ROUTE-CURRENT-ITEM")
+                .name("球囊扩张压力泵")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        routeMapper.insert(currentRoute);
+        MesProRouteVersionDO currentRouteVersion = MesProRouteVersionDO.builder()
+                .routeId(currentRoute.getId())
+                .versionNo("V1")
+                .active(true)
+                .routeSnapshotJson("{}")
+                .remark("当前预检路线")
+                .build();
+        routeVersionMapper.insert(currentRouteVersion);
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .routeId(currentRoute.getId())
+                .itemId(currentItemId)
+                .quantity(1)
+                .build());
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("球囊扩张压力泵");
+        MesProBatchRecordVersionDO currentVersion = insertVersion(definition.getId(), "V1.0", "APPROVED",
+                null, "current-item.doc", "sha-current-item", staleRoute.getId(), null);
+        definition.setCurrentVersionId(currentVersion.getId());
+        definitionMapper.updateById(definition);
+        for (int sourceTableIndex = 2; sourceTableIndex <= 3; sourceTableIndex++) {
+            MesProBatchRecordReportDO existing = TestBatchRecordFixtures.metadataReport(
+                    (long) sourceTableIndex, "CURRENT_ITEM_SCOPE", sourceTableIndex,
+                    "current-item-scope-report-" + sourceTableIndex,
+                    "EBR_ITEM_SCOPE_T" + sourceTableIndex, "既有表" + sourceTableIndex, "current-item.doc");
+            existing.setRouteKey(MesProBatchRecordRecognitionRouteKeys.B);
+            existing.setBatchRecordName("球囊扩张压力泵");
+            existing.setBatchRecordDefinitionId(definition.getId());
+            existing.setBatchRecordVersionId(currentVersion.getId());
+            existing.setFormSlotType(MesProBatchRecordFormSlotType.MAIN.getType());
+            reportMapper.insert(existing);
+            when(jimuReportGateway.getReportInfo("current-item-scope-report-" + sourceTableIndex))
+                    .thenReturn(TestBatchRecordFixtures.reportInfo(
+                            "current-item-scope-report-" + sourceTableIndex,
+                            "EBR_ITEM_SCOPE_T" + sourceTableIndex,
+                            "既有表" + sourceTableIndex,
+                            LocalDateTime.now()));
+        }
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "current-item-scope.doc", "application/msword",
+                "current-item-scope-word-bytes".getBytes(StandardCharsets.UTF_8));
+
+        MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
+                file, MesProBatchRecordRecognitionRouteKeys.B, "球囊扩张压力泵", "UPGRADE",
+                currentVersion.getId(), null, List.of("球囊扩张压力泵"), false,
+                List.of(currentItemId), List.of(), true,
+                currentRoute.getId(), currentRouteVersion.getId(), null);
+
+        assertEquals(currentRoute.getId(), result.routeId());
+        assertEquals("ROUTE-CURRENT-ITEM", result.routeCode());
+        assertEquals(2, result.routeProcessCount());
+        assertEquals(2, result.batchRecordRouteBindingCount());
+        assertEquals(currentRoute.getId(), versionMapper.selectById(currentVersion.getId()).getRouteId());
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenSelectedProductIdNotBoundToPreflightRoute_stillFailsFast() {
+        seedDccProjectCode("球囊扩张压力泵", "BRP-CURRENT-STRICT");
+        Long unrelatedItemId = seedProductItem("其它产品", "BRP-OTHER-STRICT");
+        MesProRouteDO currentRoute = MesProRouteDO.builder()
+                .code("ROUTE-CURRENT-STRICT")
+                .name("球囊扩张压力泵")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        routeMapper.insert(currentRoute);
+        MesProRouteVersionDO currentRouteVersion = MesProRouteVersionDO.builder()
+                .routeId(currentRoute.getId())
+                .versionNo("V1")
+                .active(true)
+                .routeSnapshotJson("{}")
+                .remark("当前预检路线")
+                .build();
+        routeVersionMapper.insert(currentRouteVersion);
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "current-strict.doc", "application/msword",
+                "current-strict-word-bytes".getBytes(StandardCharsets.UTF_8));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.recognizeUploadedRoute(
+                        file, MesProBatchRecordRecognitionRouteKeys.B, "球囊扩张压力泵", "REBUILD_V1",
+                        null, null, List.of("球囊扩张压力泵"), false,
+                        List.of(unrelatedItemId), List.of(), true,
+                        currentRoute.getId(), currentRouteVersion.getId(), null));
+
+        assertEquals(PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_SCOPE_INVALID.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains(String.valueOf(unrelatedItemId)));
         verifyNoInteractions(jimuReportGateway);
     }
 

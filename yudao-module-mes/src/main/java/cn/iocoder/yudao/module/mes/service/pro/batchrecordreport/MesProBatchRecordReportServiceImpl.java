@@ -824,28 +824,28 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
 
     private Long resolveRouteProductScopeRouteId(MesProBatchRecordVersionDO sourceVersion, String projectName,
                                                  Long expectedRouteId, Long expectedRouteVersionId) {
+        if (expectedRouteId != null) {
+            List<MesProRouteDO> routes = routeMapper.selectListByName(projectName);
+            if (routes.size() != 1 || !Objects.equals(routes.get(0).getId(), expectedRouteId)) {
+                Long currentRouteId = routes.size() == 1 ? routes.get(0).getId() : null;
+                MesProRouteVersionDO activeVersion = currentRouteId == null
+                        ? null : routeVersionMapper.selectActiveByRouteId(currentRouteId);
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_UPGRADE_TARGET_CHANGED,
+                        expectedRouteId, expectedRouteVersionId, currentRouteId,
+                        activeVersion == null ? null : activeVersion.getId());
+            }
+            MesProRouteVersionDO activeVersion = routeVersionMapper.selectActiveByRouteId(expectedRouteId);
+            Long currentVersionId = activeVersion == null ? null : activeVersion.getId();
+            if (!Objects.equals(expectedRouteVersionId, currentVersionId)) {
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_UPGRADE_TARGET_CHANGED,
+                        expectedRouteId, expectedRouteVersionId, expectedRouteId, currentVersionId);
+            }
+            return expectedRouteId;
+        }
         if (sourceVersion != null && sourceVersion.getRouteId() != null) {
             return sourceVersion.getRouteId();
         }
-        if (expectedRouteId == null) {
-            return null;
-        }
-        List<MesProRouteDO> routes = routeMapper.selectListByName(projectName);
-        if (routes.size() != 1 || !Objects.equals(routes.get(0).getId(), expectedRouteId)) {
-            Long currentRouteId = routes.size() == 1 ? routes.get(0).getId() : null;
-            MesProRouteVersionDO activeVersion = currentRouteId == null
-                    ? null : routeVersionMapper.selectActiveByRouteId(currentRouteId);
-            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_UPGRADE_TARGET_CHANGED,
-                    expectedRouteId, expectedRouteVersionId, currentRouteId,
-                    activeVersion == null ? null : activeVersion.getId());
-        }
-        MesProRouteVersionDO activeVersion = routeVersionMapper.selectActiveByRouteId(expectedRouteId);
-        Long currentVersionId = activeVersion == null ? null : activeVersion.getId();
-        if (!Objects.equals(expectedRouteVersionId, currentVersionId)) {
-            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_UPGRADE_TARGET_CHANGED,
-                    expectedRouteId, expectedRouteVersionId, expectedRouteId, currentVersionId);
-        }
-        return expectedRouteId;
+        return null;
     }
 
     private List<String> resolveSelectedRouteProductNames(Long routeProductScopeRouteId,
@@ -857,20 +857,31 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_SCOPE_INVALID,
                         selectedRouteProductIds);
             }
-            List<MesProRouteProductDO> routeProducts = selectedRouteProductIds.stream()
-                    .map(routeProductMapper::selectById)
-                    .toList();
+            Map<Long, MesProRouteProductDO> routeProductById = new LinkedHashMap<>();
             List<Long> invalidRouteProductIds = new ArrayList<>();
-            for (int index = 0; index < routeProducts.size(); index++) {
-                MesProRouteProductDO routeProduct = routeProducts.get(index);
-                if (routeProduct == null || !Objects.equals(routeProduct.getRouteId(), routeProductScopeRouteId)) {
-                    invalidRouteProductIds.add(selectedRouteProductIds.get(index));
+            for (Long selectedRouteProductId : selectedRouteProductIds) {
+                MesProRouteProductDO routeProduct = routeProductMapper.selectById(selectedRouteProductId);
+                if (routeProduct != null) {
+                    if (!Objects.equals(routeProduct.getRouteId(), routeProductScopeRouteId)) {
+                        invalidRouteProductIds.add(selectedRouteProductId);
+                    } else {
+                        routeProductById.putIfAbsent(routeProduct.getId(), routeProduct);
+                    }
+                    continue;
+                }
+                MesProRouteProductDO routeProductByItem = routeProductMapper.selectByRouteIdAndItemId(
+                        routeProductScopeRouteId, selectedRouteProductId);
+                if (routeProductByItem == null) {
+                    invalidRouteProductIds.add(selectedRouteProductId);
+                } else {
+                    routeProductById.putIfAbsent(routeProductByItem.getId(), routeProductByItem);
                 }
             }
             if (!invalidRouteProductIds.isEmpty()) {
                 throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_SCOPE_INVALID,
                         invalidRouteProductIds);
             }
+            List<MesProRouteProductDO> routeProducts = new ArrayList<>(routeProductById.values());
             Map<Long, cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO> itemById =
                     itemMapper.selectListByIds(routeProducts.stream()
                                     .map(MesProRouteProductDO::getItemId)
