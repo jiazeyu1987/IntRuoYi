@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.controller.admin.file;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
@@ -24,11 +25,14 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
 
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PERSONAL_PAGE_DISABLED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class DccControlledFileBrowserPageControllerTest extends BaseMockitoUnitTest {
@@ -67,6 +71,21 @@ class DccControlledFileBrowserPageControllerTest extends BaseMockitoUnitTest {
         assertTrue(Boolean.TRUE.equals(result.isSuccess()));
         assertEquals(pageResult, result.getData());
         verify(queryService).getControlledFileBrowserPage(99L, reqVO);
+    }
+
+    @Test
+    void legacyControlledFilePage_failsFastBecausePersonalFileEntryIsRetired() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+
+        try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
+            securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+
+            ServiceException exception = assertThrows(ServiceException.class,
+                    () -> controller.getControlledFilePage(reqVO));
+
+            assertEquals(CONTROLLED_FILE_PERSONAL_PAGE_DISABLED.getCode(), exception.getCode());
+        }
+        verifyNoInteractions(queryService);
     }
 
     @Test

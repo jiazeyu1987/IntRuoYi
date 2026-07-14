@@ -140,15 +140,17 @@ class DccBaseSchemaTest {
     }
 
     @Test
-    void mysqlSchemaShouldSeedMineAndApprovalTaskMenus() throws Exception {
+    void mysqlSchemaShouldRetirePersonalFilesAndSeedApprovalTaskMenus() throws Exception {
         Path projectDir = findProjectDir();
         Path schemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
         String schema = Files.readString(schemaFile);
 
-        assertTrue(schema.contains("controlled-file/mine"),
-                "DCC schema must seed the my-file menu path");
-        assertTrue(schema.contains("dcc/controlled-file/mine/index"),
-                "DCC schema must seed the my-file menu component");
+        assertFalse(schema.contains("controlled-file/mine"),
+                "DCC schema must not seed the retired personal-file menu path");
+        assertFalse(schema.contains("dcc/controlled-file/mine/index"),
+                "DCC schema must not seed the retired personal-file menu component");
+        assertFalse(schema.contains("DccControlledFileMine"),
+                "DCC schema must not seed the retired personal-file route name");
         assertTrue(schema.contains("controlled-file/approval-tasks"),
                 "DCC schema must seed the approval-task menu path");
         assertTrue(schema.contains("dcc/controlled-file/approval-tasks/index"),

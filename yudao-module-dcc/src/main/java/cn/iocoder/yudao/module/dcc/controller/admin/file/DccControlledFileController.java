@@ -100,6 +100,7 @@ import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_REQUEST_ID_REQUIRED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PERSONAL_PAGE_DISABLED;
 
 @Tag(name = "Admin - DCC Controlled Files")
 @RestController
@@ -323,7 +324,7 @@ public class DccControlledFileController {
     @Operation(summary = "Get controlled file page")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<PageResult<DccControlledFileRespVO>> getControlledFilePage(@Valid DccControlledFilePageReqVO reqVO) {
-        return success(queryService.getControlledFilePage(getLoginUserId(), reqVO));
+        throw exception(CONTROLLED_FILE_PERSONAL_PAGE_DISABLED);
     }
 
     @GetMapping("/browser-page")
