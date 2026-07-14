@@ -8,6 +8,7 @@ SEED = ROOT / "sql" / "mysql" / "20260714_mes_edhr_batch_execution_void_bpm_seed
 def test_edhr_batch_execution_void_bpm_seed_exists_and_is_row_context_scoped():
     sql = SEED.read_text(encoding="utf-8")
 
+    assert "SET NAMES utf8mb4" in sql
     assert "mes-edhr-batch-execution-void-v1" in sql
     assert "eDHR批次执行作废" in sql
     assert "batchExecutionVoidApprove" in sql

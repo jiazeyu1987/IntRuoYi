@@ -2,6 +2,8 @@
 -- Purpose: deploy the formal BPM process definition required by MES eDHR batch execution void requests.
 -- The application code starts this workflow with processDefinitionKey=mes-edhr-batch-execution-void-v1.
 
+SET NAMES utf8mb4;
+
 START TRANSACTION;
 
 INSERT INTO bpm_category (
