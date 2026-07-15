@@ -14,6 +14,8 @@ public class MesProRouteProcessFlowSaveReqVO {
     @NotNull(message = "工艺路线不能为空")
     private Long routeId;
 
+    private Long routeVersionId;
+
     @NotNull(message = "关系图版本不能为空")
     private Long graphVersion;
 

@@ -19,11 +19,13 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowBoundaryEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowLayoutDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowBoundaryEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowLayoutMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
@@ -50,6 +52,8 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_N
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_FLOW_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_FLOW_VERSION_CONFLICT;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_NOT_EXISTS;
 
 /**
  * MES 工艺路线工序流转关系图 Service 实现类
@@ -81,6 +85,10 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
     @Resource
     @Lazy
     private MesProRouteProcessService routeProcessService;
+    @Resource
+    private MesProRouteVersionMapper routeVersionMapper;
+    @Resource
+    private MesProRouteCandidateConfigService routeCandidateConfigService;
 
     @Override
     public MesProRouteProcessFlowGraphRespVO getGraph(Long routeId) {
@@ -148,6 +156,14 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
         if (!Boolean.TRUE.equals(draftValidation.getValid())) {
             throw exception(PRO_ROUTE_PROCESS_FLOW_INVALID);
         }
+        MesProRouteVersionDO candidateVersion = resolveDraftCandidateVersion(
+                reqVO.getRouteVersionId(), reqVO.getRouteId());
+        if (candidateVersion != null) {
+            Long nextVersion = currentVersion + 1;
+            routeCandidateConfigService.saveConfigSnapshot(candidateVersion.getId(), "flowGraph",
+                    buildCandidateFlowGraphSnapshot(reqVO, nextVersion));
+            return mark(new MesProRouteProcessFlowValidationRespVO(), true, STATUS_VALID, nextVersion, List.of());
+        }
         Map<Long, Long> persistedRouteProcessIdMap = persistRouteProcessDraftChanges(reqVO);
         MesProRouteProcessFlowSaveReqVO persistedReqVO = remapRouteProcessDraftIds(reqVO, persistedRouteProcessIdMap);
         MesProRouteProcessFlowValidationRespVO validation = validateGraph(persistedReqVO);
@@ -195,6 +211,38 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                     .build());
         }
         return mark(new MesProRouteProcessFlowValidationRespVO(), true, STATUS_VALID, nextVersion, List.of());
+    }
+
+    private MesProRouteVersionDO resolveDraftCandidateVersion(Long routeVersionId, Long routeId) {
+        if (routeVersionId == null) {
+            return null;
+        }
+        MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(routeVersionId);
+        if (routeVersion == null) {
+            throw exception(PRO_ROUTE_VERSION_NOT_EXISTS, routeVersionId);
+        }
+        if (Boolean.FALSE.equals(routeVersion.getActive())
+                && MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(routeVersion.getLifecycleStatus())) {
+            if (!Objects.equals(routeVersion.getRouteId(), routeId)) {
+                throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
+                        routeVersion.getId(), routeVersion.getLifecycleStatus());
+            }
+            return routeVersion;
+        }
+        return null;
+    }
+
+    private Map<String, Object> buildCandidateFlowGraphSnapshot(MesProRouteProcessFlowSaveReqVO reqVO,
+                                                                Long nextVersion) {
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("routeId", reqVO.getRouteId());
+        snapshot.put("graphVersion", nextVersion);
+        snapshot.put("edges", safeList(reqVO.getEdges()));
+        snapshot.put("boundaryEdges", safeList(reqVO.getBoundaryEdges()));
+        snapshot.put("layouts", safeList(reqVO.getLayouts()));
+        snapshot.put("routeProcessCreates", safeList(reqVO.getRouteProcessCreates()));
+        snapshot.put("routeProcessDeletes", safeList(reqVO.getRouteProcessDeletes()));
+        return snapshot;
     }
 
     @Override

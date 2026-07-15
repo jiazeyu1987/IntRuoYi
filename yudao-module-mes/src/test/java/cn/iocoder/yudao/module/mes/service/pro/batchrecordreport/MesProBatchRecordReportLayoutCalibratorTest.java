@@ -161,6 +161,23 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_shouldKeepPressurePumpCleaningRowsCoveredToRightEdge() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PRESSURE_PUMP_SAMPLE),
+                "pressure pump source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PRESSURE_PUMP_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = routeBRecognizer.recognize(
+                        PRESSURE_PUMP_SAMPLE, bytes, PRESSURE_PUMP_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(table -> "清洗工序生产记录".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        assertAllRowsCoverDeclaredColumnCount(calibrated);
+    }
+
+    @Test
     void calibrate_shouldKeepProductionBatchSummaryBehindRoughWashSideColumn() throws Exception {
         assumePilotSampleAvailable();
         byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
@@ -1856,6 +1873,50 @@ class MesProBatchRecordReportLayoutCalibratorTest {
                 cursor = Math.max(cursor, endColumn);
             }
         }
+    }
+
+    private static void assertAllRowsCoverDeclaredColumnCount(MesProBatchRecordParsedTable table) {
+        Map<Integer, OccupiedCell> occupiedByColumn = new HashMap<>();
+        for (int rowIndex = 0; rowIndex < table.getRows().size(); rowIndex++) {
+            int columnIndex = 0;
+            for (MesProBatchRecordParsedCell cell : table.getRows().get(rowIndex)) {
+                if (cell.getColumnIndex() != null) {
+                    columnIndex = Math.max(0, cell.getColumnIndex());
+                }
+                while (occupiedByColumn.containsKey(columnIndex)
+                        && occupiedByColumn.get(columnIndex).untilRow >= rowIndex) {
+                    columnIndex++;
+                }
+                int rowSpan = Math.max(cell.getRowSpan(), 1);
+                int colSpan = Math.max(cell.getColSpan(), 1);
+                for (int offset = 0; offset < colSpan; offset++) {
+                    occupiedByColumn.put(columnIndex + offset, new OccupiedCell(cell, rowIndex + rowSpan - 1));
+                }
+                columnIndex += colSpan;
+            }
+            for (int targetColumn = 0; targetColumn < table.getColumnCount(); targetColumn++) {
+                OccupiedCell occupiedCell = occupiedByColumn.get(targetColumn);
+                assertTrue(occupiedCell != null && occupiedCell.untilRow >= rowIndex,
+                        "row " + rowIndex + " column " + targetColumn
+                                + " should be covered to avoid right-edge blank gaps: "
+                                + shapeOfStatic(table.getRows().get(rowIndex)));
+            }
+        }
+    }
+
+    private static String shapeOfStatic(List<MesProBatchRecordParsedCell> row) {
+        StringBuilder builder = new StringBuilder();
+        for (MesProBatchRecordParsedCell cell : row) {
+            builder.append("[")
+                    .append(cell.getRowSpan())
+                    .append("x")
+                    .append(cell.getColSpan())
+                    .append("@")
+                    .append(cell.getColumnIndex())
+                    .append("]")
+                    .append(cell.getText() == null ? "" : cell.getText().trim());
+        }
+        return builder.toString();
     }
 
     private static int rowEnd(List<MesProBatchRecordParsedCell> row) {

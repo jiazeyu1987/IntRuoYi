@@ -239,6 +239,29 @@ class MesProRouteProcessServiceImplTest {
     }
 
     @Test
+    void getProcessIdentityMap_shouldIgnoreDeletedExternalAliasWhenActiveTargetsDuplicate() {
+        MesProProcessDO firstActiveTarget = MesProProcessDO.builder()
+                .id(922912L).code("Z2490").name("球囊压握").build();
+        firstActiveTarget.setDeleted(false);
+        MesProProcessDO secondActiveTarget = MesProProcessDO.builder()
+                .id(922935L).code("Z2490").name("球囊压握").build();
+        secondActiveTarget.setDeleted(false);
+        MesProProcessDO deletedExternalAlias = MesProProcessDO.builder()
+                .id(922861L).code("Z2490").name("球囊压握").build();
+        deletedExternalAlias.setDeleted(true);
+        when(processMapper.selectListByIdsIgnoreDeleted(List.of(922912L, 922935L)))
+                .thenReturn(List.of(firstActiveTarget, secondActiveTarget));
+        when(processMapper.selectListByCodesIgnoreDeleted(
+                argThat(codes -> codes.size() == 1 && codes.contains("Z2490"))))
+                .thenReturn(List.of(deletedExternalAlias, firstActiveTarget, secondActiveTarget));
+
+        Map<Long, Long> identityMap =
+                routeProcessService.getProcessIdentityMap(List.of(922912L, 922935L));
+
+        assertEquals(Map.of(922912L, 922912L, 922935L, 922935L), identityMap);
+    }
+
+    @Test
     void getProcessIdentityMap_shouldFailAliasMappingWhenTargetCodesDuplicate() {
         MesProProcessDO historicalTarget = MesProProcessDO.builder()
                 .id(900394L).code("Z2630").name("历史吹球囊成型").build();

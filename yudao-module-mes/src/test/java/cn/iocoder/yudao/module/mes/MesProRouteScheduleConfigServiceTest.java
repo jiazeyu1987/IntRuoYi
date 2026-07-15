@@ -18,7 +18,9 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendar
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteCandidateConfigService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionLifecycleServiceImpl;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigServiceImpl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -48,6 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -77,6 +80,8 @@ class MesProRouteScheduleConfigServiceTest {
     private MesProScheduleOrderMapper scheduleOrderMapper;
     @Mock
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
+    @Mock
+    private MesProRouteCandidateConfigService routeCandidateConfigService;
 
     @BeforeEach
     void stubCurrentRouteProcessIdentity() {
@@ -138,6 +143,30 @@ class MesProRouteScheduleConfigServiceTest {
         verify(routeScheduleConfigMapper).updateById(captor.capture());
         assertEquals(700L, captor.getValue().getId());
         assertEquals(200L, captor.getValue().getRouteProcessId());
+    }
+
+    @Test
+    void saveConfig_shouldWriteDraftCandidateScheduleSnapshotWithoutUpdatingActiveConfig() {
+        MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
+        reqVO.setRouteVersionId(1002L);
+        reqVO.setCapacityMode("FINITE_HOURLY");
+        reqVO.setHourlyCapacity(new BigDecimal("12"));
+        MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
+                .id(1002L)
+                .routeId(10L)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .build();
+        when(routeVersionMapper.selectById(1002L)).thenReturn(candidate);
+        when(routeProcessService.resolveCurrentRouteProcess(200L, 10L, null)).thenReturn(process());
+
+        Long result = service.saveConfig(reqVO);
+
+        assertEquals(1002L, result);
+        verify(routeCandidateConfigService).saveConfigSnapshot(eq(1002L), eq("scheduleConfigs"),
+                argThat(snapshot -> snapshot.toString().contains("200")));
+        verify(routeScheduleConfigMapper, never()).updateById(any(MesProRouteScheduleConfigDO.class));
+        verify(scheduleOrderProcessMapper, never()).updateById(any(MesProScheduleOrderProcessDO.class));
     }
 
     @Test

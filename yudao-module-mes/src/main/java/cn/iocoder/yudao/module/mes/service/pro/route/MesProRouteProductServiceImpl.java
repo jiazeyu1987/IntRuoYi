@@ -11,11 +11,13 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
@@ -28,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -48,6 +51,8 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
     @Resource
     private MesProRouteProductBomMapper routeProductBomMapper;
     @Resource
+    private MesProRouteVersionMapper routeVersionMapper;
+    @Resource
     private MesProRouteMapper routeMapper;
     @Resource
     private MesMdItemMapper itemMapper;
@@ -60,9 +65,18 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
     @Resource
     @Lazy
     private MesProRouteProductBomService routeProductBomService;
+    @Resource
+    private MesProRouteCandidateConfigService routeCandidateConfigService;
 
     @Override
     public Long createRouteProduct(MesProRouteProductSaveReqVO createReqVO) {
+        MesProRouteVersionDO candidateVersion = resolveDraftCandidateVersion(
+                createReqVO.getRouteVersionId(), createReqVO.getRouteId());
+        if (candidateVersion != null) {
+            routeCandidateConfigService.saveConfigSnapshot(candidateVersion.getId(), "products",
+                    buildProductSnapshot(createReqVO));
+            return candidateVersion.getId();
+        }
         // 1.0 已启用的工艺路线，不允许操作
         routeService.validateRouteNotEnable(createReqVO.getRouteId());
         // 1.1 校验产品唯一性（一个产品只能关联一条工艺路线）
@@ -72,6 +86,33 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
         MesProRouteProductDO routeProduct = BeanUtils.toBean(createReqVO, MesProRouteProductDO.class);
         routeProductMapper.insert(routeProduct);
         return routeProduct.getId();
+    }
+
+    private MesProRouteVersionDO resolveDraftCandidateVersion(Long routeVersionId, Long routeId) {
+        if (routeVersionId == null) {
+            return null;
+        }
+        MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(routeVersionId);
+        if (routeVersion != null
+                && Objects.equals(routeVersion.getRouteId(), routeId)
+                && Boolean.FALSE.equals(routeVersion.getActive())
+                && MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(routeVersion.getLifecycleStatus())) {
+            return routeVersion;
+        }
+        return null;
+    }
+
+    private Map<String, Object> buildProductSnapshot(MesProRouteProductSaveReqVO reqVO) {
+        Map<String, Object> product = new LinkedHashMap<>();
+        product.put("routeId", reqVO.getRouteId());
+        product.put("itemId", reqVO.getItemId());
+        product.put("quantity", reqVO.getQuantity());
+        product.put("productionTime", reqVO.getProductionTime());
+        product.put("timeUnitType", reqVO.getTimeUnitType());
+        product.put("remark", reqVO.getRemark());
+        Map<String, Object> keyed = new LinkedHashMap<>();
+        keyed.put(String.valueOf(reqVO.getItemId()), product);
+        return keyed;
     }
 
     @Override
@@ -106,9 +147,19 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public MesProRouteProductBindFromWorkOrdersRespVO previewBindFromWorkOrders(Long routeId) {
+        return buildBindFromWorkOrdersResult(routeId, false);
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProRouteProductBindFromWorkOrdersRespVO bindFromWorkOrders(Long routeId) {
-        routeService.validateRouteNotEnable(routeId);
+        return buildBindFromWorkOrdersResult(routeId, true);
+    }
+
+    private MesProRouteProductBindFromWorkOrdersRespVO buildBindFromWorkOrdersResult(Long routeId,
+                                                                                     boolean createMissing) {
         MesProRouteDO route = routeMapper.selectById(routeId);
         if (route == null) {
             throw exception(PRO_ROUTE_NOT_EXISTS);
@@ -118,19 +169,21 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
             throw exception(PRO_ROUTE_PRODUCT_ROUTE_NAME_EMPTY);
         }
 
-        List<MesMdItemDO> sameNameItems = itemMapper.selectListByName(routeName);
-        if (CollUtil.isEmpty(sameNameItems)) {
+        List<MesProWorkOrderDO> workOrders = workOrderMapper.selectListAll();
+        if (CollUtil.isEmpty(workOrders)) {
             throw exception(PRO_ROUTE_PRODUCT_WORK_ORDER_MATCH_EMPTY, routeName);
         }
-        List<Long> sameNameItemIds = sameNameItems.stream()
-                .map(MesMdItemDO::getId)
+        List<Long> workOrderProductIds = workOrders.stream()
+                .map(MesProWorkOrderDO::getProductId)
+                .filter(ObjUtil::isNotNull)
                 .distinct()
                 .toList();
-        Set<Long> workOrderProductIds = workOrderMapper.selectListByProductIds(sameNameItemIds).stream()
-                .map(MesProWorkOrderDO::getProductId)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<Long, MesMdItemDO> matchedItemMap = sameNameItems.stream()
-                .filter(item -> workOrderProductIds.contains(item.getId()))
+        if (CollUtil.isEmpty(workOrderProductIds)) {
+            throw exception(PRO_ROUTE_PRODUCT_WORK_ORDER_MATCH_EMPTY, routeName);
+        }
+        List<MesMdItemDO> workOrderProducts = itemMapper.selectListByIds(workOrderProductIds);
+        Map<Long, MesMdItemDO> matchedItemMap = workOrderProducts.stream()
+                .filter(item -> StrUtil.equals(StrUtil.trim(item.getName()), routeName))
                 .collect(Collectors.toMap(MesMdItemDO::getId, item -> item, (left, right) -> left, LinkedHashMap::new));
         if (matchedItemMap.isEmpty()) {
             throw exception(PRO_ROUTE_PRODUCT_WORK_ORDER_MATCH_EMPTY, routeName);
@@ -142,42 +195,53 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
                 .filter(binding -> ObjUtil.equal(binding.getRouteId(), routeId))
                 .map(MesProRouteProductDO::getItemId)
                 .collect(Collectors.toSet());
-        List<String> conflictItemCodes = existingBindings.stream()
+        Set<Long> conflictItemIds = existingBindings.stream()
                 .filter(binding -> ObjUtil.notEqual(binding.getRouteId(), routeId))
                 .map(MesProRouteProductDO::getItemId)
                 .distinct()
-                .map(matchedItemMap::get)
-                .filter(ObjUtil::isNotNull)
-                .map(MesMdItemDO::getCode)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        List<MesMdItemDO> creatableItems = matchedItemMap.values().stream()
+                .filter(item -> !existingCurrentRouteItemIds.contains(item.getId()))
+                .filter(item -> !conflictItemIds.contains(item.getId()))
                 .toList();
-        if (CollUtil.isNotEmpty(conflictItemCodes)) {
-            throw exception(PRO_ROUTE_PRODUCT_ITEM_BOUND_OTHER_ROUTE, String.join("、", conflictItemCodes));
+        if (createMissing) {
+            for (MesMdItemDO item : creatableItems) {
+                routeProductMapper.insert(buildAutoRouteProduct(routeId, item));
+            }
         }
 
-        int createdCount = 0;
-        for (MesMdItemDO item : matchedItemMap.values()) {
-            if (existingCurrentRouteItemIds.contains(item.getId())) {
-                continue;
-            }
-            MesProRouteProductDO routeProduct = MesProRouteProductDO.builder()
-                    .routeId(routeId)
-                    .itemId(item.getId())
-                    .quantity(1)
-                    .productionTime(BigDecimal.ONE)
-                    .timeUnitType("MINUTE")
-                    .remark("生产订单自动补齐")
-                    .build();
-            routeProductMapper.insert(routeProduct);
-            createdCount++;
-        }
+        List<String> existingItemCodes = matchedItemMap.values().stream()
+                .filter(item -> existingCurrentRouteItemIds.contains(item.getId()))
+                .map(MesMdItemDO::getCode)
+                .toList();
+        List<String> conflictItemCodes = matchedItemMap.values().stream()
+                .filter(item -> conflictItemIds.contains(item.getId()))
+                .map(MesMdItemDO::getCode)
+                .toList();
 
         return MesProRouteProductBindFromWorkOrdersRespVO.builder()
                 .routeId(routeId)
                 .routeName(routeName)
                 .matchedCount(matchedItemMap.size())
-                .existingCount(existingCurrentRouteItemIds.size())
-                .createdCount(createdCount)
+                .existingCount(existingItemCodes.size())
+                .createdCount(creatableItems.size())
+                .conflictCount(conflictItemCodes.size())
                 .itemCodes(matchedItemMap.values().stream().map(MesMdItemDO::getCode).toList())
+                .creatableItemCodes(creatableItems.stream().map(MesMdItemDO::getCode).toList())
+                .existingItemCodes(existingItemCodes)
+                .conflictItemCodes(conflictItemCodes)
+                .build();
+    }
+
+    private MesProRouteProductDO buildAutoRouteProduct(Long routeId, MesMdItemDO item) {
+        return MesProRouteProductDO.builder()
+                .routeId(routeId)
+                .itemId(item.getId())
+                .quantity(1)
+                .productionTime(BigDecimal.ONE)
+                .timeUnitType("MINUTE")
+                .remark("生产订单自动补齐")
                 .build();
     }
 

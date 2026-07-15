@@ -15,11 +15,13 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowBoundaryEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowLayoutDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowBoundaryEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowLayoutMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import org.junit.jupiter.api.Test;
@@ -37,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -61,6 +64,10 @@ class MesProRouteProcessFlowServiceImplTest {
     private MesProProcessService processService;
     @Mock
     private MesProRouteProcessService routeProcessService;
+    @Mock
+    private MesProRouteVersionMapper routeVersionMapper;
+    @Mock
+    private MesProRouteCandidateConfigService routeCandidateConfigService;
 
     @Test
     void getGraph_shouldReturnUninitializedWithoutCreatingEdges() {
@@ -128,6 +135,42 @@ class MesProRouteProcessFlowServiceImplTest {
         verify(boundaryEdgeMapper).insert(argThat((MesProRouteProcessFlowBoundaryEdgeDO edge) ->
                 edge.getBoundaryType().equals("END") && edge.getRouteProcessId().equals(23L)));
         verify(routeProcessMapper, never()).updateFlowNextProcess(any(), any(), any(), any());
+    }
+
+    @Test
+    void saveGraph_shouldWriteDraftCandidateSnapshotWithoutMutatingActiveGraph() {
+        Long routeId = 9002L;
+        Long candidateRouteVersionId = 9902L;
+        when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
+        when(routeVersionMapper.selectById(candidateRouteVersionId)).thenReturn(MesProRouteVersionDO.builder()
+                .id(candidateRouteVersionId)
+                .routeId(routeId)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .build());
+        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
+                process(21L, routeId, 201L, 1, true),
+                process(22L, routeId, 202L, 2, false)
+        ));
+        when(flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId)).thenReturn(3L);
+
+        MesProRouteProcessFlowSaveReqVO reqVO = saveReq(routeId, 3L,
+                List.of(edge(21L, 22L)),
+                List.of(layout(21L, 10, 20), layout(22L, 220, 20)));
+        reqVO.setRouteVersionId(candidateRouteVersionId);
+
+        MesProRouteProcessFlowValidationRespVO result = flowService.saveGraph(reqVO);
+
+        assertTrue(result.getValid());
+        assertEquals(4L, result.getGraphVersion());
+        verify(routeCandidateConfigService).saveConfigSnapshot(eq(candidateRouteVersionId), eq("flowGraph"),
+                argThat(snapshot -> snapshot.toString().contains("graphVersion=4")));
+        verify(flowEdgeMapper, never()).deleteByRouteId(routeId);
+        verify(boundaryEdgeMapper, never()).deleteByRouteId(routeId);
+        verify(flowLayoutMapper, never()).deleteByRouteId(routeId);
+        verify(flowEdgeMapper, never()).insert(any(MesProRouteProcessFlowEdgeDO.class));
+        verify(boundaryEdgeMapper, never()).insert(any(MesProRouteProcessFlowBoundaryEdgeDO.class));
+        verify(flowLayoutMapper, never()).insert(any(MesProRouteProcessFlowLayoutDO.class));
     }
 
     @Test

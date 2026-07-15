@@ -3,8 +3,10 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 import cn.iocoder.yudao.framework.test.core.util.AssertUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.product.MesProRouteProductCopyReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.product.MesProRouteProductSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants;
@@ -21,6 +23,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -40,6 +44,10 @@ class MesProRouteProductServiceImplTest {
     private MesProRouteService routeService;
     @Mock
     private MesProRouteProductBomService routeProductBomService;
+    @Mock
+    private MesProRouteVersionMapper routeVersionMapper;
+    @Mock
+    private MesProRouteCandidateConfigService routeCandidateConfigService;
 
     @Test
     void createRouteProduct_shouldInsertRouteProductWhenRouteEditableAndItemUnique() {
@@ -69,6 +77,32 @@ class MesProRouteProductServiceImplTest {
         assertEquals(new BigDecimal("2.50"), productCaptor.getValue().getProductionTime());
         assertEquals("HOUR", productCaptor.getValue().getTimeUnitType());
         assertEquals("new product", productCaptor.getValue().getRemark());
+    }
+
+    @Test
+    void createRouteProduct_shouldWriteDraftCandidateProductSnapshotWithoutInsertingActiveBinding() {
+        MesProRouteProductSaveReqVO reqVO = new MesProRouteProductSaveReqVO();
+        reqVO.setRouteId(200L);
+        reqVO.setRouteVersionId(2002L);
+        reqVO.setItemId(301L);
+        reqVO.setQuantity(5);
+        reqVO.setProductionTime(new BigDecimal("2.50"));
+        reqVO.setTimeUnitType("HOUR");
+        reqVO.setRemark("new product");
+        when(routeVersionMapper.selectById(2002L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(2002L)
+                .routeId(200L)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .build());
+
+        Long result = routeProductService.createRouteProduct(reqVO);
+
+        assertEquals(2002L, result);
+        verify(routeCandidateConfigService).saveConfigSnapshot(eq(2002L), eq("products"),
+                argThat(snapshot -> snapshot.toString().contains("301")));
+        verify(routeService, never()).validateRouteNotEnable(200L);
+        verify(routeProductMapper, never()).insert(any(MesProRouteProductDO.class));
     }
 
     @Test

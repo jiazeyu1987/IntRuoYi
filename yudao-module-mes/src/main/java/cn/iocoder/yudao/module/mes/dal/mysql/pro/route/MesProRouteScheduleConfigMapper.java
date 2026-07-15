@@ -26,6 +26,12 @@ public interface MesProRouteScheduleConfigMapper extends BaseMapperX<MesProRoute
                 .isNull(MesProRouteScheduleConfigDO::getItemId));
     }
 
+    default int deleteByRouteVersionId(Long routeVersionId) {
+        return delete(new LambdaQueryWrapperX<MesProRouteScheduleConfigDO>()
+                .eq(MesProRouteScheduleConfigDO::getRouteVersionId, routeVersionId)
+                .isNull(MesProRouteScheduleConfigDO::getItemId));
+    }
+
     default int updateCopiedConfigVersion(Long id, String configVersion, BigDecimal hourlyCapacity) {
         return update(null, new LambdaUpdateWrapper<MesProRouteScheduleConfigDO>()
                 .eq(MesProRouteScheduleConfigDO::getId, id)

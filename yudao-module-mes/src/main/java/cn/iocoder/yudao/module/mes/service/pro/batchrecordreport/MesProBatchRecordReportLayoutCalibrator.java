@@ -144,6 +144,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
             rows.add(List.of());
         }
         rows.addAll(documentFooterRows);
+        closeSourceIndexedRightEdgeGaps(rows, columnCount);
 
         List<Integer> fixedColumnWidths = resolveFixedColumnWidths(parsedTable, rows, columnCount, renderWidth,
                 sharedOverviewTemplate, preserveExactSourceShape, preserveOverviewSourceColumnWidths);
@@ -3263,9 +3264,34 @@ public class MesProBatchRecordReportLayoutCalibrator {
             return false;
         }
         int nonEmptyCells = countNonEmptyCells(row);
-        return nonEmptyCells == 1
+        return (nonEmptyCells == 1
                 && countSlashCells(row) == 0
-                && normalizedTextLength(firstMeaningfulText(row)) >= 4;
+                && normalizedTextLength(firstMeaningfulText(row)) >= 4)
+                || isPostRepeatedOperationNarrativeBoundaryRow(row, nonEmptyCells);
+    }
+
+    private boolean isPostRepeatedOperationNarrativeBoundaryRow(List<MesProBatchRecordParsedCell> row,
+                                                                int nonEmptyCells) {
+        if (nonEmptyCells != 2 || countSlashCells(row) > 0 || sumColSpans(row) < 10) {
+            return false;
+        }
+        boolean hasShortSectionLabel = false;
+        boolean hasWideNarrative = false;
+        int cursor = 0;
+        for (MesProBatchRecordParsedCell cell : row) {
+            String text = textOf(cell);
+            int colSpan = Math.max(1, cell.getColSpan());
+            if (!text.isBlank()) {
+                if (cursor <= 3 && isShortLabelText(text) && normalizedTextLength(text) >= 4) {
+                    hasShortSectionLabel = true;
+                }
+                if (colSpan >= 6 && looksLikeParagraphText(text)) {
+                    hasWideNarrative = true;
+                }
+            }
+            cursor += colSpan;
+        }
+        return hasShortSectionLabel && hasWideNarrative;
     }
 
     private String rowStructureKey(List<MesProBatchRecordParsedCell> row) {
@@ -4765,6 +4791,79 @@ public class MesProBatchRecordReportLayoutCalibrator {
             }
             scanIndex = Math.max(sectionEndIndex, scanIndex + 1);
         }
+    }
+
+    private void closeSourceIndexedRightEdgeGaps(List<List<MesProBatchRecordParsedCell>> rows, int columnCount) {
+        if (rows == null || rows.isEmpty() || columnCount <= 0) {
+            return;
+        }
+        Map<Integer, Integer> blockedUntilRowByColumn = new HashMap<>();
+        for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+            List<MesProBatchRecordParsedCell> row = rows.get(rowIndex);
+            if (row == null || row.isEmpty()) {
+                continue;
+            }
+            int columnIndex = 0;
+            int rowEndColumn = 0;
+            MesProBatchRecordParsedCell rightmostCell = null;
+            int rightmostCellStart = 0;
+            int rightmostCellEnd = 0;
+            for (MesProBatchRecordParsedCell cell : row) {
+                if (cell == null) {
+                    continue;
+                }
+                if (cell.getColumnIndex() != null) {
+                    columnIndex = Math.max(0, cell.getColumnIndex());
+                }
+                while (blockedUntilRowByColumn.getOrDefault(columnIndex, -1) >= rowIndex) {
+                    columnIndex++;
+                }
+                int colSpan = Math.max(1, cell.getColSpan());
+                int cellEnd = columnIndex + colSpan;
+                if (cellEnd > rowEndColumn) {
+                    rowEndColumn = cellEnd;
+                    rightmostCell = cell;
+                    rightmostCellStart = columnIndex;
+                    rightmostCellEnd = cellEnd;
+                }
+                if (Math.max(1, cell.getRowSpan()) > 1) {
+                    for (int offset = 0; offset < colSpan; offset++) {
+                        blockedUntilRowByColumn.put(columnIndex + offset,
+                                rowIndex + Math.max(1, cell.getRowSpan()) - 1);
+                    }
+                }
+                columnIndex = cellEnd;
+            }
+            if (!hasSourceColumnIndexes(row)
+                    || rightmostCell == null
+                    || rightmostCellEnd >= columnCount
+                    || rightmostCellStart >= columnCount
+                    || isDocumentFooterLayoutRow(row)
+                    || allColumnsBlocked(blockedUntilRowByColumn, rowIndex, rowEndColumn, columnCount)) {
+                continue;
+            }
+            int extension = columnCount - rightmostCellEnd;
+            rightmostCell.setColSpan(Math.max(1, rightmostCell.getColSpan()) + extension);
+            if (Math.max(1, rightmostCell.getRowSpan()) > 1) {
+                for (int column = rightmostCellEnd; column < columnCount; column++) {
+                    blockedUntilRowByColumn.put(column, rowIndex + Math.max(1, rightmostCell.getRowSpan()) - 1);
+                }
+            }
+        }
+    }
+
+    private boolean allColumnsBlocked(Map<Integer, Integer> blockedUntilRowByColumn,
+                                      int rowIndex,
+                                      int startColumn,
+                                      int endColumn) {
+        int start = Math.max(0, startColumn);
+        int end = Math.max(start, endColumn);
+        for (int column = start; column < end; column++) {
+            if (blockedUntilRowByColumn.getOrDefault(column, -1) < rowIndex) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private boolean hasSourceColumnIndexes(List<MesProBatchRecordParsedCell> row) {

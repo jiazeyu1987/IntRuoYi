@@ -27,4 +27,14 @@ public interface ShowroomProductTranslatePublishBatchTaskItemMapper
                 .eq(ShowroomProductTranslatePublishBatchTaskItemDO::getTaskId, taskId)
                 .eq(ShowroomProductTranslatePublishBatchTaskItemDO::getProductId, productId));
     }
+
+    default ShowroomProductTranslatePublishBatchTaskItemDO selectRunningByTaskId(Long taskId) {
+        return selectOne(new LambdaQueryWrapperX<ShowroomProductTranslatePublishBatchTaskItemDO>()
+                .eq(ShowroomProductTranslatePublishBatchTaskItemDO::getTenantId,
+                        TenantContextHolder.getRequiredTenantId())
+                .eq(ShowroomProductTranslatePublishBatchTaskItemDO::getTaskId, taskId)
+                .eq(ShowroomProductTranslatePublishBatchTaskItemDO::getStatus, "RUNNING")
+                .orderByAsc(ShowroomProductTranslatePublishBatchTaskItemDO::getId)
+                .last("LIMIT 1"));
+    }
 }

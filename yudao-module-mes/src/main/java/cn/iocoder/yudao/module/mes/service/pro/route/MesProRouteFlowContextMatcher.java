@@ -18,7 +18,8 @@ public final class MesProRouteFlowContextMatcher {
     }
 
     public static boolean isEnabledFlowContext(MesProRouteFlowConfigDO flowConfig, Long routeId, String useType) {
-        return flowConfig == null || isFlowContext(flowConfig, routeId, useType);
+        return flowConfig == null || (isFlowContext(flowConfig, routeId, useType)
+                && Boolean.TRUE.equals(flowConfig.getEnabled()));
     }
 
     public static boolean isProcessConfigOwnedBy(MesProRouteFlowConfigDO flowConfig,

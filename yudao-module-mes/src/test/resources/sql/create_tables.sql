@@ -1032,16 +1032,29 @@ CREATE TABLE IF NOT EXISTS "mes_pro_route_version" (
     "route_id" bigint NOT NULL,
     "version_no" varchar(64) NOT NULL,
     "active" bit NOT NULL DEFAULT TRUE,
+    "lifecycle_status" varchar(32) NOT NULL DEFAULT 'ACTIVE',
     "source_route_version_id" bigint DEFAULT NULL,
     "route_snapshot_json" clob DEFAULT NULL,
+    "change_summary_json" clob DEFAULT NULL,
+    "validation_result_json" clob DEFAULT NULL,
+    "submitted_by" bigint DEFAULT NULL,
+    "submitted_time" timestamp DEFAULT NULL,
+    "approval_process_instance_id" bigint DEFAULT NULL,
+    "published_by" bigint DEFAULT NULL,
+    "published_time" timestamp DEFAULT NULL,
     "remark" varchar(500) DEFAULT NULL,
     "creator" varchar(64) DEFAULT '',
     "create_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updater" varchar(64) DEFAULT '',
     "update_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "deleted" bit NOT NULL DEFAULT FALSE,
+    "active_unique_flag" tinyint GENERATED ALWAYS AS (
+        CASE WHEN "deleted" = FALSE AND "active" = TRUE THEN 1 ELSE NULL END
+    ),
     "tenant_id" bigint NOT NULL DEFAULT 0,
-    PRIMARY KEY ("id")
+    PRIMARY KEY ("id"),
+    CONSTRAINT "uk_mes_pro_route_version_active_one"
+        UNIQUE ("tenant_id", "route_id", "active_unique_flag")
 );
 
 -- ----------------------------
@@ -1861,6 +1874,9 @@ CREATE TABLE IF NOT EXISTS "mes_pro_edhr_batch_execution" (
     "product_code" varchar(64) DEFAULT NULL,
     "product_name" varchar(255) DEFAULT NULL,
     "route_id" bigint NOT NULL,
+    "route_version_id" bigint DEFAULT NULL,
+    "route_version_no" varchar(32) DEFAULT NULL,
+    "route_snapshot_json" clob DEFAULT NULL,
     "route_code" varchar(64) DEFAULT NULL,
     "route_name" varchar(255) DEFAULT NULL,
     "status" int NOT NULL DEFAULT 0,
@@ -1883,7 +1899,8 @@ CREATE TABLE IF NOT EXISTS "mes_pro_edhr_batch_execution" (
     "deleted" bit NOT NULL DEFAULT FALSE,
     "tenant_id" bigint NOT NULL DEFAULT 0,
     PRIMARY KEY ("id"),
-    CONSTRAINT "uk_mes_pro_edhr_batch_execution_active_context" UNIQUE ("tenant_id", "active_context_key")
+    CONSTRAINT "uk_mes_pro_edhr_batch_execution_active_context" UNIQUE ("tenant_id", "active_context_key"),
+    INDEX "idx_mes_pro_edhr_batch_execution_route_version" ("tenant_id", "route_version_id")
 );
 
 CREATE TABLE IF NOT EXISTS "mes_pro_edhr_batch_execution_task" (

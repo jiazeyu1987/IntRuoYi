@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.infra.service.file;
 
 import cn.hutool.core.io.IoUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.infra.framework.file.core.utils.FileTypeUtils;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigTestRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasDirectoryTreeRespVO;
@@ -80,6 +81,8 @@ public class NasBrowserServiceImpl implements NasBrowserService {
         try (NasSession session = sessionFactory.create(config)) {
             NasSessionScope scope = new SessionScopeImpl(config, session);
             return callback.execute(scope);
+        } catch (ServiceException ex) {
+            throw ex;
         } catch (NasBrowserException ex) {
             throw mapNasBrowserException(config, null, ex);
         } catch (Exception ex) {

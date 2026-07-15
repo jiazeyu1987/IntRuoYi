@@ -863,6 +863,36 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldGenerateCheckboxFillFormForAlphanumericEquipmentCodeChoiceGroups() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("light cure equipment checkbox")
+                .rowCount(2)
+                .columnCount(10)
+                .rows(List.of(
+                        row("操作日期", "光固机设备编码", "是否在计量效期内", "紫外灯数量", "参数",
+                                "能量范围mJ/cm2", "参数", "传送带速度", "运行次数", "生产数量/pcs"),
+                        row("", "□A05075\n(A05059", "□是 □否", "1", "", "800-1000", "", "10-30", "1", "")
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject cells = root.getJSONObject("rows").getJSONObject("1").getJSONObject("cells");
+        JSONObject equipmentCodeCell = cells.getJSONObject("1");
+        JSONObject effectiveCell = cells.getJSONObject("2");
+
+        assertEquals("checkbox", equipmentCodeCell
+                .getJSONObject("fillForm")
+                .getString("componentFlag"));
+        assertEquals("A05075 (A05059", equipmentCodeCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY)
+                .getString("label"));
+        assertEquals("checkbox", effectiveCell
+                .getJSONObject("fillForm")
+                .getString("componentFlag"));
+    }
+
+    @Test
     void build_shouldNotSynthesizeBlankCellsOutsideSourceCoverageBounds() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)

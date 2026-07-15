@@ -62,36 +62,87 @@ class MesProRouteProductBindFromWorkOrdersTest {
     private MesProRouteProductController controller;
 
     @Test
-    void bindFromWorkOrders_shouldInsertMissingProductsByExactRouteName() {
+    void previewBindFromWorkOrders_shouldCountCreatableExistingAndConflictProductsWithoutInsert() {
         Long routeId = 100L;
         MesProRouteDO route = MesProRouteDO.builder().id(routeId).name("球囊扩张压力泵").build();
         MesMdItemDO itemA = MesMdItemDO.builder().id(10L).code("AW.107.02.01.2036").name("球囊扩张压力泵").build();
         MesMdItemDO itemB = MesMdItemDO.builder().id(11L).code("AW.107.02.01.1009").name("球囊扩张压力泵").build();
         MesMdItemDO itemExisting = MesMdItemDO.builder().id(12L).code("AW.107.02.01.2010").name("球囊扩张压力泵").build();
+        MesMdItemDO itemConflict = MesMdItemDO.builder().id(13L).code("AW.107.02.01.2011").name("球囊扩张压力泵").build();
 
         when(routeMapper.selectById(routeId)).thenReturn(route);
-        when(itemMapper.selectListByName("球囊扩张压力泵")).thenReturn(List.of(itemA, itemB, itemExisting));
-        when(workOrderMapper.selectListByProductIds(List.of(10L, 11L, 12L))).thenReturn(List.of(
+        when(workOrderMapper.selectListAll()).thenReturn(List.of(
                 MesProWorkOrderDO.builder().id(1L).productId(10L).build(),
                 MesProWorkOrderDO.builder().id(2L).productId(11L).build(),
                 MesProWorkOrderDO.builder().id(3L).productId(11L).build(),
-                MesProWorkOrderDO.builder().id(4L).productId(12L).build()
+                MesProWorkOrderDO.builder().id(4L).productId(12L).build(),
+                MesProWorkOrderDO.builder().id(5L).productId(13L).build()
         ));
-        when(routeProductMapper.selectListByItemIds(argThat(ids -> ids.containsAll(List.of(10L, 11L, 12L)))))
+        when(itemMapper.selectListByIds(List.of(10L, 11L, 12L, 13L)))
+                .thenReturn(List.of(itemA, itemB, itemExisting, itemConflict));
+        when(routeProductMapper.selectListByItemIds(argThat(ids -> ids.containsAll(List.of(10L, 11L, 12L, 13L)))))
                 .thenReturn(List.of(
-                MesProRouteProductDO.builder().id(200L).routeId(routeId).itemId(12L).build()
+                MesProRouteProductDO.builder().id(200L).routeId(routeId).itemId(12L).build(),
+                MesProRouteProductDO.builder().id(201L).routeId(999L).itemId(13L).build()
         ));
+
+        MesProRouteProductBindFromWorkOrdersRespVO result =
+                routeProductService.previewBindFromWorkOrders(routeId);
+
+        assertEquals(routeId, result.getRouteId());
+        assertEquals("球囊扩张压力泵", result.getRouteName());
+        assertEquals(4, result.getMatchedCount());
+        assertEquals(1, result.getExistingCount());
+        assertEquals(2, result.getCreatedCount());
+        assertEquals(1, result.getConflictCount());
+        assertIterableEquals(List.of("AW.107.02.01.2036", "AW.107.02.01.1009", "AW.107.02.01.2010",
+                        "AW.107.02.01.2011"),
+                result.getItemCodes());
+        assertIterableEquals(List.of("AW.107.02.01.2036", "AW.107.02.01.1009"),
+                result.getCreatableItemCodes());
+        assertIterableEquals(List.of("AW.107.02.01.2010"), result.getExistingItemCodes());
+        assertIterableEquals(List.of("AW.107.02.01.2011"), result.getConflictItemCodes());
+        verify(routeProductMapper, never()).insert(any(MesProRouteProductDO.class));
+    }
+
+    @Test
+    void bindFromWorkOrders_shouldInsertMissingProductsAndSkipConflictsByExactRouteName() {
+        Long routeId = 100L;
+        MesProRouteDO route = MesProRouteDO.builder().id(routeId).name("球囊扩张压力泵").build();
+        MesMdItemDO itemA = MesMdItemDO.builder().id(10L).code("AW.107.02.01.2036").name("球囊扩张压力泵").build();
+        MesMdItemDO itemB = MesMdItemDO.builder().id(11L).code("AW.107.02.01.1009").name("球囊扩张压力泵").build();
+        MesMdItemDO itemExisting = MesMdItemDO.builder().id(12L).code("AW.107.02.01.2010").name("球囊扩张压力泵").build();
+        MesMdItemDO itemConflict = MesMdItemDO.builder().id(13L).code("AW.107.02.01.2011").name("球囊扩张压力泵").build();
+
+        when(routeMapper.selectById(routeId)).thenReturn(route);
+        when(workOrderMapper.selectListAll()).thenReturn(List.of(
+                MesProWorkOrderDO.builder().id(1L).productId(10L).build(),
+                MesProWorkOrderDO.builder().id(2L).productId(11L).build(),
+                MesProWorkOrderDO.builder().id(3L).productId(11L).build(),
+                MesProWorkOrderDO.builder().id(4L).productId(12L).build(),
+                MesProWorkOrderDO.builder().id(5L).productId(13L).build()
+        ));
+        when(itemMapper.selectListByIds(List.of(10L, 11L, 12L, 13L)))
+                .thenReturn(List.of(itemA, itemB, itemExisting, itemConflict));
+        when(routeProductMapper.selectListByItemIds(argThat(ids -> ids.containsAll(List.of(10L, 11L, 12L, 13L)))))
+                .thenReturn(List.of(
+                        MesProRouteProductDO.builder().id(200L).routeId(routeId).itemId(12L).build(),
+                        MesProRouteProductDO.builder().id(201L).routeId(999L).itemId(13L).build()
+                ));
 
         MesProRouteProductBindFromWorkOrdersRespVO result =
                 routeProductService.bindFromWorkOrders(routeId);
 
         assertEquals(routeId, result.getRouteId());
         assertEquals("球囊扩张压力泵", result.getRouteName());
-        assertEquals(3, result.getMatchedCount());
+        assertEquals(4, result.getMatchedCount());
         assertEquals(1, result.getExistingCount());
         assertEquals(2, result.getCreatedCount());
-        assertIterableEquals(List.of("AW.107.02.01.2036", "AW.107.02.01.1009", "AW.107.02.01.2010"),
+        assertEquals(1, result.getConflictCount());
+        assertIterableEquals(List.of("AW.107.02.01.2036", "AW.107.02.01.1009", "AW.107.02.01.2010",
+                        "AW.107.02.01.2011"),
                 result.getItemCodes());
+        assertIterableEquals(List.of("AW.107.02.01.2011"), result.getConflictItemCodes());
 
         ArgumentCaptor<MesProRouteProductDO> captor = ArgumentCaptor.forClass(MesProRouteProductDO.class);
         verify(routeProductMapper, times(2)).insert(captor.capture());
@@ -111,10 +162,12 @@ class MesProRouteProductBindFromWorkOrdersTest {
         Long routeId = 101L;
         when(routeMapper.selectById(routeId)).thenReturn(
                 MesProRouteDO.builder().id(routeId).name("无生产订单产品路线").build());
-        when(itemMapper.selectListByName("无生产订单产品路线")).thenReturn(List.of(
-                MesMdItemDO.builder().id(20L).code("NO-WO").name("无生产订单产品路线").build()
+        when(workOrderMapper.selectListAll()).thenReturn(List.of(
+                MesProWorkOrderDO.builder().id(20L).productId(20L).build()
         ));
-        when(workOrderMapper.selectListByProductIds(List.of(20L))).thenReturn(List.of());
+        when(itemMapper.selectListByIds(List.of(20L))).thenReturn(List.of(
+                MesMdItemDO.builder().id(20L).code("NO-WO").name("其它产品").build()
+        ));
 
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> routeProductService.bindFromWorkOrders(routeId));
@@ -124,25 +177,26 @@ class MesProRouteProductBindFromWorkOrdersTest {
     }
 
     @Test
-    void bindFromWorkOrders_shouldFailAndNotPartiallyInsertWhenProductBoundToAnotherRoute() {
+    void bindFromWorkOrders_shouldSkipConflictOnlyProductsWithoutInsert() {
         Long routeId = 102L;
-        MesMdItemDO itemA = MesMdItemDO.builder().id(30L).code("OK-001").name("冲突路线").build();
         MesMdItemDO conflict = MesMdItemDO.builder().id(31L).code("CONFLICT-001").name("冲突路线").build();
         when(routeMapper.selectById(routeId)).thenReturn(MesProRouteDO.builder().id(routeId).name("冲突路线").build());
-        when(itemMapper.selectListByName("冲突路线")).thenReturn(List.of(itemA, conflict));
-        when(workOrderMapper.selectListByProductIds(List.of(30L, 31L))).thenReturn(List.of(
-                MesProWorkOrderDO.builder().id(10L).productId(30L).build(),
+        when(workOrderMapper.selectListAll()).thenReturn(List.of(
                 MesProWorkOrderDO.builder().id(11L).productId(31L).build()
         ));
-        when(routeProductMapper.selectListByItemIds(argThat(ids -> ids.containsAll(List.of(30L, 31L)))))
+        when(itemMapper.selectListByIds(List.of(31L))).thenReturn(List.of(conflict));
+        when(routeProductMapper.selectListByItemIds(argThat(ids -> ids.containsAll(List.of(31L)))))
                 .thenReturn(List.of(
                 MesProRouteProductDO.builder().id(300L).routeId(999L).itemId(31L).build()
         ));
 
-        ServiceException exception = assertThrows(ServiceException.class,
-                () -> routeProductService.bindFromWorkOrders(routeId));
+        MesProRouteProductBindFromWorkOrdersRespVO result = routeProductService.bindFromWorkOrders(routeId);
 
-        assertEquals(ErrorCodeConstants.PRO_ROUTE_PRODUCT_ITEM_BOUND_OTHER_ROUTE.getCode(), exception.getCode());
+        assertEquals(1, result.getMatchedCount());
+        assertEquals(0, result.getCreatedCount());
+        assertEquals(0, result.getExistingCount());
+        assertEquals(1, result.getConflictCount());
+        assertIterableEquals(List.of("CONFLICT-001"), result.getConflictItemCodes());
         verify(routeProductMapper, never()).insert(any(MesProRouteProductDO.class));
     }
 
@@ -157,10 +211,36 @@ class MesProRouteProductBindFromWorkOrdersTest {
                         .matchedCount(1)
                         .createdCount(1)
                         .existingCount(0)
+                        .conflictCount(0)
                         .itemCodes(List.of("AW.107.02.01.2036"))
+                        .creatableItemCodes(List.of("AW.107.02.01.2036"))
+                        .existingItemCodes(List.of())
+                        .conflictItemCodes(List.of())
                         .build();
         when(controllerRouteProductService.bindFromWorkOrders(103L)).thenReturn(expected);
 
         assertEquals(expected, controller.bindFromWorkOrders(reqVO).getData());
+    }
+
+    @Test
+    void controller_shouldExposePreviewBindFromWorkOrdersEndpointContract() {
+        MesProRouteProductBindFromWorkOrdersReqVO reqVO = new MesProRouteProductBindFromWorkOrdersReqVO();
+        reqVO.setRouteId(104L);
+        MesProRouteProductBindFromWorkOrdersRespVO expected =
+                MesProRouteProductBindFromWorkOrdersRespVO.builder()
+                        .routeId(104L)
+                        .routeName("球囊扩张压力泵")
+                        .matchedCount(2)
+                        .createdCount(1)
+                        .existingCount(1)
+                        .conflictCount(0)
+                        .itemCodes(List.of("AW.107.02.01.2036", "AW.107.02.01.2010"))
+                        .creatableItemCodes(List.of("AW.107.02.01.2036"))
+                        .existingItemCodes(List.of("AW.107.02.01.2010"))
+                        .conflictItemCodes(List.of())
+                        .build();
+        when(controllerRouteProductService.previewBindFromWorkOrders(104L)).thenReturn(expected);
+
+        assertEquals(expected, controller.previewBindFromWorkOrders(reqVO).getData());
     }
 }

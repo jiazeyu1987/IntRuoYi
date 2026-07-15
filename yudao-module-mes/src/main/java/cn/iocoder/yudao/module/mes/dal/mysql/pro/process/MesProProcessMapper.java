@@ -22,6 +22,7 @@ public interface MesProProcessMapper extends BaseMapperX<MesProProcessDO> {
 
     default PageResult<MesProProcessDO> selectPage(MesProProcessPageReqVO reqVO) {
         LambdaQueryWrapperX<MesProProcessDO> wrapper = new LambdaQueryWrapperX<MesProProcessDO>()
+                .eq(MesProProcessDO::getDeleted, false)
                 .likeIfPresent(MesProProcessDO::getCode, reqVO.getCode())
                 .likeIfPresent(MesProProcessDO::getProductName, reqVO.getProductName())
                 .likeIfPresent(MesProProcessDO::getName, reqVO.getName())
@@ -38,6 +39,7 @@ public interface MesProProcessMapper extends BaseMapperX<MesProProcessDO> {
 
     default List<MesProProcessDO> selectList(MesProProcessPageReqVO reqVO) {
         LambdaQueryWrapperX<MesProProcessDO> wrapper = new LambdaQueryWrapperX<MesProProcessDO>()
+                .eq(MesProProcessDO::getDeleted, false)
                 .likeIfPresent(MesProProcessDO::getCode, reqVO.getCode())
                 .likeIfPresent(MesProProcessDO::getProductName, reqVO.getProductName())
                 .likeIfPresent(MesProProcessDO::getName, reqVO.getName())

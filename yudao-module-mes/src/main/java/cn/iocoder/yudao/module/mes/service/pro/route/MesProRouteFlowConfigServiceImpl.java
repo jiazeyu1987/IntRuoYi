@@ -115,6 +115,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     private MesProEdhrOperationAuditService operationAuditService;
     @Resource
     private MesProEdhrPermissionGateService permissionGateService;
+    @Resource
+    private MesProRouteCandidateConfigService routeCandidateConfigService;
 
     @Override
     public List<MesProRouteFlowProcessConfigRespVO> getRouteFlowProcessConfigList(Long routeId, String useType) {
@@ -257,7 +259,6 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     private void saveRouteFlowConfigInternal(MesProRouteFlowConfigSaveReqVO saveReqVO, boolean requireRouteEditPermission) {
         MesProRouteFlowConfigTypeEnum flowConfigType = validateUseType(saveReqVO.getUseType());
         MesProRouteDO route = validateRouteExists(saveReqVO.getRouteId());
-        validateActiveRouteVersion(route.getId(), saveReqVO.getRouteVersionId());
         if (requireRouteEditPermission) {
             permissionGateService.requireAbility(new MesProEdhrPermissionGateCommand()
                     .setObjectType("ROUTE")
@@ -275,6 +276,25 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                 throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
             }
         }
+        MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(saveReqVO.getRouteVersionId());
+        Map<Long, MesProRouteFlowProcessConfigSaveReqVO> saveMap = new LinkedHashMap<>();
+        for (MesProRouteFlowProcessConfigSaveReqVO processConfig : saveReqVO.getProcessConfigs()) {
+            saveMap.put(processConfig.getRouteProcessId(), processConfig);
+        }
+        if (isDraftCandidate(routeVersion, route.getId())) {
+            for (MesProRouteProcessDO routeProcess : routeProcesses) {
+                MesProRouteFlowProcessConfigSaveReqVO saveConfig = saveMap.get(routeProcess.getId());
+                if (saveConfig == null) {
+                    continue;
+                }
+                validateBatchProcessConfig(flowConfigType, saveConfig);
+            }
+            routeCandidateConfigService.saveConfigSnapshot(routeVersion.getId(),
+                    flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH ? "batchUseConfigs" : "scheduleUseConfigs",
+                    buildCandidateUseConfigSnapshot(saveReqVO, flowConfigType));
+            return;
+        }
+        validateActiveRouteVersion(route.getId(), saveReqVO.getRouteVersionId());
 
         MesProRouteFlowConfigDO flowConfig =
                 routeFlowConfigMapper.selectByRouteIdAndUseType(saveReqVO.getRouteId(), flowConfigType.getType());
@@ -296,10 +316,6 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                     .build());
         }
 
-        Map<Long, MesProRouteFlowProcessConfigSaveReqVO> saveMap = new LinkedHashMap<>();
-        for (MesProRouteFlowProcessConfigSaveReqVO processConfig : saveReqVO.getProcessConfigs()) {
-            saveMap.put(processConfig.getRouteProcessId(), processConfig);
-        }
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             MesProRouteFlowProcessConfigSaveReqVO saveConfig = saveMap.get(routeProcess.getId());
             if (saveConfig == null) {
@@ -363,6 +379,25 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                 .setPermissionDecision("ALLOW")
                 .setResultStatus("SUCCESS")
                 .setMetadataJson("{\"processConfigCount\":" + saveReqVO.getProcessConfigs().size() + "}"));
+    }
+
+    private boolean isDraftCandidate(MesProRouteVersionDO routeVersion, Long routeId) {
+        return routeVersion != null
+                && Objects.equals(routeVersion.getRouteId(), routeId)
+                && Boolean.FALSE.equals(routeVersion.getActive())
+                && MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(routeVersion.getLifecycleStatus());
+    }
+
+    private Map<String, Object> buildCandidateUseConfigSnapshot(MesProRouteFlowConfigSaveReqVO saveReqVO,
+                                                                MesProRouteFlowConfigTypeEnum flowConfigType) {
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("routeId", saveReqVO.getRouteId());
+        snapshot.put("routeVersionId", saveReqVO.getRouteVersionId());
+        snapshot.put("useType", flowConfigType.getType());
+        snapshot.put("configVersion", saveReqVO.getConfigVersion());
+        snapshot.put("remark", saveReqVO.getRemark());
+        snapshot.put("processConfigs", saveReqVO.getProcessConfigs());
+        return snapshot;
     }
 
     private void validateActiveRouteVersion(Long routeId, Long expectedRouteVersionId) {

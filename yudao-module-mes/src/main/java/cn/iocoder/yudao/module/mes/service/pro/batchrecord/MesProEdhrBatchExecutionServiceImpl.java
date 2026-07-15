@@ -25,7 +25,6 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSignatureTimeReqVO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionAttachmentDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionFieldAuditBatchDO;
@@ -51,6 +50,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFl
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionAttachmentMapper;
@@ -70,7 +70,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskA
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
@@ -79,6 +78,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProEdhrDossierConstants;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
@@ -132,6 +132,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatc
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_PRODUCT_ROUTE_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ROUTE_MISMATCH;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ROUTE_VERSION_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_SPECIAL_NODE_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID;
@@ -262,11 +263,11 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Resource
     private MesProWorkOrderMapper workOrderMapper;
     @Resource
-    private MesMdItemMapper itemMapper;
-    @Resource
     private MesProRouteMapper routeMapper;
     @Resource
     private MesProRouteProductMapper routeProductMapper;
+    @Resource
+    private MesProRouteVersionMapper routeVersionMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
@@ -387,6 +388,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (!CommonStatusEnum.isEnable(route.getStatus())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
         }
+        MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
+        if (activeRouteVersion == null) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_VERSION_REQUIRED, route.getId());
+        }
 
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(routeId);
         List<BatchTaskConfig> taskConfigs = buildBatchTaskConfigs(route, routeProcesses);
@@ -401,6 +406,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setProductCode(String.valueOf(workOrder.getProductId()))
                 .setProductName(workOrder.getName())
                 .setRouteId(route.getId())
+                .setRouteVersionId(activeRouteVersion.getId())
+                .setRouteVersionNo(activeRouteVersion.getVersionNo())
+                .setRouteSnapshotJson(activeRouteVersion.getRouteSnapshotJson())
                 .setRouteCode(route.getCode())
                 .setRouteName(route.getName())
                 .setStatus(BATCH_STATUS_CREATED)
@@ -479,11 +487,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (workOrder.getProductId() == null) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
         }
-        MesMdItemDO product = itemMapper.selectById(workOrder.getProductId());
-        String projectName = product == null ? null : StrUtil.trim(product.getName());
-        if (StrUtil.isBlank(projectName)) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
-        }
         List<Long> productRouteIds = routeProductMapper.selectListByItemId(workOrder.getProductId()).stream()
                 .map(MesProRouteProductDO::getRouteId)
                 .filter(Objects::nonNull)
@@ -500,24 +503,22 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (enabledRouteMap.isEmpty()) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
         }
-        List<MesProRouteDO> projectRoutes = enabledRouteMap.values().stream()
-                .filter(route -> Objects.equals(StrUtil.trim(route.getName()), projectName))
+        List<MesProRouteDO> productRoutes = enabledRouteMap.values().stream()
                 .sorted(Comparator.comparing(MesProRouteDO::getId))
                 .toList();
-        if (projectRoutes.isEmpty()) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
+        if (expectedRouteId != null) {
+            MesProRouteDO expectedRoute = enabledRouteMap.get(expectedRouteId);
+            if (expectedRoute == null) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_MISMATCH,
+                        formatRouteMismatch(productRoutes, routeMapper.selectById(expectedRouteId)));
+            }
+            return expectedRoute.getId();
         }
-        if (projectRoutes.size() > 1) {
+        if (productRoutes.size() > 1) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_PRODUCT_ROUTE_DUPLICATE,
-                    formatRouteCodes(projectRoutes));
+                    formatRouteCodes(productRoutes));
         }
-        MesProRouteDO resolvedRoute = projectRoutes.get(0);
-        if (expectedRouteId != null && !Objects.equals(expectedRouteId, resolvedRoute.getId())) {
-            MesProRouteDO expectedRoute = routeMapper.selectById(expectedRouteId);
-            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_MISMATCH,
-                    formatRouteMismatch(resolvedRoute, expectedRoute));
-        }
-        return resolvedRoute.getId();
+        return productRoutes.get(0).getId();
     }
 
     private String formatRouteCodes(List<MesProRouteDO> routes) {
@@ -526,8 +527,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .collect(Collectors.joining("、"));
     }
 
-    private String formatRouteMismatch(MesProRouteDO resolvedRoute, MesProRouteDO expectedRoute) {
-        String resolved = resolvedRoute == null ? "无" : routeDisplay(resolvedRoute);
+    private String formatRouteMismatch(List<MesProRouteDO> resolvedRoutes, MesProRouteDO expectedRoute) {
+        String resolved = resolvedRoutes.isEmpty()
+                ? "无"
+                : resolvedRoutes.stream().map(this::routeDisplay).collect(Collectors.joining("、"));
         String expected = expectedRoute == null ? "无" : routeDisplay(expectedRoute);
         return "产品对应路线=" + resolved + "，请求路线=" + expected;
     }
@@ -1831,7 +1834,14 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     private String resolveBatchExecutionMode(String executionMode) {
-        return EXECUTION_MODE_PARALLEL;
+        String normalized = StrUtil.trim(executionMode);
+        if (Objects.equals(EXECUTION_MODE_SEQUENTIAL, normalized)) {
+            return EXECUTION_MODE_SEQUENTIAL;
+        }
+        if (Objects.equals(EXECUTION_MODE_PARALLEL, normalized)) {
+            return EXECUTION_MODE_PARALLEL;
+        }
+        throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
     }
 
     private void syncBatchStatus(MesProEdhrBatchExecutionDO batch) {
@@ -1909,6 +1919,18 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             if (task.getPredecessorRouteProcessId() == null && !Boolean.TRUE.equals(task.getRootProcessFlag())) {
                 return new TaskGate(false, "工序缺少直接前置关系快照");
             }
+            if (Objects.equals(EXECUTION_MODE_SEQUENTIAL, task.getExecutionMode())) {
+                List<MesProEdhrBatchExecutionTaskDO> previousSameProcessTasks = allTasks.stream()
+                        .filter(candidate -> Objects.equals(candidate.getRouteProcessId(), task.getRouteProcessId()))
+                        .filter(candidate -> !Objects.equals(candidate.getId(), task.getId()))
+                        .filter(candidate -> !Boolean.FALSE.equals(candidate.getRequiredFlag()))
+                        .filter(this::isRouteForm)
+                        .filter(candidate -> compareBatchRecordOrder(candidate, task) < 0)
+                        .toList();
+                if (previousSameProcessTasks.stream().anyMatch(candidate -> !isTaskApproved(candidate))) {
+                    return new TaskGate(false, "前一张批记录未填写完成");
+                }
+            }
             if (task.getPredecessorRouteProcessId() == null) {
                 previousProcessesApproved = true;
             } else {
@@ -1969,6 +1991,16 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         }
         return Long.compare(left.getRouteProcessId() == null ? Long.MAX_VALUE : left.getRouteProcessId(),
                 right.getRouteProcessId() == null ? Long.MAX_VALUE : right.getRouteProcessId());
+    }
+
+    private int compareBatchRecordOrder(MesProEdhrBatchExecutionTaskDO left,
+                                        MesProEdhrBatchExecutionTaskDO right) {
+        int sortCompare = Integer.compare(safeSort(left.getBatchRecordSort()), safeSort(right.getBatchRecordSort()));
+        if (sortCompare != 0) {
+            return sortCompare;
+        }
+        return Long.compare(left.getId() == null ? Long.MAX_VALUE : left.getId(),
+                right.getId() == null ? Long.MAX_VALUE : right.getId());
     }
 
     private int safeSort(Integer sort) {
@@ -2117,6 +2149,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setProductCode(latest.getProductCode())
                 .setProductName(latest.getProductName())
                 .setRouteId(latest.getRouteId())
+                .setRouteVersionId(latest.getRouteVersionId())
+                .setRouteVersionNo(latest.getRouteVersionNo())
                 .setRouteCode(latest.getRouteCode())
                 .setRouteName(latest.getRouteName())
                 .setCurrentProcessCode(currentProcessTask == null ? null : currentProcessTask.getProcessCode())

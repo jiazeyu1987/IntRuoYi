@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesProBatchRecordRouteGovernanceContractTest {
@@ -63,10 +64,14 @@ class MesProBatchRecordRouteGovernanceContractTest {
                 "同名多路线必须 fail fast，不能自动选择最新或任意一条。");
         assertTrue(serviceSource.contains("PRO_BATCH_RECORD_REPORT_ROUTE_UPGRADE_CONFIRM_REQUIRED"),
                 "已有唯一同名路线时，导入写入前必须校验用户确认升版本。");
-        assertTrue(generationSource.contains("refreshExistingRouteForUploadedWord"),
-                "路线升版必须复用既有 routeId/routeCode/name 并刷新当前工序、流转关系和绑定。");
-        assertTrue(generationSource.contains("createNextActiveRouteVersion"),
-                "路线升版必须生成下一路线版本并切换 active 版本。");
+        assertFalse(generationSource.contains("refreshExistingRouteForUploadedWord"),
+                "Word 重建已有路线不得直接删除 active 工序、流转关系和绑定。");
+        assertFalse(generationSource.contains("createNextActiveRouteVersion"),
+                "Word 重建已有路线不得直接创建下一 active 路线版本。");
+        assertTrue(generationSource.contains("createCandidateRouteVersion"),
+                "Word 重建已有路线必须生成候选路线版本，等待发布/审批后再切 active。");
+        assertTrue(generationSource.contains("STATUS_DRAFT"),
+                "候选路线版本必须使用 DRAFT 状态，不能作为生产 active 使用。");
     }
 
     @Test

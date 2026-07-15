@@ -68,6 +68,14 @@ public class MesProRouteProductController {
         return success(routeProductService.bindFromWorkOrders(reqVO.getRouteId()));
     }
 
+    @PostMapping("/preview-bind-from-work-orders")
+    @Operation(summary = "预览从生产订单补齐工艺路线产品")
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:update')")
+    public CommonResult<MesProRouteProductBindFromWorkOrdersRespVO> previewBindFromWorkOrders(
+            @Valid @RequestBody MesProRouteProductBindFromWorkOrdersReqVO reqVO) {
+        return success(routeProductService.previewBindFromWorkOrders(reqVO.getRouteId()));
+    }
+
     @PutMapping("/update")
     @Operation(summary = "更新工艺路线产品")
     @PreAuthorize("@ss.hasPermission('mes:pro-route:update')")

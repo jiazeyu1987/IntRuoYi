@@ -11,6 +11,8 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.ToString;
 
+import java.time.LocalDateTime;
+
 /**
  * MES 工艺路线版本 DO
  */
@@ -33,9 +35,27 @@ public class MesProRouteVersionDO extends BaseDO {
 
     private Boolean active;
 
+    private String lifecycleStatus;
+
+    private Integer activeUniqueFlag;
+
     private Long sourceRouteVersionId;
 
     private String routeSnapshotJson;
+
+    private String changeSummaryJson;
+
+    private String validationResultJson;
+
+    private Long submittedBy;
+
+    private LocalDateTime submittedTime;
+
+    private Long approvalProcessInstanceId;
+
+    private Long publishedBy;
+
+    private LocalDateTime publishedTime;
 
     private String remark;
 

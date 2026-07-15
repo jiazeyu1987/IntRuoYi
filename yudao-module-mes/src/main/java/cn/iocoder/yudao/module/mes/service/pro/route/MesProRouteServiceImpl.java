@@ -78,6 +78,8 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     public static final String DEFAULT_SCHEDULE_REMARK = "[AUTO_DEFAULT_SCHEDULE_CONFIG]";
     private static final String DEFAULT_SCHEDULE_USE_CONFIG_VERSION = "AUTO-SCHEDULE";
     private static final String DEFAULT_SCHEDULE_USE_REMARK = "[AUTO_DEFAULT_SCHEDULE_USE]";
+    private static final String ROUTE_VERSION_STATUS_ACTIVE = "ACTIVE";
+    private static final String ROUTE_VERSION_STATUS_DRAFT = "DRAFT";
 
     @Resource
     private MesProRouteMapper routeMapper;
@@ -147,9 +149,17 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         validateRouteCodeUnique(updateReqVO.getId(), updateReqVO.getCode());
         validateRouteNameUnique(updateReqVO.getId(), updateReqVO.getName());
 
-        // 2. 更新
+        // 2. 当前 active 路线不可变，生产影响字段变更先进入候选版本
         MesProRouteDO updateObj = BeanUtils.toBean(updateReqVO, MesProRouteDO.class);
         updateObj.setRemark(buildRouteRemark(updateReqVO.getRemark(), updateReqVO.getOwnerName()));
+        MesProRouteVersionDO activeVersion = routeVersionMapper.selectActiveByRouteId(updateReqVO.getId());
+        if (activeVersion != null) {
+            MesProRouteDO snapshotRoute = mergeRouteForSnapshot(oldRoute, updateObj);
+            createDraftCandidateRouteVersion(snapshotRoute, activeVersion);
+            return;
+        }
+
+        // 3. 历史异常数据缺少 active 版本时，允许修正主表并补 V1
         routeMapper.updateById(updateObj);
         maintainRouteVersionAfterRouteUpdate(oldRoute, updateObj);
     }
@@ -363,7 +373,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             return;
         }
         MesProRouteDO snapshotRoute = mergeRouteForSnapshot(oldRoute, updatedRoute);
-        MesProRouteVersionDO newVersion = inactiveActiveVersionAndCreateNext(snapshotRoute, activeVersion);
+        MesProRouteVersionDO newVersion = createDraftCandidateRouteVersion(snapshotRoute, activeVersion);
         copyExistingProcessScheduleConfigs(activeVersion.getId(), newVersion.getId(), updatedRoute.getId());
     }
 
@@ -375,7 +385,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             createRouteVersion(route, "V1", null);
             return;
         }
-        MesProRouteVersionDO newVersion = inactiveActiveVersionAndCreateNext(route, activeVersion);
+        MesProRouteVersionDO newVersion = createDraftCandidateRouteVersion(route, activeVersion);
         copyExistingProcessScheduleConfigs(activeVersion.getId(), newVersion.getId(), routeId);
     }
 
@@ -391,13 +401,10 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         ensureDefaultRouteScheduleConfig(route, routeProcess);
     }
 
-    private MesProRouteVersionDO inactiveActiveVersionAndCreateNext(MesProRouteDO route,
-                                                                    MesProRouteVersionDO activeVersion) {
-        MesProRouteVersionDO inactiveVersion = new MesProRouteVersionDO();
-        inactiveVersion.setId(activeVersion.getId());
-        inactiveVersion.setActive(Boolean.FALSE);
-        routeVersionMapper.updateById(inactiveVersion);
-        return createRouteVersion(route, nextVersionNo(route.getId()), activeVersion.getId());
+    private MesProRouteVersionDO createDraftCandidateRouteVersion(MesProRouteDO route,
+                                                                  MesProRouteVersionDO activeVersion) {
+        return createRouteVersion(route, nextVersionNo(route.getId()), activeVersion.getId(),
+                Boolean.FALSE, ROUTE_VERSION_STATUS_DRAFT);
     }
 
     private MesProRouteDO mergeRouteForSnapshot(MesProRouteDO oldRoute, MesProRouteDO updatedRoute) {
@@ -412,10 +419,17 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     }
 
     private MesProRouteVersionDO createRouteVersion(MesProRouteDO route, String versionNo, Long sourceRouteVersionId) {
+        return createRouteVersion(route, versionNo, sourceRouteVersionId,
+                Boolean.TRUE, ROUTE_VERSION_STATUS_ACTIVE);
+    }
+
+    private MesProRouteVersionDO createRouteVersion(MesProRouteDO route, String versionNo, Long sourceRouteVersionId,
+                                                    Boolean active, String lifecycleStatus) {
         MesProRouteVersionDO version = MesProRouteVersionDO.builder()
                 .routeId(route.getId())
                 .versionNo(versionNo)
-                .active(Boolean.TRUE)
+                .active(active)
+                .lifecycleStatus(lifecycleStatus)
                 .sourceRouteVersionId(sourceRouteVersionId)
                 .routeSnapshotJson(buildRouteSnapshotJson(route))
                 .build();

@@ -50,6 +50,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -100,7 +101,7 @@ class MesProRouteVersionAndCopyTest {
     }
 
     @Test
-    void updateRoute_shouldCreateNewVersionWhenActiveVersionIsReferencedByScheduleOrder() {
+    void updateRoute_shouldCreateDraftCandidateAndKeepActiveVersion() {
         Long routeId = 10L;
         MesProRouteDO existing = MesProRouteDO.builder()
                 .id(routeId)
@@ -133,21 +134,16 @@ class MesProRouteVersionAndCopyTest {
 
         routeService.updateRoute(reqVO);
 
-        ArgumentCaptor<MesProRouteDO> routeCaptor = ArgumentCaptor.forClass(MesProRouteDO.class);
-        verify(routeMapper).updateById(routeCaptor.capture());
-        assertEquals("new route", routeCaptor.getValue().getName());
-
-        ArgumentCaptor<MesProRouteVersionDO> versionUpdateCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
-        verify(routeVersionMapper).updateById(versionUpdateCaptor.capture());
-        assertEquals(100L, versionUpdateCaptor.getValue().getId());
-        assertEquals(Boolean.FALSE, versionUpdateCaptor.getValue().getActive());
+        verify(routeMapper, never()).updateById(any(MesProRouteDO.class));
+        verify(routeVersionMapper, never()).updateById(any(MesProRouteVersionDO.class));
 
         ArgumentCaptor<MesProRouteVersionDO> versionInsertCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
         verify(routeVersionMapper).insert(versionInsertCaptor.capture());
         MesProRouteVersionDO newVersion = versionInsertCaptor.getValue();
         assertEquals(routeId, newVersion.getRouteId());
         assertEquals("R-001-V2", newVersion.getVersionNo());
-        assertEquals(Boolean.TRUE, newVersion.getActive());
+        assertEquals(Boolean.FALSE, newVersion.getActive());
+        assertEquals("DRAFT", newVersion.getLifecycleStatus());
         assertEquals(100L, newVersion.getSourceRouteVersionId());
         assertTrue(newVersion.getRouteSnapshotJson().contains("new route"));
     }
@@ -529,7 +525,7 @@ class MesProRouteVersionAndCopyTest {
     }
 
     @Test
-    void maintainRouteVersionAfterProcessChange_shouldCreateNewVersionAndCopyExistingProcessConfigsWhenReferenced() {
+    void maintainRouteVersionAfterProcessChange_shouldCreateDraftCandidateAndCopyExistingProcessConfigs() {
         Long routeId = 30L;
         MesProRouteDO route = MesProRouteDO.builder()
                 .id(routeId)
@@ -578,14 +574,13 @@ class MesProRouteVersionAndCopyTest {
 
         routeService.maintainRouteVersionAfterProcessChange(routeId);
 
-        ArgumentCaptor<MesProRouteVersionDO> versionUpdateCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
-        verify(routeVersionMapper).updateById(versionUpdateCaptor.capture());
-        assertEquals(600L, versionUpdateCaptor.getValue().getId());
-        assertEquals(Boolean.FALSE, versionUpdateCaptor.getValue().getActive());
+        verify(routeVersionMapper, never()).updateById(any(MesProRouteVersionDO.class));
 
         ArgumentCaptor<MesProRouteVersionDO> versionInsertCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
         verify(routeVersionMapper).insert(versionInsertCaptor.capture());
         assertEquals("R-PROC-V2", versionInsertCaptor.getValue().getVersionNo());
+        assertEquals(Boolean.FALSE, versionInsertCaptor.getValue().getActive());
+        assertEquals("DRAFT", versionInsertCaptor.getValue().getLifecycleStatus());
         assertEquals(600L, versionInsertCaptor.getValue().getSourceRouteVersionId());
 
         ArgumentCaptor<MesProRouteScheduleConfigDO> configCaptor =
@@ -599,7 +594,7 @@ class MesProRouteVersionAndCopyTest {
     }
 
     @Test
-    void maintainRouteVersionAfterProcessChange_shouldCreateNewVersionWhenNotReferenced() {
+    void maintainRouteVersionAfterProcessChange_shouldCreateDraftCandidateWhenOpen() {
         Long routeId = 31L;
         MesProRouteDO route = MesProRouteDO.builder()
                 .id(routeId)
@@ -640,14 +635,13 @@ class MesProRouteVersionAndCopyTest {
 
         routeService.maintainRouteVersionAfterProcessChange(routeId);
 
-        ArgumentCaptor<MesProRouteVersionDO> versionUpdateCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
-        verify(routeVersionMapper).updateById(versionUpdateCaptor.capture());
-        assertEquals(610L, versionUpdateCaptor.getValue().getId());
-        assertEquals(Boolean.FALSE, versionUpdateCaptor.getValue().getActive());
+        verify(routeVersionMapper, never()).updateById(any(MesProRouteVersionDO.class));
 
         ArgumentCaptor<MesProRouteVersionDO> versionInsertCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
         verify(routeVersionMapper).insert(versionInsertCaptor.capture());
         assertEquals("R-PROC-OPEN-V2", versionInsertCaptor.getValue().getVersionNo());
+        assertEquals(Boolean.FALSE, versionInsertCaptor.getValue().getActive());
+        assertEquals("DRAFT", versionInsertCaptor.getValue().getLifecycleStatus());
         assertEquals(610L, versionInsertCaptor.getValue().getSourceRouteVersionId());
 
         ArgumentCaptor<MesProRouteScheduleConfigDO> configCaptor =

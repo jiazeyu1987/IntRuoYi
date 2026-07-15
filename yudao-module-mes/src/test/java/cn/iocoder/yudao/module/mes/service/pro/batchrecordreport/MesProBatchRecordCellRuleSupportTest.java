@@ -222,6 +222,44 @@ class MesProBatchRecordCellRuleSupportTest {
     }
 
     @Test
+    void buildSuggestions_includesAlphanumericCodeCheckboxGroups() {
+        JSONObject root = JSON.parseObject("""
+                {
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"光固机设备编码"},
+                        "1":{"text":"是否在计量效期内"}
+                      }
+                    },
+                    "1":{
+                      "cells":{
+                        "0":{"text":"□A05075\\n(A05059"},
+                        "1":{"text":"□是 □否"}
+                      }
+                    }
+                  }
+                }
+                """);
+
+        List<BatchRecordReportCellRuleVO> suggestions = MesProBatchRecordCellRuleSupport.buildSuggestions(root);
+
+        BatchRecordReportCellRuleVO equipmentCodeRule = findRule(suggestions, 1, 0);
+        assertEquals("BOOLEAN", equipmentCodeRule.getValueType());
+        assertEquals("checkbox", equipmentCodeRule.getComponentFlag());
+        assertEquals("A05075 (A05059", equipmentCodeRule.getLabel());
+
+        MesProBatchRecordCellRuleSupport.ensureStaticCheckboxFillableCells(root, "REPORT-LIGHT-CURE");
+        JSONObject equipmentCodeCell = MesProBatchRecordCellRuleSupport.requireCell(root, 1, 0);
+        assertEquals("checkbox", equipmentCodeCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
+                .getString("componentFlag"));
+        assertEquals(Boolean.FALSE, equipmentCodeCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
+                .get("defaultValue"));
+    }
+
+    @Test
     void ensureStaticCheckboxFillableCells_promotesLegacyStaticCheckboxTextForRuntimeSnapshot() {
         JSONObject root = JSON.parseObject("""
                 {

@@ -12,8 +12,10 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
@@ -59,6 +61,8 @@ class MesProRouteServiceImplTest {
 
     @Mock
     private MesProRouteMapper routeMapper;
+    @Mock
+    private MesProRouteProcessMapper routeProcessMapper;
     @Mock
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
@@ -140,8 +144,53 @@ class MesProRouteServiceImplTest {
                 ErrorCodeConstants.PRO_ROUTE_NAME_DUPLICATE
         );
 
-        verify(routeMapper, never()).updateById(any(MesProRouteDO.class));
+        verify(routeMapper).updateById(any(MesProRouteDO.class));
         verify(routeVersionMapper, never()).insert(any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO.class));
+    }
+
+    @Test
+    void updateRoute_shouldCreateDraftCandidateVersionWithoutInactivatingActiveVersion() {
+        MesProRouteSaveReqVO reqVO = new MesProRouteSaveReqVO();
+        reqVO.setId(9101L);
+        reqVO.setCode("ROUTE-CANDIDATE");
+        reqVO.setName("候选路线");
+        reqVO.setDescription("候选变更");
+
+        MesProRouteDO oldRoute = MesProRouteDO.builder()
+                .id(reqVO.getId())
+                .code(reqVO.getCode())
+                .name("原路线")
+                .description("原说明")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        MesProRouteVersionDO activeVersion = MesProRouteVersionDO.builder()
+                .id(9201L)
+                .routeId(reqVO.getId())
+                .versionNo("V1")
+                .active(Boolean.TRUE)
+                .lifecycleStatus("ACTIVE")
+                .build();
+
+        when(routeMapper.selectById(reqVO.getId())).thenReturn(oldRoute);
+        when(routeMapper.selectByCode(reqVO.getCode())).thenReturn(oldRoute);
+        when(routeMapper.selectByName(reqVO.getName())).thenReturn(null);
+        when(routeVersionMapper.selectActiveByRouteId(reqVO.getId())).thenReturn(activeVersion);
+        when(routeVersionMapper.selectMaxVersionNoByRouteId(reqVO.getId())).thenReturn("V1");
+        when(routeProcessMapper.selectListByRouteId(reqVO.getId())).thenReturn(emptyList());
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(activeVersion.getId())).thenReturn(emptyList());
+
+        routeService.updateRoute(reqVO);
+
+        verify(routeMapper, never()).updateById(any(MesProRouteDO.class));
+        verify(routeVersionMapper, never()).updateById(any(MesProRouteVersionDO.class));
+        ArgumentCaptor<MesProRouteVersionDO> versionCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(routeVersionMapper).insert(versionCaptor.capture());
+        MesProRouteVersionDO candidate = versionCaptor.getValue();
+        assertEquals(reqVO.getId(), candidate.getRouteId());
+        assertEquals("V2", candidate.getVersionNo());
+        assertEquals(Boolean.FALSE, candidate.getActive());
+        assertEquals("DRAFT", candidate.getLifecycleStatus());
+        assertEquals(activeVersion.getId(), candidate.getSourceRouteVersionId());
     }
 
     @Test

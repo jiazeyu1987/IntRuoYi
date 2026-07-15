@@ -265,6 +265,12 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_ROUTE_FLOW_CONFIG_ROUTE_DISABLED = new ErrorCode(1_040_271_027, "工艺流程已经禁用，请先启用工艺流程");
     ErrorCode PRO_ROUTE_FLOW_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID = new ErrorCode(1_040_271_028, "工艺流程排产配置生产系数必须大于 0，routeProcessId={}");
     ErrorCode PRO_ROUTE_VERSION_STALE = new ErrorCode(1_040_271_029, "工艺路线版本已变更，请刷新后再操作，routeId={}，expectedRouteVersionId={}，activeRouteVersionId={}");
+    ErrorCode PRO_ROUTE_VERSION_NOT_EXISTS = new ErrorCode(1_040_271_030, "工艺路线版本不存在，routeVersionId={}");
+    ErrorCode PRO_ROUTE_VERSION_ACTIVE_NOT_EXISTS = new ErrorCode(1_040_271_031, "工艺路线缺少当前生效版本，routeId={}");
+    ErrorCode PRO_ROUTE_VERSION_CONFLICT = new ErrorCode(1_040_271_032, "工艺路线当前生效版本已变化，routeId={}，expectedActiveVersionId={}，actualActiveVersionId={}");
+    ErrorCode PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE = new ErrorCode(1_040_271_033, "工艺路线候选版本未满足发布条件，routeVersionId={}，status={}");
+    ErrorCode PRO_ROUTE_VERSION_PRODUCTION_REFERENCE_FORBIDDEN = new ErrorCode(1_040_271_034, "未发布的工艺路线版本不能用于生产引用，routeVersionId={}，status={}");
+    ErrorCode PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE = new ErrorCode(1_040_271_035, "工艺路线候选版本快照不完整，routeVersionId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED = new ErrorCode(1_040_271_010, "工艺路线工序缺少排产班次小时配置，processId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED = new ErrorCode(1_040_271_011, "工艺路线排产配置引用的排程日历规则不存在或未配置");
     ErrorCode PRO_ROUTE_SCHEDULE_HOURLY_CAPACITY_REQUIRED = new ErrorCode(1_040_271_012, "工艺路线工序排产小时产能必须大于 0，routeProcessId={}");

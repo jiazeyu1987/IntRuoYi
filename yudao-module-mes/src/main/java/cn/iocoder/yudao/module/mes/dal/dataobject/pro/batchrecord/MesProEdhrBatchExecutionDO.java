@@ -46,6 +46,12 @@ public class MesProEdhrBatchExecutionDO extends BaseDO {
 
     private Long routeId;
 
+    private Long routeVersionId;
+
+    private String routeVersionNo;
+
+    private String routeSnapshotJson;
+
     private String routeCode;
 
     private String routeName;

@@ -92,16 +92,61 @@ public final class MesProBatchRecordCellRuleSupport {
         if (markerIndex > 0 && !Character.isWhitespace(normalized.charAt(markerIndex - 1))) {
             return false;
         }
-        if (!normalizeCheckboxChoiceLabel(normalized).matches(".*[\\u4e00-\\u9fa5].*")) {
+        String choiceLabel = normalizeCheckboxChoiceLabel(normalized);
+        if (!containsCheckboxChoiceLabelToken(choiceLabel)) {
             return false;
         }
         if (isCompactUncheckedCheckboxChoiceGroup(normalized)) {
+            return true;
+        }
+        if (isWrappedSingleUncheckedCheckboxChoice(normalized, choiceLabel)) {
             return true;
         }
         if (normalized.length() > 40 || normalized.contains("\n") || normalized.contains("\r")) {
             return false;
         }
         return true;
+    }
+
+    private static boolean containsCheckboxChoiceLabelToken(String label) {
+        String normalized = StrUtil.blankToDefault(label, "").trim();
+        if (normalized.isBlank()) {
+            return false;
+        }
+        return normalized.matches(".*[\\u4e00-\\u9fa5].*")
+                || normalized.matches(".*[A-Za-z]+[0-9]+.*")
+                || normalized.matches(".*[0-9]+[A-Za-z]+.*");
+    }
+
+    private static boolean isWrappedSingleUncheckedCheckboxChoice(String text, String label) {
+        String canonical = StrUtil.blankToDefault(text, "")
+                .replace('\r', '\n')
+                .trim();
+        List<String> lines = new ArrayList<>();
+        for (String line : canonical.split("\\n+")) {
+            String trimmed = line.trim();
+            if (!trimmed.isBlank()) {
+                lines.add(trimmed);
+            }
+        }
+        if (lines.size() < 2 || lines.size() > 3 || !startsWithUncheckedCheckboxMarker(lines.get(0))
+                || countUncheckedCheckboxMarkers(canonical) != 1
+                || StrUtil.blankToDefault(label, "").length() > 60) {
+            return false;
+        }
+        for (int index = 1; index < lines.size(); index++) {
+            if (!isCompactCheckboxChoiceContinuation(lines.get(index))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isCompactCheckboxChoiceContinuation(String text) {
+        String trimmed = StrUtil.blankToDefault(text, "").trim();
+        return !trimmed.isBlank()
+                && trimmed.length() <= 24
+                && trimmed.matches("[（(]?[A-Za-z0-9][A-Za-z0-9_./\\-]*[）)]?");
     }
 
     private static boolean isCompactUncheckedCheckboxChoiceGroup(String text) {

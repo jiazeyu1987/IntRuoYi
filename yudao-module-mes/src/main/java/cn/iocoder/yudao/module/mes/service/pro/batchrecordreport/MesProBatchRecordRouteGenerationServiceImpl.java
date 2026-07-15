@@ -68,6 +68,8 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
     private static final String ARCHIVE_VISIBILITY_FINAL_DHR = "FINAL_DHR";
     private static final String OWNER_ROLE_PRODUCTION = "PRODUCTION";
     private static final String PROCESS_CODE_PREFIX = "ER";
+    private static final String STATUS_DRAFT = "DRAFT";
+    private static final String STATUS_ACTIVE = "ACTIVE";
 
     @Resource
     private MesMdAutoCodeRecordService autoCodeRecordService;
@@ -190,13 +192,24 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                     .remark("eDHR Word导入自动生成")
                     .build();
             routeMapper.insert(route);
-        } else {
-            RouteUpgradePreservedData preservedData = loadPreservedData(route.getId());
-            refreshExistingRouteForUploadedWord(route.getId());
-            target = new RouteGenerationTarget(route, sourceRouteVersion, true, preservedData);
+        } else if (target.existing()) {
+            MesProRouteVersionDO candidateRouteVersion = createCandidateRouteVersion(
+                    route, sourceRouteVersion, bindings, normalizedProductNames, bindBatchRecordReports);
+            return MesProBatchRecordRouteGenerationResult.builder()
+                    .routeId(route.getId())
+                    .routeCode(route.getCode())
+                    .routeName(route.getName())
+                    .routeVersionId(candidateRouteVersion.getId())
+                    .routeVersionNo(candidateRouteVersion.getVersionNo())
+                    .routeProcessCount(bindings.size())
+                    .batchRecordRouteBindingCount(bindBatchRecordReports ? bindings.size() : 0)
+                    .boundProductNameCount(0)
+                    .boundProductCodeCount(0)
+                    .skippedProductNames(normalizedProductNames)
+                    .build();
         }
         RouteUpgradePreservedData preservedData = target.preservedData();
-        MesProRouteVersionDO routeVersion = createNextActiveRouteVersion(route, sourceRouteVersion);
+        MesProRouteVersionDO routeVersion = createInitialActiveRouteVersionForUploadedWord(route, sourceRouteVersion);
 
         List<MesProProcessDO> processes = new ArrayList<>(bindings.size());
         for (RouteProcessReportBinding binding : bindings) {
@@ -450,16 +463,8 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
         return sourceRouteProcessId + "->" + targetRouteProcessId;
     }
 
-    private void refreshExistingRouteForUploadedWord(Long routeId) {
-        routeFlowProcessBatchRecordMapper.deleteByRouteIdAndUseType(routeId, USE_TYPE_BATCH);
-        routeFlowProcessConfigMapper.deleteByRouteIdAndUseType(routeId, USE_TYPE_BATCH);
-        routeFlowConfigMapper.deleteByRouteIdAndUseType(routeId, USE_TYPE_BATCH);
-        routeProcessFlowEdgeMapper.deleteByRouteId(routeId);
-        routeProcessMapper.deleteByRouteId(routeId);
-        routeProductMapper.deleteByRouteId(routeId);
-    }
-
-    private MesProRouteVersionDO createNextActiveRouteVersion(MesProRouteDO route, MesProRouteVersionDO sourceVersion) {
+    private MesProRouteVersionDO createInitialActiveRouteVersionForUploadedWord(
+            MesProRouteDO route, MesProRouteVersionDO sourceVersion) {
         if (sourceVersion != null && Boolean.TRUE.equals(sourceVersion.getActive())) {
             sourceVersion.setActive(false);
             routeVersionMapper.updateById(sourceVersion);
@@ -473,12 +478,94 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                 .routeId(route.getId())
                 .versionNo(nextRouteVersionNo(route.getId()))
                 .active(true)
+                .lifecycleStatus(STATUS_ACTIVE)
                 .sourceRouteVersionId(sourceVersion == null ? null : sourceVersion.getId())
                 .routeSnapshotJson(snapshot.toJSONString())
                 .remark(sourceVersion == null ? "eDHR Word导入自动生成路线版本" : "eDHR Word导入升版路线版本")
                 .build();
         routeVersionMapper.insert(routeVersion);
         return routeVersion;
+    }
+
+    private MesProRouteVersionDO createCandidateRouteVersion(MesProRouteDO route,
+                                                             MesProRouteVersionDO sourceVersion,
+                                                             List<RouteProcessReportBinding> bindings,
+                                                             List<String> productNames,
+                                                             boolean bindBatchRecordReports) {
+        JSONObject snapshot = new JSONObject(true);
+        snapshot.put("routeId", route.getId());
+        snapshot.put("routeCode", route.getCode());
+        snapshot.put("routeName", route.getName());
+        snapshot.put("status", route.getStatus());
+        snapshot.put("candidateSource", "EDHR_WORD_IMPORT");
+        snapshot.put("productNames", productNames);
+        List<Map<String, Object>> processSnapshots = new ArrayList<>();
+        List<Map<String, Object>> batchUseConfigSnapshots = new ArrayList<>();
+        for (int index = 0; index < bindings.size(); index++) {
+            RouteProcessReportBinding binding = bindings.get(index);
+            Map<String, Object> process = new LinkedHashMap<>();
+            process.put("sort", index + 1);
+            process.put("processName", binding.processName());
+            if (bindBatchRecordReports && binding.report() != null) {
+                process.put("reportId", binding.report().reportId());
+                process.put("reportCode", binding.report().reportCode());
+                process.put("reportName", binding.report().reportName());
+                process.put("batchRecordDefinitionId", binding.report().batchRecordDefinitionId());
+                process.put("batchRecordVersionId", binding.report().batchRecordVersionId());
+                process.put("formSlotType", binding.report().formSlotType());
+                Map<String, Object> batchUseConfig = new LinkedHashMap<>();
+                batchUseConfig.put("sort", index + 1);
+                batchUseConfig.put("processName", binding.processName());
+                batchUseConfig.put("useType", USE_TYPE_BATCH);
+                batchUseConfig.put("enabled", true);
+                batchUseConfig.put("executionMode", EXECUTION_MODE_SEQUENTIAL);
+                batchUseConfig.put("reportId", binding.report().reportId());
+                batchUseConfig.put("reportCode", binding.report().reportCode());
+                batchUseConfig.put("reportName", binding.report().reportName());
+                batchUseConfig.put("batchRecordDefinitionId", binding.report().batchRecordDefinitionId());
+                batchUseConfig.put("batchRecordVersionId", binding.report().batchRecordVersionId());
+                batchUseConfig.put("formSlotType", binding.report().formSlotType());
+                batchUseConfigSnapshots.add(batchUseConfig);
+            }
+            processSnapshots.add(process);
+        }
+        snapshot.put("processes", processSnapshots);
+        JSONObject configSnapshots = new JSONObject(true);
+        configSnapshots.put("flowGraph", buildCandidateFlowGraphSnapshot(processSnapshots));
+        configSnapshots.put("products", productNames);
+        configSnapshots.put("scheduleConfigs", List.of());
+        configSnapshots.put("batchUseConfigs", batchUseConfigSnapshots);
+        snapshot.put("configSnapshots", configSnapshots);
+
+        MesProRouteVersionDO routeVersion = MesProRouteVersionDO.builder()
+                .routeId(route.getId())
+                .versionNo(nextRouteVersionNo(route.getId()))
+                .active(false)
+                .lifecycleStatus(STATUS_DRAFT)
+                .sourceRouteVersionId(sourceVersion == null ? null : sourceVersion.getId())
+                .routeSnapshotJson(snapshot.toJSONString())
+                .changeSummaryJson("{\"source\":\"EDHR_WORD_IMPORT\",\"changeType\":\"ROUTE_REBUILD_CANDIDATE\"}")
+                .remark("eDHR Word导入生成路线候选版本，待发布后生效")
+                .build();
+        routeVersionMapper.insert(routeVersion);
+        return routeVersion;
+    }
+
+    private Map<String, Object> buildCandidateFlowGraphSnapshot(List<Map<String, Object>> processSnapshots) {
+        List<Map<String, Object>> edges = new ArrayList<>();
+        for (int index = 1; index < processSnapshots.size(); index++) {
+            Map<String, Object> edge = new LinkedHashMap<>();
+            edge.put("sourceSort", index);
+            edge.put("targetSort", index + 1);
+            edge.put("relationType", "NORMAL");
+            edge.put("sort", index);
+            edges.add(edge);
+        }
+        Map<String, Object> flowGraph = new LinkedHashMap<>();
+        flowGraph.put("graphVersion", 1L);
+        flowGraph.put("nodes", processSnapshots);
+        flowGraph.put("edges", edges);
+        return flowGraph;
     }
 
     private String nextRouteVersionNo(Long routeId) {

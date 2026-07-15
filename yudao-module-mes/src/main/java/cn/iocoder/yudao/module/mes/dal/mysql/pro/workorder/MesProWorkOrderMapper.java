@@ -24,6 +24,11 @@ import java.util.Map;
 @Mapper
 public interface MesProWorkOrderMapper extends BaseMapperX<MesProWorkOrderDO> {
 
+    default List<MesProWorkOrderDO> selectListAll() {
+        return selectList(new LambdaQueryWrapperX<MesProWorkOrderDO>()
+                .orderByAsc(MesProWorkOrderDO::getId));
+    }
+
     default PageResult<MesProWorkOrderDO> selectPage(MesProWorkOrderPageReqVO reqVO) {
         return selectPageByProductIds(reqVO, null);
     }

@@ -26,6 +26,11 @@ public interface MesProRouteProductService {
     Long copyRouteProduct(@Valid MesProRouteProductCopyReqVO copyReqVO);
 
     /**
+     * 从生产订单预览补齐工艺路线产品
+     */
+    MesProRouteProductBindFromWorkOrdersRespVO previewBindFromWorkOrders(Long routeId);
+
+    /**
      * 从生产订单补齐工艺路线产品
      */
     MesProRouteProductBindFromWorkOrdersRespVO bindFromWorkOrders(Long routeId);

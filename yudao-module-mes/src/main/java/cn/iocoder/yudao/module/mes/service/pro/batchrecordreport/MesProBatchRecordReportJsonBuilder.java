@@ -1114,7 +1114,7 @@ public class MesProBatchRecordReportJsonBuilder {
             return false;
         }
         if (isRecognizedCheckboxChoiceCell(cell)) {
-            if (isRepeatedEquipmentMatrixRow(sourceRow)) {
+            if (isRepeatedEquipmentMatrixRow(sourceRow) && !isStandaloneCheckboxChoiceCell(cell, sourceRow)) {
                 return false;
             }
             return rowType != MesProBatchRecordSharedRowTypeRules.RowType.TITLE
@@ -1140,6 +1140,30 @@ public class MesProBatchRecordReportJsonBuilder {
         return cell != null
                 && !cell.isVisualBlank()
                 && MesProBatchRecordCellRuleSupport.isCheckboxChoiceText(cell.getText());
+    }
+
+    private boolean isStandaloneCheckboxChoiceCell(MesProBatchRecordParsedCell cell,
+                                                   List<MesProBatchRecordParsedCell> sourceRow) {
+        if (cell == null || sourceRow == null || sourceRow.isEmpty()) {
+            return false;
+        }
+        String ownText = compactText(cell.getText());
+        if (ownText.isBlank()) {
+            return false;
+        }
+        for (MesProBatchRecordParsedCell candidate : sourceRow) {
+            if (candidate == null || candidate == cell) {
+                continue;
+            }
+            String text = compactText(candidate.getText());
+            if (text.isBlank() || text.equals(ownText)) {
+                continue;
+            }
+            if (text.contains(ownText) && text.length() > ownText.length()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private boolean shouldUseVisuallyQuietBlankFillForm(MesProBatchRecordParsedCell cell,

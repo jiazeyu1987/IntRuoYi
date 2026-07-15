@@ -28,6 +28,10 @@ public class EdhrBatchExecutionRespVO {
 
     private Long routeId;
 
+    private Long routeVersionId;
+
+    private String routeVersionNo;
+
     private String routeCode;
 
     private String routeName;

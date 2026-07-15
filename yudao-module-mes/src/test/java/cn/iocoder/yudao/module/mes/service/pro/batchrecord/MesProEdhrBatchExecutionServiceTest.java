@@ -46,6 +46,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfi
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
@@ -73,6 +74,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
@@ -169,6 +171,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     private MesMdItemMapper itemMapper;
     @Resource
     private MesProRouteMapper routeMapper;
+    @Resource
+    private MesProRouteVersionMapper routeVersionMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
@@ -270,6 +274,24 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openOrCreate_freezesActiveRouteVersionOnBatchExecution() {
+        Fixture fixture = insertRouteFixture(true, true);
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-EDHR-ROUTE-VERSION")
+                .setRouteId(fixture.routeId()));
+
+        assertEquals(fixture.routeVersionId(), created.getRouteVersionId());
+        assertEquals(fixture.routeVersionNo(), created.getRouteVersionNo());
+        MesProEdhrBatchExecutionDO persisted = batchExecutionMapper.selectById(created.getId());
+        assertEquals(fixture.routeVersionId(), persisted.getRouteVersionId());
+        assertEquals(fixture.routeVersionNo(), persisted.getRouteVersionNo());
+        assertNotNull(persisted.getRouteSnapshotJson());
+        assertTrue(persisted.getRouteSnapshotJson().contains("ROUTE-"));
+    }
+
+    @Test
     void openOrCreate_resolvesRouteFromWorkOrderProductWhenNoProductionTaskExists() {
         Fixture fixture = insertRouteFixture(true, true);
         MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
@@ -286,6 +308,22 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(fixture.routeId(), created.getRouteId());
         assertEquals(6, created.getTaskTotal());
         assertEquals(2, routeTasks(created).size());
+    }
+
+    @Test
+    void openOrCreate_resolvesProductBoundRouteWhenRouteNameDiffersFromProductName() {
+        Fixture fixture = insertRouteFixture(true, true);
+        MesProRouteDO route = routeMapper.selectById(fixture.routeId());
+        route.setName("球囊扩张压力泵方案");
+        routeMapper.updateById(route);
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-ROUTE-NAME-DIFFERS-FROM-PRODUCT"));
+
+        assertEquals(fixture.routeId(), created.getRouteId());
+        assertEquals("球囊扩张压力泵方案", created.getRouteName());
+        assertEquals(6, created.getTaskTotal());
     }
 
     @Test
@@ -321,18 +359,12 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void openOrCreate_rejectsProductProjectRouteWhenBatchFlowConfigDisabled() {
+    void openOrCreate_rejectsProductBoundRouteWhenBatchFlowConfigDisabled() {
         Fixture fixture = insertRouteFixture(true, true);
         MesProRouteFlowConfigDO disabledFlowConfig =
                 routeFlowConfigMapper.selectByRouteIdAndUseType(fixture.routeId(), "BATCH");
         disabledFlowConfig.setEnabled(Boolean.FALSE);
         routeFlowConfigMapper.updateById(disabledFlowConfig);
-        MesProRouteDO flowRoute = insertExecutableRoute("工艺流程路线", "RPT-FLOW");
-        routeProductMapper.insert(MesProRouteProductDO.builder()
-                .routeId(flowRoute.getId())
-                .itemId(fixture.productId())
-                .quantity(1)
-                .build());
 
         assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
                 .setWorkOrderId(fixture.workOrderId())
@@ -2501,6 +2533,13 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         workOrderMapper.insert(workOrder);
         MesProRouteDO route = MesProRouteDO.builder().code("ROUTE-EMPTY").name("空路线").status(0).build();
         routeMapper.insert(route);
+        routeVersionMapper.insert(MesProRouteVersionDO.builder()
+                .routeId(route.getId())
+                .versionNo("V1")
+                .active(Boolean.TRUE)
+                .lifecycleStatus("ACTIVE")
+                .routeSnapshotJson("{\"code\":\"ROUTE-EMPTY\",\"name\":\"空路线\"}")
+                .build());
         routeProductMapper.insert(MesProRouteProductDO.builder()
                 .routeId(route.getId())
                 .itemId(1001L)
@@ -2632,12 +2671,12 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void openOrCreate_failsWhenProductHasMultipleSameNameProjectRoutes() {
+    void openOrCreate_failsWhenProductHasMultipleEnabledBoundRoutes() {
         Fixture fixture = insertRouteFixture(true, true);
         MesProRouteDO route = routeMapper.selectById(fixture.routeId());
-        route.setName("eDHR 路线");
+        route.setName("球囊扩张压力泵方案");
         routeMapper.updateById(route);
-        MesProRouteDO anotherRoute = insertExecutableRoute("eDHR 路线", "RPT-MULTI");
+        MesProRouteDO anotherRoute = insertExecutableRoute("球囊扩张导管方案", "RPT-MULTI");
         routeProductMapper.insert(MesProRouteProductDO.builder()
                 .routeId(anotherRoute.getId())
                 .itemId(fixture.productId())
@@ -2804,6 +2843,14 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .status(0)
                 .build();
         routeMapper.insert(route);
+        MesProRouteVersionDO routeVersion = MesProRouteVersionDO.builder()
+                .routeId(route.getId())
+                .versionNo("V1")
+                .active(Boolean.TRUE)
+                .lifecycleStatus("ACTIVE")
+                .routeSnapshotJson("{\"code\":\"" + route.getCode() + "\",\"name\":\"" + route.getName() + "\"}")
+                .build();
+        routeVersionMapper.insert(routeVersion);
 
         MesProProcessDO process1 = MesProProcessDO.builder().code("P-10").name("第一工序").status(0).build();
         MesProProcessDO process2 = MesProProcessDO.builder().code("P-20").name("第二工序").status(0).build();
@@ -2852,7 +2899,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .quantity(1)
                 .build());
 
-        return new Fixture(workOrder.getId(), route.getId(), productId, reportId1, reportId2);
+        return new Fixture(workOrder.getId(), route.getId(), routeVersion.getId(), routeVersion.getVersionNo(),
+                productId, reportId1, reportId2);
     }
 
     private MesProRouteDO insertExecutableRoute(String routeName, String reportIdPrefix) {
@@ -3407,7 +3455,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         return Files.readString(Path.of(System.getProperty("user.dir")).resolve(relativePath), StandardCharsets.UTF_8);
     }
 
-    private record Fixture(Long workOrderId, Long routeId, Long productId, String reportId1, String reportId2) {
+    private record Fixture(Long workOrderId, Long routeId, Long routeVersionId, String routeVersionNo,
+                           Long productId, String reportId1, String reportId2) {
     }
 
     private record BatchSlot(String reportId, String formSlotType, String recordCategory,

@@ -26,7 +26,19 @@ public class MesProRouteProductBindFromWorkOrdersRespVO {
     @Schema(description = "新增关联数量", requiredMode = Schema.RequiredMode.REQUIRED, example = "2")
     private Integer createdCount;
 
+    @Schema(description = "冲突产品数量", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
+    private Integer conflictCount;
+
     @Schema(description = "匹配产品物料编码")
     private List<String> itemCodes;
+
+    @Schema(description = "可新增产品物料编码")
+    private List<String> creatableItemCodes;
+
+    @Schema(description = "已存在当前路线关联的产品物料编码")
+    private List<String> existingItemCodes;
+
+    @Schema(description = "已关联其它路线的冲突产品物料编码")
+    private List<String> conflictItemCodes;
 
 }

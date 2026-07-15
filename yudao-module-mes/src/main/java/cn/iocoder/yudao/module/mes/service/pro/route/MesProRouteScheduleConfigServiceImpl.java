@@ -63,6 +63,8 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
     private MesProScheduleOrderMapper scheduleOrderMapper;
     @Resource
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
+    @Resource
+    private MesProRouteCandidateConfigService routeCandidateConfigService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -71,13 +73,18 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         if (routeVersion == null) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
         }
-        validateActiveRouteVersion(routeVersion, reqVO.getRouteVersionId());
         MesProRouteProcessDO routeProcess = routeProcessService.resolveCurrentRouteProcess(
                 reqVO.getRouteProcessId(), routeVersion.getRouteId(), null);
         if (routeProcess == null || !routeVersion.getRouteId().equals(routeProcess.getRouteId())) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
         }
         validateCapacity(reqVO);
+        if (isDraftCandidate(routeVersion)) {
+            routeCandidateConfigService.saveConfigSnapshot(routeVersion.getId(), "scheduleConfigs",
+                    buildScheduleConfigSnapshot(reqVO, routeVersion, routeProcess));
+            return routeVersion.getId();
+        }
+        validateActiveRouteVersion(routeVersion, reqVO.getRouteVersionId());
 
         MesProRouteScheduleConfigDO config = BeanUtils.toBean(reqVO, MesProRouteScheduleConfigDO.class);
         config.setItemId(null);
@@ -96,6 +103,31 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         routeScheduleConfigMapper.updateById(config);
         syncActiveWipSnapshots(config, routeVersion.getRouteId());
         return existing.getId();
+    }
+
+    private boolean isDraftCandidate(MesProRouteVersionDO routeVersion) {
+        return Boolean.FALSE.equals(routeVersion.getActive())
+                && MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(routeVersion.getLifecycleStatus());
+    }
+
+    private Map<String, Object> buildScheduleConfigSnapshot(MesProRouteScheduleConfigSaveReqVO reqVO,
+                                                            MesProRouteVersionDO routeVersion,
+                                                            MesProRouteProcessDO routeProcess) {
+        Map<String, Object> config = new LinkedHashMap<>();
+        config.put("routeVersionId", routeVersion.getId());
+        config.put("routeId", routeVersion.getRouteId());
+        config.put("routeProcessId", routeProcess.getId());
+        config.put("capacityMode", reqVO.getCapacityMode());
+        config.put("hourlyCapacity", reqVO.getHourlyCapacity());
+        config.put("infiniteDurationQuantityFactor", reqVO.getInfiniteDurationQuantityFactor());
+        config.put("infiniteDurationBaseMinutes", reqVO.getInfiniteDurationBaseMinutes());
+        config.put("nightShiftEnabled", reqVO.getNightShiftEnabled());
+        config.put("calendarRuleId", reqVO.getCalendarRuleId());
+        config.put("configVersion", reqVO.getConfigVersion());
+        config.put("remark", reqVO.getRemark());
+        Map<String, Object> keyed = new LinkedHashMap<>();
+        keyed.put(String.valueOf(routeProcess.getId()), config);
+        return keyed;
     }
 
     private void validateActiveRouteVersion(MesProRouteVersionDO routeVersion, Long expectedRouteVersionId) {

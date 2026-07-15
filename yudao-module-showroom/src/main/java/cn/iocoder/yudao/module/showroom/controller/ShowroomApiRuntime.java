@@ -103,6 +103,7 @@ import org.springframework.web.util.UriUtils;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -158,6 +159,7 @@ public class ShowroomApiRuntime {
     private static final String PRODUCT_BATCH_AUDIO_AUTO_CHECK_FAILURE_NAME = "展厅产品批量语音自动检查失败";
     private static final String PRODUCT_BATCH_AUDIO_AUTO_CHECK_RUNNING_MESSAGE =
             "SHOWROOM_AUDIO_BATCH_RUNNING: 批量语音自动检查正在执行，请稍后重试";
+    private static final long PRODUCT_TRANSLATE_PUBLISH_BATCH_STALE_GRACE_MS = 60000L;
     private static final String PRODUCT_BATCH_NARRATION_SCRIPT_ACTIVE_KEY =
             "showroom.product.batch-narration-script.active";
     private static final String PRODUCT_BATCH_NARRATION_SCRIPT_RUNNING_KEY =
@@ -1145,9 +1147,14 @@ public class ShowroomApiRuntime {
 
     public ShowroomAdminController.ProductTranslatePublishBatchTaskRespVO startBatchTranslatePublishProducts(
             ShowroomAdminController.ProductBatchGenerateReqVO req, Long operatorUserId) {
-        ProductTranslatePublishBatchTaskState current = productTranslatePublishBatchTaskState;
         ShowroomProductTranslatePublishBatchTaskDO activeTask = translatePublishBatchTaskMapper == null
                 ? null : translatePublishBatchTaskMapper.selectActiveTask();
+        if (activeTask != null) {
+            activeTask = recoverStaleProductTranslatePublishBatchTask(activeTask);
+        }
+        ProductTranslatePublishBatchTaskState persisted = loadPersistedProductTranslatePublishBatchTaskState();
+        ProductTranslatePublishBatchTaskState current = persisted == null ? productTranslatePublishBatchTaskState : persisted;
+        productTranslatePublishBatchTaskState = current;
         if (current.active() || current.running()) {
             throw new IllegalStateException("SHOWROOM_TRANSLATION_BATCH_RUNNING: 已存在未完成的一键翻译任务");
         }
@@ -1167,7 +1174,12 @@ public class ShowroomApiRuntime {
         if (!matchedRows.isEmpty()) {
             Long tenantId = TenantContextHolder.getRequiredTenantId();
             CompletableFuture.runAsync(() -> executeProductTranslatePublishBatchTaskInTenant(matchedRows,
-                    operatorUserId, tenantId, taskId));
+                    operatorUserId, tenantId, taskId))
+                    .whenComplete((ignored, throwable) -> {
+                        if (throwable != null) {
+                            completeProductTranslatePublishBatchTaskAfterFailure(taskId, tenantId, throwable);
+                        }
+                    });
         }
         return toProductTranslatePublishBatchTaskResp(productTranslatePublishBatchTaskState);
     }
@@ -4685,6 +4697,9 @@ public class ShowroomApiRuntime {
             return null;
         }
         ShowroomProductTranslatePublishBatchTaskDO task = translatePublishBatchTaskMapper.selectActiveTask();
+        if (task != null) {
+            task = recoverStaleProductTranslatePublishBatchTask(task);
+        }
         if (task == null) {
             task = translatePublishBatchTaskMapper.selectLatestTask();
         }
@@ -4738,6 +4753,105 @@ public class ShowroomApiRuntime {
         task.setCompletedAt(state.completedAt() == null ? null : LocalDateTime.now());
         task.setLastFailureMessage(state.lastFailure() == null ? null : state.lastFailure().reason());
         translatePublishBatchTaskMapper.updateById(task);
+    }
+
+    private ShowroomProductTranslatePublishBatchTaskDO recoverStaleProductTranslatePublishBatchTask(
+            ShowroomProductTranslatePublishBatchTaskDO task) {
+        if (!isProductTranslatePublishTaskStale(task)) {
+            return task;
+        }
+        String reason = "SHOWROOM_TRANSLATION_BATCH_STALE: 一键翻译任务超过 Codex CLI 超时安全窗口未推进，已自动失败收尾";
+        completeProductTranslatePublishBatchTaskAfterFailure(task.getId(), task.getTenantId(),
+                new IllegalStateException(reason));
+        return translatePublishBatchTaskMapper.selectById(task.getId());
+    }
+
+    private boolean isProductTranslatePublishTaskStale(ShowroomProductTranslatePublishBatchTaskDO task) {
+        if (task == null || !"RUNNING".equals(task.getStatus()) || task.getLastRunAt() == null) {
+            return false;
+        }
+        return Duration.between(task.getLastRunAt(), LocalDateTime.now()).toMillis()
+                > productTranslatePublishBatchStaleTimeoutMs();
+    }
+
+    private long productTranslatePublishBatchStaleTimeoutMs() {
+        YudaoAiProperties.CodexCli codexCli = yudaoAiProperties == null ? null : yudaoAiProperties.getCodexCli();
+        long timeoutMs = codexCli == null || codexCli.getTimeoutMs() == null
+                ? 240000L : codexCli.getTimeoutMs();
+        return Math.max(timeoutMs + PRODUCT_TRANSLATE_PUBLISH_BATCH_STALE_GRACE_MS,
+                PRODUCT_TRANSLATE_PUBLISH_BATCH_STALE_GRACE_MS);
+    }
+
+    private void completeProductTranslatePublishBatchTaskAfterFailure(Long taskId, Long tenantId, Throwable throwable) {
+        if (taskId == null || translatePublishBatchTaskMapper == null || translatePublishBatchTaskItemMapper == null) {
+            return;
+        }
+        Long oldTenantId = TenantContextHolder.getTenantId();
+        Boolean oldIgnore = TenantContextHolder.isIgnore();
+        try {
+            TenantContextHolder.setTenantId(tenantId);
+            TenantContextHolder.setIgnore(false);
+            ShowroomProductTranslatePublishBatchTaskDO task = translatePublishBatchTaskMapper.selectById(taskId);
+            if (task == null || !("WAITING".equals(task.getStatus()) || "RUNNING".equals(task.getStatus()))) {
+                return;
+            }
+            String reason = batchFailureReason(throwable);
+            log.error("Showroom product translate publish batch task {} failed unexpectedly", taskId, throwable);
+            ShowroomProductTranslatePublishBatchTaskItemDO runningItem =
+                    translatePublishBatchTaskItemMapper.selectRunningByTaskId(taskId);
+            if (runningItem != null) {
+                runningItem.setStatus("FAILED");
+                runningItem.setLastError(reason);
+                if (runningItem.getLastAttemptAt() == null) {
+                    runningItem.setLastAttemptAt(LocalDateTime.now());
+                }
+                runningItem.setCompletedAt(LocalDateTime.now());
+                translatePublishBatchTaskItemMapper.updateById(runningItem);
+            }
+            List<ShowroomProductTranslatePublishBatchTaskItemDO> items =
+                    translatePublishBatchTaskItemMapper.selectListByTaskId(taskId);
+            int succeededCount = (int) items.stream().filter(item -> "COMPLETED".equals(item.getStatus())).count();
+            int failedCount = (int) items.stream().filter(item -> "FAILED".equals(item.getStatus())).count();
+            int remainingCount = Math.max(0, nullSafeInt(task.getMatchedCount()) - succeededCount - failedCount);
+            task.setStatus("COMPLETED");
+            task.setSucceededCount(succeededCount);
+            task.setFailedCount(failedCount);
+            task.setRemainingCount(remainingCount);
+            task.setCurrentProductId(null);
+            task.setCurrentProductCode(null);
+            task.setCurrentProductNameCn(null);
+            if (task.getLastRunAt() == null) {
+                task.setLastRunAt(LocalDateTime.now());
+            }
+            task.setCompletedAt(LocalDateTime.now());
+            task.setLastFailureMessage(reason);
+            translatePublishBatchTaskMapper.updateById(task);
+            productTranslatePublishBatchTaskState = new ProductTranslatePublishBatchTaskState(
+                    false, false,
+                    new ProductTranslatePublishBatchTaskCriteria(nullToEmpty(task.getKeyword()),
+                            nullToEmpty(task.getLifecycleStage()), nullToEmpty(task.getIncompleteStatus()),
+                            nullToEmpty(task.getApprovalStatus())),
+                    nullSafeInt(task.getMatchedCount()), succeededCount, failedCount, remainingCount,
+                    toEpochMilli(task.getCreateTime()), toEpochMilli(task.getLastRunAt()),
+                    toEpochMilli(task.getCompletedAt()), null,
+                    new ShowroomAdminController.ProductBatchGenerateFailureRespVO(
+                            runningItem == null ? task.getCurrentProductId() : runningItem.getProductId(),
+                            runningItem == null ? nullToEmpty(task.getCurrentProductCode())
+                                    : nullToEmpty(runningItem.getProductCode()),
+                            runningItem == null ? nullToEmpty(task.getCurrentProductNameCn())
+                                    : nullToEmpty(runningItem.getNameCn()),
+                            reason),
+                    toEpochMilli(task.getCompletedAt()),
+                    items.stream()
+                            .filter(item -> "FAILED".equals(item.getStatus()) || hasText(item.getLastError()))
+                            .map(item -> new ShowroomAdminController.ProductBatchGenerateFailureRespVO(
+                                    item.getProductId(), nullToEmpty(item.getProductCode()),
+                                    nullToEmpty(item.getNameCn()), nullToEmpty(item.getLastError())))
+                            .toList());
+        } finally {
+            TenantContextHolder.setTenantId(oldTenantId);
+            TenantContextHolder.setIgnore(oldIgnore);
+        }
     }
 
     private void persistProductTranslatePublishBatchTaskItemRunning(Long taskId,
@@ -4801,6 +4915,10 @@ public class ShowroomApiRuntime {
     }
 
     private static String batchFailureReason(RuntimeException exception) {
+        return batchFailureReason((Throwable) exception);
+    }
+
+    private static String batchFailureReason(Throwable exception) {
         if (exception.getMessage() != null && !exception.getMessage().trim().isEmpty()) {
             return exception.getMessage().trim();
         }

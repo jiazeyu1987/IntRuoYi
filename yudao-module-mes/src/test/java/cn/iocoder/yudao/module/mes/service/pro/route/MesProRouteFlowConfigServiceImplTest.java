@@ -47,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
@@ -83,6 +84,8 @@ class MesProRouteFlowConfigServiceImplTest {
     private MesProEdhrOperationAuditService operationAuditService;
     @Mock
     private MesProEdhrPermissionGateService permissionGateService;
+    @Mock
+    private MesProRouteCandidateConfigService routeCandidateConfigService;
 
     @BeforeEach
     void stubActiveRouteVersion() {
@@ -1013,6 +1016,43 @@ class MesProRouteFlowConfigServiceImplTest {
                 .setRecordCategory("BATCH_RECORD")
                 .setValidationProfile("CONTROLLED_BATCH")
                 .setReportSort(reportSort);
+    }
+
+    @Test
+    void saveRouteFlowConfig_shouldWriteDraftCandidateBatchUseSnapshotWithoutMutatingActiveBindings() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(100L).routeId(10L).processId(1000L).sort(1).build();
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeVersionMapper.selectById(1002L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(1002L)
+                .routeId(10L)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .build());
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
+        when(batchRecordReportMapper.selectListByReportIds(anyCollection()))
+                .thenReturn(List.of(report("REPORT-1")));
+
+        MesProRouteFlowConfigSaveReqVO reqVO = new MesProRouteFlowConfigSaveReqVO();
+        reqVO.setRouteId(10L);
+        reqVO.setRouteVersionId(1002L);
+        reqVO.setUseType(MesProRouteFlowConfigTypeEnum.BATCH.getType());
+        reqVO.setConfigVersion("BATCH-CANDIDATE");
+        reqVO.setProcessConfigs(List.of(new MesProRouteFlowProcessConfigSaveReqVO()
+                .setRouteProcessId(100L)
+                .setExecutionMode("SEQUENTIAL")
+                .setBatchRecordReports(List.of(mainBatchRecord("REPORT-1", 1)))));
+
+        service.saveRouteFlowConfig(reqVO);
+
+        verify(routeCandidateConfigService).saveConfigSnapshot(eq(1002L), eq("batchUseConfigs"),
+                argThat(snapshot -> snapshot.toString().contains("REPORT-1")));
+        verify(routeFlowConfigMapper, never()).insert(any(MesProRouteFlowConfigDO.class));
+        verify(routeFlowConfigMapper, never()).updateById(any(MesProRouteFlowConfigDO.class));
+        verify(routeFlowProcessConfigMapper, never()).insert(any(MesProRouteFlowProcessConfigDO.class));
+        verify(routeFlowProcessConfigMapper, never()).updateById(any(MesProRouteFlowProcessConfigDO.class));
+        verify(routeFlowProcessBatchRecordMapper, never()).insert(any(MesProRouteFlowProcessBatchRecordDO.class));
     }
 
     private MesProRouteVersionDO activeRouteVersion(Long versionId) {
