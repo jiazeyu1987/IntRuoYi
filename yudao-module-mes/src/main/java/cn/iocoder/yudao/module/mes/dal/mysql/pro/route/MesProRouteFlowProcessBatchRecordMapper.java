@@ -2,7 +2,9 @@ package cn.iocoder.yudao.module.mes.dal.mysql.pro.route;
 
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
+import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -78,10 +80,19 @@ public interface MesProRouteFlowProcessBatchRecordMapper
     }
 
     default void deleteByRouteIdAndUseType(Long routeId, String useType) {
-        delete(new LambdaQueryWrapperX<MesProRouteFlowProcessBatchRecordDO>()
-                .eq(MesProRouteFlowProcessBatchRecordDO::getRouteId, routeId)
-                .eq(MesProRouteFlowProcessBatchRecordDO::getUseType, useType));
+        deleteByRouteIdAndUseTypeAndTenantId(routeId, useType, TenantContextHolder.getRequiredTenantId());
     }
+
+    @Delete("""
+            DELETE FROM mes_pro_route_flow_process_batch_record
+            WHERE route_id = #{routeId}
+              AND use_type = #{useType}
+              AND tenant_id = #{tenantId}
+            """)
+    @InterceptorIgnore(tenantLine = "true")
+    int deleteByRouteIdAndUseTypeAndTenantId(@Param("routeId") Long routeId,
+                                             @Param("useType") String useType,
+                                             @Param("tenantId") Long tenantId);
 
     @Delete("DELETE FROM mes_pro_route_flow_process_batch_record "
             + "WHERE route_process_id = #{routeProcessId} AND use_type = #{useType}")
