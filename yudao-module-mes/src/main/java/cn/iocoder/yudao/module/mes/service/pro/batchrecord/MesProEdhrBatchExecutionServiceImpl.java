@@ -85,6 +85,7 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowContextMatcher;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
@@ -578,7 +579,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .collect(Collectors.toMap(MesProRouteProcessDO::getId, item -> item, (left, right) -> left));
         List<MesProRouteFlowProcessConfigDO> enabledConfigs =
                 routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(routeId, batchUseType).stream()
-                        .filter(config -> Boolean.TRUE.equals(config.getEnabled()))
                         .toList();
         Map<Long, MesProRouteFlowProcessConfigDO> enabledConfigMap = enabledConfigs.stream()
                 .filter(config -> config.getId() != null)
@@ -1610,7 +1610,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                         LinkedHashMap::new));
         List<MesProRouteFlowProcessConfigDO> enabledConfigs =
                 routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(route.getId(), batchUseType).stream()
-                        .filter(config -> Boolean.TRUE.equals(config.getEnabled()))
                         .toList();
         if (enabledConfigs.isEmpty()) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
@@ -1809,7 +1808,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
 
     private boolean hasEnabledBatchFlowConfig(Long routeId, String batchUseType) {
         MesProRouteFlowConfigDO flowConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(routeId, batchUseType);
-        return flowConfig != null && Boolean.TRUE.equals(flowConfig.getEnabled());
+        return MesProRouteFlowContextMatcher.isEnabledFlowContext(flowConfig, routeId, batchUseType);
     }
 
     private boolean isOwnedByEnabledProcessConfig(
@@ -1824,7 +1823,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                                            MesProRouteFlowProcessConfigDO processConfig,
                                            String batchUseType) {
         return record != null && processConfig != null
-                && Boolean.TRUE.equals(processConfig.getEnabled())
                 && Objects.equals(batchUseType, record.getUseType())
                 && Objects.equals(batchUseType, processConfig.getUseType())
                 && Objects.equals(record.getRouteFlowProcessConfigId(), processConfig.getId())
@@ -1833,11 +1831,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     private String resolveBatchExecutionMode(String executionMode) {
-        String mode = StrUtil.trim(executionMode);
-        if (!EXECUTION_MODE_SEQUENTIAL.equals(mode) && !EXECUTION_MODE_PARALLEL.equals(mode)) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
-        }
-        return mode;
+        return EXECUTION_MODE_PARALLEL;
     }
 
     private void syncBatchStatus(MesProEdhrBatchExecutionDO batch) {
@@ -1937,20 +1931,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             return new TaskGate(false, isRouteForm(task)
                     ? "直接前置工序批记录未全部填写完成"
                     : "请先完成全部必需工序记录");
-        }
-        if (EXECUTION_MODE_SEQUENTIAL.equals(task.getExecutionMode())) {
-            boolean previousReportsApproved = allTasks.stream()
-                    .filter(candidate -> Objects.equals(candidate.getRouteProcessId(), task.getRouteProcessId()))
-                    .filter(candidate -> safeSort(candidate.getBatchRecordSort()) < safeSort(task.getBatchRecordSort()))
-                    .filter(candidate -> !Boolean.FALSE.equals(candidate.getRequiredFlag()))
-                    .allMatch(this::isTaskApproved);
-            if (!previousReportsApproved) {
-                return new TaskGate(false, "前一张批记录未填写完成");
-            }
-        }
-        if (!EXECUTION_MODE_SEQUENTIAL.equals(task.getExecutionMode())
-                && !EXECUTION_MODE_PARALLEL.equals(task.getExecutionMode())) {
-            return new TaskGate(false, "批记录执行模式无效");
         }
         return new TaskGate(true, null);
     }

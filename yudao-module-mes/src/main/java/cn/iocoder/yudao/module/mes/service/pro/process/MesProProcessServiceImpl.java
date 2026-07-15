@@ -360,7 +360,6 @@ public class MesProProcessServiceImpl implements MesProProcessService {
             return Collections.emptyMap();
         }
         Set<Long> enabledRouteProcessIds = configs.stream()
-                .filter(item -> Boolean.TRUE.equals(item.getEnabled()))
                 .filter(item -> processIdByRouteProcessId.containsKey(item.getRouteProcessId()))
                 .filter(item -> routeId == null || routeId.equals(item.getRouteId()))
                 .map(MesProRouteFlowProcessConfigDO::getRouteProcessId)

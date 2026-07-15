@@ -24,6 +24,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowContextMatcher;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordCellRuleSupport;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import cn.iocoder.yudao.module.system.dal.dataobject.notify.NotifyTemplateDO;
@@ -289,7 +290,7 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
                                              Long approverUserId) {
         String batchUseType = MesProRouteFlowConfigTypeEnum.BATCH.getType();
         MesProRouteFlowConfigDO flowConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(routeId, batchUseType);
-        if (flowConfig == null || !Boolean.TRUE.equals(flowConfig.getEnabled())) {
+        if (!MesProRouteFlowContextMatcher.isEnabledFlowContext(flowConfig, routeId, batchUseType)) {
             addBlocker(result, "ROUTE_BATCH_FLOW_DISABLED", "route", routeId,
                     "工艺路线未启用 eDHR 批记录工艺流程配置。",
                     "在工艺流程中启用 BATCH 用途后再运行演练预检。");
@@ -298,7 +299,7 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
         Map<Long, MesProRouteFlowProcessConfigDO> enabledConfigMap = new LinkedHashMap<>();
         for (MesProRouteFlowProcessConfigDO config :
                 routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(routeId, batchUseType)) {
-            if (Boolean.TRUE.equals(config.getEnabled()) && config.getId() != null
+            if (config.getId() != null
                     && config.getRouteProcessId() != null) {
                 enabledConfigMap.put(config.getId(), config);
             }

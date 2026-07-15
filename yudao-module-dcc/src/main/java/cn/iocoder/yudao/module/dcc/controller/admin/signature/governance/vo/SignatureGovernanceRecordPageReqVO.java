@@ -24,6 +24,9 @@ public class SignatureGovernanceRecordPageReqVO extends PageParam {
     @Schema(description = "业务记录关键字", example = "BR-20260714")
     private String keyword;
 
+    @Schema(description = "签名人用户编号", example = "101")
+    private Long signerUserId;
+
     @Schema(description = "签名人关键字", example = "张三")
     private String signerKeyword;
 

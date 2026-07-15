@@ -57,14 +57,8 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLO
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_CONDITION_CONFIG_MISSING;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_EXECUTION_MODE_INVALID;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_FORM_SLOT_OWNER_ROLE_REQUIRED;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_FORM_SLOT_PERMISSION_SCOPE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_FORM_SLOT_TYPE_INVALID;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_FORM_SLOT_TYPE_REQUIRED;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_MAIN_FORM_SLOT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_RECORD_CATEGORY_INVALID;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_RECORD_CATEGORY_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_REQUIRED_POLICY_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_ROUTE_DISABLED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID;
@@ -75,13 +69,14 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLO
 @Validated
 public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigService {
 
-    public static final String EXECUTION_MODE_SEQUENTIAL = "SEQUENTIAL";
-    public static final String EXECUTION_MODE_PARALLEL = "PARALLEL";
     public static final String RECORD_CATEGORY_BATCH = "BATCH_RECORD";
     public static final String RECORD_CATEGORY_INTERNAL = "INTERNAL_RECORD";
     public static final String VALIDATION_PROFILE_BATCH = "CONTROLLED_BATCH";
     public static final String VALIDATION_PROFILE_INTERNAL = "INTERNAL_TRACE";
     public static final String SLOT_TYPE_MAIN = "MAIN";
+    public static final String SLOT_TYPE_LOSS_REPORT = "LOSS_REPORT";
+    public static final String SLOT_TYPE_PROCESS_INSPECTION = "PROCESS_INSPECTION";
+    public static final String SLOT_TYPE_PARAMETER_RECORD = "PARAMETER_RECORD";
     public static final String REQUIRED_POLICY_REQUIRED = "REQUIRED";
     public static final String REQUIRED_POLICY_CONDITIONAL_REQUIRED = "CONDITIONAL_REQUIRED";
     public static final String REQUIRED_POLICY_OPTIONAL = "OPTIONAL";
@@ -90,6 +85,9 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     public static final String ARCHIVE_VISIBILITY_INTERNAL_REVIEW = "INTERNAL_REVIEW";
     public static final String ARCHIVE_VISIBILITY_AUDIT_ONLY = "AUDIT_ONLY";
     public static final String ARCHIVE_VISIBILITY_ATTACHMENT_REFERENCE = "ATTACHMENT_REFERENCE";
+    public static final String OWNER_ROLE_PRODUCTION = "PRODUCTION";
+    public static final String OWNER_ROLE_QUALITY = "QUALITY";
+    public static final String OWNER_ROLE_EQUIPMENT = "EQUIPMENT";
     private static final BigDecimal DEFAULT_PRODUCTION_QUANTITY_FACTOR = new BigDecimal("1.000000");
 
     @Resource
@@ -140,7 +138,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                             config.getRouteProcessId(), routeId, null).getId();
             flowProcessConfigMap.putIfAbsent(currentRouteProcessId, config);
         }
-        Boolean routeConfigEnabled = flowConfig != null && Boolean.TRUE.equals(flowConfig.getEnabled());
+        Boolean routeConfigEnabled = Boolean.TRUE;
         List<MesProRouteFlowProcessBatchRecordDO> batchRecords =
                 flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH
                         ? routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(routeId, flowConfigType.getType())
@@ -175,17 +173,15 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             }
             MesProRouteFlowProcessConfigDO config = flowProcessConfigMap.get(routeProcess.getId());
             if (config == null) {
-                vo.setEnabled(Boolean.FALSE);
-                vo.setExecutionMode(flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH ? EXECUTION_MODE_SEQUENTIAL : null);
+                vo.setEnabled(Boolean.TRUE);
+                vo.setExecutionMode(null);
                 vo.setProductionQuantityFactor(DEFAULT_PRODUCTION_QUANTITY_FACTOR);
                 vo.setBatchRecordReports(Collections.emptyList());
                 result.add(vo);
                 continue;
             }
-            vo.setEnabled(config.getEnabled());
-            vo.setExecutionMode(flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH
-                    ? StrUtil.blankToDefault(config.getExecutionMode(), EXECUTION_MODE_SEQUENTIAL)
-                    : config.getExecutionMode());
+            vo.setEnabled(Boolean.TRUE);
+            vo.setExecutionMode(null);
             vo.setProductionQuantityFactor(resolveProductionQuantityFactor(
                     config.getRouteProcessId(), config.getProductionQuantityFactor()));
             vo.setBatchRecordReports(toBatchRecordRespList(
@@ -280,7 +276,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             flowConfig = MesProRouteFlowConfigDO.builder()
                     .routeId(route.getId())
                     .useType(flowConfigType.getType())
-                    .enabled(Boolean.FALSE)
+                    .enabled(Boolean.TRUE)
                     .configVersion(saveReqVO.getConfigVersion())
                     .remark(saveReqVO.getRemark())
                     .build();
@@ -288,6 +284,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         } else {
             routeFlowConfigMapper.updateById(MesProRouteFlowConfigDO.builder()
                     .id(flowConfig.getId())
+                    .enabled(Boolean.TRUE)
                     .configVersion(saveReqVO.getConfigVersion())
                     .remark(saveReqVO.getRemark())
                     .build());
@@ -317,7 +314,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                         .routeId(route.getId())
                         .routeProcessId(routeProcess.getId())
                         .useType(flowConfigType.getType())
-                        .enabled(saveConfig.getEnabled())
+                        .enabled(Boolean.TRUE)
                         .executionMode(resolveExecutionMode(flowConfigType, saveConfig.getExecutionMode()))
                         .productionQuantityFactor(productionQuantityFactor)
                         .batchRecordReportId(null)
@@ -332,7 +329,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                         .routeId(route.getId())
                         .routeProcessId(routeProcess.getId())
                         .useType(flowConfigType.getType())
-                        .enabled(saveConfig.getEnabled())
+                        .enabled(Boolean.TRUE)
                         .executionMode(resolveExecutionMode(flowConfigType, saveConfig.getExecutionMode()))
                         .productionQuantityFactor(productionQuantityFactor)
                         .batchRecordReportId(null)
@@ -389,33 +386,24 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             return;
         }
         resolveExecutionMode(flowConfigType, saveConfig.getExecutionMode());
-        if (!Boolean.TRUE.equals(saveConfig.getEnabled())) {
-            return;
-        }
         List<MesProRouteFlowBatchRecordSaveReqVO> reports = normalizeBatchRecordReports(saveConfig);
         Set<String> reportIds = new LinkedHashSet<>();
-        int mainSlotCount = 0;
+        Set<String> formSlotTypes = new LinkedHashSet<>();
         for (MesProRouteFlowBatchRecordSaveReqVO report : reports) {
             String reportId = StrUtil.trim(report.getBatchRecordReportId());
             if (StrUtil.isBlank(reportId) || report.getReportSort() == null || report.getReportSort() <= 0) {
                 throw exception(PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_REQUIRED);
             }
             String formSlotType = resolveConfiguredFormSlotType(report);
-            if (SLOT_TYPE_MAIN.equals(formSlotType)) {
-                mainSlotCount++;
-            }
             validateSlotPolicy(report, formSlotType);
-            validateRecordCategory(report.getRecordCategory());
-            validateValidationProfile(report.getRecordCategory(), report.getValidationProfile());
+            String recordCategory = resolveRecordCategory(report.getRecordCategory(), formSlotType);
+            validateValidationProfile(recordCategory, report.getValidationProfile());
             if (!reportIds.add(reportId)) {
                 throw exception(PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_DUPLICATE);
             }
-        }
-        if (mainSlotCount == 0) {
-            throw exception(PRO_ROUTE_FLOW_CONFIG_MAIN_FORM_SLOT_REQUIRED);
-        }
-        if (mainSlotCount > 1) {
-            throw exception(PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_DUPLICATE);
+            if (!formSlotTypes.add(formSlotType)) {
+                throw exception(PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_DUPLICATE);
+            }
         }
         if (loadReportMap(reportIds).size() != reportIds.size()) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_NOT_EXISTS);
@@ -423,14 +411,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     }
 
     private String resolveExecutionMode(MesProRouteFlowConfigTypeEnum flowConfigType, String executionMode) {
-        if (flowConfigType != MesProRouteFlowConfigTypeEnum.BATCH) {
-            return null;
-        }
-        String resolved = StrUtil.blankToDefault(StrUtil.trim(executionMode), EXECUTION_MODE_SEQUENTIAL);
-        if (!EXECUTION_MODE_SEQUENTIAL.equals(resolved) && !EXECUTION_MODE_PARALLEL.equals(resolved)) {
-            throw exception(PRO_ROUTE_FLOW_CONFIG_EXECUTION_MODE_INVALID);
-        }
-        return resolved;
+        return null;
     }
 
     private BigDecimal resolveProductionQuantityFactor(Long routeProcessId, BigDecimal factor) {
@@ -460,7 +441,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                 processConfig, flowConfigType);
         routeFlowProcessBatchRecordMapper.deleteByRouteProcessIdAndUseType(
                 processConfig.getRouteProcessId(), flowConfigType.getType());
-        if (flowConfigType != MesProRouteFlowConfigTypeEnum.BATCH || !Boolean.TRUE.equals(saveConfig.getEnabled())) {
+        if (flowConfigType != MesProRouteFlowConfigTypeEnum.BATCH) {
             return;
         }
         List<MesProRouteFlowBatchRecordSaveReqVO> reports = normalizeBatchRecordReports(saveConfig);
@@ -473,11 +454,15 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             Long permissionScopeId = resolvePermissionScopeId(report, existingPermissionScopeIds);
             String batchRecordReportId = StrUtil.trim(report.getBatchRecordReportId());
             MesProBatchRecordReportDO metadata = reportMap.get(batchRecordReportId);
-            String formSlotType = resolveConfiguredFormSlotType(report);
+            String formSlotType = resolveConfiguredFormSlotType(report, metadata);
+            String recordCategory = resolveRecordCategory(report.getRecordCategory(), formSlotType);
+            String validationProfile = resolveValidationProfile(recordCategory, report.getValidationProfile());
             String requiredPolicy = resolveRequiredPolicy(report.getRequiredPolicy());
             String archiveVisibility = resolveArchiveVisibility(report.getArchiveVisibility());
+            String ownerRoleKey = resolveOwnerRoleKey(report.getOwnerRoleKey(), formSlotType);
             String slotConfigSnapshotHash = buildSlotConfigSnapshotHash(route.getId(), processConfig.getRouteProcessId(),
-                    report, permissionScopeId, formSlotType, requiredPolicy, archiveVisibility);
+                    report, permissionScopeId, formSlotType, requiredPolicy, archiveVisibility,
+                    recordCategory, validationProfile);
             routeFlowProcessBatchRecordMapper.insert(MesProRouteFlowProcessBatchRecordDO.builder()
                     .routeFlowProcessConfigId(processConfig.getId())
                     .routeId(route.getId())
@@ -485,14 +470,15 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                     .useType(flowConfigType.getType())
                     .batchRecordReportId(batchRecordReportId)
                     .formSlotType(formSlotType)
-                    .recordCategory(resolveRecordCategory(report.getRecordCategory()))
-                    .validationProfile(resolveValidationProfile(report.getRecordCategory(), report.getValidationProfile()))
+                    .recordCategory(recordCategory)
+                    .validationProfile(validationProfile)
                     .permissionScopeId(permissionScopeId)
                     .recordCategorySnapshotHash(buildRecordCategorySnapshotHash(route.getId(),
-                            processConfig.getRouteProcessId(), report, permissionScopeId))
+                            processConfig.getRouteProcessId(), report, permissionScopeId,
+                            recordCategory, validationProfile))
                     .requiredPolicy(requiredPolicy)
                     .requiredConditionJson(StrUtil.blankToDefault(StrUtil.trim(report.getRequiredConditionJson()), null))
-                    .ownerRoleKey(StrUtil.blankToDefault(StrUtil.trim(report.getOwnerRoleKey()), null))
+                    .ownerRoleKey(ownerRoleKey)
                     .archiveVisibility(archiveVisibility)
                     .slotConfigSnapshotHash(slotConfigSnapshotHash)
                     .reportSort(report.getReportSort())
@@ -601,29 +587,28 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         return flowConfigType;
     }
 
-    private void validateRecordCategory(String recordCategory) {
-        String category = StrUtil.trim(recordCategory);
-        if (StrUtil.isBlank(category)) {
-            throw exception(PRO_ROUTE_FLOW_CONFIG_RECORD_CATEGORY_REQUIRED);
-        }
+    private void validateRecordCategory(String recordCategory, String formSlotType) {
+        String category = StrUtil.blankToDefault(StrUtil.trim(recordCategory), defaultRecordCategory(formSlotType));
         if (!RECORD_CATEGORY_BATCH.equals(category) && !RECORD_CATEGORY_INTERNAL.equals(category)) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_RECORD_CATEGORY_INVALID);
         }
     }
 
-    private String resolveRecordCategory(String recordCategory) {
-        validateRecordCategory(recordCategory);
-        return StrUtil.trim(recordCategory);
+    private String resolveRecordCategory(String recordCategory, String formSlotType) {
+        validateRecordCategory(recordCategory, formSlotType);
+        return StrUtil.blankToDefault(StrUtil.trim(recordCategory), defaultRecordCategory(formSlotType));
+    }
+
+    private String defaultRecordCategory(String formSlotType) {
+        return SLOT_TYPE_MAIN.equals(MesProBatchRecordFormSlotType.normalize(formSlotType))
+                ? RECORD_CATEGORY_BATCH : RECORD_CATEGORY_INTERNAL;
     }
 
     private void validateValidationProfile(String recordCategory, String validationProfile) {
-        String category = resolveRecordCategory(recordCategory);
-        String profile = StrUtil.trim(validationProfile);
-        if (StrUtil.isBlank(profile)) {
-            throw exception(PRO_ROUTE_FLOW_CONFIG_RECORD_CATEGORY_REQUIRED);
-        }
+        String category = StrUtil.trim(recordCategory);
         String expectedProfile = RECORD_CATEGORY_INTERNAL.equals(category)
                 ? VALIDATION_PROFILE_INTERNAL : VALIDATION_PROFILE_BATCH;
+        String profile = StrUtil.blankToDefault(StrUtil.trim(validationProfile), expectedProfile);
         if (!expectedProfile.equals(profile)) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_VALIDATION_PROFILE_MISMATCH);
         }
@@ -631,17 +616,20 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
 
     private String resolveValidationProfile(String recordCategory, String validationProfile) {
         validateValidationProfile(recordCategory, validationProfile);
-        return StrUtil.trim(validationProfile);
+        String expectedProfile = RECORD_CATEGORY_INTERNAL.equals(StrUtil.trim(recordCategory))
+                ? VALIDATION_PROFILE_INTERNAL : VALIDATION_PROFILE_BATCH;
+        return StrUtil.blankToDefault(StrUtil.trim(validationProfile), expectedProfile);
     }
 
     private String resolveExistingRecordCategory(MesProRouteFlowProcessBatchRecordDO record) {
-        validateRecordCategory(record.getRecordCategory());
-        return StrUtil.trim(record.getRecordCategory());
+        String formSlotType = MesProBatchRecordFormSlotType.normalize(record.getFormSlotType());
+        return resolveRecordCategory(record.getRecordCategory(), formSlotType);
     }
 
     private String resolveExistingValidationProfile(MesProRouteFlowProcessBatchRecordDO record) {
-        validateValidationProfile(record.getRecordCategory(), record.getValidationProfile());
-        return StrUtil.trim(record.getValidationProfile());
+        String formSlotType = MesProBatchRecordFormSlotType.normalize(record.getFormSlotType());
+        String recordCategory = resolveRecordCategory(record.getRecordCategory(), formSlotType);
+        return resolveValidationProfile(recordCategory, record.getValidationProfile());
     }
 
     private String resolveFormSlotType(MesProBatchRecordReportDO report) {
@@ -649,18 +637,24 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     }
 
     private String resolveFormSlotType(MesProRouteFlowProcessBatchRecordDO record, MesProBatchRecordReportDO report) {
-        String normalized = MesProBatchRecordFormSlotType.normalize(report == null ? null : report.getFormSlotType());
-        if (StrUtil.isNotBlank(normalized)) {
-            return normalized;
+        String rawRecordFormSlotType = StrUtil.trim(record == null ? null : record.getFormSlotType());
+        if (StrUtil.isNotBlank(rawRecordFormSlotType)) {
+            String normalized = MesProBatchRecordFormSlotType.normalize(rawRecordFormSlotType);
+            if (StrUtil.isNotBlank(normalized)) {
+                return normalized;
+            }
         }
-        return MesProBatchRecordFormSlotType.normalize(record == null ? null : record.getFormSlotType());
+        return MesProBatchRecordFormSlotType.normalize(report == null ? null : report.getFormSlotType());
     }
 
     private String resolveConfiguredFormSlotType(MesProRouteFlowBatchRecordSaveReqVO report) {
-        String raw = StrUtil.trim(report.getFormSlotType());
-        if (StrUtil.isBlank(raw)) {
-            throw exception(PRO_ROUTE_FLOW_CONFIG_FORM_SLOT_TYPE_REQUIRED);
-        }
+        return resolveConfiguredFormSlotType(report, null);
+    }
+
+    private String resolveConfiguredFormSlotType(MesProRouteFlowBatchRecordSaveReqVO report,
+                                                 MesProBatchRecordReportDO metadata) {
+        String raw = StrUtil.blankToDefault(StrUtil.trim(report.getFormSlotType()),
+                metadata == null ? null : StrUtil.trim(metadata.getFormSlotType()));
         String normalized = MesProBatchRecordFormSlotType.normalize(raw);
         if (StrUtil.isBlank(normalized)) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_FORM_SLOT_TYPE_INVALID);
@@ -674,15 +668,22 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                 && StrUtil.isBlank(report.getRequiredConditionJson())) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_CONDITION_CONFIG_MISSING);
         }
-        if (!SLOT_TYPE_MAIN.equals(formSlotType)) {
-            if (report.getPermissionScopeId() == null) {
-                throw exception(PRO_ROUTE_FLOW_CONFIG_FORM_SLOT_PERMISSION_SCOPE_REQUIRED);
-            }
-            if (StrUtil.isBlank(report.getOwnerRoleKey())) {
-                throw exception(PRO_ROUTE_FLOW_CONFIG_FORM_SLOT_OWNER_ROLE_REQUIRED);
-            }
-        }
         resolveArchiveVisibility(report.getArchiveVisibility());
+    }
+
+    private String resolveOwnerRoleKey(String ownerRoleKey, String formSlotType) {
+        String configured = StrUtil.trim(ownerRoleKey);
+        if (StrUtil.isNotBlank(configured)) {
+            return configured;
+        }
+        String normalizedFormSlotType = MesProBatchRecordFormSlotType.normalize(formSlotType);
+        if (SLOT_TYPE_PROCESS_INSPECTION.equals(normalizedFormSlotType)) {
+            return OWNER_ROLE_QUALITY;
+        }
+        if (SLOT_TYPE_PARAMETER_RECORD.equals(normalizedFormSlotType)) {
+            return OWNER_ROLE_EQUIPMENT;
+        }
+        return OWNER_ROLE_PRODUCTION;
     }
 
     private String resolveRequiredPolicy(String requiredPolicy) {
@@ -717,13 +718,15 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
 
     private String buildRecordCategorySnapshotHash(Long routeId, Long routeProcessId,
                                                    MesProRouteFlowBatchRecordSaveReqVO report,
-                                                   Long permissionScopeId) {
+                                                   Long permissionScopeId,
+                                                   String recordCategory,
+                                                   String validationProfile) {
         return DigestUtil.sha256Hex(String.join("|",
                 nullToEmpty(routeId),
                 nullToEmpty(routeProcessId),
                 StrUtil.nullToEmpty(report.getBatchRecordReportId()),
-                StrUtil.nullToEmpty(report.getRecordCategory()),
-                StrUtil.nullToEmpty(report.getValidationProfile()),
+                StrUtil.nullToEmpty(recordCategory),
+                StrUtil.nullToEmpty(validationProfile),
                 nullToEmpty(permissionScopeId),
                 nullToEmpty(report.getReportSort())));
     }
@@ -731,14 +734,15 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     private String buildSlotConfigSnapshotHash(Long routeId, Long routeProcessId,
                                                MesProRouteFlowBatchRecordSaveReqVO report,
                                                Long permissionScopeId, String formSlotType,
-                                               String requiredPolicy, String archiveVisibility) {
+                                               String requiredPolicy, String archiveVisibility,
+                                               String recordCategory, String validationProfile) {
         return DigestUtil.sha256Hex(String.join("|",
                 nullToEmpty(routeId),
                 nullToEmpty(routeProcessId),
                 StrUtil.nullToEmpty(report.getBatchRecordReportId()),
                 StrUtil.nullToEmpty(formSlotType),
-                StrUtil.nullToEmpty(report.getRecordCategory()),
-                StrUtil.nullToEmpty(report.getValidationProfile()),
+                StrUtil.nullToEmpty(recordCategory),
+                StrUtil.nullToEmpty(validationProfile),
                 nullToEmpty(permissionScopeId),
                 StrUtil.nullToEmpty(requiredPolicy),
                 StrUtil.nullToEmpty(report.getRequiredConditionJson()),

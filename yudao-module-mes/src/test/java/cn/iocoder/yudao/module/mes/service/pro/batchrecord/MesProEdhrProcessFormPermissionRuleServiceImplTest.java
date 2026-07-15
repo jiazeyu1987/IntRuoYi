@@ -41,7 +41,6 @@ import java.util.List;
 import java.util.Set;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_CANDIDATE_EMPTY;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_ROUTE_BINDING_MISSING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -318,26 +317,24 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     }
 
     @Test
-    void saveRule_rejectsRouteBatchRecordWhenBatchFlowConfigDisabled() {
+    void saveRule_acceptsRouteBatchRecordWhenLegacyBatchFlowConfigDisabled() {
         insertRouteBatchRecord(8806L, 5601L, "REPORT-050", null, false, true);
         when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(
                 adminUser(101L, "生产填写", CommonStatusEnum.ENABLE.getStatus())));
 
-        ServiceException exception;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
             security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
-            exception = assertThrows(ServiceException.class,
-                    () -> processFormPermissionRuleService.saveRule(
-                            new MesProEdhrProcessFormPermissionRuleSaveReqVO()
-                                    .setRouteProcessId(5601L)
-                                    .setBatchRecordReportId("REPORT-050")
-                                    .setFillRule(candidateRule("USER", List.of(101L), "ANY_ONE", 120,
-                                            true, "生产"))));
+            processFormPermissionRuleService.saveRule(
+                    new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+                            .setRouteProcessId(5601L)
+                            .setBatchRecordReportId("REPORT-050")
+                            .setFillRule(candidateRule("USER", List.of(101L), "ANY_ONE", 120,
+                                    true, "生产")));
         }
 
-        assertEquals(PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_ROUTE_BINDING_MISSING.getCode(), exception.getCode());
-        assertTrue(processFormPermissionRuleMapper.selectListByRouteProcessAndReport(5601L, "REPORT-050").isEmpty());
+        assertEquals(1, processFormPermissionRuleMapper
+                .selectListByRouteProcessAndReport(5601L, "REPORT-050").size());
     }
 
     @Test

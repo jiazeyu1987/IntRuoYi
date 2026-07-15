@@ -207,7 +207,7 @@ class MesProRouteFlowConfigServiceImplTest {
     }
 
     @Test
-    void getRouteFlowProcessConfigList_shouldReturnDefaultDisabledRowWhenProcessUseConfigMissing() {
+    void getRouteFlowProcessConfigList_shouldReturnDefaultEnabledRowWhenProcessUseConfigMissing() {
         MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
                 .id(100L).routeId(10L).processId(1000L).sort(1).batchRecordReportId("BASE-REPORT").build();
@@ -231,8 +231,8 @@ class MesProRouteFlowConfigServiceImplTest {
         assertEquals(100L, row.getRouteProcessId());
         assertEquals("BASE-REPORT", row.getBaseBatchRecordReportId());
         assertEquals(Boolean.TRUE, row.getRouteConfigEnabled());
-        assertFalse(Boolean.TRUE.equals(row.getEnabled()));
-        assertEquals("SEQUENTIAL", row.getExecutionMode());
+        assertTrue(Boolean.TRUE.equals(row.getEnabled()));
+        assertEquals(null, row.getExecutionMode());
         assertEquals(new BigDecimal("1.000000"), row.getProductionQuantityFactor());
         assertEquals(List.of(), row.getBatchRecordReports());
     }
@@ -299,16 +299,16 @@ class MesProRouteFlowConfigServiceImplTest {
 
         assertEquals(2, result.size());
         assertEquals(100L, result.get(0).getRouteProcessId());
-        assertEquals(Boolean.FALSE, result.get(0).getEnabled());
-        assertEquals("PARALLEL", result.get(0).getExecutionMode());
+        assertEquals(Boolean.TRUE, result.get(0).getEnabled());
+        assertEquals(null, result.get(0).getExecutionMode());
         assertEquals(new BigDecimal("3.000000"), result.get(0).getProductionQuantityFactor());
         assertEquals(1, result.get(0).getBatchRecordReports().size());
         assertEquals(10L, result.get(0).getBatchRecordReports().get(0).getBatchRecordDefinitionId());
         assertEquals(20L, result.get(0).getBatchRecordReports().get(0).getBatchRecordVersionId());
         assertEquals(101L, result.get(1).getRouteProcessId());
         assertEquals("BASE-REPORT-2", result.get(1).getBaseBatchRecordReportId());
-        assertFalse(Boolean.TRUE.equals(result.get(1).getEnabled()));
-        assertEquals("SEQUENTIAL", result.get(1).getExecutionMode());
+        assertTrue(Boolean.TRUE.equals(result.get(1).getEnabled()));
+        assertEquals(null, result.get(1).getExecutionMode());
         assertEquals(new BigDecimal("1.000000"), result.get(1).getProductionQuantityFactor());
         assertEquals(List.of(), result.get(1).getBatchRecordReports());
     }
@@ -339,7 +339,7 @@ class MesProRouteFlowConfigServiceImplTest {
                 service.getRouteFlowProcessConfigList(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType());
 
         assertEquals(1, result.size());
-        assertFalse(Boolean.TRUE.equals(result.get(0).getEnabled()));
+        assertTrue(Boolean.TRUE.equals(result.get(0).getEnabled()));
     }
 
     @Test
@@ -376,8 +376,8 @@ class MesProRouteFlowConfigServiceImplTest {
         MesProRouteFlowProcessConfigDO saved = captor.getValue();
         assertEquals(900L, saved.getRouteFlowConfigId());
         assertEquals("BATCH", saved.getUseType());
-        assertEquals(Boolean.FALSE, saved.getEnabled());
-        assertEquals("SEQUENTIAL", saved.getExecutionMode());
+        assertEquals(Boolean.TRUE, saved.getEnabled());
+        assertEquals(null, saved.getExecutionMode());
         assertEquals(new BigDecimal("3.000000"), saved.getProductionQuantityFactor());
         assertEquals(null, saved.getBatchRecordReportId());
         verify(routeFlowProcessBatchRecordMapper).deleteByRouteProcessIdAndUseType(100L, "BATCH");
@@ -507,13 +507,62 @@ class MesProRouteFlowConfigServiceImplTest {
                 ArgumentCaptor.forClass(MesProRouteFlowProcessConfigDO.class);
         verify(routeFlowProcessConfigMapper).insert(captor.capture());
         assertEquals(Boolean.TRUE, captor.getValue().getEnabled());
-        assertEquals("SEQUENTIAL", captor.getValue().getExecutionMode());
+        assertEquals(null, captor.getValue().getExecutionMode());
         verify(routeFlowProcessBatchRecordMapper).deleteByRouteProcessIdAndUseType(101L, "BATCH");
         verify(routeFlowProcessBatchRecordMapper).insert(any(MesProRouteFlowProcessBatchRecordDO.class));
     }
 
     @Test
-    void saveRouteFlowConfig_shouldPersistOrderedBatchRecordsAndExecutionModeForBatchUse() {
+    void saveRouteFlowConfig_shouldDefaultBatchRecordMetadataWhenOnlyReportSelected() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(100L).routeId(10L).processId(1000L).sort(1).build();
+        MesProRouteFlowConfigSaveReqVO reqVO = new MesProRouteFlowConfigSaveReqVO();
+        reqVO.setRouteId(10L);
+        reqVO.setUseType(MesProRouteFlowConfigTypeEnum.BATCH.getType());
+        MesProRouteFlowProcessConfigSaveReqVO processConfig = new MesProRouteFlowProcessConfigSaveReqVO();
+        processConfig.setRouteProcessId(100L);
+        processConfig.setEnabled(Boolean.TRUE);
+        processConfig.setBatchRecordReports(List.of(new MesProRouteFlowBatchRecordSaveReqVO()
+                .setBatchRecordReportId("BATCH-REPORT-1")
+                .setReportSort(1)));
+        reqVO.setProcessConfigs(List.of(processConfig));
+
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
+                .thenReturn(null);
+        when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(100L, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
+                .thenReturn(null);
+        doAnswer(invocation -> {
+            MesProRouteFlowConfigDO data = invocation.getArgument(0);
+            data.setId(900L);
+            return 1;
+        }).when(routeFlowConfigMapper).insert(any(MesProRouteFlowConfigDO.class));
+        doAnswer(invocation -> {
+            MesProRouteFlowProcessConfigDO data = invocation.getArgument(0);
+            data.setId(901L);
+            return 1;
+        }).when(routeFlowProcessConfigMapper).insert(any(MesProRouteFlowProcessConfigDO.class));
+        when(batchRecordReportMapper.selectListByReportIds(anyCollection()))
+                .thenReturn(List.of(report("BATCH-REPORT-1")));
+
+        service.saveRouteFlowConfig(reqVO);
+
+        ArgumentCaptor<MesProRouteFlowProcessBatchRecordDO> reportCaptor =
+                ArgumentCaptor.forClass(MesProRouteFlowProcessBatchRecordDO.class);
+        verify(routeFlowProcessBatchRecordMapper).insert(reportCaptor.capture());
+        MesProRouteFlowProcessBatchRecordDO saved = reportCaptor.getValue();
+        assertEquals("MAIN", saved.getFormSlotType());
+        assertEquals("BATCH_RECORD", saved.getRecordCategory());
+        assertEquals("CONTROLLED_BATCH", saved.getValidationProfile());
+        assertEquals("REQUIRED", saved.getRequiredPolicy());
+        assertEquals("FINAL_DHR", saved.getArchiveVisibility());
+        assertEquals(1, saved.getReportSort());
+    }
+
+    @Test
+    void saveRouteFlowConfig_shouldPersistOrderedBatchRecordsAndIgnoreLegacyExecutionModeForBatchUse() {
         MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
                 .id(100L).routeId(10L).processId(1000L).sort(1).build();
@@ -535,10 +584,6 @@ class MesProRouteFlowConfigServiceImplTest {
                 new MesProRouteFlowBatchRecordSaveReqVO()
                         .setBatchRecordReportId("BATCH-REPORT-2")
                         .setFormSlotType("PROCESS_INSPECTION")
-                        .setRecordCategory("BATCH_RECORD")
-                        .setValidationProfile("CONTROLLED_BATCH")
-                        .setPermissionScopeId(5002L)
-                        .setOwnerRoleKey("QUALITY")
                         .setReportSort(2)));
         reqVO.setProcessConfigs(List.of(processConfig));
 
@@ -565,7 +610,7 @@ class MesProRouteFlowConfigServiceImplTest {
         ArgumentCaptor<MesProRouteFlowProcessConfigDO> configCaptor =
                 ArgumentCaptor.forClass(MesProRouteFlowProcessConfigDO.class);
         verify(routeFlowProcessConfigMapper).insert(configCaptor.capture());
-        assertEquals("SEQUENTIAL", configCaptor.getValue().getExecutionMode());
+        assertEquals(null, configCaptor.getValue().getExecutionMode());
 
         ArgumentCaptor<MesProRouteFlowProcessBatchRecordDO> reportCaptor =
                 ArgumentCaptor.forClass(MesProRouteFlowProcessBatchRecordDO.class);
@@ -574,8 +619,16 @@ class MesProRouteFlowConfigServiceImplTest {
         List<MesProRouteFlowProcessBatchRecordDO> savedReports = reportCaptor.getAllValues();
         assertEquals(901L, savedReports.get(0).getRouteFlowProcessConfigId());
         assertEquals("BATCH-REPORT-1", savedReports.get(0).getBatchRecordReportId());
+        assertEquals("MAIN", savedReports.get(0).getFormSlotType());
+        assertEquals("BATCH_RECORD", savedReports.get(0).getRecordCategory());
+        assertEquals("CONTROLLED_BATCH", savedReports.get(0).getValidationProfile());
         assertEquals(1, savedReports.get(0).getReportSort());
         assertEquals("BATCH-REPORT-2", savedReports.get(1).getBatchRecordReportId());
+        assertEquals("PROCESS_INSPECTION", savedReports.get(1).getFormSlotType());
+        assertEquals("INTERNAL_RECORD", savedReports.get(1).getRecordCategory());
+        assertEquals("INTERNAL_TRACE", savedReports.get(1).getValidationProfile());
+        assertEquals("QUALITY", savedReports.get(1).getOwnerRoleKey());
+        assertEquals(null, savedReports.get(1).getPermissionScopeId());
         assertEquals(2, savedReports.get(1).getReportSort());
     }
 
@@ -599,6 +652,38 @@ class MesProRouteFlowConfigServiceImplTest {
         when(routeMapper.selectById(10L)).thenReturn(route);
         when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
         when(routeFlowConfigMapper.selectByRouteIdAndUseType(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(null);
+
+        ServiceException exception = assertThrows(ServiceException.class, () -> service.saveRouteFlowConfig(reqVO));
+
+        assertEquals(PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_DUPLICATE.getCode(), exception.getCode());
+        verify(routeFlowProcessBatchRecordMapper, never()).insert(any(MesProRouteFlowProcessBatchRecordDO.class));
+    }
+
+    @Test
+    void saveRouteFlowConfig_shouldRejectDuplicateRecordTypeForOneProcess() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(100L).routeId(10L).processId(1000L).sort(1).build();
+        MesProRouteFlowConfigSaveReqVO reqVO = new MesProRouteFlowConfigSaveReqVO();
+        reqVO.setRouteId(10L);
+        reqVO.setUseType(MesProRouteFlowConfigTypeEnum.BATCH.getType());
+        MesProRouteFlowProcessConfigSaveReqVO processConfig = new MesProRouteFlowProcessConfigSaveReqVO();
+        processConfig.setRouteProcessId(100L);
+        processConfig.setEnabled(Boolean.TRUE);
+        processConfig.setBatchRecordReports(List.of(
+                new MesProRouteFlowBatchRecordSaveReqVO()
+                        .setBatchRecordReportId("PROCESS-REPORT-1")
+                        .setFormSlotType("PROCESS_INSPECTION")
+                        .setReportSort(1),
+                new MesProRouteFlowBatchRecordSaveReqVO()
+                        .setBatchRecordReportId("PROCESS-REPORT-2")
+                        .setFormSlotType("PROCESS_INSPECTION")
+                        .setReportSort(2)));
+        reqVO.setProcessConfigs(List.of(processConfig));
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
+                .thenReturn(null);
 
         ServiceException exception = assertThrows(ServiceException.class, () -> service.saveRouteFlowConfig(reqVO));
 

@@ -1,7 +1,6 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 import lombok.experimental.Accessors;
@@ -12,18 +11,15 @@ import lombok.experimental.Accessors;
 public class MesProRouteFlowBatchRecordSaveReqVO {
 
     @Schema(description = "批记录报表ID", requiredMode = Schema.RequiredMode.REQUIRED, example = "report-001")
-    @NotBlank(message = "批记录报表不能为空")
     private String batchRecordReportId;
 
-    @Schema(description = "表单槽位类型：MAIN/LOSS_REPORT/PROCESS_INSPECTION/PARAMETER_RECORD", example = "MAIN")
+    @Schema(description = "表单槽位类型：MAIN/LOSS_REPORT/PROCESS_INSPECTION/PARAMETER_RECORD，缺省 MAIN", example = "MAIN")
     private String formSlotType;
 
-    @Schema(description = "记录类型：BATCH_RECORD/INTERNAL_RECORD", requiredMode = Schema.RequiredMode.REQUIRED, example = "INTERNAL_RECORD")
-    @NotBlank(message = "记录类型不能为空")
+    @Schema(description = "记录类型：BATCH_RECORD/INTERNAL_RECORD，缺省 BATCH_RECORD", example = "INTERNAL_RECORD")
     private String recordCategory;
 
-    @Schema(description = "校验策略：CONTROLLED_BATCH/INTERNAL_TRACE", requiredMode = Schema.RequiredMode.REQUIRED, example = "INTERNAL_TRACE")
-    @NotBlank(message = "校验策略不能为空")
+    @Schema(description = "校验策略：CONTROLLED_BATCH/INTERNAL_TRACE，缺省随记录类型推导", example = "INTERNAL_TRACE")
     private String validationProfile;
 
     @Schema(description = "对象级权限范围ID", example = "5001")

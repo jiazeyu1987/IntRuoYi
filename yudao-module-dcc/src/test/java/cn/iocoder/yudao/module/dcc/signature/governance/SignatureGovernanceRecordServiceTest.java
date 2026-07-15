@@ -38,6 +38,7 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         reqVO.setPageSize(20);
         reqVO.setSourceCodes(List.of("FILE", "BATCH_RECORD", "SHOWROOM"));
         reqVO.setKeyword("BR-20260714");
+        reqVO.setSignerUserId(101L);
         reqVO.setSignerKeyword("张三");
         reqVO.setActionCode("APPROVE");
         reqVO.setEvidenceHash("hash-abc");
@@ -94,6 +95,8 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         assertTrue(xml.contains("ORDER BY merged.signed_at DESC, merged.source_record_id DESC"));
         assertTrue(xml.contains("sourceCodes"));
         assertTrue(xml.contains("keyword"));
+        assertTrue(xml.contains("signerUserId"));
+        assertTrue(xml.contains("merged.signer_user_id = #{reqVO.signerUserId}"));
         assertTrue(xml.contains("signerKeyword"));
         assertTrue(xml.contains("evidenceHash"));
         assertTrue(xml.contains("signedAt"));

@@ -203,7 +203,7 @@ class MesProRouteProcessFlowServiceImplTest {
     }
 
     @Test
-    void validateGraph_shouldRejectMultipleIncomingEdges() {
+    void validateGraph_shouldAcceptMultipleIncomingEdges() {
         Long routeId = 9008L;
         when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
         when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
@@ -217,9 +217,9 @@ class MesProRouteProcessFlowServiceImplTest {
                 List.of(edge(81L, 82L), edge(81L, 83L), edge(82L, 83L), edge(83L, 84L)),
                 List.of(layout(81L, 0, 0), layout(82L, 100, 0), layout(83L, 100, 100), layout(84L, 200, 0))));
 
-        assertFalse(result.getValid());
-        assertEquals("INVALID", result.getValidationStatus());
-        assertTrue(result.getValidationMessages().stream().anyMatch(msg -> msg.getCode().equals("MULTI_INCOMING")));
+        assertTrue(result.getValid());
+        assertEquals("VALID", result.getValidationStatus());
+        assertTrue(result.getValidationMessages().isEmpty());
     }
 
     @Test

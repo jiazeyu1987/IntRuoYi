@@ -2260,12 +2260,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
     private Boolean resolveScheduleProcessEnabled(MesProRouteProcessDO routeProcess,
                                                   MesProRouteFlowProcessConfigDO scheduleRouteFlowConfig) {
-        if (scheduleRouteFlowConfig == null) {
-            throw exception(PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_REQUIRED, routeProcess.getProcessId());
-        }
-        if (!Boolean.TRUE.equals(scheduleRouteFlowConfig.getEnabled())) {
-            throw exception(PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_DISABLED, routeProcess.getProcessId());
-        }
         return Boolean.TRUE;
     }
 

@@ -407,6 +407,41 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void mySignatureRecordsPage_forcesCurrentLoginUserScope() {
+        SignatureGovernanceRecordRespVO row = new SignatureGovernanceRecordRespVO();
+        row.setGlobalId("FILE-1001");
+        row.setSourceCode("FILE");
+        row.setSourceLabel("文件");
+        row.setSourceTable("dcc_controlled_file_signature");
+        row.setSourceRecordId(1001L);
+        row.setBusinessRecordId(7001L);
+        row.setBusinessRecordCode("DCC-001");
+        row.setBusinessRecordName("我的签名文件");
+        row.setSignerUserId(101L);
+        row.setSignedAt(LocalDateTime.of(2026, 7, 15, 10, 30));
+        when(recordService.getPage(any())).thenReturn(new PageResult<>(List.of(row), 1L));
+
+        SignatureGovernanceRecordPageReqVO reqVO = new SignatureGovernanceRecordPageReqVO();
+        reqVO.setSignerUserId(999L);
+        reqVO.setKeyword("DCC-001");
+
+        CommonResult<PageResult<SignatureGovernanceRecordRespVO>> result;
+        try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock =
+                     mockStatic(SecurityFrameworkUtils.class)) {
+            securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(101L);
+            result = controller.getMySignatureRecordPage(reqVO);
+        }
+
+        assertEquals(1L, result.getData().getTotal());
+        assertEquals("FILE-1001", result.getData().getList().get(0).getGlobalId());
+        ArgumentCaptor<SignatureGovernanceRecordPageReqVO> reqCaptor =
+                ArgumentCaptor.forClass(SignatureGovernanceRecordPageReqVO.class);
+        verify(recordService).getPage(reqCaptor.capture());
+        assertEquals(101L, reqCaptor.getValue().getSignerUserId());
+        assertEquals("DCC-001", reqCaptor.getValue().getKeyword());
+    }
+
+    @Test
     void signatureRecordsPageReqVo_usesProjectDateTimeFormatForSignedAtRange() throws Exception {
         DateTimeFormat dateTimeFormat = SignatureGovernanceRecordPageReqVO.class
                 .getDeclaredField("signedAt")
@@ -435,6 +470,8 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
         assertEndpoint(GetMapping.class, "/signature-governance/portal/overview",
                 "signature-governance:policy:query");
         assertEndpoint(GetMapping.class, "/signature-governance/signature-records/page",
+                "signature-governance:policy:query");
+        assertEndpoint(GetMapping.class, "/signature-governance/my-signature-records/page",
                 "signature-governance:policy:query");
     }
 

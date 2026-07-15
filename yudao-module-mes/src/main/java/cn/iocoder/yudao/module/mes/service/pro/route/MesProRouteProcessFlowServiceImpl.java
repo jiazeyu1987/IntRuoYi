@@ -471,14 +471,6 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
             incoming.get(target).add(source);
         }
 
-        incoming.forEach((target, sources) -> {
-            if (sources.size() > 1) {
-                List<Long> impacted = new ArrayList<>(sources);
-                impacted.add(target);
-                messages.add(message("ERROR", "MULTI_INCOMING", "同一工序只能存在一个前置工序", impacted));
-            }
-        });
-
         Set<Long> expectedStartTargets = routeProcessIds.stream()
                 .filter(id -> incoming.get(id).isEmpty())
                 .collect(Collectors.toCollection(LinkedHashSet::new));

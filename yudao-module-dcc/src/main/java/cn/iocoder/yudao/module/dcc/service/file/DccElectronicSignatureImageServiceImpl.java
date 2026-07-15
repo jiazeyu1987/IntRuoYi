@@ -13,7 +13,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.util.UriUtils;
 
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
@@ -63,7 +65,7 @@ public class DccElectronicSignatureImageServiceImpl implements DccElectronicSign
                     .userId(userId)
                     .versionNo(nextVersionNo(userId))
                     .fileId(fileId)
-                    .fileUrl(storedFile.getUrl())
+                    .fileUrl(buildAdminFileAccessUrl(storedFile))
                     .storagePath(storedFile.getPath())
                     .fileName(storedFile.getName())
                     .contentType(contentType)
@@ -230,6 +232,11 @@ public class DccElectronicSignatureImageServiceImpl implements DccElectronicSign
         return storedFile;
     }
 
+    private static String buildAdminFileAccessUrl(FileDO file) {
+        return "/admin-api/infra/file/" + file.getConfigId() + "/get/"
+                + UriUtils.encodePath(file.getPath(), StandardCharsets.UTF_8);
+    }
+
     private byte[] verifyStoredImage(DccElectronicSignatureImageDO image) {
         try {
             FileDO file = requireStoredFile(image.getFileId());
@@ -275,7 +282,7 @@ public class DccElectronicSignatureImageServiceImpl implements DccElectronicSign
         respVO.setUserId(image.getUserId());
         respVO.setVersionNo(image.getVersionNo());
         respVO.setFileId(image.getFileId());
-        respVO.setFileUrl(image.getFileUrl());
+        respVO.setFileUrl(buildAdminFileAccessUrl(requireStoredFile(image.getFileId())));
         respVO.setFileName(image.getFileName());
         respVO.setContentType(image.getContentType());
         respVO.setFileSize(image.getFileSize());

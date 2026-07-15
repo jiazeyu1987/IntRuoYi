@@ -29,6 +29,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderOperationLogDO;
@@ -42,6 +44,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.*;
@@ -175,6 +178,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
     private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
+    @Resource
+    private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Resource
     private MesProScheduleOrderService scheduleOrderService;
     @Resource
@@ -480,13 +485,42 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         if (!MesProRouteFlowContextMatcher.isEnabledFlowContext(flowConfig, routeId, useType)) {
             return false;
         }
-        return Optional.ofNullable(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
-                        routeId, useType))
+        List<MesProRouteFlowProcessConfigDO> processConfigs = Optional.ofNullable(
+                        routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(routeId, useType))
                 .orElse(Collections.emptyList())
                 .stream()
-                .anyMatch(config -> MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
-                        flowConfig, config, routeId, useType)
-                        && Boolean.TRUE.equals(config.getEnabled()));
+                .filter(config -> MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
+                        flowConfig, config, routeId, useType))
+                .filter(config -> config.getId() != null && config.getRouteProcessId() != null)
+                .toList();
+        if (CollUtil.isEmpty(processConfigs)) {
+            return false;
+        }
+        Map<Long, MesProRouteFlowProcessConfigDO> processConfigById = processConfigs.stream()
+                .collect(Collectors.toMap(MesProRouteFlowProcessConfigDO::getId, item -> item,
+                        (left, right) -> left, LinkedHashMap::new));
+        List<Long> routeProcessIds = processConfigs.stream()
+                .map(MesProRouteFlowProcessConfigDO::getRouteProcessId)
+                .distinct()
+                .toList();
+        return Optional.ofNullable(routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(
+                        routeProcessIds, useType))
+                .orElse(Collections.emptyList())
+                .stream()
+                .filter(record -> StrUtil.isNotBlank(record.getBatchRecordReportId()))
+                .filter(record -> record.getReportSort() != null && record.getReportSort() > 0)
+                .anyMatch(record -> isOwnedBatchRecordConfig(record, processConfigById.get(record.getRouteFlowProcessConfigId()), useType));
+    }
+
+    private boolean isOwnedBatchRecordConfig(MesProRouteFlowProcessBatchRecordDO record,
+                                             MesProRouteFlowProcessConfigDO processConfig,
+                                             String useType) {
+        return record != null && processConfig != null
+                && Objects.equals(useType, record.getUseType())
+                && Objects.equals(useType, processConfig.getUseType())
+                && Objects.equals(record.getRouteFlowProcessConfigId(), processConfig.getId())
+                && Objects.equals(record.getRouteId(), processConfig.getRouteId())
+                && Objects.equals(record.getRouteProcessId(), processConfig.getRouteProcessId());
     }
 
     @Override

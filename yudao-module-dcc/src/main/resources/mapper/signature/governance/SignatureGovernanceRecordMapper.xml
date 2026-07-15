@@ -145,6 +145,9 @@
                     OR merged.business_record_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
                 )
             </if>
+            <if test="reqVO.signerUserId != null">
+                AND merged.signer_user_id = #{reqVO.signerUserId}
+            </if>
             <if test="reqVO.signerKeyword != null and reqVO.signerKeyword != ''">
                 AND (
                     merged.signer_name LIKE CONCAT('%', #{reqVO.signerKeyword}, '%')

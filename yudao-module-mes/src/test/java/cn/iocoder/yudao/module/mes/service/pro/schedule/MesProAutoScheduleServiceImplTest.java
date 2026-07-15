@@ -22,6 +22,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
@@ -39,6 +40,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.*;
@@ -152,6 +154,8 @@ class MesProAutoScheduleServiceImplTest {
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
     private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
+    @Mock
+    private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Mock
     private MesProScheduleOrderService scheduleOrderService;
     @Mock
@@ -977,7 +981,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void apply_shouldSkipEdhrBatchCreationWhenRouteHasNoEnabledBatchConfig() {
+    void apply_shouldSkipEdhrBatchCreationWhenRouteHasNoBatchRecordBinding() {
         List<MesProTaskDO> storedTasks = new ArrayList<>();
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
@@ -1035,12 +1039,22 @@ class MesProAutoScheduleServiceImplTest {
                         .id(91000L).routeId(20L).useType("BATCH").enabled(Boolean.TRUE).build());
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(20L, "BATCH")).thenReturn(List.of(
                 MesProRouteFlowProcessConfigDO.builder()
+                        .id(91001L)
                         .routeFlowConfigId(91000L)
                         .routeId(20L)
                         .routeProcessId(3L)
                         .useType("BATCH")
                         .enabled(Boolean.TRUE)
                         .executionMode("SEQUENTIAL")
+                        .build()));
+        when(routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(List.of(3L), "BATCH"))
+                .thenReturn(List.of(MesProRouteFlowProcessBatchRecordDO.builder()
+                        .routeFlowProcessConfigId(91001L)
+                        .routeId(20L)
+                        .routeProcessId(3L)
+                        .useType("BATCH")
+                        .batchRecordReportId("REPORT-001")
+                        .reportSort(1)
                         .build()));
         doAnswer(invocation -> {
             MesProTaskDO task = invocation.getArgument(0);
@@ -1084,12 +1098,22 @@ class MesProAutoScheduleServiceImplTest {
                         .id(91000L).routeId(20L).useType("BATCH").enabled(Boolean.TRUE).build());
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(20L, "BATCH")).thenReturn(List.of(
                 MesProRouteFlowProcessConfigDO.builder()
+                        .id(91001L)
                         .routeFlowConfigId(91000L)
                         .routeId(20L)
                         .routeProcessId(3L)
                         .useType("BATCH")
                         .enabled(Boolean.TRUE)
                         .executionMode("SEQUENTIAL")
+                        .build()));
+        when(routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(List.of(3L), "BATCH"))
+                .thenReturn(List.of(MesProRouteFlowProcessBatchRecordDO.builder()
+                        .routeFlowProcessConfigId(91001L)
+                        .routeId(20L)
+                        .routeProcessId(3L)
+                        .useType("BATCH")
+                        .batchRecordReportId("REPORT-001")
+                        .reportSort(1)
                         .build()));
         when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
         when(autoCodeRecordService.generateAutoCode(anyString())).thenReturn("PT-001");
@@ -2962,7 +2986,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void preview_shouldBlockWhenScheduleRouteFlowIsDisabled() {
+    void preview_shouldIgnoreLegacyDisabledScheduleRouteFlow() {
         when(routeFlowConfigMapper.selectByRouteIdAndUseType(20L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
                 .thenReturn(MesProRouteFlowConfigDO.builder()
                         .id(90000L)
@@ -2979,11 +3003,10 @@ class MesProAutoScheduleServiceImplTest {
 
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
 
-        assertEquals(1, preview.getSummary().getBlockingIssueCount());
-        assertEquals(0, preview.getSummary().getGeneratedTaskCount());
+        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        assertTrue(preview.getSummary().getGeneratedTaskCount() > 0);
         assertTrue(preview.getTasks().stream()
-                .noneMatch(task -> readRequiredStringField(task, "id").contains("_preview_")));
-        assertEquals("工艺路线已被禁用", preview.getIssues().get(0).getMessage());
+                .anyMatch(task -> readRequiredStringField(task, "id").contains("_preview_")));
     }
 
     @Test

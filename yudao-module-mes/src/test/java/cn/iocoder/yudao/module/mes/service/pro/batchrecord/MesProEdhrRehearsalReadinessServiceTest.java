@@ -415,7 +415,7 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void preflight_reportsDisabledBatchFlowBeforeUsingRouteBatchRecords() {
+    void preflight_ignoresLegacyDisabledBatchFlowWhenRouteBatchRecordsExist() {
         seedHappyPathMenusSignaturesAndTemplate();
         MesProRouteFlowConfigDO flowConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(ROUTE_ID, "BATCH");
         flowConfig.setEnabled(Boolean.FALSE);
@@ -428,8 +428,8 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
                 .setApproverUserId(APPROVER_ID)
                 .setArchiverUserId(ARCHIVER_ID));
 
-        assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_BLOCKED, result.getOverallStatus());
-        assertHasBlocker(result, "ROUTE_BATCH_FLOW_DISABLED", "route");
+        assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_PASS, result.getOverallStatus(),
+                () -> "unexpected blockers: " + result.getItems());
     }
 
     @Test

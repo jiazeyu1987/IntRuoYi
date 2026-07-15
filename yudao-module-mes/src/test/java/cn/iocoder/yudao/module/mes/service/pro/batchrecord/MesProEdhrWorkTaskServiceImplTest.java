@@ -554,15 +554,16 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void createNextFillAfterReview_parallelPeerWaitingDoesNotCreateNextFill() {
+    void createNextFillAfterReview_sameProcessRecordWaitingDoesNotCreateNextProcessFill() {
         insertBatch(batchForInitialFill(3030L, 4130L));
         MesProEdhrBatchExecutionTaskDO currentTask = batchTask(3030L, 9130L, 5130L,
-                "REPORT-CURRENT", "ROUTE_FORM", "并行 A", 10)
+                "REPORT-CURRENT", "ROUTE_FORM", "批记录表单", 10)
                 .setExecutionMode("PARALLEL")
                 .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED);
-        MesProEdhrBatchExecutionTaskDO peerTask = batchTask(3030L, 9131L, 5131L,
-                "REPORT-PEER", "ROUTE_FORM", "并行 B", 10)
+        MesProEdhrBatchExecutionTaskDO peerTask = batchTask(3030L, 9131L, 5130L,
+                "REPORT-PEER", "ROUTE_FORM", "损耗单", 10)
                 .setExecutionMode("PARALLEL")
+                .setBatchRecordSort(1)
                 .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING);
         MesProEdhrBatchExecutionTaskDO nextTask = batchTask(3030L, 9132L, 5133L,
                 "REPORT-NEXT", "ROUTE_FORM", "包装", 20);

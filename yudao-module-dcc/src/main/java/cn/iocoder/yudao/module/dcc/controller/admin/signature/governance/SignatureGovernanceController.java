@@ -160,6 +160,15 @@ public class SignatureGovernanceController {
         return success(signatureGovernanceRecordService.getPage(reqVO));
     }
 
+    @GetMapping("/my-signature-records/page")
+    @Operation(summary = "获取当前登录人的电子签名记录分页")
+    @PreAuthorize("@ss.hasPermission('signature-governance:policy:query')")
+    public CommonResult<PageResult<SignatureGovernanceRecordRespVO>> getMySignatureRecordPage(
+            @Valid SignatureGovernanceRecordPageReqVO reqVO) {
+        reqVO.setSignerUserId(getLoginUserId());
+        return success(signatureGovernanceRecordService.getPage(reqVO));
+    }
+
     @Data
     public static class RetentionPrecheckReqVO {
 

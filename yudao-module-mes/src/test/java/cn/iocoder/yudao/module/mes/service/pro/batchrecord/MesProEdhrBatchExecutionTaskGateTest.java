@@ -43,6 +43,20 @@ class MesProEdhrBatchExecutionTaskGateTest {
     }
 
     @Test
+    void resolveTaskGate_shouldIgnoreLegacySequentialModeInsideSameProcess() {
+        MesProEdhrBatchExecutionTaskDO batchRecord = task(1L, 101L, null, true,
+                MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING);
+        batchRecord.setExecutionMode("SEQUENTIAL");
+        batchRecord.setBatchRecordSort(1);
+        MesProEdhrBatchExecutionTaskDO lossRecord = task(2L, 101L, null, true,
+                MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING);
+        lossRecord.setExecutionMode("SEQUENTIAL");
+        lossRecord.setBatchRecordSort(2);
+
+        assertTrue(available(lossRecord, List.of(batchRecord, lossRecord)));
+    }
+
+    @Test
     void resolveTaskGate_shouldBlockWhenPredecessorSnapshotDoesNotResolveToTask() {
         MesProEdhrBatchExecutionTaskDO task = task(4L, 104L, 999L, false,
                 MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING);

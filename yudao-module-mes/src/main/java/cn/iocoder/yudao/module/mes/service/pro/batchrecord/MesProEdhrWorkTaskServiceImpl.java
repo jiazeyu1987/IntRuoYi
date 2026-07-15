@@ -990,14 +990,13 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
 
     private boolean hasUnsatisfiedParallelPeer(MesProEdhrBatchExecutionTaskDO currentTask,
                                                List<MesProEdhrBatchExecutionTaskDO> batchTasks) {
-        if (!"PARALLEL".equals(currentTask.getExecutionMode())) {
+        if (currentTask.getRouteProcessId() == null) {
             return false;
         }
         return batchTasks.stream()
                 .filter(task -> !Boolean.FALSE.equals(task.getRequiredFlag()))
                 .filter(task -> Objects.equals(task.getNodeType(), "ROUTE_FORM"))
-                .filter(task -> "PARALLEL".equals(task.getExecutionMode()))
-                .filter(task -> Objects.equals(task.getRouteProcessSort(), currentTask.getRouteProcessSort()))
+                .filter(task -> Objects.equals(task.getRouteProcessId(), currentTask.getRouteProcessId()))
                 .anyMatch(task -> !isApprovedOrSkipped(task));
     }
 

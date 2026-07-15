@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowContextMatcher;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -263,7 +264,7 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
         for (MesProRouteFlowProcessConfigDO config :
                 routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
                         currentRouteProcess.getRouteId(), batchUseType)) {
-            if (!Boolean.TRUE.equals(config.getEnabled()) || config.getRouteProcessId() == null) {
+            if (config.getRouteProcessId() == null) {
                 continue;
             }
             MesProRouteProcessDO resolved = routeProcessService.resolveCurrentRouteProcess(
@@ -290,7 +291,7 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
     private boolean isEnabledBatchFlowRecord(MesProRouteFlowProcessBatchRecordDO record, String batchUseType) {
         MesProRouteFlowConfigDO flowConfig =
                 routeFlowConfigMapper.selectByRouteIdAndUseType(record.getRouteId(), batchUseType);
-        if (flowConfig == null || !Boolean.TRUE.equals(flowConfig.getEnabled())) {
+        if (!MesProRouteFlowContextMatcher.isEnabledFlowContext(flowConfig, record.getRouteId(), batchUseType)) {
             return false;
         }
         List<MesProRouteFlowProcessConfigDO> processConfigs =
@@ -299,8 +300,7 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
         return processConfigs.stream().anyMatch(config ->
                 Objects.equals(config.getId(), record.getRouteFlowProcessConfigId())
                         && Objects.equals(config.getRouteId(), record.getRouteId())
-                        && Objects.equals(config.getRouteProcessId(), record.getRouteProcessId())
-                        && Boolean.TRUE.equals(config.getEnabled()));
+                        && Objects.equals(config.getRouteProcessId(), record.getRouteProcessId()));
     }
 
     private String buildScopeObjectId(Long routeProcessId, String batchRecordReportId) {
