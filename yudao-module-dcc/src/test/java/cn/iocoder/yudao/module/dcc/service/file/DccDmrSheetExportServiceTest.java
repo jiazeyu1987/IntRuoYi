@@ -99,6 +99,31 @@ class DccDmrSheetExportServiceTest {
     }
 
     @Test
+    void exportWorkbook_skipsLocalizedAccessDeniedDirectoryAndKeepsReadableFiles() throws Exception {
+        FakeNasBrowserService nasBrowserService = new FakeNasBrowserService()
+                .addDir("3.DMR", "10.产品技术要求")
+                .addFile("3.DMR/10.产品技术要求", "公开技术要求.pdf")
+                .addDir("3.DMR/10.产品技术要求", "注册版技术要求")
+                .denyPath("3.DMR/10.产品技术要求/注册版技术要求", "拒绝访问: 3.DMR/10.产品技术要求/注册版技术要求");
+
+        DccDmrSheetExportProperties properties = new DccDmrSheetExportProperties();
+        properties.setRootPath("3.DMR");
+        DccDmrSheetExportService service = new DccDmrSheetExportServiceImpl(
+                properties, new FakeNasSettingsService(), nasBrowserService);
+
+        byte[] workbookBytes = service.exportWorkbook();
+
+        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(workbookBytes))) {
+            DataFormatter formatter = new DataFormatter();
+            assertEquals(1, workbook.getNumberOfSheets());
+            assertNotNull(workbook.getSheet("产品技术要求"));
+            assertEquals("公开技术要求.pdf", formatter.formatCellValue(workbook.getSheet("产品技术要求").getRow(1).getCell(1)));
+            assertEquals("10.产品技术要求", formatter.formatCellValue(workbook.getSheet("产品技术要求").getRow(1).getCell(2)));
+            assertEquals(2, workbook.getSheet("产品技术要求").getPhysicalNumberOfRows());
+        }
+    }
+
+    @Test
     void exportWorkbook_failsFastWhenRootPathMissing() {
         DccDmrSheetExportProperties properties = new DccDmrSheetExportProperties();
         DccDmrSheetExportService service = new DccDmrSheetExportServiceImpl(
@@ -144,6 +169,7 @@ class DccDmrSheetExportServiceTest {
 
         private final Map<String, List<FileNasListRespVO.Item>> filesByPath = new HashMap<>();
         private final Set<String> deniedPaths = new HashSet<>();
+        private final Map<String, String> deniedMessages = new HashMap<>();
 
         private FakeNasBrowserService addDir(String parentPath, String name) {
             return add(parentPath, name, true);
@@ -168,6 +194,13 @@ class DccDmrSheetExportServiceTest {
 
         private FakeNasBrowserService denyPath(String path) {
             deniedPaths.add(normalize(path));
+            return this;
+        }
+
+        private FakeNasBrowserService denyPath(String path, String message) {
+            String normalizedPath = normalize(path);
+            deniedPaths.add(normalizedPath);
+            deniedMessages.put(normalizedPath, message);
             return this;
         }
 
@@ -225,7 +258,8 @@ class DccDmrSheetExportServiceTest {
         private FileNasListRespVO list(String path) {
             String normalizedPath = normalize(path);
             if (deniedPaths.contains(normalizedPath)) {
-                throw exception(FILE_NAS_READ_FAILED, "access denied: " + normalizedPath);
+                throw exception(FILE_NAS_READ_FAILED,
+                        deniedMessages.getOrDefault(normalizedPath, "access denied: " + normalizedPath));
             }
             List<FileNasListRespVO.Item> items = filesByPath.get(normalizedPath);
             if (items == null) {

@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -190,13 +191,15 @@ public class DccDmrSheetExportServiceImpl implements DccDmrSheetExportService {
     }
 
     private boolean isSkippableAccessDenied(ServiceException ex) {
-        if (!FILE_NAS_READ_FAILED.getCode().equals(ex.getCode())) {
+        if (!Objects.equals(FILE_NAS_READ_FAILED.getCode(), ex.getCode())) {
             return false;
         }
         String message = StrUtil.nullToEmpty(ex.getMessage()).toLowerCase();
         return message.contains("access denied")
+                || message.contains("access_denied")
                 || message.contains("status_access_denied")
-                || message.contains("权限");
+                || message.contains("权限")
+                || message.contains("拒绝访问");
     }
 
     private String normalizeRelativePath(String path) {
