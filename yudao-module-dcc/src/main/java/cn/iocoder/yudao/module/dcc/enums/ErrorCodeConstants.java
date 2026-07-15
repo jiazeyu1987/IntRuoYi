@@ -248,5 +248,9 @@ public interface ErrorCodeConstants {
             "DCC DMR sheet root contains no category directories: {}");
     ErrorCode DCC_DMR_SHEET_EXPORT_FAILED = new ErrorCode(1_080_000_173,
             "DCC DMR sheet export failed: {}");
+    ErrorCode SIGNATURE_GOVERNANCE_RECORD_NOT_EXISTS = new ErrorCode(1_080_000_174,
+            "电子签名记录不存在: {}");
+    ErrorCode SIGNATURE_GOVERNANCE_RECORD_PDF_EXPORT_FAILED = new ErrorCode(1_080_000_175,
+            "电子签名 PDF 导出失败: {}");
 
 }

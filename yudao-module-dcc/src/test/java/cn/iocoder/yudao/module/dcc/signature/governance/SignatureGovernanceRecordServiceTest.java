@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.governance.vo.SignatureGovernanceRecordPageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.governance.vo.SignatureGovernanceRecordRespVO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.signature.governance.SignatureGovernanceRecordMapper;
+import cn.iocoder.yudao.module.dcc.signature.service.records.SignatureGovernanceRecordPdfArtifact;
 import cn.iocoder.yudao.module.dcc.signature.service.records.SignatureGovernanceRecordServiceImpl;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -104,9 +105,40 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         assertTrue(xml.contains("signerKeyword"));
         assertTrue(xml.contains("evidenceHash"));
         assertTrue(xml.contains("signedAt"));
+        assertTrue(xml.contains("selectSignatureRecordByGlobalId"));
+        assertTrue(xml.contains("merged.global_id = #{globalId}"));
         assertFalse(xml.contains("'SCHEDULING' AS source_code"));
         assertFalse(xml.contains("'DOCUMENT_CONTROL' AS source_code"));
         assertFalse(xml.toLowerCase().contains("mock"));
         assertFalse(xml.toLowerCase().contains("fallback"));
+    }
+
+    @Test
+    void exportRecordPdfLoadsExactGlobalRecordAndRendersPdfArtifact() {
+        SignatureGovernanceRecordRespVO row = new SignatureGovernanceRecordRespVO();
+        row.setGlobalId("BPM-1784126214000");
+        row.setSourceCode("BPM");
+        row.setSourceLabel("BPM审批");
+        row.setSourceTable("bpm_approval_signature_record");
+        row.setSourceRecordId(1784126214000L);
+        row.setBusinessRecordCode("e102a571-804d-11f1-be22");
+        row.setBusinessRecordName("BPM审批 e102a571-804d-11f1-be22");
+        row.setSignerName("玻璃管理员");
+        row.setActionCode("APPROVE");
+        row.setActionLabel("审批通过");
+        row.setMeaningLabel("电子签名密码已验证");
+        row.setComment("APPROVE");
+        row.setSignedAt(LocalDateTime.of(2026, 7, 15, 17, 30, 14));
+        row.setEvidenceStatus("PASSWORD_VERIFIED");
+        when(recordMapper.selectSignatureRecordByGlobalId("BPM-1784126214000")).thenReturn(row);
+
+        SignatureGovernanceRecordServiceImpl service = new SignatureGovernanceRecordServiceImpl(recordMapper);
+        SignatureGovernanceRecordPdfArtifact artifact = service.exportRecordPdf("BPM-1784126214000");
+
+        assertEquals("electronic-signature-BPM-1784126214000.pdf", artifact.fileName());
+        assertEquals("application/pdf", artifact.contentType());
+        assertTrue(new String(artifact.content(), 0, 5, StandardCharsets.UTF_8).startsWith("%PDF"));
+        assertTrue(artifact.content().length > 1000);
+        verify(recordMapper).selectSignatureRecordByGlobalId("BPM-1784126214000");
     }
 }

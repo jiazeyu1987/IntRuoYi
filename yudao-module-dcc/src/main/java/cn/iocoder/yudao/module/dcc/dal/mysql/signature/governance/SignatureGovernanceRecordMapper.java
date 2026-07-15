@@ -13,4 +13,6 @@ public interface SignatureGovernanceRecordMapper {
             IPage<SignatureGovernanceRecordRespVO> page,
             @Param("reqVO") SignatureGovernanceRecordPageReqVO reqVO);
 
+    SignatureGovernanceRecordRespVO selectSignatureRecordByGlobalId(@Param("globalId") String globalId);
+
 }

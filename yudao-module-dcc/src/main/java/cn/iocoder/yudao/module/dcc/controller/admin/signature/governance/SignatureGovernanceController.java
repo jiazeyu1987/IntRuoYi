@@ -26,6 +26,7 @@ import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernanceP
 import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalSummary;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyOverview;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyService;
+import cn.iocoder.yudao.module.dcc.signature.service.records.SignatureGovernanceRecordPdfArtifact;
 import cn.iocoder.yudao.module.dcc.signature.service.records.SignatureGovernanceRecordService;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRecoveryRehearsalCommand;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRecoveryRehearsalResult;
@@ -47,6 +48,10 @@ import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -58,6 +63,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -167,6 +173,21 @@ public class SignatureGovernanceController {
             @Valid SignatureGovernanceRecordPageReqVO reqVO) {
         reqVO.setSignerUserId(getLoginUserId());
         return success(signatureGovernanceRecordService.getPage(reqVO));
+    }
+
+    @GetMapping("/signature-records/{globalId}/pdf")
+    @Operation(summary = "导出统一电子签名记录 PDF")
+    @PreAuthorize("@ss.hasPermission('signature-governance:policy:query')")
+    public ResponseEntity<byte[]> exportSignatureRecordPdf(@PathVariable("globalId") String globalId) {
+        SignatureGovernanceRecordPdfArtifact artifact = signatureGovernanceRecordService.exportRecordPdf(globalId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(artifact.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(artifact.fileName(), StandardCharsets.UTF_8)
+                        .build()
+                        .toString())
+                .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, HttpHeaders.CONTENT_DISPOSITION)
+                .body(artifact.content());
     }
 
     @Data

@@ -27,6 +27,7 @@ import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernanceP
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyBlockerCode;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyOverview;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyService;
+import cn.iocoder.yudao.module.dcc.signature.service.records.SignatureGovernanceRecordPdfArtifact;
 import cn.iocoder.yudao.module.dcc.signature.service.records.SignatureGovernanceRecordService;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRecoveryRehearsalResult;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionBlocker;
@@ -45,6 +46,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -442,6 +445,22 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void signatureRecordPdfEndpoint_returnsAttachmentForAnyGlobalSignatureRecord() {
+        when(recordService.exportRecordPdf("BPM-1784126214000")).thenReturn(new SignatureGovernanceRecordPdfArtifact(
+                "electronic-signature-BPM-1784126214000.pdf",
+                "application/pdf",
+                "%PDF-1.4".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+
+        ResponseEntity<byte[]> response = controller.exportSignatureRecordPdf("BPM-1784126214000");
+
+        assertEquals("application/pdf", response.getHeaders().getContentType().toString());
+        assertTrue(response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION)
+                .contains("electronic-signature-BPM-1784126214000.pdf"));
+        assertEquals("%PDF-1.4", new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8));
+        verify(recordService).exportRecordPdf("BPM-1784126214000");
+    }
+
+    @Test
     void signatureRecordsPageReqVo_usesProjectDateTimeFormatForSignedAtRange() throws Exception {
         DateTimeFormat dateTimeFormat = SignatureGovernanceRecordPageReqVO.class
                 .getDeclaredField("signedAt")
@@ -472,6 +491,8 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
         assertEndpoint(GetMapping.class, "/signature-governance/signature-records/page",
                 "signature-governance:policy:query");
         assertEndpoint(GetMapping.class, "/signature-governance/my-signature-records/page",
+                "signature-governance:policy:query");
+        assertEndpoint(GetMapping.class, "/signature-governance/signature-records/{globalId}/pdf",
                 "signature-governance:policy:query");
     }
 

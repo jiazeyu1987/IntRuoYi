@@ -8,4 +8,6 @@ public interface SignatureGovernanceRecordService {
 
     PageResult<SignatureGovernanceRecordRespVO> getPage(SignatureGovernanceRecordPageReqVO reqVO);
 
+    SignatureGovernanceRecordPdfArtifact exportRecordPdf(String globalId);
+
 }
