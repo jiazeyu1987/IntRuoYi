@@ -5,6 +5,9 @@ import org.junit.jupiter.api.Test;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.apache.poi.xwpf.usermodel.XWPFTableRow;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTBorder;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTcBorders;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.STBorder;
 
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Method;
@@ -166,6 +169,17 @@ class MesProBatchRecordDocParserTest {
     }
 
     @Test
+    void parseDocx_marksDiagonalBorderCellsAsForbidden() throws Exception {
+        byte[] bytes = buildDocxDiagonalSlashSample();
+
+        List<MesProBatchRecordParsedTable> tables = parser.parseDocx(bytes);
+
+        MesProBatchRecordParsedCell forbiddenCell = tables.get(0).getRows().get(1).get(1);
+        assertTrue(forbiddenCell.isDiagonalSlash(), "Word diagonal border cells must be preserved as forbidden cells");
+        assertEquals("", forbiddenCell.getText());
+    }
+
+    @Test
     void parsePilotSample_returnsTemplatesFromPilotDoc() throws Exception {
         Assumptions.assumeTrue(Files.exists(PILOT_SAMPLE), "pilot sample doc fixture is not available on this machine");
         byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
@@ -278,6 +292,21 @@ class MesProBatchRecordDocParserTest {
             table.getRow(2).getCell(0).setText("外观");
             table.getRow(2).getCell(1).setText("无明显缺陷");
             table.getRow(2).getCell(2).setText("合格");
+            document.write(outputStream);
+            return outputStream.toByteArray();
+        }
+    }
+
+    private static byte[] buildDocxDiagonalSlashSample() throws Exception {
+        try (XWPFDocument document = new XWPFDocument();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            XWPFTable table = document.createTable(2, 2);
+            table.getRow(0).getCell(0).setText("清洗功率");
+            table.getRow(0).getCell(1).setText("清洗温度");
+            table.getRow(1).getCell(0).setText("100%");
+            CTTcBorders borders = table.getRow(1).getCell(1).getCTTc().addNewTcPr().addNewTcBorders();
+            CTBorder diagonal = borders.addNewTl2Br();
+            diagonal.setVal(STBorder.SINGLE);
             document.write(outputStream);
             return outputStream.toByteArray();
         }

@@ -347,6 +347,67 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldRenderMultilineChecklistChoiceCellsAsCheckboxFillForms() {
+        MesProBatchRecordParsedTable source = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(6)
+                .tableTitle("通用工序生产记录")
+                .rowCount(5)
+                .columnCount(21)
+                .rows(List.of(
+                        List.of(MesProBatchRecordParsedCell.builder()
+                                .text("通用工序生产记录")
+                                .rowSpan(1)
+                                .colSpan(21)
+                                .bold(true)
+                                .fontSize(10)
+                                .horizontalAlign("center")
+                                .verticalAlign("middle")
+                                .widthPx(1260)
+                                .heightPx(26)
+                                .build()),
+                        List.of(
+                                sourceBackedCell("生产前检查记录", 1, 7, 420, 24, false, false, true),
+                                sourceBackedCell("检查要求", 1, 11, 660, 24, false, false, true),
+                                sourceBackedCell("结果", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("操作人/日期", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("复核人/日期", 1, 1, 60, 24, false, false, true)
+                        ),
+                        List.of(
+                                sourceBackedCell("1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；", 1, 18, 1080, 52, false, false, false),
+                                sourceBackedCell("□符合要求\n□不符合要求", 1, 1, 60, 52, false, false, false),
+                                sourceBackedCell("", 1, 1, 60, 52, true, false, false),
+                                sourceBackedCell("", 1, 1, 60, 52, true, false, false)
+                        ),
+                        List.of(sourceBackedCell("备注：检查结果符合要求后进行以下生产操作。", 1, 21, 1260, 28, false, false, false)),
+                        List.of(sourceBackedCell("封口热合机：□A05199", 1, 21, 1260, 28, false, false, false))
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(source);
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+
+        int bodyRowIndex = findRenderedRowIndexByText(root, "□符合要求\n□不符合要求");
+        JSONObject bodyCells = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(bodyRowIndex))
+                .getJSONObject("cells");
+        JSONObject checklistCell = findCellByText(bodyCells, "□符合要求");
+        JSONObject fillForm = checklistCell.getJSONObject("fillForm");
+        JSONObject rule = checklistCell.getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY);
+        assertNotNull(fillForm);
+        assertEquals("checkbox", fillForm.getString("componentFlag"));
+        assertEquals(Boolean.FALSE, fillForm.get("defaultValue"));
+        assertNotNull(rule);
+        assertEquals("BOOLEAN", rule.getString("valueType"));
+        assertEquals("checkbox", rule.getString("componentFlag"));
+
+        int equipmentRowIndex = findRenderedRowIndexByText(root, "封口热合机：□A05199");
+        JSONObject equipmentCell = findCellByText(root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(equipmentRowIndex))
+                .getJSONObject("cells"), "封口热合机");
+        assertTrue(!equipmentCell.containsKey("fillForm"));
+    }
+
+    @Test
     void build_shouldPreserveNonUniformChecklistColumnWidthsForAssemblyChecklist() {
         MesProBatchRecordParsedTable source = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(6)
@@ -1237,6 +1298,46 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals("", operatorCell.getJSONObject("fillForm").getString("placeholder"));
         assertEquals(false, operatorCell.getJSONObject("fillForm").getJSONObject("props").getBooleanValue("border"));
         assertEquals("small", operatorCell.getJSONObject("fillForm").getJSONObject("props").getString("size"));
+    }
+
+    @Test
+    void build_shouldTreatDiagonalSlashCellsAsForbiddenWithoutDroppingNormalInputs() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("cleaning forbidden cells")
+                .rowCount(2)
+                .columnCount(3)
+                .rows(List.of(
+                        row("清洗功率", "清洗温度", "清洗时间"),
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("100%").widthPx(120).heightPx(28).build(),
+                                MesProBatchRecordParsedCell.builder()
+                                        .text("")
+                                        .widthPx(120)
+                                        .heightPx(28)
+                                        .fillable(true)
+                                        .diagonalSlash(true)
+                                        .build(),
+                                MesProBatchRecordParsedCell.builder()
+                                        .text("")
+                                        .widthPx(120)
+                                        .heightPx(28)
+                                        .fillable(true)
+                                        .build()
+                        )
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject cells = root.getJSONObject("rows").getJSONObject("1").getJSONObject("cells");
+        JSONObject forbiddenCell = cells.getJSONObject("1");
+        JSONObject normalBlankCell = cells.getJSONObject("2");
+
+        assertEquals(true, forbiddenCell.getBoolean("edhrDiagonalSlash"));
+        assertFalse(forbiddenCell.containsKey("fillForm"),
+                "diagonal slash cells are forbidden and must not become fillable controls");
+        assertNotNull(normalBlankCell.getJSONObject("fillForm"),
+                "ordinary blank fillable cells in the same row must stay editable");
     }
 
     @Test

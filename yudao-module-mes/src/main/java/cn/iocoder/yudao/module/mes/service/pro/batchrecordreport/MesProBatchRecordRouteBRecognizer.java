@@ -102,6 +102,16 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
                         best_distance = distance
                 return best_index
 
+            def has_diagonal_border(cell):
+                for border_type in (-7, -8):
+                    try:
+                        border = cell.Borders(border_type)
+                        if int(border.LineStyle) != 0:
+                            return True
+                    except Exception:
+                        continue
+                return False
+
             def parse_table(table):
                 rows_by_index = {}
                 visual_boundaries = set()
@@ -118,6 +128,7 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
                         "width": width,
                         "widthPx": to_pixels(width_points, 60),
                         "heightPx": to_pixels(cell.Height, 24),
+                        "diagonalSlash": has_diagonal_border(cell),
                     })
 
                 for row in rows_by_index.values():
@@ -327,7 +338,7 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
             MesProBatchRecordParsedTable alignedTable;
             if (matchIndex >= 0) {
                 matched[matchIndex] = true;
-                alignedTable = docTables.get(matchIndex);
+                alignedTable = applyRouteCellSemantics(docTables.get(matchIndex), routeTable);
             } else {
                 alignedTable = routeTable;
             }
@@ -337,6 +348,76 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
             alignedTables.add(alignedTable);
         }
         return alignedTables;
+    }
+
+    private MesProBatchRecordParsedTable applyRouteCellSemantics(MesProBatchRecordParsedTable docTable,
+                                                                  MesProBatchRecordParsedTable routeTable) {
+        if (docTable == null || routeTable == null || !hasDiagonalSlashCell(routeTable)
+                || docTable.getRows() == null || routeTable.getRows() == null) {
+            return docTable;
+        }
+        int rowCount = Math.min(docTable.getRows().size(), routeTable.getRows().size());
+        for (int rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+            List<MesProBatchRecordParsedCell> docRow = docTable.getRows().get(rowIndex);
+            List<MesProBatchRecordParsedCell> routeRow = routeTable.getRows().get(rowIndex);
+            if (docRow == null || routeRow == null) {
+                continue;
+            }
+            if (docRow.size() == routeRow.size()) {
+                for (int cellIndex = 0; cellIndex < routeRow.size(); cellIndex++) {
+                    MesProBatchRecordParsedCell routeCell = routeRow.get(cellIndex);
+                    if (routeCell != null && routeCell.isDiagonalSlash() && cellIndex < docRow.size()) {
+                        docRow.get(cellIndex).setDiagonalSlash(true);
+                    }
+                }
+                continue;
+            }
+            for (MesProBatchRecordParsedCell routeCell : routeRow) {
+                if (routeCell == null || !routeCell.isDiagonalSlash()) {
+                    continue;
+                }
+                MesProBatchRecordParsedCell matchedCell = findNearestCompatibleCell(docRow, routeCell);
+                if (matchedCell != null) {
+                    matchedCell.setDiagonalSlash(true);
+                }
+            }
+        }
+        return docTable;
+    }
+
+    private boolean hasDiagonalSlashCell(MesProBatchRecordParsedTable table) {
+        return table != null && table.getRows() != null && table.getRows().stream()
+                .filter(row -> row != null)
+                .flatMap(List::stream)
+                .anyMatch(cell -> cell != null && cell.isDiagonalSlash());
+    }
+
+    private MesProBatchRecordParsedCell findNearestCompatibleCell(List<MesProBatchRecordParsedCell> candidates,
+                                                                  MesProBatchRecordParsedCell routeCell) {
+        MesProBatchRecordParsedCell best = null;
+        int bestDistance = Integer.MAX_VALUE;
+        String routeText = normalizeCellText(routeCell);
+        int routeColumn = routeCell.getColumnIndex() == null ? -1 : routeCell.getColumnIndex();
+        for (MesProBatchRecordParsedCell candidate : candidates) {
+            if (candidate == null || candidate.isDiagonalSlash()) {
+                continue;
+            }
+            String candidateText = normalizeCellText(candidate);
+            if (!routeText.equals(candidateText)) {
+                continue;
+            }
+            int candidateColumn = candidate.getColumnIndex() == null ? -1 : candidate.getColumnIndex();
+            int distance = routeColumn < 0 || candidateColumn < 0 ? 0 : Math.abs(routeColumn - candidateColumn);
+            if (distance < bestDistance) {
+                best = candidate;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
+    private String normalizeCellText(MesProBatchRecordParsedCell cell) {
+        return cell == null || cell.getText() == null ? "" : cell.getText().replaceAll("\\s+", "");
     }
 
     private MesProBatchRecordDocumentFrame resolveDocumentFrame(List<MesProBatchRecordParsedTable> docTables) {
@@ -592,6 +673,7 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
                             .verticalAlign(StrUtil.blankToDefault(rawCell.getVerticalAlign(), "middle"))
                             .widthPx(Math.max(60, rawCell.getWidthPx()))
                             .heightPx(Math.max(24, rawCell.getHeightPx()))
+                            .diagonalSlash(rawCell.isDiagonalSlash())
                             .build());
                     int columnEnd = columnIndex == null ? rowColumnCount + colSpan : columnIndex + colSpan;
                     rowColumnCount = Math.max(rowColumnCount + colSpan, columnEnd);
@@ -1033,5 +1115,6 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
         private String verticalAlign;
         private int widthPx;
         private int heightPx;
+        private boolean diagonalSlash;
     }
 }

@@ -168,6 +168,60 @@ class MesProBatchRecordCellRuleSupportTest {
     }
 
     @Test
+    void buildSuggestions_includesMultilineStaticCheckboxTextCellsAsBooleanCandidates() {
+        JSONObject root = JSON.parseObject("""
+                {
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"检查要求"},
+                        "1":{"text":"结果"},
+                        "2":{"text":"操作人/日期"}
+                      }
+                    },
+                    "1":{
+                      "cells":{
+                        "0":{"text":"工作场所无上批遗留的产品、文件或与本批产品生产无关的物料。"},
+                        "1":{"text":"□符合要求\\n□不符合要求"},
+                        "2":{"text":""}
+                      }
+                    },
+                    "2":{
+                      "cells":{
+                        "0":{"text":"损耗描述：\\n不合格日期\\n处置方式\\n\\n□报废  □其他：________________\\n□报废  □其他：________________"},
+                        "1":{"text":"封口热合机：□A05199"},
+                        "2":{"text":"☑关键/特殊工序"}
+                      }
+                    }
+                  }
+                }
+                """);
+
+        List<BatchRecordReportCellRuleVO> suggestions = MesProBatchRecordCellRuleSupport.buildSuggestions(root);
+
+        BatchRecordReportCellRuleVO resultRule = findRule(suggestions, 1, 1);
+        assertEquals("BOOLEAN", resultRule.getValueType());
+        assertEquals("checkbox", resultRule.getComponentFlag());
+        assertEquals("符合要求 不符合要求", resultRule.getLabel());
+
+        MesProBatchRecordCellRuleSupport.ensureStaticCheckboxFillableCells(root, "REPORT-CHECK");
+        JSONObject resultCell = MesProBatchRecordCellRuleSupport.requireCell(root, 1, 1);
+        assertEquals("checkbox", resultCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
+                .getString("componentFlag"));
+        assertEquals(Boolean.FALSE, resultCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
+                .get("defaultValue"));
+
+        assertTrue(!MesProBatchRecordCellRuleSupport.requireCell(root, 2, 0)
+                .containsKey(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY));
+        assertTrue(!MesProBatchRecordCellRuleSupport.requireCell(root, 2, 1)
+                .containsKey(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY));
+        assertTrue(!MesProBatchRecordCellRuleSupport.requireCell(root, 2, 2)
+                .containsKey(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY));
+    }
+
+    @Test
     void ensureStaticCheckboxFillableCells_promotesLegacyStaticCheckboxTextForRuntimeSnapshot() {
         JSONObject root = JSON.parseObject("""
                 {

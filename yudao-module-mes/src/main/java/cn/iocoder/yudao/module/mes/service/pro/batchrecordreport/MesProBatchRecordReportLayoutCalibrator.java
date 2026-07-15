@@ -3774,6 +3774,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 .fillable(fillable)
                 .visualBlank(source.isVisualBlank())
                 .borderless(source.isBorderless())
+                .diagonalSlash(source.isDiagonalSlash())
                 .topBorderStyle(source.getTopBorderStyle())
                 .bottomBorderStyle(source.getBottomBorderStyle())
                 .leftBorderStyle(source.getLeftBorderStyle())

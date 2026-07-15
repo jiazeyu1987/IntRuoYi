@@ -134,6 +134,7 @@ public class MesProBatchRecordLossReportNormalizer implements MesProBatchRecordF
                 .fillable(source.isFillable())
                 .visualBlank(source.isVisualBlank())
                 .borderless(source.isBorderless())
+                .diagonalSlash(source.isDiagonalSlash())
                 .topBorderStyle(source.getTopBorderStyle())
                 .bottomBorderStyle(source.getBottomBorderStyle())
                 .leftBorderStyle(source.getLeftBorderStyle())

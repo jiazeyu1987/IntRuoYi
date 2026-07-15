@@ -532,6 +532,7 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
                 .fillable(source.isFillable())
                 .visualBlank(source.isVisualBlank())
                 .borderless(source.isBorderless())
+                .diagonalSlash(source.isDiagonalSlash())
                 .topBorderStyle(source.getTopBorderStyle())
                 .bottomBorderStyle(source.getBottomBorderStyle())
                 .leftBorderStyle(source.getLeftBorderStyle())

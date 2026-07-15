@@ -18,7 +18,10 @@ import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.apache.poi.xwpf.usermodel.XWPFTableCell;
 import org.apache.poi.xwpf.usermodel.XWPFTableRow;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTc;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTBorder;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTcBorders;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTcPr;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.STBorder;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.STMerge;
 import org.springframework.stereotype.Component;
 
@@ -279,6 +282,7 @@ public class MesProBatchRecordDocParser {
                         .verticalAlign("middle")
                         .widthPx(resolveDocxWidthPx(cell, colSpan))
                         .heightPx(36)
+                        .diagonalSlash(hasDocxDiagonalBorder(cell))
                         .topBorderStyle("solid")
                         .bottomBorderStyle("solid")
                         .leftBorderStyle("solid")
@@ -304,6 +308,34 @@ public class MesProBatchRecordDocParser {
                 .columnWidths(resolveDocxColumnWidths(parsedRows, maxColumnCount))
                 .rows(parsedRows)
                 .build();
+    }
+
+    private boolean hasDocxDiagonalBorder(XWPFTableCell cell) {
+        if (cell == null) {
+            return false;
+        }
+        CTTc ctTc = cell.getCTTc();
+        if (ctTc == null || !ctTc.isSetTcPr()) {
+            return false;
+        }
+        CTTcPr tcPr = ctTc.getTcPr();
+        if (tcPr == null || !tcPr.isSetTcBorders()) {
+            return false;
+        }
+        CTTcBorders borders = tcPr.getTcBorders();
+        return isVisibleDocxBorder(borders.getTl2Br()) || isVisibleDocxBorder(borders.getTr2Bl());
+    }
+
+    private boolean isVisibleDocxBorder(CTBorder border) {
+        if (border == null) {
+            return false;
+        }
+        STBorder.Enum value = border.getVal();
+        if (value == null) {
+            return true;
+        }
+        String normalized = value.toString();
+        return !"none".equalsIgnoreCase(normalized) && !"nil".equalsIgnoreCase(normalized);
     }
 
     private List<MesProBatchRecordParsedTable> splitTemplates(MesProBatchRecordParsedTable parsedTable) {
@@ -832,6 +864,7 @@ public class MesProBatchRecordDocParser {
                 .fillable(source.isFillable())
                 .visualBlank(source.isVisualBlank())
                 .borderless(source.isBorderless())
+                .diagonalSlash(source.isDiagonalSlash())
                 .topBorderStyle(source.getTopBorderStyle())
                 .bottomBorderStyle(source.getBottomBorderStyle())
                 .leftBorderStyle(source.getLeftBorderStyle())

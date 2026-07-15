@@ -320,6 +320,9 @@ final class MesProBatchRecordReportShapeRules {
         if (cell.isVisualBlank()) {
             return false;
         }
+        if (cell.isDiagonalSlash()) {
+            return false;
+        }
         return cell.isFillable() || cell.getText() == null || cell.getText().isBlank();
     }
 

@@ -762,6 +762,9 @@ public class MesProBatchRecordReportJsonBuilder {
         String visibleText = resolveVisibleText(cell);
         cellObject.put("style", resolveStyleIndex(cell, styles, styleIndexes, rowIndex, columnIndex, rowCount, columnCount,
                 sourceRow, sectionRow, resolveTextColor(visibleText)));
+        if (cell.isDiagonalSlash()) {
+            cellObject.put("edhrDiagonalSlash", true);
+        }
         boolean renderFillForm = shouldRenderFillForm(cell, rowType, sourceRow, effectiveWidth);
         if (renderFillForm) {
             cellObject.put("text", visibleText);
@@ -1107,6 +1110,9 @@ public class MesProBatchRecordReportJsonBuilder {
                                          MesProBatchRecordSharedRowTypeRules.RowType rowType,
                                          List<MesProBatchRecordParsedCell> sourceRow,
                                          int effectiveWidth) {
+        if (cell != null && cell.isDiagonalSlash()) {
+            return false;
+        }
         if (isRecognizedCheckboxChoiceCell(cell)) {
             if (isRepeatedEquipmentMatrixRow(sourceRow)) {
                 return false;

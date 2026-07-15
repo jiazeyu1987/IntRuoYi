@@ -95,10 +95,62 @@ public final class MesProBatchRecordCellRuleSupport {
         if (!normalizeCheckboxChoiceLabel(normalized).matches(".*[\\u4e00-\\u9fa5].*")) {
             return false;
         }
+        if (isCompactUncheckedCheckboxChoiceGroup(normalized)) {
+            return true;
+        }
         if (normalized.length() > 40 || normalized.contains("\n") || normalized.contains("\r")) {
             return false;
         }
         return true;
+    }
+
+    private static boolean isCompactUncheckedCheckboxChoiceGroup(String text) {
+        String canonical = StrUtil.blankToDefault(text, "")
+                .replace('\r', '\n')
+                .trim();
+        if (canonical.isBlank()) {
+            return false;
+        }
+        List<String> lines = new ArrayList<>();
+        for (String line : canonical.split("\\n+")) {
+            String trimmed = line.trim();
+            if (!trimmed.isBlank()) {
+                lines.add(trimmed);
+            }
+        }
+        if (lines.isEmpty() || lines.size() > 4) {
+            return false;
+        }
+        int markerCount = 0;
+        for (String line : lines) {
+            if (!startsWithUncheckedCheckboxMarker(line)) {
+                return false;
+            }
+            int lineMarkerCount = countUncheckedCheckboxMarkers(line);
+            if (lineMarkerCount == 0 || lineMarkerCount > 3) {
+                return false;
+            }
+            markerCount += lineMarkerCount;
+        }
+        String label = normalizeCheckboxChoiceLabel(canonical);
+        return markerCount > 0 && (lines.size() > 1 || markerCount > 1) && label.length() <= 60;
+    }
+
+    private static boolean startsWithUncheckedCheckboxMarker(String text) {
+        String trimmed = StrUtil.blankToDefault(text, "").trim();
+        return trimmed.startsWith("□") || trimmed.startsWith("☐");
+    }
+
+    private static int countUncheckedCheckboxMarkers(String text) {
+        int count = 0;
+        for (int offset = 0; offset < text.length(); ) {
+            int codePoint = text.codePointAt(offset);
+            if (codePoint == '□' || codePoint == '☐') {
+                count++;
+            }
+            offset += Character.charCount(codePoint);
+        }
+        return count;
     }
 
     private static int firstCheckboxMarkerIndex(String text) {
