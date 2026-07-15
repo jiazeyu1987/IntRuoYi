@@ -203,6 +203,36 @@ class MesProProcessServiceImplTest {
     }
 
     @Test
+    void getProcessPageWithCapacity_shouldIgnoreEmptyMachineryBindingRows() {
+        MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
+        MesProProcessDO process = MesProProcessDO.builder()
+                .id(922841L)
+                .code("PROC-EMPTY-MACHINERY")
+                .name("空设备绑定工序")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .manualShiftCapacity(new BigDecimal("120.000000"))
+                .build();
+        when(processMapper.selectPage(reqVO)).thenReturn(new PageResult<>(List.of(process), 1L));
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesDvMachineryProcessDO.builder()
+                        .id(778L)
+                        .processId(922841L)
+                        .machineryId(null)
+                        .tenHalfHourDailyCapacity(new BigDecimal("80.000000"))
+                        .build()));
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of());
+
+        PageResult<MesProProcessRespVO> result =
+                assertDoesNotThrow(() -> processService.getProcessPageWithCapacity(reqVO));
+
+        MesProProcessRespVO row = result.getList().get(0);
+        assertNull(row.getMachineryQuantityTotal());
+        assertEquals(new BigDecimal("120.000000"), row.getAvailableShiftCapacityTotal());
+        assertEquals("WORKER", row.getCapacitySource());
+        verify(machineryMapper, never()).selectBatchIds(anyCollection());
+    }
+
+    @Test
     void getProcessPageWithCapacity_shouldAttachStructuredBatchRecordFormsOnly() {
         MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
         MesProProcessDO process = MesProProcessDO.builder()
