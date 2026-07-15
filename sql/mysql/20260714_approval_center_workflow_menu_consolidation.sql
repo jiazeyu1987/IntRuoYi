@@ -353,9 +353,9 @@ BEGIN
       `icon` = 'fa:road',
       `component` = NULL,
       `component_name` = NULL,
-      `visible` = b'1',
+      `visible` = b'0',
       `keep_alive` = b'1',
-      `always_show` = b'1',
+      `always_show` = b'0',
       `deleted` = b'0',
       `updater` = 'approval-center-workflow-consolidation',
       `update_time` = NOW()
@@ -369,7 +369,7 @@ BEGIN
       `path` = 'leave',
       `component` = 'bpm/oa/leave/index',
       `component_name` = 'BpmOALeave',
-      `visible` = b'1',
+      `visible` = b'0',
       `deleted` = b'0',
       `updater` = 'approval-center-workflow-consolidation',
       `update_time` = NOW()

@@ -50,7 +50,6 @@ def test_migration_reparents_visible_menu_tree_to_approval_center() -> None:
         1208: ("已办", 30, 1200, "done"),
         1201: ("我发起的", 40, 1200, "my-initiated"),
         2713: ("抄送我的", 50, 1200, "cc"),
-        5: ("OA 示例", 60, 1200, "oa"),
     }
 
     for menu_id, (name, sort, parent_id, path) in expected_updates.items():
@@ -58,6 +57,19 @@ def test_migration_reparents_visible_menu_tree_to_approval_center() -> None:
             rf"UPDATE `system_menu`[\s\S]*?`name` = '{name}'[\s\S]*?`sort` = {sort}[\s\S]*?`parent_id` = {parent_id}[\s\S]*?`path` = '{path}'[\s\S]*?WHERE `id` = {menu_id};",
             text,
         )
+
+
+def test_migration_hides_oa_example_entry_without_deleting_deep_links() -> None:
+    text = read_sql()
+
+    assert re.search(
+        r"UPDATE `system_menu`[\s\S]*?`name` = 'OA 示例'[\s\S]*?`parent_id` = 1200[\s\S]*?`path` = 'oa'[\s\S]*?`visible` = b'0'[\s\S]*?`always_show` = b'0'[\s\S]*?`deleted` = b'0'[\s\S]*?WHERE `id` = 5;",
+        text,
+    )
+    assert re.search(
+        r"UPDATE `system_menu`[\s\S]*?`name` = '请假查询'[\s\S]*?`parent_id` = 5[\s\S]*?`path` = 'leave'[\s\S]*?`visible` = b'0'[\s\S]*?`deleted` = b'0'[\s\S]*?WHERE `id` = 1118;",
+        text,
+    )
 
 
 def test_migration_hides_legacy_workflow_entry_and_retains_deep_links() -> None:
