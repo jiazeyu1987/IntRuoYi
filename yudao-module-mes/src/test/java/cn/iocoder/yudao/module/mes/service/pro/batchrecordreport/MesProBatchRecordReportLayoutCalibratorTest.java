@@ -12,6 +12,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -119,6 +120,44 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         assertTrue(calibrated.getRows().get(21).get(0).isBorderless());
         assertEquals(19, calibrated.getRows().get(6).get(0).getColSpan());
         assertNoSourceIndexedMergedCellExceedsColumnCount(calibrated);
+    }
+
+    @Test
+    void calibrate_shouldRestoreCleaningTailBlankBlocksFromPressurePumpSourceGrid() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PRESSURE_PUMP_SAMPLE),
+                "pressure pump source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PRESSURE_PUMP_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = routeBRecognizer.recognize(
+                        PRESSURE_PUMP_SAMPLE, bytes, PRESSURE_PUMP_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(table -> "清洗工序生产记录".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+        int firstCleaningBlockRow = findRowsContaining(rows, "套筒").get(0);
+        int nextCleaningBlockRow = findRowsContaining(rows, "手柄").get(0);
+
+        for (int columnIndex = 15; columnIndex <= 19; columnIndex++) {
+            MesProBatchRecordParsedCell tailCell = cellOccupying(rows, firstCleaningBlockRow, columnIndex);
+            assertTrue(textOf(tailCell).isBlank(), "tail column " + columnIndex + " must remain blank");
+            assertTrue(Math.max(1, tailCell.getRowSpan()) >= 4,
+                    "tail column " + columnIndex + " should keep the original Word large blank block: "
+                            + shapeOf(rows.get(firstCleaningBlockRow)));
+            assertSame(tailCell, cellOccupying(rows, firstCleaningBlockRow + 3, columnIndex),
+                    "tail column " + columnIndex + " should occupy the whole repeated cleaning block");
+        }
+        for (int columnIndex = 18; columnIndex <= 19; columnIndex++) {
+            MesProBatchRecordParsedCell signatureCell = cellOccupying(rows, firstCleaningBlockRow, columnIndex);
+            assertSame(signatureCell, cellOccupying(rows, nextCleaningBlockRow, columnIndex),
+                    "operator/reviewer column " + columnIndex + " should keep the original Word continuous blank column");
+        }
+        for (int columnIndex = 15; columnIndex <= 17; columnIndex++) {
+            assertNotSame(cellOccupying(rows, firstCleaningBlockRow, columnIndex),
+                    cellOccupying(rows, nextCleaningBlockRow, columnIndex),
+                    "quantity column " + columnIndex + " should remain separated by repeated cleaning block");
+        }
     }
 
     @Test

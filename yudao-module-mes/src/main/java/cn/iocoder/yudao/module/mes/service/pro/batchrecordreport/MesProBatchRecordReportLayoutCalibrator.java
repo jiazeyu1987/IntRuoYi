@@ -123,6 +123,9 @@ public class MesProBatchRecordReportLayoutCalibrator {
             insertContinuationHeadersForLongOverviewSections(rows, columnCount, renderWidth, sharedOverviewTemplate,
                     documentHeaderRows);
         }
+        if (preserveExactSourceShape) {
+            restoreSourceIndexedRepeatedOperationTailBlankBlocks(rows, columnCount);
+        }
         int repeatedBlockColumnCount = Math.max(columnCount, resolveLogicalMaxColumnCount(rows, columnCount));
         if (!preserveExactSourceShape) {
             mergeTrailingBlankColumnsAcrossRepeatedOperationBlocks(
@@ -4711,6 +4714,225 @@ public class MesProBatchRecordReportLayoutCalibrator {
         return textOf(cell).isBlank() || cell.isVisualBlank();
     }
 
+    private void restoreSourceIndexedRepeatedOperationTailBlankBlocks(List<List<MesProBatchRecordParsedCell>> rows,
+                                                                       int columnCount) {
+        if (rows == null || rows.isEmpty() || columnCount < 10) {
+            return;
+        }
+        int scanIndex = 0;
+        while (scanIndex < rows.size()) {
+            List<MesProBatchRecordParsedCell> row = rows.get(scanIndex);
+            if (!isRepeatedOperationBlockStartRow(row) || !hasSourceColumnIndexes(row)) {
+                scanIndex++;
+                continue;
+            }
+
+            List<int[]> sectionBlocks = new ArrayList<>();
+            int sectionEndIndex = scanIndex;
+            while (sectionEndIndex < rows.size()
+                    && isRepeatedOperationBlockStartRow(rows.get(sectionEndIndex))
+                    && hasSourceColumnIndexes(rows.get(sectionEndIndex))) {
+                int blockEndIndex = sectionEndIndex + 1;
+                while (blockEndIndex < rows.size()
+                        && !isRepeatedOperationBlockStartRow(rows.get(blockEndIndex))
+                        && !isRepeatedOperationBlockBoundaryRow(rows.get(blockEndIndex))) {
+                    blockEndIndex++;
+                }
+                sectionBlocks.add(new int[]{sectionEndIndex, blockEndIndex});
+                sectionEndIndex = blockEndIndex;
+            }
+
+            boolean dryingRepeatedSection = containsDryingSubsection(rows, scanIndex, sectionEndIndex);
+            int perBlockTailEndColumn = dryingRepeatedSection
+                    ? Math.min(columnCount - 3, columnCount - 1)
+                    : columnCount - 1;
+            for (int[] block : sectionBlocks) {
+                int blockStartIndex = block[0];
+                int blockEndIndex = block[1];
+                if (blockEndIndex - blockStartIndex < 3) {
+                    continue;
+                }
+                int tailStartColumn = resolveSourceIndexedTailStartColumn(rows, blockStartIndex, blockEndIndex, columnCount);
+                if (tailStartColumn <= perBlockTailEndColumn) {
+                    mergeSourceIndexedTailBlankColumns(rows, blockStartIndex, blockEndIndex - 1,
+                            tailStartColumn, perBlockTailEndColumn);
+                }
+            }
+            if (dryingRepeatedSection && sectionEndIndex - scanIndex >= 3) {
+                int signatureStartColumn = Math.max(0, columnCount - 2);
+                mergeSourceIndexedTailBlankColumns(rows, scanIndex, sectionEndIndex - 1,
+                        signatureStartColumn, columnCount - 1);
+            }
+            scanIndex = Math.max(sectionEndIndex, scanIndex + 1);
+        }
+    }
+
+    private boolean hasSourceColumnIndexes(List<MesProBatchRecordParsedCell> row) {
+        if (row == null) {
+            return false;
+        }
+        for (MesProBatchRecordParsedCell cell : row) {
+            if (cell != null && cell.getColumnIndex() != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int resolveSourceIndexedTailStartColumn(List<List<MesProBatchRecordParsedCell>> rows,
+                                                    int startRowIndex,
+                                                    int endExclusive,
+                                                    int columnCount) {
+        int defaultTailStart = Math.max(0, columnCount - 5);
+        int firstBlankTailColumn = columnCount;
+        for (int rowIndex = startRowIndex; rowIndex < endExclusive; rowIndex++) {
+            List<MesProBatchRecordParsedCell> row = rows.get(rowIndex);
+            if (row == null || row.isEmpty() || !isRepeatedOperationBlockStartRow(row)) {
+                continue;
+            }
+            for (MesProBatchRecordParsedCell cell : row) {
+                if (cell == null || !isBlankCell(cell) || cell.isDiagonalSlash()) {
+                    continue;
+                }
+                int startColumn = sourceStartColumn(row, cell, -1);
+                if (startColumn >= defaultTailStart) {
+                    firstBlankTailColumn = Math.min(firstBlankTailColumn, startColumn);
+                }
+            }
+        }
+        return firstBlankTailColumn == columnCount ? defaultTailStart : firstBlankTailColumn;
+    }
+
+    private int sourceStartColumn(List<MesProBatchRecordParsedCell> row,
+                                  MesProBatchRecordParsedCell target,
+                                  int defaultValue) {
+        if (row == null || target == null) {
+            return defaultValue;
+        }
+        int cursor = 0;
+        for (MesProBatchRecordParsedCell cell : row) {
+            int startColumn = cell.getColumnIndex() == null ? cursor : Math.max(0, cell.getColumnIndex());
+            if (cell == target) {
+                return startColumn;
+            }
+            cursor = Math.max(cursor, startColumn + Math.max(1, cell.getColSpan()));
+        }
+        return defaultValue;
+    }
+
+    private void mergeSourceIndexedTailBlankColumns(List<List<MesProBatchRecordParsedCell>> rows,
+                                                    int startRowIndex,
+                                                    int endRowIndex,
+                                                    int startColumnIndex,
+                                                    int endColumnIndex) {
+        int rowSpan = Math.max(1, endRowIndex - startRowIndex + 1);
+        for (int columnIndex = endColumnIndex; columnIndex >= startColumnIndex; columnIndex--) {
+            if (!isSourceIndexedTailColumnBlank(rows, startRowIndex, endRowIndex, columnIndex)) {
+                continue;
+            }
+            List<MesProBatchRecordParsedCell> firstRow = rows.get(startRowIndex);
+            CellPosition anchor = findSourceCellPositionAtColumn(firstRow, columnIndex);
+            MesProBatchRecordParsedCell anchorCell;
+            if (anchor == null) {
+                anchorCell = buildRecoveredTailBlankCell(columnIndex);
+                insertSourceIndexedCell(firstRow, anchorCell);
+            } else {
+                anchorCell = anchor.cell();
+                anchorCell.setText("");
+            }
+            anchorCell.setColumnIndex(columnIndex);
+            anchorCell.setColSpan(1);
+            anchorCell.setRowSpan(rowSpan);
+            anchorCell.setFillable(true);
+            anchorCell.setVisualBlank(false);
+            anchorCell.setDiagonalSlash(false);
+            for (int rowIndex = endRowIndex; rowIndex > startRowIndex; rowIndex--) {
+                removeSourceIndexedBlankCellAtColumn(rows.get(rowIndex), columnIndex);
+            }
+        }
+    }
+
+    private boolean isSourceIndexedTailColumnBlank(List<List<MesProBatchRecordParsedCell>> rows,
+                                                   int startRowIndex,
+                                                   int endRowIndex,
+                                                   int columnIndex) {
+        for (int rowIndex = startRowIndex; rowIndex <= endRowIndex; rowIndex++) {
+            CellPosition position = findSourceCellPositionAtColumn(rows.get(rowIndex), columnIndex);
+            if (position == null) {
+                continue;
+            }
+            MesProBatchRecordParsedCell cell = position.cell();
+            if (cell == null || !isBlankCell(cell) || cell.isDiagonalSlash()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private MesProBatchRecordParsedCell buildRecoveredTailBlankCell(int columnIndex) {
+        return MesProBatchRecordParsedCell.builder()
+                .text("")
+                .rowSpan(1)
+                .colSpan(1)
+                .columnIndex(columnIndex)
+                .bold(false)
+                .fontSize(PROCESS_BODY_FONT_SIZE)
+                .horizontalAlign("center")
+                .verticalAlign(MesProBatchRecordReportShapeRules.DEFAULT_VERTICAL_ALIGN)
+                .widthPx(MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX)
+                .heightPx(MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT)
+                .fillable(true)
+                .visualBlank(false)
+                .build();
+    }
+
+    private void insertSourceIndexedCell(List<MesProBatchRecordParsedCell> row,
+                                         MesProBatchRecordParsedCell cell) {
+        int targetColumn = Math.max(0, cell.getColumnIndex() == null ? 0 : cell.getColumnIndex());
+        int insertIndex = row.size();
+        int cursor = 0;
+        for (int index = 0; index < row.size(); index++) {
+            MesProBatchRecordParsedCell existing = row.get(index);
+            int existingColumn = existing.getColumnIndex() == null ? cursor : Math.max(0, existing.getColumnIndex());
+            if (existingColumn > targetColumn) {
+                insertIndex = index;
+                break;
+            }
+            cursor = Math.max(cursor, existingColumn + Math.max(1, existing.getColSpan()));
+        }
+        row.add(insertIndex, cell);
+    }
+
+    private void removeSourceIndexedBlankCellAtColumn(List<MesProBatchRecordParsedCell> row,
+                                                      int columnIndex) {
+        CellPosition position = findSourceCellPositionAtColumn(row, columnIndex);
+        if (position == null || position.cell() == null) {
+            return;
+        }
+        MesProBatchRecordParsedCell cell = position.cell();
+        if (!isBlankCell(cell) || cell.isDiagonalSlash()) {
+            return;
+        }
+        row.remove(position.cellIndex());
+    }
+
+    private CellPosition findSourceCellPositionAtColumn(List<MesProBatchRecordParsedCell> row, int targetColumnIndex) {
+        if (row == null) {
+            return null;
+        }
+        int cursor = 0;
+        for (int cellIndex = 0; cellIndex < row.size(); cellIndex++) {
+            MesProBatchRecordParsedCell cell = row.get(cellIndex);
+            int colSpan = Math.max(cell.getColSpan(), 1);
+            int columnIndex = cell.getColumnIndex() == null ? cursor : Math.max(0, cell.getColumnIndex());
+            if (targetColumnIndex >= columnIndex && targetColumnIndex < columnIndex + colSpan) {
+                return new CellPosition(cellIndex, cell);
+            }
+            cursor = Math.max(cursor, columnIndex + colSpan);
+        }
+        return null;
+    }
+
     private void mergeTrailingBlankColumnsAcrossRepeatedOperationBlocks(List<List<MesProBatchRecordParsedCell>> rows,
                                                                         int columnCount,
                                                                         boolean processTemplate) {
@@ -5038,7 +5260,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
             }
             if (!text.isBlank()
                     && !"/".equals(text)
-                    && index > 2) {
+                    && index >= 2) {
                 hasMaterialToken = true;
             }
         }
