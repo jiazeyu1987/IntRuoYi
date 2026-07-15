@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
+import cn.iocoder.yudao.module.bpm.approval.service.signature.ApprovalSignatureRecordService;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProviderRegistry;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
@@ -27,7 +28,7 @@ class ApprovalCenterTimelineContractTest {
         ApprovalTaskProvider provider = providerWithTimeline();
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
                 new ApprovalTaskProviderRegistry(List.of(provider)), mock(PermissionApi.class),
-                mock(AdminUserApi.class));
+                mock(AdminUserApi.class), mock(ApprovalSignatureRecordService.class));
         ApprovalTaskTimelineQuery query = new ApprovalTaskTimelineQuery()
                 .setModuleCode(ApprovalModuleCode.DCC)
                 .setSourceTaskType("DCC_CONTROLLED_FILE_TASK")
@@ -87,7 +88,7 @@ class ApprovalCenterTimelineContractTest {
         };
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
                 new ApprovalTaskProviderRegistry(List.of(provider)), mock(PermissionApi.class),
-                mock(AdminUserApi.class));
+                mock(AdminUserApi.class), mock(ApprovalSignatureRecordService.class));
         ApprovalTaskTimelineQuery query = new ApprovalTaskTimelineQuery()
                 .setModuleCode(ApprovalModuleCode.SHOWROOM)
                 .setSourceTaskType("SHOWROOM_CHANGE_REQUEST")

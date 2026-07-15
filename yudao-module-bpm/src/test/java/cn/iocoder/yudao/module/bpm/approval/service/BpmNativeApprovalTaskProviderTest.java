@@ -69,6 +69,7 @@ class BpmNativeApprovalTaskProviderTest {
         assertEquals("BPM_TASK_TODO", summary.getSourceTaskType());
         assertEquals("通用审批", summary.getBusinessTitle());
         assertEquals("TODO", summary.getBusinessStatus());
+        assertEquals(Boolean.TRUE, summary.getRequiresSignature());
         assertEquals("/bpm/process-instance/detail", summary.getDetailRoute());
         assertEquals("pi-100", summary.getDetailQuery().get("id"));
         assertEquals("task-100", summary.getDetailQuery().get("taskId"));
@@ -152,6 +153,7 @@ class BpmNativeApprovalTaskProviderTest {
         assertEquals("DONE", summary.getBusinessStatus());
         assertEquals(ApprovalTaskReviewResult.REJECT, summary.getApprovalResult());
         assertEquals("资料不完整", summary.getApprovalRemark());
+        assertEquals(Boolean.TRUE, summary.getRequiresSignature());
         assertEquals("pi-done-100", summary.getDetailQuery().get("id"));
         assertEquals("task-done-100", summary.getDetailQuery().get("taskId"));
 

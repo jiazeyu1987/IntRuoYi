@@ -4,12 +4,14 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
+import cn.iocoder.yudao.module.bpm.approval.service.signature.ApprovalSignatureRecordService;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProviderRegistry;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Comparator;
@@ -22,12 +24,15 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
     private final ApprovalTaskProviderRegistry providerRegistry;
     private final PermissionApi permissionApi;
     private final AdminUserApi adminUserApi;
+    private final ApprovalSignatureRecordService signatureRecordService;
 
     public ApprovalCenterServiceImpl(ApprovalTaskProviderRegistry providerRegistry, PermissionApi permissionApi,
-                                     AdminUserApi adminUserApi) {
+                                     AdminUserApi adminUserApi,
+                                     ApprovalSignatureRecordService signatureRecordService) {
         this.providerRegistry = providerRegistry;
         this.permissionApi = permissionApi;
         this.adminUserApi = adminUserApi;
+        this.signatureRecordService = signatureRecordService;
     }
 
     @Override
@@ -100,6 +105,7 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void reviewTask(Long loginUserId, ApprovalTaskReviewCommand command) {
         Objects.requireNonNull(loginUserId, "APPROVAL_LOGIN_USER_REQUIRED");
         Objects.requireNonNull(command, "APPROVAL_REVIEW_COMMAND_REQUIRED");
@@ -119,10 +125,13 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
         ApprovalTaskProvider provider = providerRegistry.requireProvider(command.getModuleCode());
         assertProviderVisible(provider, loginUserId);
         adminUserApi.validatePassword(loginUserId, signaturePassword);
-        provider.review(ApprovalTaskReviewContext.of(loginUserId, command.getModuleCode(), command.getSourceTaskType(),
+        ApprovalTaskReviewContext reviewContext = ApprovalTaskReviewContext.of(loginUserId, command.getModuleCode(),
+                command.getSourceTaskType(),
                 command.getSourceTaskId(), command.getBusinessKey(), command.getProcessInstanceId(),
                 command.getResult(), command.getReason() == null ? null : command.getReason().trim(),
-                signaturePassword, globalView));
+                signaturePassword, globalView);
+        signatureRecordService.recordReviewSignature(reviewContext);
+        provider.review(reviewContext);
     }
 
     private static ApprovalTaskQueryContext toContext(Long loginUserId, ApprovalTaskProvider provider,

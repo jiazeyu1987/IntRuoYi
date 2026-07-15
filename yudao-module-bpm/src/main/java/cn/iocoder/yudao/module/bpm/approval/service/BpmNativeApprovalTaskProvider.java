@@ -203,7 +203,7 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
                 .currentNodeName(task.getName())
                 .processInstanceId(task.getProcessInstanceId())
                 .taskCreatedAt(toLocalDateTime(task.getCreateTime()))
-                .requiresSignature(Boolean.FALSE)
+                .requiresSignature(Boolean.TRUE)
                 .detailRoute("/bpm/process-instance/detail")
                 .detailQuery(detailQuery)
                 .availableActions(TODO_ACTIONS)
@@ -234,7 +234,7 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
                 .approvalResult(approvalResult)
                 .approvalRemark(ApprovalTaskResultSupport.rejectRemark(approvalResult,
                         FlowableUtils.getTaskReason(task)))
-                .requiresSignature(Boolean.FALSE)
+                .requiresSignature(Boolean.TRUE)
                 .detailRoute("/bpm/process-instance/detail")
                 .detailQuery(detailQuery)
                 .availableActions(DETAIL_ACTIONS)

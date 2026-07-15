@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
+import cn.iocoder.yudao.module.bpm.approval.service.signature.ApprovalSignatureRecordService;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProviderRegistry;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
@@ -16,6 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -27,8 +29,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -38,11 +44,13 @@ class ApprovalCenterServiceImplTest {
     private PermissionApi permissionApi;
     @Mock
     private AdminUserApi adminUserApi;
+    @Mock
+    private ApprovalSignatureRecordService signatureRecordService;
 
     @Test
     void getTaskPageFailsFastWhenRequestedModuleIsNotRegistered() {
         ApprovalCenterService service = new ApprovalCenterServiceImpl(new ApprovalTaskProviderRegistry(List.of()),
-                permissionApi, adminUserApi);
+                permissionApi, adminUserApi, signatureRecordService);
         ApprovalTaskQuery query = new ApprovalTaskQuery()
                 .setViewType(ApprovalTaskViewType.TODO)
                 .setModuleCode(ApprovalModuleCode.DCC)
@@ -62,7 +70,7 @@ class ApprovalCenterServiceImplTest {
                 List.of(summary("showroom-old", LocalDateTime.parse("2026-06-23T09:00:00"))),
                 loginUserId -> true);
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
-                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi, adminUserApi);
+                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi, adminUserApi, signatureRecordService);
         ApprovalTaskQuery query = new ApprovalTaskQuery()
                 .setViewType(ApprovalTaskViewType.CC)
                 .setModuleCode(ApprovalModuleCode.SHOWROOM)
@@ -86,7 +94,8 @@ class ApprovalCenterServiceImplTest {
                 List.of(summary("edhr-old", LocalDateTime.parse("2026-06-23T10:00:00"))),
                 loginUserId -> true);
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
-                new ApprovalTaskProviderRegistry(List.of(showroom, edhr)), permissionApi, adminUserApi);
+                new ApprovalTaskProviderRegistry(List.of(showroom, edhr)), permissionApi, adminUserApi,
+                signatureRecordService);
         ApprovalTaskQuery query = new ApprovalTaskQuery()
                 .setViewType(ApprovalTaskViewType.TODO)
                 .setPageNo(1)
@@ -108,7 +117,8 @@ class ApprovalCenterServiceImplTest {
                 List.of(summary("srm-new", LocalDateTime.parse("2026-06-23T12:00:00"))),
                 loginUserId -> false);
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
-                new ApprovalTaskProviderRegistry(List.of(showroom, srm)), permissionApi, adminUserApi);
+                new ApprovalTaskProviderRegistry(List.of(showroom, srm)), permissionApi, adminUserApi,
+                signatureRecordService);
 
         List<ApprovalProviderDescriptor> descriptors = service.listProviders(100L);
 
@@ -125,7 +135,8 @@ class ApprovalCenterServiceImplTest {
                 List.of(summary("srm-new", LocalDateTime.parse("2026-06-23T12:00:00"))),
                 loginUserId -> true);
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
-                new ApprovalTaskProviderRegistry(List.of(showroom, srm)), permissionApi, adminUserApi);
+                new ApprovalTaskProviderRegistry(List.of(showroom, srm)), permissionApi, adminUserApi,
+                signatureRecordService);
 
         List<ApprovalProviderDescriptor> descriptors = service.listProviders(100L);
 
@@ -139,7 +150,8 @@ class ApprovalCenterServiceImplTest {
         ApprovalTaskProvider provider = provider(ApprovalModuleCode.BPM, Set.of(ApprovalTaskViewType.TODO),
                 List.of(summary("global-row", LocalDateTime.parse("2026-06-23T11:00:00"))), loginUserId -> true);
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
-                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi, adminUserApi);
+                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi, adminUserApi,
+                signatureRecordService);
 
         PageResult<ApprovalTaskSummary> page = service.getTaskPage(100L, new ApprovalTaskQuery()
                 .setModuleCode(ApprovalModuleCode.BPM)
@@ -156,7 +168,8 @@ class ApprovalCenterServiceImplTest {
         ApprovalTaskProvider provider = reviewProvider(ApprovalModuleCode.MES_FEEDBACK, loginUserId -> true,
                 context -> dispatched.set(true));
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
-                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi, adminUserApi);
+                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi, adminUserApi,
+                signatureRecordService);
         ApprovalTaskReviewCommand command = new ApprovalTaskReviewCommand()
                 .setModuleCode(ApprovalModuleCode.MES_FEEDBACK)
                 .setSourceTaskType("MES_PRO_FEEDBACK")
@@ -170,6 +183,7 @@ class ApprovalCenterServiceImplTest {
 
         assertEquals("APPROVAL_REJECT_REASON_REQUIRED", ex.getMessage());
         assertFalse(dispatched.get());
+        verifyNoInteractions(signatureRecordService);
     }
 
     @Test
@@ -178,7 +192,8 @@ class ApprovalCenterServiceImplTest {
         ApprovalTaskProvider provider = reviewProvider(ApprovalModuleCode.MES_FEEDBACK, loginUserId -> true,
                 context -> dispatched.set(true));
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
-                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi, adminUserApi);
+                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi, adminUserApi,
+                signatureRecordService);
 
         ApprovalTaskReviewCommand command = new ApprovalTaskReviewCommand()
                 .setModuleCode(ApprovalModuleCode.MES_FEEDBACK)
@@ -191,16 +206,26 @@ class ApprovalCenterServiceImplTest {
 
         assertEquals("APPROVAL_SIGNATURE_PASSWORD_REQUIRED", ex.getMessage());
         assertFalse(dispatched.get());
+        verifyNoInteractions(signatureRecordService);
     }
 
     @Test
-    void reviewTaskDispatchesToVisibleProviderWithGlobalFlag() {
+    void reviewTaskPersistsSignatureRecordBeforeDispatchingToVisibleProviderWithGlobalFlag() {
         when(permissionApi.hasAnyRolesOrSuperAdmin(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode())).thenReturn(true);
         AtomicReference<ApprovalTaskReviewContext> captured = new AtomicReference<>();
+        List<String> events = new ArrayList<>();
+        doAnswer(invocation -> {
+            events.add("signature");
+            return null;
+        }).when(signatureRecordService).recordReviewSignature(any());
         ApprovalTaskProvider provider = reviewProvider(ApprovalModuleCode.MES_FEEDBACK, loginUserId -> true,
-                captured::set);
+                context -> {
+                    events.add("provider");
+                    captured.set(context);
+                });
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
-                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi, adminUserApi);
+                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi, adminUserApi,
+                signatureRecordService);
 
         service.reviewTask(100L, new ApprovalTaskReviewCommand()
                 .setModuleCode(ApprovalModuleCode.MES_FEEDBACK)
@@ -218,6 +243,15 @@ class ApprovalCenterServiceImplTest {
         assertEquals("secret", captured.get().getSignaturePassword());
         assertTrue(captured.get().isGlobalView());
         verify(adminUserApi).validatePassword(100L, "secret");
+        verify(signatureRecordService).recordReviewSignature(argThat(context ->
+                context.getLoginUserId().equals(100L)
+                        && context.getModuleCode() == ApprovalModuleCode.MES_FEEDBACK
+                        && "MES_PRO_FEEDBACK".equals(context.getSourceTaskType())
+                        && "9001".equals(context.getSourceTaskId())
+                        && context.getResult() == ApprovalTaskReviewResult.APPROVE
+                        && "secret".equals(context.getSignaturePassword())
+                        && context.isGlobalView()));
+        assertEquals(List.of("signature", "provider"), events);
     }
 
     private static ApprovalTaskProvider provider(ApprovalModuleCode moduleCode,

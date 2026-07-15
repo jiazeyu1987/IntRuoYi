@@ -130,6 +130,70 @@
               ON request.id = sig.change_request_id
              AND request.deleted = b'0'
             WHERE sig.deleted = b'0'
+            UNION ALL
+            SELECT
+                CONVERT(CONCAT(sig.module_code, '-', sig.id) USING utf8mb4) AS global_id,
+                CONVERT(sig.module_code USING utf8mb4) AS source_code,
+                CONVERT(CASE
+                    WHEN sig.module_code = 'BPM' THEN 'BPM审批'
+                    WHEN sig.module_code = 'MES_FEEDBACK' THEN '报工审批'
+                    ELSE sig.module_code
+                END USING utf8mb4) AS source_label,
+                CONVERT('bpm_approval_signature_record' USING utf8mb4) AS source_table,
+                sig.id AS source_record_id,
+                CASE
+                    WHEN sig.module_code = 'MES_FEEDBACK'
+                     AND sig.source_task_id REGEXP '^[0-9]+$'
+                    THEN CAST(sig.source_task_id AS UNSIGNED)
+                    ELSE NULL
+                END AS business_record_id,
+                CONVERT(COALESCE(sig.business_key, sig.process_instance_id, sig.source_task_id,
+                         CONCAT(sig.module_code, '-', sig.id)) USING utf8mb4) AS business_record_code,
+                CONVERT(CASE
+                    WHEN sig.module_code = 'BPM' THEN CONCAT('BPM审批 ', COALESCE(sig.process_instance_id, sig.source_task_id, sig.business_key, sig.id))
+                    WHEN sig.module_code = 'MES_FEEDBACK' THEN CONCAT('生产报工审批 ', COALESCE(sig.source_task_id, sig.business_key, sig.id))
+                    ELSE CONCAT(sig.module_code, ' 审批')
+                END USING utf8mb4) AS business_record_name,
+                sig.signer_user_id AS signer_user_id,
+                CONVERT(COALESCE(sys_user.nickname, CAST(sig.signer_user_id AS CHAR)) USING utf8mb4) AS signer_name,
+                CONVERT(NULL USING utf8mb4) AS actor_username_snapshot,
+                CONVERT(sys_user.nickname USING utf8mb4) AS actor_nickname_snapshot,
+                CONVERT(NULL USING utf8mb4) AS actor_dept_name_snapshot,
+                CONVERT(NULL USING utf8mb4) AS actor_post_names_snapshot,
+                CONVERT(NULL USING utf8mb4) AS actor_role_names_snapshot,
+                CONVERT(sig.review_result USING utf8mb4) AS action_code,
+                CONVERT(CASE
+                    WHEN sig.review_result = 'APPROVE' THEN '审批通过'
+                    WHEN sig.review_result = 'REJECT' THEN '审批驳回'
+                    ELSE sig.review_result
+                END USING utf8mb4) AS action_label,
+                CONVERT(sig.review_result USING utf8mb4) AS meaning_code,
+                CONVERT(CASE
+                    WHEN sig.password_verified = b'1' THEN '电子签名密码已验证'
+                    ELSE '电子签名密码未验证'
+                END USING utf8mb4) AS meaning_label,
+                CONVERT(sig.reason USING utf8mb4) AS comment,
+                sig.signed_at AS signed_at,
+                CONVERT(NULL USING utf8mb4) AS evidence_hash,
+                CONVERT(CASE
+                    WHEN sig.password_verified = b'1' THEN 'PASSWORD_VERIFIED'
+                    ELSE 'PASSWORD_NOT_VERIFIED'
+                END USING utf8mb4) AS evidence_status,
+                CONVERT(CASE
+                    WHEN sig.module_code = 'BPM' THEN 'BpmProcessInstanceDetail'
+                    WHEN sig.module_code = 'MES_FEEDBACK' THEN 'MesProFeedback'
+                    ELSE NULL
+                END USING utf8mb4) AS detail_route_name,
+                CONVERT(CASE
+                    WHEN sig.module_code = 'BPM' THEN CONCAT('/bpm/process-instance/detail?id=', sig.process_instance_id, '&taskId=', sig.source_task_id)
+                    WHEN sig.module_code = 'MES_FEEDBACK' THEN CONCAT('/mes/pro/feedback?feedbackId=', sig.source_task_id)
+                    ELSE NULL
+                END USING utf8mb4) AS detail_path
+            FROM bpm_approval_signature_record sig
+            LEFT JOIN system_users sys_user
+              ON sys_user.id = sig.signer_user_id
+             AND sys_user.deleted = b'0'
+            WHERE sig.deleted = b'0'
         ) merged
         <where>
             <if test="reqVO.sourceCodes != null and reqVO.sourceCodes.size() > 0">

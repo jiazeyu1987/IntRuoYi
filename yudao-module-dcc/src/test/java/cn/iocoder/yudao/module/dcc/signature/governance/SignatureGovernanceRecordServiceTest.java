@@ -85,12 +85,16 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         assertTrue(xml.contains("dcc_controlled_file_signature"));
         assertTrue(xml.contains("mes_pro_batch_record_execution_signature"));
         assertTrue(xml.contains("showroom_change_request_signature"));
+        assertTrue(xml.contains("bpm_approval_signature_record"));
         assertTrue(xml.contains("CONVERT('FILE' USING utf8mb4) AS source_code"));
         assertTrue(xml.contains("CONVERT('BATCH_RECORD' USING utf8mb4) AS source_code"));
         assertTrue(xml.contains("CONVERT('SHOWROOM' USING utf8mb4) AS source_code"));
+        assertTrue(xml.contains("CONVERT(sig.module_code USING utf8mb4) AS source_code"));
         assertTrue(xml.contains("CONVERT('文件' USING utf8mb4) AS source_label"));
         assertTrue(xml.contains("CONVERT('批记录' USING utf8mb4) AS source_label"));
         assertTrue(xml.contains("CONVERT('展厅' USING utf8mb4) AS source_label"));
+        assertTrue(xml.contains("WHEN sig.module_code = 'BPM' THEN 'BPM审批'"));
+        assertTrue(xml.contains("WHEN sig.module_code = 'MES_FEEDBACK' THEN '报工审批'"));
         assertFalse(xml.contains("COLLATE"), "JSQLParser-backed tenant interceptor cannot parse COLLATE in UNION mapper SQL");
         assertTrue(xml.contains("ORDER BY merged.signed_at DESC, merged.source_record_id DESC"));
         assertTrue(xml.contains("sourceCodes"));
