@@ -9,6 +9,7 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessMachineryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.repair.MesDvRepairDO;
@@ -19,6 +20,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.repair.MesDvRepairMapper;
@@ -27,9 +29,12 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.dv.MesDvRepairStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordFormSlotType;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigService;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -78,6 +83,10 @@ public class MesProProcessServiceImpl implements MesProProcessService {
     @Resource
     private MesProBatchRecordReportMapper batchRecordReportMapper;
     @Resource
+    private MesProRouteVersionMapper routeVersionMapper;
+    @Resource
+    private MesProRouteScheduleConfigService routeScheduleConfigService;
+    @Resource
     private MesProProcessContentService processContentService;
     @Resource
     @Lazy
@@ -89,6 +98,8 @@ public class MesProProcessServiceImpl implements MesProProcessService {
     private static final String AVAILABILITY_NORMAL = "NORMAL";
     private static final String AVAILABILITY_REPAIR = "REPAIR";
     private static final String ROUTE_FLOW_TYPE_BATCH = "BATCH";
+    private static final String ROUTE_FLOW_TYPE_SCHEDULE = MesProRouteFlowConfigTypeEnum.SCHEDULE.getType();
+    private static final BigDecimal DEFAULT_PRODUCTION_QUANTITY_FACTOR = new BigDecimal("1.000000");
 
     @Override
     public Long createProcess(MesProProcessSaveReqVO createReqVO) {
@@ -256,8 +267,15 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         Map<Long, List<MesProProcessRespVO.RouteSimpleRespVO>> routeMap = buildRouteRespMap(respMap.keySet());
         Map<Long, BatchRecordSummary> batchRecordSummaryMap =
                 buildBatchRecordSummaryMap(respMap.keySet(), routeId);
+        Map<Long, ScheduleConfigSummary> scheduleConfigSummaryMap =
+                buildScheduleConfigSummaryMap(respMap.keySet(), routeId);
         for (MesProProcessRespVO respVO : respList) {
             respVO.setRouteList(routeMap.getOrDefault(respVO.getId(), Collections.emptyList()));
+            ScheduleConfigSummary scheduleConfigSummary = scheduleConfigSummaryMap.get(respVO.getId());
+            if (scheduleConfigSummary != null) {
+                respVO.setProductionQuantityFactor(scheduleConfigSummary.productionQuantityFactor());
+                respVO.setShiftCapacity(scheduleConfigSummary.shiftCapacity());
+            }
             BatchRecordSummary batchRecordSummary = batchRecordSummaryMap.get(respVO.getId());
             if (batchRecordSummary != null) {
                 respVO.setBatchRecordFormNames(batchRecordSummary.batchRecordFormNames());
@@ -326,6 +344,103 @@ public class MesProProcessServiceImpl implements MesProProcessService {
             routeRespVO.setCode(route.getCode());
             routeRespVO.setName(route.getName());
             result.computeIfAbsent(processId, key -> new ArrayList<>()).add(routeRespVO);
+        }
+        return result;
+    }
+
+    private Map<Long, ScheduleConfigSummary> buildScheduleConfigSummaryMap(Collection<Long> processIds, Long routeId) {
+        if (CollUtil.isEmpty(processIds)) {
+            return Collections.emptyMap();
+        }
+        List<MesProRouteProcessDO> routeProcesses = routeProcessService.getRouteProcessListByProcessIds(processIds);
+        if (CollUtil.isEmpty(routeProcesses)) {
+            return Collections.emptyMap();
+        }
+        if (routeId != null) {
+            routeProcesses = routeProcesses.stream()
+                    .filter(routeProcess -> routeId.equals(routeProcess.getRouteId()))
+                    .toList();
+            if (CollUtil.isEmpty(routeProcesses)) {
+                return Collections.emptyMap();
+            }
+        }
+        Map<Long, Long> processIdByRouteProcessId = routeProcesses.stream()
+                .collect(Collectors.toMap(MesProRouteProcessDO::getId, MesProRouteProcessDO::getProcessId,
+                        (a, b) -> a, LinkedHashMap::new));
+        Map<Long, MesProRouteDO> routeMap = buildRouteMap(routeProcesses);
+        Set<Long> routeProcessIds = processIdByRouteProcessId.keySet();
+        List<MesProRouteFlowProcessConfigDO> flowConfigs =
+                routeFlowProcessConfigMapper.selectListByRouteProcessIdsAndUseType(routeProcessIds, ROUTE_FLOW_TYPE_SCHEDULE);
+        Map<Long, MesProRouteFlowProcessConfigDO> flowConfigByRouteProcessId =
+                CollUtil.isEmpty(flowConfigs) ? Collections.emptyMap() : flowConfigs.stream()
+                        .filter(item -> processIdByRouteProcessId.containsKey(item.getRouteProcessId()))
+                        .filter(item -> routeId == null || routeId.equals(item.getRouteId()))
+                        .collect(Collectors.toMap(MesProRouteFlowProcessConfigDO::getRouteProcessId,
+                                item -> item, (a, b) -> a, LinkedHashMap::new));
+        Map<Long, BigDecimal> shiftCapacityByRouteProcessId =
+                buildShiftCapacityByRouteProcessId(routeProcesses, routeProcessIds);
+
+        Map<Long, ScheduleConfigSummary> result = new LinkedHashMap<>();
+        routeProcesses.stream()
+                .sorted(Comparator
+                        .comparingInt((MesProRouteProcessDO routeProcess) ->
+                                routeDisplayPriority(routeMap.get(routeProcess.getRouteId())))
+                        .thenComparing(routeProcess -> routeSortKey(routeProcess.getRouteId()))
+                        .thenComparing(routeProcess -> reportSortKey(routeProcess.getSort()))
+                        .thenComparing(routeProcess -> idSortKey(routeProcess.getId())))
+                .forEach(routeProcess -> {
+                    Long processId = processIdByRouteProcessId.get(routeProcess.getId());
+                    if (processId == null || result.containsKey(processId)) {
+                        return;
+                    }
+                    MesProRouteFlowProcessConfigDO flowConfig = flowConfigByRouteProcessId.get(routeProcess.getId());
+                    BigDecimal productionQuantityFactor = flowConfig == null
+                            || flowConfig.getProductionQuantityFactor() == null
+                            ? DEFAULT_PRODUCTION_QUANTITY_FACTOR : flowConfig.getProductionQuantityFactor();
+                    BigDecimal shiftCapacity = shiftCapacityByRouteProcessId.get(routeProcess.getId());
+                    result.put(processId, new ScheduleConfigSummary(productionQuantityFactor, shiftCapacity));
+                });
+        return result;
+    }
+
+    private Map<Long, BigDecimal> buildShiftCapacityByRouteProcessId(List<MesProRouteProcessDO> routeProcesses,
+                                                                      Set<Long> routeProcessIds) {
+        if (CollUtil.isEmpty(routeProcesses) || CollUtil.isEmpty(routeProcessIds)) {
+            return Collections.emptyMap();
+        }
+        Set<Long> routeIds = routeProcesses.stream()
+                .map(MesProRouteProcessDO::getRouteId)
+                .filter(ObjUtil::isNotNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        List<MesProRouteVersionDO> routeVersions = routeVersionMapper.selectListByRouteIds(routeIds);
+        if (CollUtil.isEmpty(routeVersions)) {
+            return Collections.emptyMap();
+        }
+        List<MesProRouteVersionDO> activeRouteVersions = routeVersions.stream()
+                .filter(routeVersion -> Boolean.TRUE.equals(routeVersion.getActive()))
+                .filter(routeVersion -> routeIds.contains(routeVersion.getRouteId()))
+                .collect(Collectors.toMap(MesProRouteVersionDO::getRouteId,
+                        item -> item, (first, second) -> first, LinkedHashMap::new))
+                .values()
+                .stream()
+                .toList();
+        if (CollUtil.isEmpty(activeRouteVersions)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, BigDecimal> result = new LinkedHashMap<>();
+        for (MesProRouteVersionDO routeVersion : activeRouteVersions) {
+            List<MesProRouteScheduleConfigRespVO> scheduleConfigs =
+                    routeScheduleConfigService.getConfigRespListByRouteVersionId(routeVersion.getId());
+            if (CollUtil.isEmpty(scheduleConfigs)) {
+                continue;
+            }
+            for (MesProRouteScheduleConfigRespVO scheduleConfig : scheduleConfigs) {
+                Long routeProcessId = scheduleConfig.getRouteProcessId();
+                if (routeProcessId == null || !routeProcessIds.contains(routeProcessId)) {
+                    continue;
+                }
+                result.putIfAbsent(routeProcessId, scheduleConfig.getStandardShiftCapacity());
+            }
         }
         return result;
     }
@@ -566,6 +681,9 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                 .map(MesProProcessMachineryRespVO::getAvailableShiftCapacity)
                 .filter(ObjUtil::isNotNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private record ScheduleConfigSummary(BigDecimal productionQuantityFactor, BigDecimal shiftCapacity) {
     }
 
     private record BatchRecordSummary(String batchRecordFormNames,

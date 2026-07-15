@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcess
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessMachineryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
@@ -15,6 +16,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.repair.MesDvRepairMapper;
@@ -23,7 +25,9 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -45,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -66,6 +71,10 @@ class MesProProcessServiceImplTest {
     private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Mock
     private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
+    @Mock
+    private MesProRouteVersionMapper routeVersionMapper;
+    @Mock
+    private MesProRouteScheduleConfigService routeScheduleConfigService;
     @Mock
     private MesProBatchRecordReportMapper batchRecordReportMapper;
     @Mock
@@ -564,6 +573,63 @@ class MesProProcessServiceImplTest {
         assertEquals("inspection-report", row.getProcessInspectionForms().get(0).getReportId());
         assertEquals("参数记录表", row.getParameterRecordFormNames());
         assertEquals("parameter-report", row.getParameterRecordForms().get(0).getReportId());
+    }
+
+    @Test
+    void getProcessPageWithCapacity_shouldAttachRouteScopedScheduleColumns() {
+        MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
+        reqVO.setRouteId(950000L);
+        MesProProcessDO process = MesProProcessDO.builder()
+                .id(60L)
+                .code("PROC-SCHEDULE")
+                .name("排产属性工序")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        when(processMapper.selectPage(reqVO)).thenReturn(new PageResult<>(List.of(process), 1L));
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(950001L).routeId(950000L).processId(60L).sort(1).build(),
+                MesProRouteProcessDO.builder().id(951001L).routeId(951000L).processId(60L).sort(2).build()
+        ));
+        when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                MesProRouteDO.builder().id(950000L).code("RT-SCHEDULE").name("正式路线").build(),
+                MesProRouteDO.builder().id(951000L).code("RT-OTHER").name("其他路线").build()
+        ));
+        doReturn(List.of()).when(routeFlowProcessConfigMapper).selectListByRouteProcessIdsAndUseType(
+                anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH"));
+        doReturn(List.of(
+                        MesProRouteFlowProcessConfigDO.builder()
+                                .routeId(950000L)
+                                .routeProcessId(950001L)
+                                .useType("SCHEDULE")
+                                .enabled(true)
+                                .productionQuantityFactor(new BigDecimal("1.250000"))
+                                .build(),
+                        MesProRouteFlowProcessConfigDO.builder()
+                                .routeId(951000L)
+                                .routeProcessId(951001L)
+                                .useType("SCHEDULE")
+                                .enabled(true)
+                                .productionQuantityFactor(new BigDecimal("9.000000"))
+                                .build()
+                )).when(routeFlowProcessConfigMapper).selectListByRouteProcessIdsAndUseType(
+                anyCollection(), org.mockito.ArgumentMatchers.eq("SCHEDULE"));
+        when(routeVersionMapper.selectListByRouteIds(anyCollection())).thenReturn(List.of(
+                MesProRouteVersionDO.builder().id(950010L).routeId(950000L).active(Boolean.TRUE).build(),
+                MesProRouteVersionDO.builder().id(951010L).routeId(951000L).active(Boolean.TRUE).build()
+        ));
+        MesProRouteScheduleConfigRespVO scheduleConfig = new MesProRouteScheduleConfigRespVO();
+        scheduleConfig.setRouteProcessId(950001L);
+        scheduleConfig.setStandardShiftCapacity(new BigDecimal("315.000000"));
+        when(routeScheduleConfigService.getConfigRespListByRouteVersionId(950010L))
+                .thenReturn(List.of(scheduleConfig));
+
+        PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
+
+        MesProProcessRespVO row = result.getList().get(0);
+        assertEquals(new BigDecimal("1.250000"), row.getProductionQuantityFactor());
+        assertEquals(new BigDecimal("315.000000"), row.getShiftCapacity());
+        verify(routeScheduleConfigService, never()).getConfigRespListByRouteVersionId(951010L);
     }
 
     private MesProProcessSaveReqVO baseReq(String productName, String code, String name) {

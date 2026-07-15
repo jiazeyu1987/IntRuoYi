@@ -41,6 +41,12 @@ public class MesProProcessRespVO {
     @Schema(description = "产能来源：MACHINE/WORKER/UNCONFIGURED", example = "MACHINE")
     private String capacitySource;
 
+    @Schema(description = "生产系数", example = "1.000000")
+    private BigDecimal productionQuantityFactor;
+
+    @Schema(description = "路线工序班次产能", example = "315.000000")
+    private BigDecimal shiftCapacity;
+
     @Schema(description = "所属工艺路线列表")
     private List<RouteSimpleRespVO> routeList;
 
