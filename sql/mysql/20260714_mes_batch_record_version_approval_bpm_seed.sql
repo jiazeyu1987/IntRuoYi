@@ -112,11 +112,24 @@ SET @batch_record_admin_role_id_tenant_122 = (
     WHERE code = 'edhr_batch_record_admin' AND tenant_id = 122 AND deleted = b'0'
     LIMIT 1
 );
+SET @batch_record_admin_user_id_tenant_1 = (
+    SELECT id FROM system_users
+    WHERE username = 'admin' AND tenant_id = 1 AND deleted = b'0'
+    LIMIT 1
+);
+SET @batch_record_admin_user_id_tenant_122 = (
+    SELECT id FROM system_users
+    WHERE username = 'admin' AND tenant_id = 122 AND deleted = b'0'
+    LIMIT 1
+);
 
 SET @batch_record_version_approval_bpmn_tenant_1 = CONCAT('<?xml version="1.0" encoding="UTF-8"?>
 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
              xmlns:flowable="http://flowable.org/bpmn"
+             xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+             xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC"
+             xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI"
              targetNamespace="http://yudao.iocoder.cn/mes/batch-record-version">
   <process id="mes-batch-record-version-approval-v1" name="批记录升版审批" isExecutable="true">
     <startEvent id="StartEvent" name="提交升版" />
@@ -130,12 +143,36 @@ SET @batch_record_version_approval_bpmn_tenant_1 = CONCAT('<?xml version="1.0" e
     <sequenceFlow id="flow_approve_end" sourceRef="batchRecordVersionApprove" targetRef="EndEvent" />
     <endEvent id="EndEvent" name="结束" />
   </process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_mes-batch-record-version-approval-v1">
+    <bpmndi:BPMNPlane id="BPMNPlane_mes-batch-record-version-approval-v1" bpmnElement="mes-batch-record-version-approval-v1">
+      <bpmndi:BPMNShape id="StartEvent_di" bpmnElement="StartEvent">
+        <omgdc:Bounds x="180" y="220" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="batchRecordVersionApprove_di" bpmnElement="batchRecordVersionApprove">
+        <omgdc:Bounds x="300" y="198" width="180" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_di" bpmnElement="EndEvent">
+        <omgdc:Bounds x="570" y="220" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="flow_start_approve_di" bpmnElement="flow_start_approve">
+        <omgdi:waypoint x="216" y="238" />
+        <omgdi:waypoint x="300" y="238" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_approve_end_di" bpmnElement="flow_approve_end">
+        <omgdi:waypoint x="480" y="238" />
+        <omgdi:waypoint x="570" y="238" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
 </definitions>');
 
 SET @batch_record_version_approval_bpmn_tenant_122 = CONCAT('<?xml version="1.0" encoding="UTF-8"?>
 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
              xmlns:flowable="http://flowable.org/bpmn"
+             xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+             xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC"
+             xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI"
              targetNamespace="http://yudao.iocoder.cn/mes/batch-record-version">
   <process id="mes-batch-record-version-approval-v1" name="批记录升版审批" isExecutable="true">
     <startEvent id="StartEvent" name="提交升版" />
@@ -149,6 +186,27 @@ SET @batch_record_version_approval_bpmn_tenant_122 = CONCAT('<?xml version="1.0"
     <sequenceFlow id="flow_approve_end" sourceRef="batchRecordVersionApprove" targetRef="EndEvent" />
     <endEvent id="EndEvent" name="结束" />
   </process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_mes-batch-record-version-approval-v1">
+    <bpmndi:BPMNPlane id="BPMNPlane_mes-batch-record-version-approval-v1" bpmnElement="mes-batch-record-version-approval-v1">
+      <bpmndi:BPMNShape id="StartEvent_di" bpmnElement="StartEvent">
+        <omgdc:Bounds x="180" y="220" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="batchRecordVersionApprove_di" bpmnElement="batchRecordVersionApprove">
+        <omgdc:Bounds x="300" y="198" width="180" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_di" bpmnElement="EndEvent">
+        <omgdc:Bounds x="570" y="220" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="flow_start_approve_di" bpmnElement="flow_start_approve">
+        <omgdi:waypoint x="216" y="238" />
+        <omgdi:waypoint x="300" y="238" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flow_approve_end_di" bpmnElement="flow_approve_end">
+        <omgdi:waypoint x="480" y="238" />
+        <omgdi:waypoint x="570" y="238" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
 </definitions>');
 
 INSERT INTO act_re_deployment (
@@ -193,18 +251,20 @@ INSERT INTO act_re_model (
 )
 SELECT model_id, 1, '批记录升版审批', 'mes-batch-record-version-approval-v1', 'BATCH_RECORD',
        NOW(3), NOW(3), 1,
-       '{"icon":null,"description":"MES batch record version approval","type":10,"formType":20,"formId":null,"formCustomCreatePath":"/mes/pro/batch-record-form-list","formCustomViewPath":"/mes/pro/batch-record-form-list","visible":false,"startUserIds":null,"startDeptIds":null,"managerUserIds":null,"sort":1784083200000,"allowCancelRunningProcess":null,"allowWithdrawTask":null,"processIdRule":null,"autoApprovalType":null,"titleSetting":{"enable":true,"title":"批记录升版 {batchRecordName} {versionNo}"},"summarySetting":{"enable":true,"summary":["batchRecordName","versionNo","sourceVersionNo"]},"processBeforeTriggerSetting":null,"processAfterTriggerSetting":null,"taskBeforeTriggerSetting":null,"taskAfterTriggerSetting":null,"printTemplateSetting":null}',
+       meta_info,
        deploy_id, source_id, NULL, tenant_id_text
 FROM (
     SELECT 'brv-approval-model-tenant-1' AS model_id,
            'brv-approval-deploy-tenant-1' AS deploy_id,
            'brv-approval-model-src-tenant-1' AS source_id,
-           '1' AS tenant_id_text
+           '1' AS tenant_id_text,
+           CONCAT('{"icon":null,"description":"MES batch record version approval","type":10,"formType":20,"formId":null,"formCustomCreatePath":"/mes/pro/batch-record-form-list","formCustomViewPath":"/mes/pro/batch-record-form-list","visible":false,"startUserIds":null,"startDeptIds":null,"managerUserIds":[', @batch_record_admin_user_id_tenant_1, '],"sort":1784083200000,"allowCancelRunningProcess":null,"allowWithdrawTask":null,"processIdRule":null,"autoApprovalType":null,"titleSetting":{"enable":true,"title":"批记录升版 {batchRecordName} {versionNo}"},"summarySetting":{"enable":true,"summary":["batchRecordName","versionNo","sourceVersionNo"]},"processBeforeTriggerSetting":null,"processAfterTriggerSetting":null,"taskBeforeTriggerSetting":null,"taskAfterTriggerSetting":null,"printTemplateSetting":null}') AS meta_info
     UNION ALL
     SELECT 'brv-approval-model-tenant-122' AS model_id,
            'brv-approval-deploy-tenant-122' AS deploy_id,
            'brv-approval-model-src-tenant-122' AS source_id,
-           '122' AS tenant_id_text
+           '122' AS tenant_id_text,
+           CONCAT('{"icon":null,"description":"MES batch record version approval","type":10,"formType":20,"formId":null,"formCustomCreatePath":"/mes/pro/batch-record-form-list","formCustomViewPath":"/mes/pro/batch-record-form-list","visible":false,"startUserIds":null,"startDeptIds":null,"managerUserIds":[', @batch_record_admin_user_id_tenant_122, '],"sort":1784083200000,"allowCancelRunningProcess":null,"allowWithdrawTask":null,"processIdRule":null,"autoApprovalType":null,"titleSetting":{"enable":true,"title":"批记录升版 {batchRecordName} {versionNo}"},"summarySetting":{"enable":true,"summary":["batchRecordName","versionNo","sourceVersionNo"]},"processBeforeTriggerSetting":null,"processAfterTriggerSetting":null,"taskBeforeTriggerSetting":null,"taskAfterTriggerSetting":null,"printTemplateSetting":null}') AS meta_info
 ) tenant_scope
 WHERE NOT EXISTS (
     SELECT 1 FROM act_re_procdef p
@@ -252,7 +312,24 @@ JOIN (
 SET b.BYTES_ = CONVERT(seed.bpmn_xml USING BINARY),
     b.REV_ = COALESCE(b.REV_, 0) + 1
 WHERE LOCATE('submittedBy', CONVERT(b.BYTES_ USING utf8mb4)) > 0
-   OR LOCATE('candidateStrategy', CONVERT(b.BYTES_ USING utf8mb4)) = 0;
+   OR LOCATE('candidateStrategy', CONVERT(b.BYTES_ USING utf8mb4)) = 0
+   OR LOCATE('BPMNDiagram', CONVERT(b.BYTES_ USING utf8mb4)) = 0;
+
+UPDATE act_re_model m
+JOIN (
+    SELECT 'brv-approval-model-tenant-1' AS model_id,
+           CONCAT('{"icon":null,"description":"MES batch record version approval","type":10,"formType":20,"formId":null,"formCustomCreatePath":"/mes/pro/batch-record-form-list","formCustomViewPath":"/mes/pro/batch-record-form-list","visible":false,"startUserIds":null,"startDeptIds":null,"managerUserIds":[', @batch_record_admin_user_id_tenant_1, '],"sort":1784083200000,"allowCancelRunningProcess":null,"allowWithdrawTask":null,"processIdRule":null,"autoApprovalType":null,"titleSetting":{"enable":true,"title":"批记录升版 {batchRecordName} {versionNo}"},"summarySetting":{"enable":true,"summary":["batchRecordName","versionNo","sourceVersionNo"]},"processBeforeTriggerSetting":null,"processAfterTriggerSetting":null,"taskBeforeTriggerSetting":null,"taskAfterTriggerSetting":null,"printTemplateSetting":null}') AS meta_info
+    UNION ALL
+    SELECT 'brv-approval-model-tenant-122' AS model_id,
+           CONCAT('{"icon":null,"description":"MES batch record version approval","type":10,"formType":20,"formId":null,"formCustomCreatePath":"/mes/pro/batch-record-form-list","formCustomViewPath":"/mes/pro/batch-record-form-list","visible":false,"startUserIds":null,"startDeptIds":null,"managerUserIds":[', @batch_record_admin_user_id_tenant_122, '],"sort":1784083200000,"allowCancelRunningProcess":null,"allowWithdrawTask":null,"processIdRule":null,"autoApprovalType":null,"titleSetting":{"enable":true,"title":"批记录升版 {batchRecordName} {versionNo}"},"summarySetting":{"enable":true,"summary":["batchRecordName","versionNo","sourceVersionNo"]},"processBeforeTriggerSetting":null,"processAfterTriggerSetting":null,"taskBeforeTriggerSetting":null,"taskAfterTriggerSetting":null,"printTemplateSetting":null}') AS meta_info
+) seed
+  ON seed.model_id = m.ID_
+SET m.META_INFO_ = seed.meta_info,
+    m.LAST_UPDATE_TIME_ = NOW(3),
+    m.REV_ = COALESCE(m.REV_, 0) + 1
+WHERE m.KEY_ = 'mes-batch-record-version-approval-v1'
+  AND (LOCATE('"managerUserIds":null', m.META_INFO_) > 0
+       OR LOCATE('"managerUserIds":[', m.META_INFO_) = 0);
 
 INSERT INTO act_re_procdef (
     ID_, REV_, CATEGORY_, NAME_, KEY_, VERSION_, DEPLOYMENT_ID_, RESOURCE_NAME_, DGRM_RESOURCE_NAME_,
@@ -261,7 +338,7 @@ INSERT INTO act_re_procdef (
 )
 SELECT procdef_id, 1, 'BATCH_RECORD', '批记录升版审批', 'mes-batch-record-version-approval-v1',
        1, deploy_id, 'mes-batch-record-version-approval-v1.bpmn', NULL,
-       'MES batch record version approval', 0, 0, 1, tenant_id_text,
+       'MES batch record version approval', 0, 1, 1, tenant_id_text,
        NULL, NULL, NULL, 0
 FROM (
     SELECT 'mes-batch-record-version-approval-v1:1:brv-admin' AS procdef_id,
@@ -277,6 +354,11 @@ WHERE NOT EXISTS (
     WHERE p.KEY_ = 'mes-batch-record-version-approval-v1'
       AND p.TENANT_ID_ = tenant_scope.tenant_id_text
 );
+
+UPDATE act_re_procdef
+SET HAS_GRAPHICAL_NOTATION_ = 1
+WHERE KEY_ = 'mes-batch-record-version-approval-v1'
+  AND TENANT_ID_ IN ('1', '122');
 
 INSERT INTO bpm_process_definition_info (
     process_definition_id, model_id, model_type, category, icon, description, form_type, form_id,
