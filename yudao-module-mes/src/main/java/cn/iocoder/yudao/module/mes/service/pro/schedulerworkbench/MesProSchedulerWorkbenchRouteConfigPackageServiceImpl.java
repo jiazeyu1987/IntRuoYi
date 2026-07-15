@@ -235,6 +235,7 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
                                                                 ResolvedRouteContext resolvedContext) {
         MesProRouteFlowConfigSaveReqVO reqVO = new MesProRouteFlowConfigSaveReqVO();
         reqVO.setRouteId(resolvedContext.routeId());
+        reqVO.setRouteVersionId(resolvedContext.routeVersionId());
         reqVO.setUseType(SCHEDULE_USE_TYPE);
         reqVO.setConfigVersion(PACKAGE_VERSION);
         reqVO.setRemark("Imported from scheduler workbench route config package");

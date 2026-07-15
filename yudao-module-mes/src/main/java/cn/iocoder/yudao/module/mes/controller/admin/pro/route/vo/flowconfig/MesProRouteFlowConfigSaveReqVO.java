@@ -16,6 +16,10 @@ public class MesProRouteFlowConfigSaveReqVO {
     @NotNull(message = "工艺路线不能为空")
     private Long routeId;
 
+    @Schema(description = "路线版本编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "100")
+    @NotNull(message = "路线版本编号不能为空")
+    private Long routeVersionId;
+
     @Schema(description = "用途类型，由专用保存接口写入", example = "SCHEDULE")
     private String useType;
 

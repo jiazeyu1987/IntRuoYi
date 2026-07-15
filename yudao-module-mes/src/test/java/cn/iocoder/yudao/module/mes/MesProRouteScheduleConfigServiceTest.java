@@ -40,6 +40,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCH
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_STALE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -86,6 +87,7 @@ class MesProRouteScheduleConfigServiceTest {
                         .routeId(invocation.getArgument(1))
                         .processId(invocation.getArgument(2))
                         .build());
+        lenient().when(routeVersionMapper.selectActiveByRouteId(10L)).thenReturn(version());
     }
 
     @Test
@@ -136,6 +138,23 @@ class MesProRouteScheduleConfigServiceTest {
         verify(routeScheduleConfigMapper).updateById(captor.capture());
         assertEquals(700L, captor.getValue().getId());
         assertEquals(200L, captor.getValue().getRouteProcessId());
+    }
+
+    @Test
+    void saveConfig_shouldRejectStaleRouteVersion() {
+        MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
+        reqVO.setRouteVersionId(99L);
+        reqVO.setCapacityMode("FINITE_HOURLY");
+        reqVO.setHourlyCapacity(new BigDecimal("12"));
+        when(routeVersionMapper.selectById(99L)).thenReturn(
+                MesProRouteVersionDO.builder().id(99L).routeId(10L).active(Boolean.FALSE).build());
+        when(routeVersionMapper.selectActiveByRouteId(10L)).thenReturn(version());
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.saveConfig(reqVO));
+
+        assertEquals(PRO_ROUTE_VERSION_STALE.getCode(), ex.getCode());
+        verify(routeScheduleConfigMapper, never()).insert(any(MesProRouteScheduleConfigDO.class));
+        verify(routeScheduleConfigMapper, never()).updateById(any(MesProRouteScheduleConfigDO.class));
     }
 
     @Test

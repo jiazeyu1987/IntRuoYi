@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
@@ -20,9 +21,11 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionGateService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrOperationAuditService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -36,6 +39,7 @@ import java.math.BigDecimal;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_TYPE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_ROUTE_DISABLED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_STALE;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -45,6 +49,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -61,6 +66,8 @@ class MesProRouteFlowConfigServiceImplTest {
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
     @Mock
+    private MesProRouteVersionMapper routeVersionMapper;
+    @Mock
     private MesProRouteProcessService routeProcessService;
     @Mock
     private MesProProcessMapper processMapper;
@@ -76,6 +83,11 @@ class MesProRouteFlowConfigServiceImplTest {
     private MesProEdhrOperationAuditService operationAuditService;
     @Mock
     private MesProEdhrPermissionGateService permissionGateService;
+
+    @BeforeEach
+    void stubActiveRouteVersion() {
+        lenient().when(routeVersionMapper.selectActiveByRouteId(10L)).thenReturn(activeRouteVersion(100L));
+    }
 
     @Test
     void getRouteFlowProcessConfigList_shouldUseHistoricalConfigForCurrentRouteProcess() {
@@ -154,6 +166,27 @@ class MesProRouteFlowConfigServiceImplTest {
                 Long.valueOf(901L).equals(config.getId())
                         && Long.valueOf(100L).equals(config.getRouteProcessId())
                         && Boolean.TRUE.equals(config.getEnabled())));
+    }
+
+    @Test
+    void saveRouteFlowConfig_shouldRejectStaleRouteVersion() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteFlowConfigSaveReqVO reqVO = new MesProRouteFlowConfigSaveReqVO();
+        reqVO.setRouteId(10L);
+        reqVO.setRouteVersionId(99L);
+        reqVO.setUseType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
+        MesProRouteFlowProcessConfigSaveReqVO processConfig = new MesProRouteFlowProcessConfigSaveReqVO();
+        processConfig.setRouteProcessId(100L);
+        processConfig.setEnabled(Boolean.TRUE);
+        reqVO.setProcessConfigs(List.of(processConfig));
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeVersionMapper.selectActiveByRouteId(10L)).thenReturn(activeRouteVersion(100L));
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.saveRouteFlowConfig(reqVO));
+
+        assertEquals(PRO_ROUTE_VERSION_STALE.getCode(), ex.getCode());
+        verify(routeFlowProcessConfigMapper, never()).insert(any(MesProRouteFlowProcessConfigDO.class));
+        verify(routeFlowProcessConfigMapper, never()).updateById(any(MesProRouteFlowProcessConfigDO.class));
     }
 
     @Test
@@ -980,6 +1013,10 @@ class MesProRouteFlowConfigServiceImplTest {
                 .setRecordCategory("BATCH_RECORD")
                 .setValidationProfile("CONTROLLED_BATCH")
                 .setReportSort(reportSort);
+    }
+
+    private MesProRouteVersionDO activeRouteVersion(Long versionId) {
+        return MesProRouteVersionDO.builder().id(versionId).routeId(10L).active(Boolean.TRUE).build();
     }
 
 }

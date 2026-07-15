@@ -264,6 +264,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_ROUTE_FLOW_CONFIG_CONDITION_CONFIG_MISSING = new ErrorCode(1_040_271_026, "工艺流程批记录配置条件必填槽位必须配置触发条件");
     ErrorCode PRO_ROUTE_FLOW_CONFIG_ROUTE_DISABLED = new ErrorCode(1_040_271_027, "工艺流程已经禁用，请先启用工艺流程");
     ErrorCode PRO_ROUTE_FLOW_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID = new ErrorCode(1_040_271_028, "工艺流程排产配置生产系数必须大于 0，routeProcessId={}");
+    ErrorCode PRO_ROUTE_VERSION_STALE = new ErrorCode(1_040_271_029, "工艺路线版本已变更，请刷新后再操作，routeId={}，expectedRouteVersionId={}，activeRouteVersionId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED = new ErrorCode(1_040_271_010, "工艺路线工序缺少排产班次小时配置，processId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED = new ErrorCode(1_040_271_011, "工艺路线排产配置引用的排程日历规则不存在或未配置");
     ErrorCode PRO_ROUTE_SCHEDULE_HOURLY_CAPACITY_REQUIRED = new ErrorCode(1_040_271_012, "工艺路线工序排产小时产能必须大于 0，routeProcessId={}");

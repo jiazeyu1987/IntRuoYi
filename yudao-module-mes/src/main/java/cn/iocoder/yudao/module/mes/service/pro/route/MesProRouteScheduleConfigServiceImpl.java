@@ -39,6 +39,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCH
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_STALE;
 
 @Service
 @Validated
@@ -70,6 +71,7 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         if (routeVersion == null) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
         }
+        validateActiveRouteVersion(routeVersion, reqVO.getRouteVersionId());
         MesProRouteProcessDO routeProcess = routeProcessService.resolveCurrentRouteProcess(
                 reqVO.getRouteProcessId(), routeVersion.getRouteId(), null);
         if (routeProcess == null || !routeVersion.getRouteId().equals(routeProcess.getRouteId())) {
@@ -94,6 +96,14 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         routeScheduleConfigMapper.updateById(config);
         syncActiveWipSnapshots(config, routeVersion.getRouteId());
         return existing.getId();
+    }
+
+    private void validateActiveRouteVersion(MesProRouteVersionDO routeVersion, Long expectedRouteVersionId) {
+        MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(routeVersion.getRouteId());
+        Long activeRouteVersionId = activeRouteVersion == null ? null : activeRouteVersion.getId();
+        if (!Objects.equals(activeRouteVersionId, expectedRouteVersionId)) {
+            throw exception(PRO_ROUTE_VERSION_STALE, routeVersion.getRouteId(), expectedRouteVersionId, activeRouteVersionId);
+        }
     }
 
     private MesProRouteScheduleConfigDO findCurrentConfig(MesProRouteVersionDO routeVersion,
