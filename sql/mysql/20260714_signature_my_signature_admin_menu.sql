@@ -120,9 +120,9 @@ BEGIN
 
   INSERT INTO `tmp_signature_regular_menu_ids` (`menu_id`)
   VALUES
-    (@unified_signature_menu_id),
-    (@unified_signature_records_menu_id),
-    (@unified_signature_my_signature_menu_id);
+    (900218),
+    (900411),
+    (900418);
 
   INSERT INTO `system_role_menu`
   (`role_id`, `menu_id`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`)
@@ -253,12 +253,7 @@ BEGIN
   FROM `system_menu`
   WHERE `deleted` = b'0'
     AND (
-      `id` IN (
-        @unified_signature_menu_id,
-        @unified_signature_records_menu_id,
-        @unified_signature_my_signature_menu_id,
-        @unified_signature_authorization_menu_id
-      )
+      `id` IN (900218, 900411, 900418, 900413)
       OR `permission` = 'dcc:controlled-file:signature:manage'
     );
 

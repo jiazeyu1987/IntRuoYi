@@ -52,6 +52,20 @@ def test_admin_receives_electronic_signature_admin_role_and_menu_scope():
     assert "SIGNAL SQLSTATE '45000'" in sql
 
 
+def test_release_preflight_menu_id_lists_use_static_integer_literals():
+    sql = read_sql()
+
+    regular_values = sql.split("INSERT INTO `tmp_signature_regular_menu_ids` (`menu_id`)", 1)[1].split("INSERT INTO `system_role_menu`", 1)[0]
+    assert "(900218)" in regular_values
+    assert "(900411)" in regular_values
+    assert "(900418)" in regular_values
+    assert "@unified_signature" not in regular_values
+
+    admin_scope = sql.split("CREATE TEMPORARY TABLE `tmp_signature_admin_menu_ids` AS", 1)[1].split("IF (SELECT COUNT(*) FROM `tmp_signature_admin_menu_ids`)", 1)[0]
+    assert "`id` IN (900218, 900411, 900418, 900413)" in admin_scope
+    assert "@unified_signature" not in admin_scope
+
+
 def test_admin_menu_sql_is_idempotent_and_non_destructive():
     sql = read_sql()
 
