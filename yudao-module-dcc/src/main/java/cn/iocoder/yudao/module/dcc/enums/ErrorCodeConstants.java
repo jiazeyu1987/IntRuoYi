@@ -240,5 +240,13 @@ public interface ErrorCodeConstants {
             "DCC project-code assignment assignee lacks the assignment execution menu permission");
     ErrorCode CONTROLLED_FILE_PERSONAL_PAGE_DISABLED = new ErrorCode(1_080_000_169,
             "DCC personal file page is retired; use controlled file browser");
+    ErrorCode DCC_DMR_SHEET_ROOT_CONFIG_MISSING = new ErrorCode(1_080_000_170,
+            "DCC DMR sheet root config is missing: {}");
+    ErrorCode DCC_DMR_SHEET_ROOT_UNAVAILABLE = new ErrorCode(1_080_000_171,
+            "DCC DMR sheet root is unavailable: {}");
+    ErrorCode DCC_DMR_SHEET_CATEGORY_MISSING = new ErrorCode(1_080_000_172,
+            "DCC DMR sheet root contains no category directories: {}");
+    ErrorCode DCC_DMR_SHEET_EXPORT_FAILED = new ErrorCode(1_080_000_173,
+            "DCC DMR sheet export failed: {}");
 
 }

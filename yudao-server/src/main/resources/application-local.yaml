@@ -291,6 +291,8 @@ yudao:
         callback-url: ${DCC_ONLYOFFICE_CALLBACK_URL:http://127.0.0.1:${server.port}/admin-api/dcc/controlled-files/onlyoffice/callback}
         public-file-base-url: ${DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL:http://127.0.0.1:${server.port}}
         token-expire-seconds: ${DCC_ONLYOFFICE_TOKEN_EXPIRE_SECONDS:300}
+    dmr-sheet:
+      root-path: ${DCC_DMR_SHEET_ROOT_PATH:3.DMR}
     project-code-recognition:
       codex-cli-command: ${DCC_PROJECT_CODE_CODEX_CLI_COMMAND:cmd.exe /c codex.cmd}
       timeout-seconds: ${DCC_PROJECT_CODE_CODEX_TIMEOUT_SECONDS:120}

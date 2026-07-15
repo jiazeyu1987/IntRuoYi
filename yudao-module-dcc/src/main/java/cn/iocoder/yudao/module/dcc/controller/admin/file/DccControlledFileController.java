@@ -63,6 +63,7 @@ import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileNasTransferServ
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileProjectCodeRecognitionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileUploadService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileWorkflowService;
+import cn.iocoder.yudao.module.dcc.service.file.DccDmrSheetExportService;
 import cn.iocoder.yudao.module.dcc.service.file.DccRequestAuditContext;
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureManagementService;
 import cn.iocoder.yudao.module.dcc.service.file.DccSignatureEvidenceExportArtifact;
@@ -132,6 +133,8 @@ public class DccControlledFileController {
     private DccControlledFileMetadataUpdateService metadataUpdateService;
     @Resource
     private DccControlledFileMetadataImportExportService metadataImportExportService;
+    @Resource
+    private DccDmrSheetExportService dmrSheetExportService;
     @Resource
     private DccControlledFileProjectCodeRecognitionService projectCodeRecognitionService;
     @Resource
@@ -465,6 +468,21 @@ public class DccControlledFileController {
                                 .build()
                                 .toString())
                 .body(metadataImportExportService.buildImportTemplate());
+    }
+
+    @GetMapping("/dmr-sheet/export")
+    @Operation(summary = "Export NAS DMR category workbook")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public ResponseEntity<byte[]> exportDmrSheetWorkbook() {
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename("DMR-sheet.xlsx", StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
+                .body(dmrSheetExportService.exportWorkbook());
     }
 
     @PostMapping("/metadata/import-preview")
