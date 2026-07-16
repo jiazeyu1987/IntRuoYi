@@ -5,7 +5,7 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
  */
 public interface MesProRouteVersionApprovalService {
 
-    MesProRouteVersionApprovalResult handleApprovalCallback(Long approvalProcessInstanceId,
+    MesProRouteVersionApprovalResult handleApprovalCallback(String approvalProcessInstanceId,
                                                             String approvalEventId,
                                                             String approvalResult,
                                                             String rejectReason,

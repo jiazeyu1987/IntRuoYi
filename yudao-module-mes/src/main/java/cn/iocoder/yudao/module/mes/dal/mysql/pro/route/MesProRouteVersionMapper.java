@@ -40,7 +40,7 @@ public interface MesProRouteVersionMapper extends BaseMapperX<MesProRouteVersion
                 .orderByDesc(MesProRouteVersionDO::getId));
     }
 
-    default MesProRouteVersionDO selectByApprovalProcessInstanceId(Long approvalProcessInstanceId) {
+    default MesProRouteVersionDO selectByApprovalProcessInstanceId(String approvalProcessInstanceId) {
         return selectOne(new LambdaQueryWrapperX<MesProRouteVersionDO>()
                 .eq(MesProRouteVersionDO::getApprovalProcessInstanceId, approvalProcessInstanceId));
     }

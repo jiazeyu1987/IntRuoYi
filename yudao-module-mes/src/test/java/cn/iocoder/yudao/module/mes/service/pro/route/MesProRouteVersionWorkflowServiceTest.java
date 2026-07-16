@@ -81,7 +81,8 @@ class MesProRouteVersionWorkflowServiceTest {
         when(routeVersionMapper.selectById(candidate.getId())).thenReturn(candidate);
         when(routeVersionMapper.selectActiveByRouteId(candidate.getRouteId())).thenReturn(active);
         when(bpmProcessInstanceApi.createProcessInstance(org.mockito.ArgumentMatchers.eq(500L),
-                org.mockito.ArgumentMatchers.any(BpmProcessInstanceCreateReqDTO.class))).thenReturn("87001");
+                org.mockito.ArgumentMatchers.any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("fbede791-8138-11f1-80b5-00155d3585b8");
 
         MesProRouteVersionDO submitted;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -95,9 +96,10 @@ class MesProRouteVersionWorkflowServiceTest {
         assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL, captor.getValue().getLifecycleStatus());
         assertEquals(500L, captor.getValue().getSubmittedBy());
         assertNotNull(captor.getValue().getSubmittedTime());
-        assertEquals(87001L, captor.getValue().getApprovalProcessInstanceId());
+        assertEquals("fbede791-8138-11f1-80b5-00155d3585b8",
+                captor.getValue().getApprovalProcessInstanceId());
         assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL, submitted.getLifecycleStatus());
-        assertEquals(87001L, submitted.getApprovalProcessInstanceId());
+        assertEquals("fbede791-8138-11f1-80b5-00155d3585b8", submitted.getApprovalProcessInstanceId());
     }
 
     @Test
@@ -130,7 +132,8 @@ class MesProRouteVersionWorkflowServiceTest {
         when(routeVersionMapper.selectById(candidate.getId())).thenReturn(candidate);
         when(routeVersionMapper.selectActiveByRouteId(candidate.getRouteId())).thenReturn(active);
         when(bpmProcessInstanceApi.createProcessInstance(org.mockito.ArgumentMatchers.eq(502L),
-                org.mockito.ArgumentMatchers.any(BpmProcessInstanceCreateReqDTO.class))).thenReturn("88001");
+                org.mockito.ArgumentMatchers.any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("fbede791-8138-11f1-80b5-00155d3585b8");
 
         MesProRouteVersionDO submitted;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -145,9 +148,10 @@ class MesProRouteVersionWorkflowServiceTest {
                 versionCaptor.getValue().getLifecycleStatus());
         assertEquals(502L, versionCaptor.getValue().getSubmittedBy());
         assertNotNull(versionCaptor.getValue().getSubmittedTime());
-        assertEquals(88001L, versionCaptor.getValue().getApprovalProcessInstanceId());
+        assertEquals("fbede791-8138-11f1-80b5-00155d3585b8",
+                versionCaptor.getValue().getApprovalProcessInstanceId());
         assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL, submitted.getLifecycleStatus());
-        assertEquals(88001L, submitted.getApprovalProcessInstanceId());
+        assertEquals("fbede791-8138-11f1-80b5-00155d3585b8", submitted.getApprovalProcessInstanceId());
 
         ArgumentCaptor<BpmProcessInstanceCreateReqDTO> processCaptor =
                 ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);

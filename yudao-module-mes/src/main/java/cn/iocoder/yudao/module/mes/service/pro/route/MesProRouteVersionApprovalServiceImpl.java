@@ -32,7 +32,7 @@ public class MesProRouteVersionApprovalServiceImpl implements MesProRouteVersion
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public MesProRouteVersionApprovalResult handleApprovalCallback(Long approvalProcessInstanceId,
+    public MesProRouteVersionApprovalResult handleApprovalCallback(String approvalProcessInstanceId,
                                                                    String approvalEventId,
                                                                    String approvalResult,
                                                                    String rejectReason,

@@ -33,6 +33,9 @@ public class MesProRouteVersionRespVO {
     @Schema(description = "提交时间")
     private LocalDateTime submittedTime;
 
+    @Schema(description = "审批流程实例编号")
+    private String approvalProcessInstanceId;
+
     @Schema(description = "发布人")
     private Long publishedBy;
 

@@ -41,6 +41,8 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchService;
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -74,6 +76,12 @@ public class MesProRouteServiceImpl implements MesProRouteService {
 
     private static final String OWNER_PREFIX = "[owner]";
     private static final String OWNER_SUFFIX = "[/owner]";
+    private static final String SNAPSHOT_CONFIGS_KEY = "configSnapshots";
+    private static final String FLOW_GRAPH_KEY = "flowGraph";
+    private static final String PRODUCTS_KEY = "products";
+    private static final String SCHEDULE_CONFIGS_KEY = "scheduleConfigs";
+    private static final String BATCH_USE_CONFIGS_KEY = "batchUseConfigs";
+    private static final String SCHEDULE_USE_CONFIGS_KEY = "scheduleUseConfigs";
     public static final String DEFAULT_SCHEDULE_CONFIG_VERSION = "AUTO-DEFAULT";
     public static final String DEFAULT_SCHEDULE_REMARK = "[AUTO_DEFAULT_SCHEDULE_CONFIG]";
     private static final String DEFAULT_SCHEDULE_USE_CONFIG_VERSION = "AUTO-SCHEDULE";
@@ -199,6 +207,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         }
         copyRouteFlowConfigs(sourceRouteId, targetRoute.getId(), copiedRouteProcessIds);
         routeProcessFlowService.copyGraph(sourceRouteId, targetRoute.getId(), copiedRouteProcessIds);
+        refreshRouteVersionSnapshot(targetRoute, targetVersion.getId());
         return targetRoute.getId();
     }
 
@@ -404,7 +413,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private MesProRouteVersionDO createDraftCandidateRouteVersion(MesProRouteDO route,
                                                                   MesProRouteVersionDO activeVersion) {
         return createRouteVersion(route, nextVersionNo(route.getId()), activeVersion.getId(),
-                Boolean.FALSE, ROUTE_VERSION_STATUS_DRAFT);
+                Boolean.FALSE, ROUTE_VERSION_STATUS_DRAFT, extractConfigSnapshots(activeVersion));
     }
 
     private MesProRouteDO mergeRouteForSnapshot(MesProRouteDO oldRoute, MesProRouteDO updatedRoute) {
@@ -420,18 +429,24 @@ public class MesProRouteServiceImpl implements MesProRouteService {
 
     private MesProRouteVersionDO createRouteVersion(MesProRouteDO route, String versionNo, Long sourceRouteVersionId) {
         return createRouteVersion(route, versionNo, sourceRouteVersionId,
-                Boolean.TRUE, ROUTE_VERSION_STATUS_ACTIVE);
+                Boolean.TRUE, ROUTE_VERSION_STATUS_ACTIVE, null);
     }
 
     private MesProRouteVersionDO createRouteVersion(MesProRouteDO route, String versionNo, Long sourceRouteVersionId,
                                                     Boolean active, String lifecycleStatus) {
+        return createRouteVersion(route, versionNo, sourceRouteVersionId, active, lifecycleStatus, null);
+    }
+
+    private MesProRouteVersionDO createRouteVersion(MesProRouteDO route, String versionNo, Long sourceRouteVersionId,
+                                                    Boolean active, String lifecycleStatus,
+                                                    JSONObject configSnapshots) {
         MesProRouteVersionDO version = MesProRouteVersionDO.builder()
                 .routeId(route.getId())
                 .versionNo(versionNo)
                 .active(active)
                 .lifecycleStatus(lifecycleStatus)
                 .sourceRouteVersionId(sourceRouteVersionId)
-                .routeSnapshotJson(buildRouteSnapshotJson(route))
+                .routeSnapshotJson(buildRouteSnapshotJson(route, configSnapshots))
                 .build();
         routeVersionMapper.insert(version);
         return version;
@@ -691,25 +706,50 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         return currentRouteProcess.getId();
     }
 
-    private String buildRouteSnapshotJson(MesProRouteDO route) {
-        return "{"
-                + "\"routeId\":" + route.getId()
-                + ",\"routeCode\":\"" + escapeJson(route.getCode()) + "\""
-                + ",\"routeName\":\"" + escapeJson(route.getName()) + "\""
-                + ",\"id\":" + route.getId()
-                + ",\"code\":\"" + escapeJson(route.getCode()) + "\""
-                + ",\"name\":\"" + escapeJson(route.getName()) + "\""
-                + ",\"description\":\"" + escapeJson(route.getDescription()) + "\""
-                + ",\"status\":" + route.getStatus()
-                + ",\"remark\":\"" + escapeJson(route.getRemark()) + "\""
-                + "}";
+    private void refreshRouteVersionSnapshot(MesProRouteDO route, Long routeVersionId) {
+        MesProRouteVersionDO update = new MesProRouteVersionDO();
+        update.setId(routeVersionId);
+        update.setRouteSnapshotJson(buildRouteSnapshotJson(
+                route, buildCompleteRouteConfigSnapshots(route.getId(), routeVersionId)));
+        routeVersionMapper.updateById(update);
     }
 
-    private String escapeJson(String value) {
-        if (value == null) {
-            return "";
+    private JSONObject buildCompleteRouteConfigSnapshots(Long routeId, Long routeVersionId) {
+        JSONObject configSnapshots = new JSONObject(true);
+        configSnapshots.put(FLOW_GRAPH_KEY, JSON.toJSON(routeProcessFlowService.getGraph(routeId)));
+        configSnapshots.put(PRODUCTS_KEY, JSON.toJSON(routeProductMapper.selectListByRouteId(routeId)));
+        configSnapshots.put(SCHEDULE_CONFIGS_KEY,
+                JSON.toJSON(routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId)));
+        configSnapshots.put(BATCH_USE_CONFIGS_KEY, JSON.toJSON(routeFlowProcessConfigMapper
+                .selectListByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.BATCH.getType())));
+        configSnapshots.put(SCHEDULE_USE_CONFIGS_KEY, JSON.toJSON(routeFlowProcessConfigMapper
+                .selectListByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())));
+        return configSnapshots;
+    }
+
+    private JSONObject extractConfigSnapshots(MesProRouteVersionDO sourceVersion) {
+        if (sourceVersion == null || StrUtil.isBlank(sourceVersion.getRouteSnapshotJson())) {
+            return null;
         }
-        return value.replace("\\", "\\\\").replace("\"", "\\\"");
+        JSONObject snapshot = JSON.parseObject(sourceVersion.getRouteSnapshotJson());
+        return snapshot == null ? null : snapshot.getJSONObject(SNAPSHOT_CONFIGS_KEY);
+    }
+
+    private String buildRouteSnapshotJson(MesProRouteDO route, JSONObject configSnapshots) {
+        JSONObject snapshot = new JSONObject(true);
+        snapshot.put("routeId", route.getId());
+        snapshot.put("routeCode", route.getCode());
+        snapshot.put("routeName", route.getName());
+        snapshot.put("id", route.getId());
+        snapshot.put("code", route.getCode());
+        snapshot.put("name", route.getName());
+        snapshot.put("description", StrUtil.nullToEmpty(route.getDescription()));
+        snapshot.put("status", route.getStatus());
+        snapshot.put("remark", StrUtil.nullToEmpty(route.getRemark()));
+        if (configSnapshots != null) {
+            snapshot.put(SNAPSHOT_CONFIGS_KEY, configSnapshots);
+        }
+        return snapshot.toJSONString();
     }
 
     @Override

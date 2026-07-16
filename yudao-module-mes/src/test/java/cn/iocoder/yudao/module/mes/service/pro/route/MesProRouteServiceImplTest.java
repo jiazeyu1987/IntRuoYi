@@ -4,6 +4,8 @@ import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.test.core.util.AssertUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowGraphRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowNodeRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchPolicySettingsRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
@@ -16,6 +18,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
@@ -46,6 +50,7 @@ import static java.util.Collections.emptyList;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -65,6 +70,10 @@ class MesProRouteServiceImplTest {
     private MesProRouteMapper routeMapper;
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
+    @Mock
+    private MesProRouteProductMapper routeProductMapper;
+    @Mock
+    private MesProRouteProductBomMapper routeProductBomMapper;
     @Mock
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
@@ -146,7 +155,7 @@ class MesProRouteServiceImplTest {
                 ErrorCodeConstants.PRO_ROUTE_NAME_DUPLICATE
         );
 
-        verify(routeMapper).updateById(any(MesProRouteDO.class));
+        verify(routeMapper, never()).updateById(any(MesProRouteDO.class));
         verify(routeVersionMapper, never()).insert(any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO.class));
     }
 
@@ -198,6 +207,48 @@ class MesProRouteServiceImplTest {
     }
 
     @Test
+    void updateRoute_shouldCarryActiveConfigSnapshotIntoDraftCandidate() {
+        MesProRouteSaveReqVO reqVO = new MesProRouteSaveReqVO();
+        reqVO.setId(9102L);
+        reqVO.setCode("ROUTE-CANDIDATE-FULL");
+        reqVO.setName("候选路线改名");
+        reqVO.setDescription("候选变更");
+
+        MesProRouteDO oldRoute = MesProRouteDO.builder()
+                .id(reqVO.getId())
+                .code(reqVO.getCode())
+                .name("原路线")
+                .description("原说明")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        MesProRouteVersionDO activeVersion = MesProRouteVersionDO.builder()
+                .id(9202L)
+                .routeId(reqVO.getId())
+                .versionNo("V1")
+                .active(Boolean.TRUE)
+                .lifecycleStatus("ACTIVE")
+                .routeSnapshotJson(validCompleteRouteSnapshotJson(reqVO.getId(), reqVO.getCode(), "原路线"))
+                .build();
+
+        when(routeMapper.selectById(reqVO.getId())).thenReturn(oldRoute);
+        when(routeMapper.selectByCode(reqVO.getCode())).thenReturn(oldRoute);
+        when(routeMapper.selectByName(reqVO.getName())).thenReturn(null);
+        when(routeVersionMapper.selectActiveByRouteId(reqVO.getId())).thenReturn(activeVersion);
+        when(routeVersionMapper.selectMaxVersionNoByRouteId(reqVO.getId())).thenReturn("V1");
+
+        routeService.updateRoute(reqVO);
+
+        ArgumentCaptor<MesProRouteVersionDO> versionCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(routeVersionMapper).insert(versionCaptor.capture());
+        MesProRouteVersionDO candidate = versionCaptor.getValue();
+        assertTrue(MesProRouteVersionSnapshotValidator.hasCompleteConfigSnapshot(candidate.getRouteSnapshotJson()));
+        JSONObject snapshot = JSON.parseObject(candidate.getRouteSnapshotJson());
+        assertEquals(reqVO.getName(), snapshot.getString("routeName"));
+        assertTrue(snapshot.getJSONObject("configSnapshots").containsKey("flowGraph"));
+        assertTrue(snapshot.getJSONObject("configSnapshots").containsKey("scheduleUseConfigs"));
+    }
+
+    @Test
     void copyRoute_shouldRejectDuplicateNameAndSkipCreate() {
         Long sourceRouteId = 9004L;
         String targetCode = "ROUTE-COPY";
@@ -221,6 +272,131 @@ class MesProRouteServiceImplTest {
 
         verify(routeMapper, never()).insert(any(MesProRouteDO.class));
         verify(routeVersionMapper, never()).insert(any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO.class));
+    }
+
+    @Test
+    void copyRoute_shouldRefreshActiveVersionWithCompleteConfigSnapshotAfterChildConfigsCopied() {
+        Long sourceRouteId = 9006L;
+        Long targetRouteId = 9007L;
+        Long sourceVersionId = 9206L;
+        Long targetVersionId = 9207L;
+        String targetCode = "ROUTE-COPY-FULL";
+        String targetName = "复制完整快照路线";
+        MesProRouteDO sourceRoute = MesProRouteDO.builder()
+                .id(sourceRouteId)
+                .code("ROUTE-SOURCE-FULL")
+                .name("源完整路线")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        MesProRouteProcessDO sourceProcess = MesProRouteProcessDO.builder()
+                .id(9306L)
+                .routeId(sourceRouteId)
+                .processId(9406L)
+                .sort(1)
+                .build();
+        MesProRouteScheduleConfigDO sourceScheduleConfig = MesProRouteScheduleConfigDO.builder()
+                .id(9506L)
+                .routeVersionId(sourceVersionId)
+                .routeProcessId(sourceProcess.getId())
+                .capacityMode(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode())
+                .hourlyCapacity(new BigDecimal("12"))
+                .build();
+        MesProRouteScheduleConfigDO targetScheduleConfig = MesProRouteScheduleConfigDO.builder()
+                .id(9507L)
+                .routeVersionId(targetVersionId)
+                .routeProcessId(9307L)
+                .capacityMode(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode())
+                .hourlyCapacity(new BigDecimal("12"))
+                .build();
+        MesProRouteFlowProcessConfigDO targetScheduleUseConfig = MesProRouteFlowProcessConfigDO.builder()
+                .id(9607L)
+                .routeId(targetRouteId)
+                .routeProcessId(9307L)
+                .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                .enabled(Boolean.TRUE)
+                .build();
+        MesProRouteFlowProcessConfigDO targetBatchUseConfig = MesProRouteFlowProcessConfigDO.builder()
+                .id(9608L)
+                .routeId(targetRouteId)
+                .routeProcessId(9307L)
+                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .enabled(Boolean.TRUE)
+                .build();
+
+        when(routeMapper.selectById(sourceRouteId)).thenReturn(sourceRoute);
+        when(routeMapper.selectByCode(targetCode)).thenReturn(null);
+        when(routeMapper.selectByName(targetName)).thenReturn(null);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            MesProRouteDO targetRoute = invocation.getArgument(0);
+            targetRoute.setId(targetRouteId);
+            return 1;
+        }).when(routeMapper).insert(any(MesProRouteDO.class));
+        when(routeProductMapper.selectListByRouteId(sourceRouteId)).thenReturn(List.of(MesProRouteProductDO.builder()
+                .id(9706L)
+                .routeId(sourceRouteId)
+                .itemId(9806L)
+                .quantity(1)
+                .build()));
+        when(routeProductMapper.selectListByRouteId(targetRouteId)).thenReturn(List.of(MesProRouteProductDO.builder()
+                .id(9707L)
+                .routeId(targetRouteId)
+                .itemId(9806L)
+                .quantity(1)
+                .build()));
+        when(routeProductBomMapper.selectList(sourceRouteId, null, null)).thenReturn(List.of());
+        when(routeProcessMapper.selectListByRouteId(sourceRouteId)).thenReturn(List.of(sourceProcess));
+        org.mockito.Mockito.doAnswer(invocation -> {
+            MesProRouteProcessDO targetProcess = invocation.getArgument(0);
+            targetProcess.setId(9307L);
+            return 1;
+        }).when(routeProcessMapper).insert(any(MesProRouteProcessDO.class));
+        when(routeVersionMapper.selectActiveByRouteId(sourceRouteId)).thenReturn(MesProRouteVersionDO.builder()
+                .id(sourceVersionId)
+                .routeId(sourceRouteId)
+                .versionNo("V1")
+                .active(Boolean.TRUE)
+                .lifecycleStatus("ACTIVE")
+                .build());
+        org.mockito.Mockito.doAnswer(invocation -> {
+            MesProRouteVersionDO targetVersion = invocation.getArgument(0);
+            targetVersion.setId(targetVersionId);
+            return 1;
+        }).when(routeVersionMapper).insert(any(MesProRouteVersionDO.class));
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(sourceVersionId))
+                .thenReturn(List.of(sourceScheduleConfig));
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(targetVersionId))
+                .thenReturn(List.of(targetScheduleConfig));
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                targetRouteId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(List.of(targetScheduleUseConfig));
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                targetRouteId, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
+                .thenReturn(List.of(targetBatchUseConfig));
+        MesProRouteProcessFlowGraphRespVO graph = new MesProRouteProcessFlowGraphRespVO();
+        graph.setRouteId(targetRouteId);
+        MesProRouteProcessFlowNodeRespVO node = new MesProRouteProcessFlowNodeRespVO();
+        node.setRouteProcessId(9307L);
+        node.setProcessId(9406L);
+        node.setProcessName("工序");
+        node.setSort(1);
+        graph.setNodes(List.of(node));
+        when(routeProcessFlowService.getGraph(targetRouteId)).thenReturn(graph);
+
+        Long copiedRouteId = routeService.copyRoute(sourceRouteId, targetCode, targetName);
+
+        assertEquals(targetRouteId, copiedRouteId);
+        ArgumentCaptor<MesProRouteVersionDO> updateCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(routeVersionMapper).updateById(updateCaptor.capture());
+        MesProRouteVersionDO update = updateCaptor.getValue();
+        assertEquals(targetVersionId, update.getId());
+        assertTrue(MesProRouteVersionSnapshotValidator.hasCompleteConfigSnapshot(update.getRouteSnapshotJson()));
+        JSONObject snapshot = JSON.parseObject(update.getRouteSnapshotJson());
+        assertEquals(targetRouteId, snapshot.getLong("routeId"));
+        assertEquals(targetCode, snapshot.getString("routeCode"));
+        assertEquals(1, snapshot.getJSONObject("configSnapshots").getJSONArray("products").size());
+        assertEquals(1, snapshot.getJSONObject("configSnapshots").getJSONArray("scheduleConfigs").size());
+        assertEquals(1, snapshot.getJSONObject("configSnapshots").getJSONArray("scheduleUseConfigs").size());
+        assertEquals(1, snapshot.getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").size());
     }
 
     @Test
@@ -351,7 +527,7 @@ class MesProRouteServiceImplTest {
         MesProRouteScheduleConfigDO scheduleConfig = scheduleConfigCaptor.getValue();
         assertEquals(routeVersion.getId(), scheduleConfig.getRouteVersionId());
         assertEquals(routeProcessId, scheduleConfig.getRouteProcessId());
-        assertEquals(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(), scheduleConfig.getCapacityMode());
+        assertEquals(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode(), scheduleConfig.getCapacityMode());
         assertEquals(new BigDecimal("88"), scheduleConfig.getHourlyCapacity());
         assertNull(scheduleConfig.getInfiniteDurationQuantityFactor());
         assertNull(scheduleConfig.getInfiniteDurationBaseMinutes());
@@ -566,5 +742,37 @@ class MesProRouteServiceImplTest {
         respVO.setDefaultWorkerQuantity(5);
         respVO.setDefaultWorkerSingleHourlyCapacity(new BigDecimal("30"));
         return respVO;
+    }
+
+    private String validCompleteRouteSnapshotJson(Long routeId, String routeCode, String routeName) {
+        return """
+                {
+                  "routeId": %d,
+                  "routeCode": "%s",
+                  "routeName": "%s",
+                  "configSnapshots": {
+                    "flowGraph": {
+                      "routeId": %d,
+                      "nodes": [
+                        { "routeProcessId": 3001, "processId": 4001, "processName": "工序", "sort": 1 }
+                      ],
+                      "edges": [],
+                      "boundaryEdges": []
+                    },
+                    "products": [
+                      { "id": 5001, "routeId": %d, "itemId": 6001, "quantity": 1 }
+                    ],
+                    "scheduleConfigs": [
+                      { "id": 7001, "routeVersionId": 8001, "routeProcessId": 3001 }
+                    ],
+                    "batchUseConfigs": [
+                      { "id": 9001, "routeId": %d, "routeProcessId": 3001, "useType": "BATCH" }
+                    ],
+                    "scheduleUseConfigs": [
+                      { "id": 9002, "routeId": %d, "routeProcessId": 3001, "useType": "SCHEDULE" }
+                    ]
+                  }
+                }
+                """.formatted(routeId, routeCode, routeName, routeId, routeId, routeId, routeId);
     }
 }

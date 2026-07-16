@@ -77,6 +77,7 @@ class MesProRouteVersionControllerTest {
                 .active(Boolean.FALSE)
                 .lifecycleStatus("DRAFT")
                 .sourceRouteVersionId(2001L)
+                .approvalProcessInstanceId("fbede791-8138-11f1-80b5-00155d3585b8")
                 .build();
         MesProRouteVersionCreateReqVO createReqVO = new MesProRouteVersionCreateReqVO();
         createReqVO.setRouteId(20L);
@@ -97,7 +98,9 @@ class MesProRouteVersionControllerTest {
         assertEquals(1, controller.listByRouteId(20L).getData().size());
         assertEquals(2002L, controller.getVersion(2002L).getData().getId());
         assertEquals("DRAFT", controller.createCandidate(createReqVO).getData().getLifecycleStatus());
-        assertEquals("DRAFT", controller.submitCandidate(2002L).getData().getLifecycleStatus());
+        MesProRouteVersionRespVO submitted = controller.submitCandidate(2002L).getData();
+        assertEquals("DRAFT", submitted.getLifecycleStatus());
+        assertEquals("fbede791-8138-11f1-80b5-00155d3585b8", submitted.getApprovalProcessInstanceId());
         assertEquals("DRAFT", controller.cancelCandidate(2002L).getData().getLifecycleStatus());
         assertEquals(Boolean.TRUE, controller.getPublishBlockers(2002L).getData().getPublishable());
     }
@@ -106,6 +109,12 @@ class MesProRouteVersionControllerTest {
     void candidateWorkflow_shouldDeclareDedicatedPermissions() throws Exception {
         assertEquals("@ss.hasPermission('mes:pro-route:version-query')",
                 MesProRouteVersionController.class.getDeclaredMethod("listByRouteId", Long.class)
+                        .getAnnotation(PreAuthorize.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-route:version-query')",
+                MesProRouteVersionController.class.getDeclaredMethod("getVersion", Long.class)
+                        .getAnnotation(PreAuthorize.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-route:version-query')",
+                MesProRouteVersionController.class.getDeclaredMethod("getPublishBlockers", Long.class)
                         .getAnnotation(PreAuthorize.class).value());
         assertEquals("@ss.hasPermission('mes:pro-route:version-create')",
                 MesProRouteVersionController.class.getDeclaredMethod("createCandidate", MesProRouteVersionCreateReqVO.class)

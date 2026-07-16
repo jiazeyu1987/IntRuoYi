@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesProRouteVersionLifecycleSchemaTest {
@@ -23,13 +24,16 @@ class MesProRouteVersionLifecycleSchemaTest {
     private static final String ROUTE_BASE_SCHEMA_FILE = "sql/mysql/20260613_mes_smart_scheduling_t1_schema.sql";
     private static final String EDHR_BASE_SCHEMA_FILE = "sql/mysql/20260608_edhr_batch_execution_schema.sql";
     private static final String LIFECYCLE_MIGRATION_FILE = "sql/mysql/20260715_mes_route_version_lifecycle.sql";
+    private static final String APPROVAL_PROCESS_ID_STRING_MIGRATION_FILE =
+            "sql/mysql/20260717_mes_route_version_approval_instance_id_string.sql";
     private static final String TEST_SCHEMA_FILE = "yudao-module-mes/src/test/resources/sql/create_tables.sql";
 
     @Test
     void routeVersionLifecycleSchemaRequiresCandidatePublishAndSingleActiveContracts() throws Exception {
         Path projectDir = findProjectDir();
         String runtimeSchema = read(projectDir, ROUTE_BASE_SCHEMA_FILE)
-                + "\n" + read(projectDir, LIFECYCLE_MIGRATION_FILE);
+                + "\n" + read(projectDir, LIFECYCLE_MIGRATION_FILE)
+                + "\n" + read(projectDir, APPROVAL_PROCESS_ID_STRING_MIGRATION_FILE);
         String testSchema = read(projectDir, TEST_SCHEMA_FILE);
 
         for (String schema : new String[] { runtimeSchema, testSchema }) {
@@ -46,6 +50,12 @@ class MesProRouteVersionLifecycleSchemaTest {
         assertHasFields(MesProRouteVersionDO.class,
                 "lifecycleStatus", "changeSummaryJson", "publishedBy", "publishedTime",
                 "submittedBy", "submittedTime", "approvalProcessInstanceId", "activeUniqueFlag");
+        assertEquals(String.class, declaredField(MesProRouteVersionDO.class, "approvalProcessInstanceId").getType(),
+                "Flowable process instance IDs are strings and must not be mapped as Long");
+        assertTrue(schemaColumnUsesStringType(runtimeSchema, "mes_pro_route_version", "approval_process_instance_id"),
+                "runtime schema must store BPM process instance IDs as varchar");
+        assertTrue(schemaColumnUsesStringType(testSchema, "mes_pro_route_version", "approval_process_instance_id"),
+                "test schema must store BPM process instance IDs as varchar");
     }
 
     @Test
@@ -99,6 +109,11 @@ class MesProRouteVersionLifecycleSchemaTest {
 
     private static boolean schemaContainsToken(String schema, String token) {
         return Pattern.compile(Pattern.quote(token), Pattern.CASE_INSENSITIVE).matcher(schema).find();
+    }
+
+    private static boolean schemaColumnUsesStringType(String schema, String tableName, String columnName) {
+        return Pattern.compile(Pattern.quote(tableName) + "[\\s\\S]*" + Pattern.quote(columnName)
+                + "[`\"\\s]+varchar\\s*\\(", Pattern.CASE_INSENSITIVE).matcher(schema).find();
     }
 
     private static void assertHasFields(Class<?> type, String... fieldNames) {

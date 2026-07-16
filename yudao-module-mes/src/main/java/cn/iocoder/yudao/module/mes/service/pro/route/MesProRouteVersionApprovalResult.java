@@ -6,7 +6,7 @@ import lombok.Builder;
 public record MesProRouteVersionApprovalResult(
         Long routeVersionId,
         String lifecycleStatus,
-        Long approvalProcessInstanceId,
+        String approvalProcessInstanceId,
         String approvalEventId,
         String approvalResult,
         String processedResult

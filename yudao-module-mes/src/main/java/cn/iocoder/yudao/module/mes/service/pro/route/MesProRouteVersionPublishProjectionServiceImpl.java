@@ -246,23 +246,15 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
         }
         if (productSnapshot instanceof JSONObject productsByKey) {
             for (Object value : productsByKey.values()) {
-                JSONObject product = (JSONObject) value;
-                Long itemId = product.getLong("itemId");
-                if (itemId == null) {
-                    throw new IllegalArgumentException("product item id is required");
-                }
-                routeProductMapper.insert(MesProRouteProductDO.builder()
-                        .routeId(routeId)
-                        .itemId(itemId)
-                        .quantity(product.getInteger("quantity"))
-                        .productionTime(product.getBigDecimal("productionTime"))
-                        .timeUnitType(product.getString("timeUnitType"))
-                        .remark(product.getString("remark"))
-                        .build());
+                insertProductSnapshot(routeId, (JSONObject) value);
             }
             return;
         }
         for (Object value : (JSONArray) productSnapshot) {
+            if (value instanceof JSONObject product) {
+                insertProductSnapshot(routeId, product);
+                continue;
+            }
             String productName = String.valueOf(value);
             List<MesMdItemDO> products = itemMapper.selectListByName(productName);
             if (products == null || products.isEmpty() || products.get(0).getId() == null) {
@@ -273,6 +265,21 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
                     .itemId(products.get(0).getId())
                     .build());
         }
+    }
+
+    private void insertProductSnapshot(Long routeId, JSONObject product) {
+        Long itemId = product.getLong("itemId");
+        if (itemId == null) {
+            throw new IllegalArgumentException("product item id is required");
+        }
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .routeId(routeId)
+                .itemId(itemId)
+                .quantity(product.getInteger("quantity"))
+                .productionTime(product.getBigDecimal("productionTime"))
+                .timeUnitType(product.getString("timeUnitType"))
+                .remark(product.getString("remark"))
+                .build());
     }
 
     private void projectScheduleConfigs(Long routeVersionId, Object configSnapshot,

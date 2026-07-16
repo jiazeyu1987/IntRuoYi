@@ -51,7 +51,7 @@ public class MesProRouteVersionDO extends BaseDO {
 
     private LocalDateTime submittedTime;
 
-    private Long approvalProcessInstanceId;
+    private String approvalProcessInstanceId;
 
     private Long publishedBy;
 

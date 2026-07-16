@@ -24,7 +24,6 @@ import java.util.Objects;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_ACTIVE_NOT_EXISTS;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_APPROVAL_PROCESS_INSTANCE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_APPROVAL_PROCESS_NOT_STARTED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_CONFLICT;
@@ -38,7 +37,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VER
 @Validated
 public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersionWorkflowService {
 
-    private static final String ROUTE_VERSION_APPROVAL_PROCESS_DEFINITION_KEY = "mes-route-version-approval-v1";
+    public static final String ROUTE_VERSION_APPROVAL_PROCESS_DEFINITION_KEY = "mes-route-version-approval-v1";
     private static final String ROUTE_VERSION_APPROVAL_BUSINESS_TYPE = "MES_ROUTE_VERSION_APPROVAL";
 
     @Resource
@@ -110,8 +109,7 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
             throw exception(PRO_ROUTE_VERSION_APPROVAL_PROCESS_NOT_STARTED,
                     ROUTE_VERSION_APPROVAL_PROCESS_DEFINITION_KEY);
         }
-        Long approvalProcessInstanceId = parseApprovalProcessInstanceId(submitterUserId, processInstanceId,
-                candidate.getId());
+        String approvalProcessInstanceId = StrUtil.trim(processInstanceId);
         MesProRouteVersionDO update = new MesProRouteVersionDO();
         update.setId(candidate.getId());
         update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL);
@@ -205,18 +203,6 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
                 .setProcessDefinitionKey(ROUTE_VERSION_APPROVAL_PROCESS_DEFINITION_KEY)
                 .setBusinessKey(String.valueOf(candidate.getId()))
                 .setVariables(variables);
-    }
-
-    private Long parseApprovalProcessInstanceId(Long submitterUserId, String processInstanceId, Long routeVersionId) {
-        try {
-            return Long.valueOf(StrUtil.trim(processInstanceId));
-        } catch (RuntimeException ex) {
-            RuntimeException businessException = exception(PRO_ROUTE_VERSION_APPROVAL_PROCESS_INSTANCE_INVALID,
-                    processInstanceId);
-            cancelCreatedRouteVersionApprovalProcess(submitterUserId, processInstanceId, routeVersionId,
-                    businessException);
-            throw businessException;
-        }
     }
 
     private void cancelCreatedRouteVersionApprovalProcess(Long userId, String processInstanceId, Long routeVersionId,

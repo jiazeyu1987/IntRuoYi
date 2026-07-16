@@ -248,6 +248,56 @@ class MesProRouteVersionPublishProjectionServiceTest {
     }
 
     @Test
+    void projectCandidate_shouldProjectProductObjectsFromCopiedRouteSnapshot() {
+        MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
+                .id(2052L)
+                .routeId(9051L)
+                .versionNo("V2")
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 9051,
+                          "routeCode": "RT-9051-V2",
+                          "routeName": "复制路线 V2",
+                          "status": 0,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "graphVersion": 1,
+                              "nodes": [
+                                {"sort": 1, "processName": "称量"}
+                              ],
+                              "edges": []
+                            },
+                            "products": [
+                              {
+                                "itemId": 922280,
+                                "quantity": 1000,
+                                "productionTime": 1.5,
+                                "timeUnitType": "DAY",
+                                "remark": "复制路线产品快照"
+                              }
+                            ],
+                            "scheduleConfigs": [],
+                            "batchUseConfigs": []
+                          }
+                        }
+                        """)
+                .build();
+        when(processMapper.selectByName("称量")).thenReturn(MesProProcessDO.builder().id(101L).name("称量").build());
+
+        service.projectCandidate(candidate);
+
+        ArgumentCaptor<MesProRouteProductDO> productCaptor = ArgumentCaptor.forClass(MesProRouteProductDO.class);
+        verify(routeProductMapper).insert(productCaptor.capture());
+        assertEquals(922280L, productCaptor.getValue().getItemId());
+        assertEquals(1000, productCaptor.getValue().getQuantity());
+        assertEquals("DAY", productCaptor.getValue().getTimeUnitType());
+        assertEquals("复制路线产品快照", productCaptor.getValue().getRemark());
+        verify(itemMapper, never()).selectListByName(org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
     void projectCandidate_shouldProjectScheduleBoundaryAndLayoutSnapshots() {
         MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
                 .id(2102L)

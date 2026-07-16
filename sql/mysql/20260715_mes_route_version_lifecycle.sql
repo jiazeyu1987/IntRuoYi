@@ -75,7 +75,7 @@ BEGIN
        AND COLUMN_NAME = 'approval_process_instance_id'
   ) THEN
     ALTER TABLE `mes_pro_route_version`
-      ADD COLUMN `approval_process_instance_id` bigint NULL COMMENT '审批流程实例ID' AFTER `submitted_time`;
+      ADD COLUMN `approval_process_instance_id` varchar(64) NULL COMMENT '审批流程实例ID' AFTER `submitted_time`;
   END IF;
 
   IF NOT EXISTS (
