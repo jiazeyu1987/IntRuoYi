@@ -111,6 +111,20 @@ def test_dcc_screenshot_t5_sql_is_idempotent() -> None:
     assert "ALTER TABLE dcc_controlled_file_distribution\n    ADD COLUMN" not in text
 
 
+def test_dcc_controlled_file_change_type_sql_is_idempotent_and_release_scoped() -> None:
+    text = (REPO_ROOT / "sql" / "mysql" / "20260715_dcc_controlled_file_change_type.sql").read_text(encoding="utf-8")
+
+    assert text.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260513_dcc_base_schema; type=schema; riskLevel=low"
+    )
+    assert "information_schema.columns" in text
+    assert "CREATE PROCEDURE intruoyi_add_dcc_controlled_file_change_type" in text
+    assert "CALL intruoyi_add_dcc_controlled_file_change_type()" in text
+    assert "column_name = 'change_type'" in text
+    assert "ALTER TABLE `dcc_controlled_file`\n      ADD COLUMN `change_type`" in text
+
+
 def test_system_password_policy_sql_is_idempotent() -> None:
     text = (REPO_ROOT / "sql" / "mysql" / "20260525_system_password_policy.sql").read_text(encoding="utf-8")
 

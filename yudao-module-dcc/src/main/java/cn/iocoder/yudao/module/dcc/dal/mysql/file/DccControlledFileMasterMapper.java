@@ -7,6 +7,8 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+import java.util.List;
+
 @Mapper
 public interface DccControlledFileMasterMapper extends BaseMapperX<DccControlledFileMasterDO> {
 
@@ -15,6 +17,10 @@ public interface DccControlledFileMasterMapper extends BaseMapperX<DccControlled
         return selectOne(DccControlledFileMasterDO::getCategoryId, categoryId,
                 DccControlledFileMasterDO::getDirectoryId, directoryId,
                 DccControlledFileMasterDO::getFileName, fileName);
+    }
+
+    default List<DccControlledFileMasterDO> selectListByFileNumber(String fileNumber) {
+        return selectList(DccControlledFileMasterDO::getFileNumber, fileNumber);
     }
 
     @Select("""

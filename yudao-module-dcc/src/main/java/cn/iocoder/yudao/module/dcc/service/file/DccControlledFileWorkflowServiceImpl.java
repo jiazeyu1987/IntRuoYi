@@ -20,6 +20,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCre
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileReturnTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCurrentVersionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRouteSnapshotRespVO;
@@ -56,6 +57,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeM
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessSubjectTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileDistributionStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileChangeTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileProcessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStageCodeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
@@ -198,6 +200,53 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     public List<DccControlledFileRoutePreviewRespVO> previewRoute(Long userId, Long categoryId) {
         validateCategory(categoryId);
         return convertList(resolveRoute(categoryId, userId).nodes(), this::toRoutePreviewRespVO);
+    }
+
+    @Override
+    public DccControlledFileCurrentVersionRespVO getCurrentVersionByFileNumber(String fileNumber) {
+        String normalizedFileNumber = normalizeFileNumber(fileNumber);
+        List<DccControlledFileMasterDO> masters = controlledFileMasterMapper.selectListByFileNumber(normalizedFileNumber);
+        if (masters == null || masters.isEmpty()) {
+            return DccControlledFileCurrentVersionRespVO.builder()
+                    .fileNumber(normalizedFileNumber)
+                    .matched(Boolean.FALSE)
+                    .modifying(Boolean.FALSE)
+                    .build();
+        }
+        List<DccControlledFileMasterDO> activeMasters = masters.stream()
+                .filter(master -> master.getCurrentActiveControlledFileId() != null)
+                .toList();
+        if (activeMasters.size() != 1) {
+            throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
+        }
+        DccControlledFileMasterDO master = activeMasters.get(0);
+        DccControlledFileDO activeFile = controlledFileMapper.selectById(master.getCurrentActiveControlledFileId());
+        if (activeFile == null || !DccControlledFileStatusEnum.ACTIVE.getStatus().equals(activeFile.getStatus())) {
+            throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
+        }
+        List<DccControlledFileDO> chainFiles = controlledFileMapper.selectListByMasterId(master.getId());
+        if (chainFiles == null) {
+            chainFiles = List.of(activeFile);
+        }
+        return DccControlledFileCurrentVersionRespVO.builder()
+                .fileNumber(activeFile.getFileNumber())
+                .matched(Boolean.TRUE)
+                .currentControlledFileId(activeFile.getId())
+                .masterId(master.getId())
+                .fileName(activeFile.getFileName())
+                .currentVersionNo(activeFile.getVersionNo())
+                .status(activeFile.getStatus())
+                .categoryId(activeFile.getCategoryId())
+                .directoryId(activeFile.getDirectoryId())
+                .originalFileId(resolveOriginalFileId(activeFile))
+                .sourceFileId(activeFile.getSourceFileId())
+                .publishedFileId(activeFile.getPublishedFileId())
+                .stampedFileId(activeFile.getStampedFileId())
+                .productMasterId(activeFile.getProductMasterId())
+                .productCode(activeFile.getProductCode())
+                .productName(activeFile.getProductName())
+                .modifying(chainFiles.stream().anyMatch(this::isUnfinishedWorkflowVersion))
+                .build();
     }
 
     @Override
@@ -603,7 +652,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             throw exception(CONTROLLED_FILE_TRAINING_RECORD_REQUIRED);
         }
         Map<Long, List<Long>> electronicRecipientsByDept =
-                resolveElectronicDistributionRecipientsByDept(reqVO.getElectronicDistributionRecipientUserIds());
+                resolveElectronicDistributionRecipientsByDept(reqVO.getSelectedDistributionDepartmentIds());
         return new DocControlApprovalArtifacts(stampedPdf.storageFileId(), reqVO.getSessionId(),
                 reqVO.getStampedPdfUploadTicket(), electronicRecipientsByDept);
     }
@@ -626,27 +675,35 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         persistSingleFileElectronicDistributionPlan(context.file().getId(), artifacts.electronicRecipientsByDept());
     }
 
-    private Map<Long, List<Long>> resolveElectronicDistributionRecipientsByDept(List<Long> userIds) {
-        if (userIds == null || userIds.isEmpty()) {
+    private Map<Long, List<Long>> resolveElectronicDistributionRecipientsByDept(List<Long> departmentIds) {
+        if (departmentIds == null || departmentIds.isEmpty()) {
             return Map.of();
         }
-        List<Long> normalizedUserIds = userIds.stream()
+        List<Long> normalizedDepartmentIds = departmentIds.stream()
                 .filter(Objects::nonNull)
                 .toList();
-        if (normalizedUserIds.size() != userIds.size()) {
+        if (normalizedDepartmentIds.size() != departmentIds.size()) {
             throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
         }
-        LinkedHashSet<Long> uniqueUserIds = new LinkedHashSet<>(normalizedUserIds);
-        if (uniqueUserIds.size() != normalizedUserIds.size()) {
+        LinkedHashSet<Long> uniqueDepartmentIds = new LinkedHashSet<>(normalizedDepartmentIds);
+        if (uniqueDepartmentIds.size() != normalizedDepartmentIds.size()) {
             throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
         }
         Map<Long, List<Long>> recipientsByDept = new LinkedHashMap<>();
-        for (Long userId : uniqueUserIds) {
-            AdminUserRespDTO user = adminUserApi.getUser(userId);
-            if (user == null || user.getDeptId() == null) {
+        for (Long departmentId : uniqueDepartmentIds) {
+            List<AdminUserRespDTO> users = adminUserApi.getUserListByDeptIds(List.of(departmentId));
+            if (users == null || users.isEmpty()) {
                 throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
             }
-            recipientsByDept.computeIfAbsent(user.getDeptId(), ignored -> new ArrayList<>()).add(userId);
+            List<Long> recipientUserIds = users.stream()
+                    .filter(Objects::nonNull)
+                    .map(AdminUserRespDTO::getId)
+                    .filter(Objects::nonNull)
+                    .toList();
+            if (recipientUserIds.isEmpty()) {
+                throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+            }
+            recipientsByDept.put(departmentId, recipientUserIds);
         }
         return recipientsByDept;
     }
@@ -763,6 +820,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
         }
         normalizeProcessType(reqVO.getProcessType());
+        validateChangeType(reqVO.getChangeType());
     }
 
     private void validateScreenshotProductCode(ResolvedDccProduct product) {
@@ -889,13 +947,16 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             throw exception(FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS);
         }
         Long selectedDirectoryId = validateSelectedDirectory(binding.getDirectoryId(), reqVO.getDirectoryId(), requireLeafDirectory);
-        DccControlledFileMasterDO master = loadOrCreateMaster(reqVO);
-        validateVersionChain(master.getId(), requestedVersion, ignoredControlledFileId);
-        ResolvedSubmitFiles submitFiles = resolveSubmitFiles(userId, reqVO, requireUploadTickets);
+        DccControlledFileChangeTypeEnum changeType = validateChangeType(reqVO.getChangeType());
+        DccControlledFileMasterDO master = loadOrCreateMaster(reqVO, changeType);
+        DccControlledFileDO currentActiveFile = validateChangeTypeAgainstCurrentVersion(changeType, master);
+        validateVersionChain(master.getId(), requestedVersion, ignoredControlledFileId, changeType);
+        ResolvedSubmitFiles submitFiles = applyOriginalVersionFile(
+                resolveSubmitFiles(userId, reqVO, requireUploadTickets), changeType, currentActiveFile);
         if (requireScreenshotMetadata) {
             validateScreenshotSourceFiles(submitFiles);
         }
-        return new PreparedSubmitContext(category, master, selectedDirectoryId, reqVO, submitFiles, dccProduct);
+        return new PreparedSubmitContext(category, master, selectedDirectoryId, reqVO, submitFiles, dccProduct, changeType);
     }
 
     private void validateWithdrawnApplicantAction(Long userId, DccControlledFileDO file) {
@@ -958,6 +1019,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         reqVO.setProductCode(file.getProductCode());
         reqVO.setNeedTraining(file.getNeedTraining());
         reqVO.setProcessType(file.getProcessType());
+        reqVO.setChangeType(file.getChangeType());
         reqVO.setVersionNo(file.getVersionNo());
         reqVO.setEffectiveDate(file.getEffectiveDate());
         reqVO.setRemark(file.getRemark());
@@ -982,6 +1044,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .productName(context.dccProduct().nameCn())
                 .needTraining(Boolean.TRUE.equals(context.reqVO().getNeedTraining()))
                 .processType(processType)
+                .changeType(context.changeType().getCode())
                 .versionNo(context.reqVO().getVersionNo())
                 .effectiveDate(context.reqVO().getEffectiveDate())
                 .remark(context.reqVO().getRemark())
@@ -1004,24 +1067,83 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         return normalizedProcessType;
     }
 
-    private DccControlledFileMasterDO loadOrCreateMaster(DccControlledFileSubmitReqVO reqVO) {
-        DccControlledFileMasterDO master = controlledFileMasterMapper.selectByCategoryIdAndDirectoryIdAndFileName(
-                reqVO.getCategoryId(), reqVO.getDirectoryId(), reqVO.getFileName());
-        if (master == null) {
-            master = DccControlledFileMasterDO.builder()
+    private DccControlledFileMasterDO loadOrCreateMaster(DccControlledFileSubmitReqVO reqVO,
+                                                        DccControlledFileChangeTypeEnum changeType) {
+        String normalizedFileNumber = normalizeFileNumber(reqVO.getFileNumber());
+        reqVO.setFileNumber(normalizedFileNumber);
+        List<DccControlledFileMasterDO> masters = controlledFileMasterMapper.selectListByFileNumber(normalizedFileNumber);
+        if (masters == null || masters.isEmpty()) {
+            if (changeType != DccControlledFileChangeTypeEnum.NEW) {
+                throw exception(CONTROLLED_FILE_NOT_EXISTS);
+            }
+            DccControlledFileMasterDO master = DccControlledFileMasterDO.builder()
                     .categoryId(reqVO.getCategoryId())
                     .directoryId(reqVO.getDirectoryId())
                     .fileName(reqVO.getFileName())
-                    .fileNumber(reqVO.getFileNumber())
+                    .fileNumber(normalizedFileNumber)
                     .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
                     .build();
             controlledFileMasterMapper.insert(master);
             return master;
         }
-        if (!StrUtil.equals(master.getFileNumber(), reqVO.getFileNumber())) {
+        if (masters.size() != 1) {
             throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
         }
-        return master;
+        return masters.get(0);
+    }
+
+    private DccControlledFileChangeTypeEnum validateChangeType(String changeType) {
+        DccControlledFileChangeTypeEnum resolved = DccControlledFileChangeTypeEnum.of(StrUtil.trim(changeType));
+        if (resolved == null) {
+            throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
+        }
+        return resolved;
+    }
+
+    private DccControlledFileDO validateChangeTypeAgainstCurrentVersion(DccControlledFileChangeTypeEnum changeType,
+                                                                       DccControlledFileMasterDO master) {
+        DccControlledFileDO currentActiveFile = loadCurrentActiveFile(master);
+        if (changeType == DccControlledFileChangeTypeEnum.NEW) {
+            if (currentActiveFile != null) {
+                throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
+            }
+            return null;
+        }
+        if (currentActiveFile == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        return currentActiveFile;
+    }
+
+    private DccControlledFileDO loadCurrentActiveFile(DccControlledFileMasterDO master) {
+        if (master == null || master.getCurrentActiveControlledFileId() == null) {
+            return null;
+        }
+        DccControlledFileDO currentActiveFile = controlledFileMapper.selectById(master.getCurrentActiveControlledFileId());
+        if (currentActiveFile == null
+                || !DccControlledFileStatusEnum.ACTIVE.getStatus().equals(currentActiveFile.getStatus())) {
+            throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
+        }
+        return currentActiveFile;
+    }
+
+    private ResolvedSubmitFiles applyOriginalVersionFile(ResolvedSubmitFiles submitFiles,
+                                                        DccControlledFileChangeTypeEnum changeType,
+                                                        DccControlledFileDO currentActiveFile) {
+        if (changeType == DccControlledFileChangeTypeEnum.NEW) {
+            return submitFiles;
+        }
+        return new ResolvedSubmitFiles(resolveOriginalFileId(currentActiveFile), submitFiles.sourceFileId(),
+                submitFiles.drawingPdfFileId(), submitFiles.ticketBindings());
+    }
+
+    private Long resolveOriginalFileId(DccControlledFileDO currentActiveFile) {
+        if (currentActiveFile == null) {
+            return null;
+        }
+        return currentActiveFile.getOriginalFileId() == null
+                ? currentActiveFile.getSourceFileId()
+                : currentActiveFile.getOriginalFileId();
     }
 
     private ResolvedDccProduct resolveDccProduct(Long productMasterId) {
@@ -1107,12 +1229,17 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         }
         routeSnapshotMapper.delete(DccControlledFileRouteSnapshotDO::getControlledFileId, existing.getId());
         controlledFileMapper.deleteById(existing.getId());
+        master.setCurrentActiveControlledFileId(null);
         controlledFileMasterMapper.update(null, new UpdateWrapper<DccControlledFileMasterDO>()
                 .eq("id", master.getId())
                 .set("current_active_controlled_file_id", null));
     }
 
-    private void validateVersionChain(Long masterId, DccControlledFileVersion requestedVersion, Long ignoredControlledFileId) {
+    private void validateVersionChain(Long masterId, DccControlledFileVersion requestedVersion, Long ignoredControlledFileId,
+                                      DccControlledFileChangeTypeEnum changeType) {
+        if (changeType == DccControlledFileChangeTypeEnum.OBSOLETE) {
+            return;
+        }
         List<DccControlledFileDO> chainFiles = controlledFileMapper.selectList(DccControlledFileDO::getMasterId, masterId);
         DccControlledFileVersion maxVersion = chainFiles.stream()
                 .filter(file -> ignoredControlledFileId == null || !Objects.equals(file.getId(), ignoredControlledFileId))
@@ -1133,12 +1260,34 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         return version;
     }
 
+    private String normalizeFileNumber(String fileNumber) {
+        String normalized = StrUtil.trim(fileNumber);
+        if (StrUtil.isBlank(normalized)) {
+            throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
+        }
+        return normalized;
+    }
+
+    private boolean isUnfinishedWorkflowVersion(DccControlledFileDO file) {
+        if (file == null || StrUtil.isBlank(file.getStatus())
+                || DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())) {
+            return false;
+        }
+        return !Set.of(
+                DccControlledFileStatusEnum.REJECTED.getStatus(),
+                DccControlledFileStatusEnum.WITHDRAWN.getStatus(),
+                DccControlledFileStatusEnum.OBSOLETE.getStatus(),
+                DccControlledFileStatusEnum.SUPERSEDED.getStatus()
+        ).contains(file.getStatus());
+    }
+
     private record PreparedSubmitContext(DccFileCategoryDO category,
-                                         DccControlledFileMasterDO master,
-                                         Long selectedDirectoryId,
-                                         DccControlledFileSubmitReqVO reqVO,
-                                         ResolvedSubmitFiles submitFiles,
-                                         ResolvedDccProduct dccProduct) {
+                                          DccControlledFileMasterDO master,
+                                          Long selectedDirectoryId,
+                                          DccControlledFileSubmitReqVO reqVO,
+                                          ResolvedSubmitFiles submitFiles,
+                                          ResolvedDccProduct dccProduct,
+                                          DccControlledFileChangeTypeEnum changeType) {
     }
 
     private record ResolvedDccProduct(Long id, String dccProductCode, String nameCn) {

@@ -1,0 +1,11 @@
+{
+  "taskId": "upload_dcc_20260715",
+  "currentPhase": "M1",
+  "phases": [
+    { "id": "M1", "title": "任务记录、经验门禁和 RED 测试", "status": "completed" },
+    { "id": "M2", "title": "文件编号现行版本查询与变更方式提交校验", "status": "completed" },
+    { "id": "M3", "title": "文控最终部门下发范围确认与培训/归档联动", "status": "completed" },
+    { "id": "M4", "title": "后端 GREEN/REGRESSION、提交、合并与合并后验证", "status": "in_progress" }
+  ],
+  "testStatus": "passed"
+}

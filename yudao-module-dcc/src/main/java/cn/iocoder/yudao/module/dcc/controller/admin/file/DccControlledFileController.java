@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApp
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileBatchRecognitionCreateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileBatchRecognitionTaskRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCreateSignTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCurrentVersionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataUpdateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMessageJobReplayReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataImportPreviewRespVO;
@@ -229,6 +230,14 @@ public class DccControlledFileController {
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
     public CommonResult<List<DccControlledFileUploadNameOptionRespVO>> getUploadNameOptions(Long categoryId) {
         return success(queryService.listUploadNameOptions(categoryId));
+    }
+
+    @GetMapping("/current-version")
+    @Operation(summary = "Get current active controlled file version by file number")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
+    public CommonResult<DccControlledFileCurrentVersionRespVO> getCurrentVersion(
+            @RequestParam("fileNumber") String fileNumber) {
+        return success(workflowService.getCurrentVersionByFileNumber(fileNumber));
     }
 
     @GetMapping("/upload-directory-tree")

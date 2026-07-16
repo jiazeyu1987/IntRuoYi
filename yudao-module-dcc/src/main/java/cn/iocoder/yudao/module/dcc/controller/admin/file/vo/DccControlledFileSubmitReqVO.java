@@ -45,6 +45,9 @@ public class DccControlledFileSubmitReqVO {
 
     private String processType;
 
+    @NotBlank(message = "changeType is required")
+    private String changeType;
+
     private List<Long> selectedSignoffUserIds;
 
     @NotBlank(message = "fileName is required")

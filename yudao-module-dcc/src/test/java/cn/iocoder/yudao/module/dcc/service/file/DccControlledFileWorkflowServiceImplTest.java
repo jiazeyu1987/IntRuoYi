@@ -20,6 +20,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePag
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileReturnTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCurrentVersionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTrainingRecordReqVO;
@@ -55,6 +56,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeM
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileProcessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileChangeTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStageCodeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
@@ -209,6 +211,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void submitControlledFile_success() {
         DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
+        reqVO.setChangeType(DccControlledFileChangeTypeEnum.NEW.getCode());
         mockCommonSubmitDependencies();
         when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
                 routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "POSITION", 50L),
@@ -256,6 +259,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(21L, fileCaptor.getValue().getDirectoryId());
         assertEquals("SOP-001", fileCaptor.getValue().getFileName());
         assertEquals("SOP-001", fileCaptor.getValue().getFileNumber());
+        assertEquals(DccControlledFileChangeTypeEnum.NEW.getCode(), fileCaptor.getValue().getChangeType());
         assertEquals(5000L, fileCaptor.getValue().getProductMasterId());
         assertEquals(100L, fileCaptor.getValue().getSourceFileId());
         assertEquals(101L, fileCaptor.getValue().getDrawingPdfFileId());
@@ -295,6 +299,109 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 "UT-ORIGINAL", 99L, "session-1", "SOURCE", 900L));
         verify(uploadTicketService).markBound(new DccUploadTicketMarkBoundCommand(
                 "UT-DRAWING", 99L, "session-1", "DRAWING_PDF", 900L));
+    }
+
+    @Test
+    void getCurrentVersionByFileNumber_uniqueActiveVersion_returnsTraceableVersionInfo() {
+        DccControlledFileMasterDO master = DccControlledFileMasterDO.builder()
+                .id(700L)
+                .categoryId(10L)
+                .directoryId(21L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .currentActiveControlledFileId(800L)
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build();
+        DccControlledFileDO activeFile = DccControlledFileDO.builder()
+                .id(800L)
+                .masterId(700L)
+                .categoryId(10L)
+                .directoryId(21L)
+                .fileName("SOP-001")
+                .title("SOP-001")
+                .fileNumber("SOP-001")
+                .versionNo("V1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .sourceFileId(100L)
+                .originalFileId(100L)
+                .publishedFileId(120L)
+                .stampedFileId(121L)
+                .build();
+        when(controlledFileMasterMapper.selectListByFileNumber("SOP-001")).thenReturn(List.of(master));
+        when(controlledFileMapper.selectById(800L)).thenReturn(activeFile);
+
+        DccControlledFileCurrentVersionRespVO respVO =
+                workflowService.getCurrentVersionByFileNumber(" SOP-001 ");
+
+        assertEquals(800L, respVO.getCurrentControlledFileId());
+        assertEquals("SOP-001", respVO.getFileNumber());
+        assertEquals("SOP-001", respVO.getFileName());
+        assertEquals("V1.0", respVO.getCurrentVersionNo());
+        assertEquals(DccControlledFileStatusEnum.ACTIVE.getStatus(), respVO.getStatus());
+        assertEquals(100L, respVO.getOriginalFileId());
+        assertEquals(120L, respVO.getPublishedFileId());
+        assertEquals(121L, respVO.getStampedFileId());
+        assertEquals(Boolean.FALSE, respVO.getModifying());
+    }
+
+    @Test
+    void submitControlledFile_revisionRequiresUniqueCurrentVersionAndPersistsOriginalPath() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.1");
+        reqVO.setChangeType(DccControlledFileChangeTypeEnum.REVISION.getCode());
+        reqVO.setFileName("SOP-001-修订");
+        mockCommonSubmitDependencies();
+        DccControlledFileMasterDO master = DccControlledFileMasterDO.builder()
+                .id(700L)
+                .categoryId(10L)
+                .directoryId(21L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .currentActiveControlledFileId(800L)
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build();
+        DccControlledFileDO activeFile = DccControlledFileDO.builder()
+                .id(800L)
+                .masterId(700L)
+                .categoryId(10L)
+                .directoryId(21L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .versionNo("V1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .sourceFileId(88L)
+                .originalFileId(88L)
+                .build();
+        when(controlledFileMasterMapper.selectListByFileNumber("SOP-001")).thenReturn(List.of(master));
+        when(controlledFileMapper.selectById(800L)).thenReturn(activeFile);
+        lenient().when(controlledFileMapper.selectListByMasterId(700L)).thenReturn(List.of(activeFile));
+        mockSingleStageRoute();
+        doAnswer(invocation -> {
+            DccControlledFileDO file = invocation.getArgument(0);
+            file.setId(910L);
+            return 1;
+        }).when(controlledFileMapper).insert(any(DccControlledFileDO.class));
+        when(bpmProcessInstanceApi.createProcessInstance(any(Long.class), any())).thenReturn("proc-revision");
+
+        Long fileId = workflowService.submitControlledFile(99L, reqVO);
+
+        assertEquals(910L, fileId);
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).insert(fileCaptor.capture());
+        assertEquals(DccControlledFileChangeTypeEnum.REVISION.getCode(), fileCaptor.getValue().getChangeType());
+        assertEquals(88L, fileCaptor.getValue().getOriginalFileId());
+        assertEquals(100L, fileCaptor.getValue().getSourceFileId());
+    }
+
+    @Test
+    void submitControlledFile_obsoleteStillRequiresUploadedSourceFileAndPersistsOriginalPath() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.1");
+        reqVO.setChangeType(DccControlledFileChangeTypeEnum.OBSOLETE.getCode());
+        reqVO.setOriginalUploadTicket(null);
+        reqVO.setSourceUploadTicket(null);
+
+        assertServiceException(() -> workflowService.submitControlledFile(99L, reqVO),
+                CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
+        verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
     }
 
     @Test
@@ -632,6 +739,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .build();
         when(controlledFileMasterMapper.selectByCategoryIdAndDirectoryIdAndFileName(10L, 21L, "SOP-001"))
                 .thenReturn(master);
+        when(controlledFileMasterMapper.selectListByFileNumber("SOP-001")).thenReturn(List.of(master));
         when(controlledFileMapper.selectListByMasterId(700L))
                 .thenReturn(List.of(existingFile), List.of());
         doAnswer(invocation -> {
@@ -704,8 +812,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                     restored.set(true);
                     return 1;
                 });
-        when(controlledFileMasterMapper.selectByCategoryIdAndDirectoryIdAndFileName(10L, 21L, "SOP-001"))
-                .thenAnswer(invocation -> restored.get() ? deletedMaster : null);
+        when(controlledFileMasterMapper.selectListByFileNumber("SOP-001"))
+                .thenAnswer(invocation -> restored.get() ? List.of(deletedMaster) : List.of());
         doAnswer(invocation -> {
             DccControlledFileDO file = invocation.getArgument(0);
             file.setId(905L);
@@ -851,10 +959,10 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         mockCommonSubmitDependencies();
         lenient().when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
                 routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "USER", 200L)));
-        when(controlledFileMasterMapper.selectByCategoryIdAndDirectoryIdAndFileName(10L, 21L, "SOP-001"))
-                .thenReturn(DccControlledFileMasterDO.builder()
+        when(controlledFileMasterMapper.selectListByFileNumber("SOP-001"))
+                .thenReturn(List.of(DccControlledFileMasterDO.builder()
                         .id(700L).categoryId(10L).directoryId(21L)
-                        .fileName("SOP-001").fileNumber("SOP-001").build());
+                        .fileName("SOP-001").fileNumber("SOP-001").build()));
         when(controlledFileMapper.selectList(org.mockito.ArgumentMatchers.<SFunction<DccControlledFileDO, ?>>any(), eq(700L)))
                 .thenReturn(List.of(DccControlledFileDO.builder().id(800L).masterId(700L).versionNo("1.0").build()));
 
@@ -868,10 +976,14 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         mockCommonSubmitDependencies();
         lenient().when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
                 routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "USER", 200L)));
-        when(controlledFileMasterMapper.selectByCategoryIdAndDirectoryIdAndFileName(10L, 21L, "SOP-001"))
-                .thenReturn(DccControlledFileMasterDO.builder()
-                        .id(700L).categoryId(10L).directoryId(21L)
-                        .fileName("SOP-001").fileNumber("SOP-002").build());
+        when(controlledFileMasterMapper.selectListByFileNumber("SOP-001"))
+                .thenReturn(List.of(
+                        DccControlledFileMasterDO.builder()
+                                .id(700L).categoryId(10L).directoryId(21L)
+                                .fileName("SOP-001").fileNumber("SOP-001").build(),
+                        DccControlledFileMasterDO.builder()
+                                .id(701L).categoryId(10L).directoryId(22L)
+                                .fileName("SOP-001-副本").fileNumber("SOP-001").build()));
 
         assertServiceException(() -> workflowService.submitControlledFile(99L, reqVO),
                 CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
@@ -1104,6 +1216,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .productCode("PRD20260525001")
                 .needTraining(Boolean.FALSE)
                 .processType("CONTROLLED_FILE")
+                .changeType(DccControlledFileChangeTypeEnum.NEW.getCode())
                 .versionNo("V1.0")
                 .effectiveDate(LocalDate.of(2026, 5, 13))
                 .remark("initial release")
@@ -1114,15 +1227,15 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .build();
         when(controlledFileMapper.selectById(900L)).thenReturn(withdrawn);
         mockCommonSubmitDependencies();
-        when(controlledFileMasterMapper.selectByCategoryIdAndDirectoryIdAndFileName(10L, 21L, "SOP-001"))
-                .thenReturn(DccControlledFileMasterDO.builder()
+        when(controlledFileMasterMapper.selectListByFileNumber("SOP-001"))
+                .thenReturn(List.of(DccControlledFileMasterDO.builder()
                         .id(700L)
                         .categoryId(10L)
                         .directoryId(21L)
                         .fileName("SOP-001")
                         .fileNumber("SOP-001")
                         .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
-                        .build());
+                        .build()));
         when(controlledFileMapper.selectList(
                 org.mockito.ArgumentMatchers.<SFunction<DccControlledFileDO, ?>>any(), eq(700L)))
                 .thenReturn(List.of(withdrawn));
@@ -1944,15 +2057,16 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void approveTask_docControlApprovalPersistsStampedPdfAndSingleFileElectronicRecipients() {
+    void approveTask_docControlApprovalPersistsStampedPdfAndSingleFileElectronicDepartments() {
         Task currentTask = mockTaskActionContext(900L, 99L, "task-4", "approveTask",
                 DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL,
                 DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL, Boolean.FALSE);
         when(bpmTaskService.getRunningTaskListByProcessInstanceId("proc-1", null, null))
                 .thenReturn(List.of(currentTask))
                 .thenReturn(List.of());
-        when(adminUserApi.getUser(120L)).thenReturn(new AdminUserRespDTO().setId(120L).setDeptId(300L));
-        when(adminUserApi.getUser(121L)).thenReturn(new AdminUserRespDTO().setId(121L).setDeptId(300L));
+        when(adminUserApi.getUserListByDeptIds(List.of(300L))).thenReturn(List.of(
+                new AdminUserRespDTO().setId(120L).setDeptId(300L),
+                new AdminUserRespDTO().setId(121L).setDeptId(300L)));
         doAnswer(invocation -> {
             DccControlledFileDistributionDO distribution = invocation.getArgument(0);
             distribution.setId(880L);
@@ -1963,7 +2077,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setPassword("secret");
         reqVO.setReason("approved");
         useStampedPdfTicket(reqVO);
-        reqVO.setElectronicDistributionRecipientUserIds(List.of(120L, 121L));
+        reqVO.setSelectedDistributionDepartmentIds(List.of(300L));
         mockActionSignature(900L, "task-4", 99L, "APPROVE",
                 actionSignature(1010L, "task-4", "APPROVE", "APPROVED", "DOC_CONTROL_APPROVAL_APPROVE"));
 
@@ -1982,6 +2096,55 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(List.of(120L, 121L),
                 recipientCaptor.getAllValues().stream().map(DccControlledFileDistributionRecipientDO::getUserId).toList());
         assertEquals(List.of(distributionCaptor.getValue().getId(), distributionCaptor.getValue().getId()),
+                recipientCaptor.getAllValues().stream().map(DccControlledFileDistributionRecipientDO::getDistributionId).toList());
+        recipientCaptor.getAllValues().forEach(recipient -> assertNull(recipient.getMessageJobId()));
+    }
+
+    @Test
+    void approveTask_docControlApprovalPersistsSelectedDistributionDepartments() {
+        Task currentTask = mockTaskActionContext(900L, 99L, "task-4", "approveTask",
+                DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL,
+                DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL, Boolean.FALSE);
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("proc-1", null, null))
+                .thenReturn(List.of(currentTask))
+                .thenReturn(List.of());
+        when(adminUserApi.getUserListByDeptIds(List.of(300L))).thenReturn(List.of(
+                new AdminUserRespDTO().setId(120L).setDeptId(300L),
+                new AdminUserRespDTO().setId(121L).setDeptId(300L)));
+        when(adminUserApi.getUserListByDeptIds(List.of(301L))).thenReturn(List.of(
+                new AdminUserRespDTO().setId(122L).setDeptId(301L)));
+        doAnswer(invocation -> {
+            DccControlledFileDistributionDO distribution = invocation.getArgument(0);
+            distribution.setId(distribution.getDepartmentId() + 500L);
+            return 1;
+        }).when(distributionMapper).insert(any(DccControlledFileDistributionDO.class));
+        DccControlledFileApproveTaskReqVO reqVO = new DccControlledFileApproveTaskReqVO();
+        reqVO.setTaskId("task-4");
+        reqVO.setPassword("secret");
+        reqVO.setReason("approved");
+        useStampedPdfTicket(reqVO);
+        reqVO.setSelectedDistributionDepartmentIds(List.of(300L, 301L));
+        mockActionSignature(900L, "task-4", 99L, "APPROVE",
+                actionSignature(1010L, "task-4", "APPROVE", "APPROVED", "DOC_CONTROL_APPROVAL_APPROVE"));
+
+        workflowService.approveTask(99L, 900L, reqVO);
+
+        ArgumentCaptor<DccControlledFileDistributionDO> distributionCaptor =
+                ArgumentCaptor.forClass(DccControlledFileDistributionDO.class);
+        verify(distributionMapper, org.mockito.Mockito.times(2)).insert(distributionCaptor.capture());
+        assertEquals(List.of(300L, 301L),
+                distributionCaptor.getAllValues().stream().map(DccControlledFileDistributionDO::getDepartmentId).toList());
+        distributionCaptor.getAllValues().forEach(distribution -> {
+            assertEquals(900L, distribution.getControlledFileId());
+            assertEquals(DccDistributionMediumEnum.PUBLIC_FOLDER.getCode(), distribution.getDistributionMedium());
+        });
+
+        ArgumentCaptor<DccControlledFileDistributionRecipientDO> recipientCaptor =
+                ArgumentCaptor.forClass(DccControlledFileDistributionRecipientDO.class);
+        verify(distributionRecipientMapper, org.mockito.Mockito.times(3)).insert(recipientCaptor.capture());
+        assertEquals(List.of(120L, 121L, 122L),
+                recipientCaptor.getAllValues().stream().map(DccControlledFileDistributionRecipientDO::getUserId).toList());
+        assertEquals(List.of(800L, 800L, 801L),
                 recipientCaptor.getAllValues().stream().map(DccControlledFileDistributionRecipientDO::getDistributionId).toList());
         recipientCaptor.getAllValues().forEach(recipient -> assertNull(recipient.getMessageJobId()));
     }
@@ -2135,6 +2298,17 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 });
     }
 
+    private void mockSingleStageRoute() {
+        when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
+                routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(),
+                        "Doc Control Review", "POSITION", 50L)));
+        when(positionAssignmentMapper.selectActiveListByPositionId(50L)).thenReturn(List.of(
+                DccPositionAssignmentDO.builder().id(60L).positionId(50L).assignmentType("POST")
+                        .systemPostId(500L).active(Boolean.TRUE).build()));
+        when(adminUserApi.getUserListByPostIds(List.of(500L))).thenReturn(List.of(
+                new AdminUserRespDTO().setId(200L)));
+    }
+
     private void useStampedPdfTicket(DccControlledFileApproveTaskReqVO reqVO) {
         reqVO.setSessionId("session-stamped");
         reqVO.setStampedPdfUploadTicket("UT-STAMPED");
@@ -2156,6 +2330,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setProductCode("PRD20260525001");
         reqVO.setNeedTraining(Boolean.FALSE);
         reqVO.setProcessType("CONTROLLED_FILE");
+        reqVO.setChangeType(DccControlledFileChangeTypeEnum.NEW.getCode());
         reqVO.setFileName("SOP-001");
         reqVO.setFileNumber("SOP-001");
         reqVO.setDirectoryId(21L);
@@ -2176,6 +2351,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setProductCode("PRD20260525001");
         reqVO.setNeedTraining(Boolean.FALSE);
         reqVO.setProcessType("CONTROLLED_FILE");
+        reqVO.setChangeType(DccControlledFileChangeTypeEnum.NEW.getCode());
         reqVO.setFileName("SOP-001");
         reqVO.setFileNumber("SOP-001");
         reqVO.setDirectoryId(21L);
