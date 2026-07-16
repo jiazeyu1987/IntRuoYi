@@ -10,6 +10,7 @@ import java.util.Arrays;
 @AllArgsConstructor
 public enum DccControlledFileStageCodeEnum implements ArrayValuable<String> {
 
+    APPLICANT_REWORK("APPLICANT_REWORK", "Applicant rework"),
     DOC_CONTROL_REVIEW("DOC_CONTROL_REVIEW", "Document control review"),
     MATRIX_REVIEW("MATRIX_REVIEW", "Matrix review"),
     MATRIX_APPROVAL("MATRIX_APPROVAL", "Matrix approval"),

@@ -2411,6 +2411,109 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void returnTask_toApplicantReworkKeepsOriginalProcessInstance() {
+        mockTaskActionContext(900L, 99L, "task-3", "approveTask",
+                DccControlledFileStatusEnum.PENDING_MATRIX_APPROVAL,
+                DccControlledFileStageCodeEnum.MATRIX_APPROVAL, Boolean.FALSE);
+        DccControlledFileReturnTaskReqVO reqVO = new DccControlledFileReturnTaskReqVO();
+        reqVO.setTaskId("task-3");
+        reqVO.setPassword("secret");
+        reqVO.setTargetTaskDefinitionKey("APPLICANT_REWORK");
+        reqVO.setReason("申请人补充源文件说明");
+
+        workflowService.returnTask(99L, 900L, reqVO);
+
+        verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L, "task-3",
+                DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode(), "RETURN", "secret", "申请人补充源文件说明");
+        ArgumentCaptor<BpmTaskReturnReqVO> bpmReqCaptor = ArgumentCaptor.forClass(BpmTaskReturnReqVO.class);
+        verify(bpmTaskService).returnTask(eq(99L), bpmReqCaptor.capture());
+        assertEquals("task-3", bpmReqCaptor.getValue().getId());
+        assertEquals("APPLICANT_REWORK", bpmReqCaptor.getValue().getTargetTaskDefinitionKey());
+        ArgumentCaptor<DccControlledFileDO> updateCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).updateById(updateCaptor.capture());
+        assertEquals("PENDING_APPLICANT_REWORK", updateCaptor.getValue().getStatus());
+        assertEquals("有流程回退，需处理：申请人补充源文件说明", updateCaptor.getValue().getRejectReason());
+        verify(bpmProcessInstanceApi, never()).createProcessInstance(any(), any(BpmProcessInstanceCreateReqDTO.class));
+    }
+
+    @Test
+    void approveTask_applicantReworkContinuesOriginalProcessInstanceToFirstApprovalStage() {
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(900L)
+                .requesterId(77L)
+                .masterId(700L)
+                .categoryId(10L)
+                .directoryId(21L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .processDefinitionKey(DccControlledFileWorkflowServiceImpl.BPM_PROCESS_DEFINITION_KEY)
+                .processInstanceId("proc-1")
+                .status("PENDING_APPLICANT_REWORK")
+                .needTraining(Boolean.FALSE)
+                .build();
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+        DccControlledFileRouteSnapshotDO docControlSnapshot = DccControlledFileRouteSnapshotDO.builder()
+                .id(8L)
+                .controlledFileId(900L)
+                .stageNo(1)
+                .stageCode(DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode())
+                .stageOrder(1)
+                .resolvedUserIds("101")
+                .build();
+        when(routeSnapshotMapper.selectListByControlledFileId(900L)).thenReturn(List.of(docControlSnapshot));
+        Task applicantTask = mockTask("task-applicant", "proc-1", "APPLICANT_REWORK");
+        Task docControlTask = mockTask("task-doc-control", "proc-1", DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode());
+        when(bpmTaskService.validateTask(77L, "task-applicant")).thenReturn(applicantTask);
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("proc-1", null, null))
+                .thenReturn(List.of(applicantTask), List.of(docControlTask));
+        mockActionSignature(900L, "task-applicant", 77L, "APPROVE",
+                actionSignature(1007L, "task-applicant", "APPROVE", "APPROVED", "APPLICANT_REWORK_APPROVE"));
+        DccControlledFileApproveTaskReqVO reqVO = new DccControlledFileApproveTaskReqVO();
+        reqVO.setTaskId("task-applicant");
+        reqVO.setPassword("secret");
+        reqVO.setReason("已补充说明，继续原流程");
+
+        DccSignatureActionRespVO result = workflowService.approveTask(77L, 900L, reqVO);
+
+        verify(signatureVerificationService).verifyPasswordAndCreateSignature(77L, 900L, "task-applicant",
+                "APPLICANT_REWORK", "APPROVE", "secret", "已补充说明，继续原流程");
+        ArgumentCaptor<BpmTaskApproveReqVO> bpmReqCaptor = ArgumentCaptor.forClass(BpmTaskApproveReqVO.class);
+        verify(bpmTaskService).approveTask(eq(77L), bpmReqCaptor.capture());
+        assertEquals("task-applicant", bpmReqCaptor.getValue().getId());
+        assertEquals(List.of(101L), bpmReqCaptor.getValue().getNextAssignees().get(DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode()));
+        ArgumentCaptor<DccControlledFileDO> updateCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).updateById(updateCaptor.capture());
+        assertEquals(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus(), updateCaptor.getValue().getStatus());
+        assertEquals(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus(), result.getNextStatus());
+        verify(bpmProcessInstanceApi, never()).createProcessInstance(any(), any(BpmProcessInstanceCreateReqDTO.class));
+    }
+
+    @Test
+    void rejectTask_applicantReworkIsNotAllowed() {
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(900L)
+                .requesterId(77L)
+                .processDefinitionKey(DccControlledFileWorkflowServiceImpl.BPM_PROCESS_DEFINITION_KEY)
+                .processInstanceId("proc-1")
+                .status(DccControlledFileStatusEnum.PENDING_APPLICANT_REWORK.getStatus())
+                .build();
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+        Task applicantTask = mockTask("task-applicant", "proc-1", "APPLICANT_REWORK");
+        when(bpmTaskService.validateTask(77L, "task-applicant")).thenReturn(applicantTask);
+        DccControlledFileRejectTaskReqVO reqVO = new DccControlledFileRejectTaskReqVO();
+        reqVO.setTaskId("task-applicant");
+        reqVO.setPassword("secret");
+        reqVO.setReason("不应在申请人回退节点驳回");
+
+        assertServiceException(() -> workflowService.rejectTask(77L, 900L, reqVO),
+                CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
+
+        verify(signatureVerificationService, never()).verifyPasswordAndCreateSignature(any(), any(), any(), any(), any(), any(), any());
+        verify(bpmTaskService, never()).rejectTask(eq(77L), any(BpmTaskRejectReqVO.class));
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+    }
+
+    @Test
     void transferTask_updatesStageResolvedUsersAndDelegatesToBpm() {
         mockTaskActionContext(900L, 99L, "task-2", "approveTask",
                 DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW,

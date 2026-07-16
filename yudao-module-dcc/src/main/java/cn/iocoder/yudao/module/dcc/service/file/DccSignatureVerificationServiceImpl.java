@@ -267,6 +267,7 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
             throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
         }
         String stagePrefix = switch (stageCode) {
+            case "APPLICANT_REWORK" -> "APPLICANT_REWORK";
             case "DOC_CONTROL_REVIEW" -> "DOC_CONTROL_REVIEW";
             case "MATRIX_REVIEW" -> "MATRIX_REVIEW";
             case "MATRIX_APPROVAL" -> "MATRIX_APPROVAL";

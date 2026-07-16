@@ -153,6 +153,32 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void verifyPasswordAndCreateSignature_applicantReworkApproveUsesApplicantReworkMeaningCode() {
+        TenantContextHolder.setTenantId(1L);
+        when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L, "申请人"));
+        when(adminUserService.isPasswordMatch("secret", "encoded-password")).thenReturn(true);
+        stubActorSnapshot(true);
+        when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
+                .thenReturn(signatureEvidence());
+        when(signatureMapper.insert(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureDO.class))).thenReturn(1);
+
+        signatureVerificationService.verifyPasswordAndCreateSignature(99L, 900L, "task-applicant",
+                "APPLICANT_REWORK", "APPROVE", "secret", "已修改，继续原流程");
+
+        ArgumentCaptor<DccControlledFileSignatureEvidenceCreateReq> evidenceCaptor =
+                ArgumentCaptor.forClass(DccControlledFileSignatureEvidenceCreateReq.class);
+        verify(signatureEvidenceService).createEvidence(evidenceCaptor.capture());
+        assertEquals("APPROVED", evidenceCaptor.getValue().getTaskActionResult());
+        assertEquals("APPLICANT_REWORK_APPROVE", evidenceCaptor.getValue().getMeaningCode());
+
+        ArgumentCaptor<DccControlledFileSignatureDO> signatureCaptor =
+                ArgumentCaptor.forClass(DccControlledFileSignatureDO.class);
+        verify(signatureMapper).insert(signatureCaptor.capture());
+        assertEquals("APPROVE", signatureCaptor.getValue().getActionType());
+        assertEquals("APPLICANT_REWORK_APPROVE", signatureCaptor.getValue().getMeaningCode());
+    }
+
+    @Test
     void verifyPasswordAndCreateSignature_derivesDistributionReceiptMeaningCodeStrictly() {
         TenantContextHolder.setTenantId(1L);
         when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L, "审核员"));

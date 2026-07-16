@@ -142,6 +142,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.ROUTE_PREVIEW
 public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWorkflowService {
 
     public static final String BPM_PROCESS_DEFINITION_KEY = "dcc-controlled-file-approval";
+    static final String APPLICANT_REWORK_TASK_DEFINITION_KEY = "APPLICANT_REWORK";
 
     private static final Set<String> WITHDRAW_ALLOWED_STATUSES = Set.of(
             DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus(),
@@ -473,7 +474,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
 
     DccSignatureActionRespVO approveTaskWithProcessDefinitionKey(Long userId, Long id, DccControlledFileApproveTaskReqVO reqVO,
                                                                  String processDefinitionKey, boolean collectDocControlArtifacts) {
-        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey);
+        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey,
+                "APPROVE");
         DocControlApprovalArtifacts docControlArtifacts = collectDocControlApprovalArtifactsIfRequired(userId, context,
                 reqVO, collectDocControlArtifacts);
         Set<String> beforeRunningTaskIds = bpmTaskService.getRunningTaskListByProcessInstanceId(
@@ -505,7 +507,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
 
     DccSignatureActionRespVO rejectTaskWithProcessDefinitionKey(Long userId, Long id, DccControlledFileRejectTaskReqVO reqVO,
                                                                 String processDefinitionKey) {
-        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey);
+        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey,
+                "REJECT");
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
                 context.stageCode().getCode(), "REJECT", reqVO.getPassword(), reqVO.getReason());
         bpmTaskService.rejectTask(userId, new BpmTaskRejectReqVO()
@@ -578,17 +581,18 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
 
     void returnTaskWithProcessDefinitionKey(Long userId, Long id, DccControlledFileReturnTaskReqVO reqVO,
                                             String processDefinitionKey) {
-        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey);
-        DccControlledFileRouteSnapshotDO targetSnapshot = validateReturnTarget(context, reqVO.getTargetTaskDefinitionKey());
+        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey,
+                "RETURN");
+        ValidatedReturnTarget target = validateReturnTarget(context, reqVO.getTargetTaskDefinitionKey());
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
                 context.stageCode().getCode(), "RETURN", reqVO.getPassword(), reqVO.getReason());
         bpmTaskService.returnTask(userId, new BpmTaskReturnReqVO()
                 .setId(reqVO.getTaskId())
-                .setTargetTaskDefinitionKey(reqVO.getTargetTaskDefinitionKey())
+                .setTargetTaskDefinitionKey(target.taskDefinitionKey())
                 .setReason(reqVO.getReason()));
         controlledFileMapper.updateById(DccControlledFileDO.builder()
                 .id(id)
-                .status(toPendingStatus(resolveTaskStage(targetSnapshot.getStageCode())))
+                .status(target.pendingStatus())
                 .rejectReason("有流程回退，需处理：" + reqVO.getReason())
                 .build());
     }
@@ -601,7 +605,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
 
     void transferTaskWithProcessDefinitionKey(Long userId, Long id, DccControlledFileTransferTaskReqVO reqVO,
                                               String processDefinitionKey) {
-        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey);
+        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey,
+                "TRANSFER");
         requireExistingUsers(List.of(reqVO.getAssigneeUserId()));
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
                 context.stageCode().getCode(), "TRANSFER", reqVO.getPassword(), reqVO.getReason());
@@ -621,7 +626,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
 
     void createSignTaskWithProcessDefinitionKey(Long userId, Long id, DccControlledFileCreateSignTaskReqVO reqVO,
                                                 String processDefinitionKey) {
-        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey);
+        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey,
+                "ADD_SIGN");
         if (BpmTaskSignTypeEnum.of(reqVO.getType()) == null) {
             throw exception(CONTROLLED_FILE_TASK_TARGET_INVALID);
         }
@@ -805,8 +811,12 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         return file;
     }
 
-    private DccControlledFileRouteSnapshotDO validateReturnTarget(ValidatedTaskActionContext context,
-                                                                  String targetTaskDefinitionKey) {
+    private ValidatedReturnTarget validateReturnTarget(ValidatedTaskActionContext context,
+                                                       String targetTaskDefinitionKey) {
+        if (StrUtil.equals(targetTaskDefinitionKey, APPLICANT_REWORK_TASK_DEFINITION_KEY)) {
+            return new ValidatedReturnTarget(APPLICANT_REWORK_TASK_DEFINITION_KEY,
+                    DccControlledFileStatusEnum.PENDING_APPLICANT_REWORK.getStatus());
+        }
         DccControlledFileStageCodeEnum targetStage = Arrays.stream(DccControlledFileStageCodeEnum.values())
                 .filter(stageCode -> StrUtil.equals(stageCode.getCode(), targetTaskDefinitionKey))
                 .findFirst()
@@ -820,7 +830,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (currentOrder != null && targetOrder != null && targetOrder >= currentOrder) {
             throw exception(CONTROLLED_FILE_TASK_TARGET_INVALID);
         }
-        return targetSnapshot;
+        return new ValidatedReturnTarget(targetSnapshot.getStageCode(), toPendingStatus(targetStage));
     }
 
     private void requireExistingUsers(Collection<Long> userIds) {
@@ -1577,7 +1587,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     }
 
     private ValidatedTaskActionContext validateTaskAction(Long userId, Long controlledFileId, String taskId,
-                                                          String processDefinitionKey) {
+                                                          String processDefinitionKey, String actionType) {
         DccControlledFileDO file = controlledFileMapper.selectById(controlledFileId);
         if (file == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
@@ -1593,6 +1603,15 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         DccControlledFileStageCodeEnum stageCode = resolveCurrentTaskStage(task.getTaskDefinitionKey(), file.getStatus());
         if (!StrUtil.equals(file.getStatus(), toPendingStatus(stageCode))) {
             throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
+        }
+        if (stageCode == DccControlledFileStageCodeEnum.APPLICANT_REWORK) {
+            if (!StrUtil.equals(actionType, "APPROVE")) {
+                throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
+            }
+            if (!Objects.equals(file.getRequesterId(), userId)) {
+                throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
+            }
+            return new ValidatedTaskActionContext(file, stageCode, task.getTaskDefinitionKey(), null);
         }
         DccControlledFileRouteSnapshotDO stageSnapshot = routeSnapshotMapper.selectListByControlledFileId(controlledFileId).stream()
                 .filter(snapshot -> StrUtil.equals(snapshot.getStageCode(), stageCode.getCode()))
@@ -1618,6 +1637,9 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .distinct()
                 .toList();
         int currentStageIndex = configuredStageCodes.indexOf(currentStageCode);
+        if (currentStageCode == DccControlledFileStageCodeEnum.APPLICANT_REWORK) {
+            return syncStatusAfterApplicantReworkApprove(file, configuredStageCodes);
+        }
         if (currentStageIndex < 0) {
             throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
         }
@@ -1691,6 +1713,52 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         return latest.getStatus();
     }
 
+    private String syncStatusAfterApplicantReworkApprove(DccControlledFileDO file,
+                                                         List<DccControlledFileStageCodeEnum> configuredStageCodes) {
+        if (configuredStageCodes.isEmpty()) {
+            throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+        }
+        List<Task> runningTasks = bpmTaskService.getRunningTaskListByProcessInstanceId(
+                file.getProcessInstanceId(), null, null);
+        if (runningTasks.isEmpty()) {
+            throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+        }
+        DccControlledFileStageCodeEnum nextStageCode = resolveApplicantReworkNextStage(
+                runningTasks, configuredStageCodes.get(0));
+        String nextStatus = toPendingStatus(nextStageCode);
+        if (nextStatus == null) {
+            throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+        }
+        if (!StrUtil.equals(nextStatus, file.getStatus())) {
+            controlledFileMapper.updateById(DccControlledFileDO.builder()
+                    .id(file.getId())
+                    .status(nextStatus)
+                    .build());
+        }
+        return nextStatus;
+    }
+
+    private DccControlledFileStageCodeEnum resolveApplicantReworkNextStage(List<Task> runningTasks,
+                                                                           DccControlledFileStageCodeEnum firstConfiguredStage) {
+        LinkedHashSet<DccControlledFileStageCodeEnum> runningStageCodes = runningTasks.stream()
+                .map(Task::getTaskDefinitionKey)
+                .filter(this::isApprovalStageTaskDefinitionKey)
+                .map(this::resolveTaskStage)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (runningStageCodes.size() > 1) {
+            throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+        }
+        if (runningStageCodes.size() == 1) {
+            return runningStageCodes.iterator().next();
+        }
+        boolean genericApproveTasks = runningTasks.stream()
+                .allMatch(task -> StrUtil.equalsIgnoreCase(task.getTaskDefinitionKey(), "approveTask"));
+        if (genericApproveTasks) {
+            return firstConfiguredStage;
+        }
+        throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+    }
+
     private String resolveNextStatusAfterApprove(DccControlledFileDO file,
                                                  DccControlledFileStageCodeEnum currentStageCode,
                                                  DccControlledFileStageCodeEnum nextStageCode) {
@@ -1729,6 +1797,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             return null;
         }
         return switch (stageCode) {
+            case APPLICANT_REWORK -> DccControlledFileStatusEnum.PENDING_APPLICANT_REWORK.getStatus();
             case DOC_CONTROL_REVIEW -> DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus();
             case MATRIX_REVIEW -> DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus();
             case MATRIX_APPROVAL -> DccControlledFileStatusEnum.PENDING_MATRIX_APPROVAL.getStatus();
@@ -1748,6 +1817,12 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .anyMatch(stageCode -> StrUtil.equals(stageCode.getCode(), taskDefinitionKey));
     }
 
+    private boolean isApprovalStageTaskDefinitionKey(String taskDefinitionKey) {
+        return Arrays.stream(DccControlledFileStageCodeEnum.values())
+                .filter(stageCode -> stageCode != DccControlledFileStageCodeEnum.APPLICANT_REWORK)
+                .anyMatch(stageCode -> StrUtil.equals(stageCode.getCode(), taskDefinitionKey));
+    }
+
     private DccControlledFileStageCodeEnum resolveCurrentTaskStage(String taskDefinitionKey, String currentFileStatus) {
         if (Arrays.stream(DccControlledFileStageCodeEnum.values()).anyMatch(stageCode -> StrUtil.equals(stageCode.getCode(), taskDefinitionKey))) {
             return resolveTaskStage(taskDefinitionKey);
@@ -1764,6 +1839,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             return null;
         }
         return switch (status) {
+            case "PENDING_APPLICANT_REWORK" -> DccControlledFileStageCodeEnum.APPLICANT_REWORK;
             case "PENDING_DOC_CONTROL_REVIEW" -> DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW;
             case "PENDING_MATRIX_REVIEW" -> DccControlledFileStageCodeEnum.MATRIX_REVIEW;
             case "PENDING_MATRIX_APPROVAL" -> DccControlledFileStageCodeEnum.MATRIX_APPROVAL;
@@ -1858,6 +1934,9 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private record ValidatedTaskActionContext(DccControlledFileDO file, DccControlledFileStageCodeEnum stageCode,
                                               String taskDefinitionKey,
                                               DccControlledFileRouteSnapshotDO stageSnapshot) {
+    }
+
+    private record ValidatedReturnTarget(String taskDefinitionKey, String pendingStatus) {
     }
 
     private record DocControlApprovalArtifacts(Long stampedPdfFileId, String sessionId,
