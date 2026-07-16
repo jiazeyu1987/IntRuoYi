@@ -58,6 +58,7 @@ import java.time.LocalDateTime;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
@@ -100,6 +101,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.never;
@@ -338,7 +340,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertNull(saveReqRef.get().existingReportId(), "extra form slot upload must not reuse stale same-hash report");
         assertNotEquals(staleReportCode, saveReqRef.get().reportCode(),
                 "extra form slot upload must not create a Jimu report with the stale same-hash code");
-        assertTrue(saveReqRef.get().reportCode().matches("EBR_TN1_LOSS_REPORT_DOC_[0-9a-f]{8}_T01"));
+        assertTrue(saveReqRef.get().reportCode().matches("EBR_TN1_LOSS_REPORT_DOC_[0-9a-f]{8}_V[0-9A-Z]+_T01"));
         MesProBatchRecordParsedTable parsedTable = saveReqRef.get().parsedTable();
         assertEquals(12, parsedTable.getRows().size());
         assertEquals("损耗描述：", parsedTable.getRows().get(1).get(0).getText());
@@ -402,23 +404,66 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
-    void uploadExtraFormSlot_whenSlotAlreadyExists_reportsChineseSlotName() {
+    void uploadExtraFormSlot_whenLegacySlotAlreadyExists_createsUpgradeVersionAndKeepsOldVersion() throws Exception {
+        TenantContextHolder.setTenantId(1L);
         MesProBatchRecordReportDO existing = TestBatchRecordFixtures.metadataReport(
                 9101L, "EXISTING_LOSS_SLOT", 1, "existing-loss-report",
                 "EBR_EXISTING_LOSS_T01", "历史损耗单", "loss.doc");
         existing.setBatchRecordName("球囊扩张压力泵");
+        existing.setProductName("球囊扩张压力泵");
+        existing.setRouteKey(MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
         existing.setFormSlotType(MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
         reportMapper.insert(existing);
+        when(parser.parse(any())).thenReturn(List.of(TestBatchRecordFixtures.parsedTable(1, "产品名称")));
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        AtomicReference<MesProBatchRecordJimuReportSaveReq> saveReqRef = new AtomicReference<>();
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            saveReqRef.set(saveReq);
+            return TestBatchRecordFixtures.generatedReport(
+                    "loss-slot-upgrade-v2-report", saveReq.reportCode(), saveReq.reportName());
+        });
+        when(jimuReportGateway.getReportInfo(anyString())).thenAnswer(invocation -> {
+            String reportId = invocation.getArgument(0);
+            MesProBatchRecordReportDO metadata = reportMapper.selectByReportId(reportId);
+            if (metadata == null) {
+                return null;
+            }
+            return TestBatchRecordFixtures.reportInfo(
+                    reportId, metadata.getReportCode(), metadata.getReportName(), LocalDateTime.now());
+        });
 
-        ServiceException exception = assertThrows(ServiceException.class,
-                () -> reportService.uploadExtraFormSlot(
-                        new MockMultipartFile("file", "loss.doc", "application/msword",
-                                "loss-report".getBytes(StandardCharsets.UTF_8)),
-                        "球囊扩张压力泵", MesProBatchRecordFormSlotType.LOSS_REPORT.getType()));
+        MesProBatchRecordImportResult result = reportService.uploadExtraFormSlot(
+                new MockMultipartFile("file", "loss-v2.doc", "application/msword",
+                        "loss-report-v2".getBytes(StandardCharsets.UTF_8)),
+                "球囊扩张压力泵", MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
 
-        assertEquals(PRO_BATCH_RECORD_REPORT_FORM_SLOT_EXISTS.getCode(), exception.getCode());
-        assertTrue(exception.getMessage().contains("损耗单"));
-        verify(jimuReportGateway, never()).saveOrUpdateReport(any());
+        assertEquals(1, result.createdCount());
+        assertEquals(0, result.updatedCount());
+        assertEquals("V2.0", result.versionNo());
+        assertEquals("PRECHECK_PASSED", result.versionStatus());
+        assertNotNull(result.sourceBatchRecordVersionId());
+        assertEquals("球囊扩张压力泵", result.reports().get(0).productName());
+        assertEquals("损耗单", result.reports().get(0).reportName());
+        assertNull(saveReqRef.get().existingReportId());
+        assertTrue(saveReqRef.get().reportCode().matches("EBR_TN1_LOSS_REPORT_DOC_[0-9a-f]{8}_V[0-9A-Z]+_T01"));
+        MesProBatchRecordReportDO legacy = reportMapper.selectByReportId("existing-loss-report");
+        assertNotNull(legacy.getBatchRecordDefinitionId());
+        assertEquals(result.sourceBatchRecordVersionId(), legacy.getBatchRecordVersionId());
+        MesProBatchRecordReportDO upgrade = reportMapper.selectByReportId("loss-slot-upgrade-v2-report");
+        assertEquals(result.batchRecordDefinitionId(), upgrade.getBatchRecordDefinitionId());
+        assertEquals(result.batchRecordVersionId(), upgrade.getBatchRecordVersionId());
+
+        BatchRecordReportPageReqVO pageReqVO = new BatchRecordReportPageReqVO();
+        pageReqVO.setPageNo(1);
+        pageReqVO.setPageSize(20);
+        pageReqVO.setProductName("球囊扩张压力泵");
+        pageReqVO.setFormSlotType(MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
+        PageResult<MesProBatchRecordReportView> pageResult = reportService.getGeneratedReportPage(pageReqVO);
+
+        assertEquals(2L, pageResult.getTotal());
+        assertTrue(pageResult.getList().stream().anyMatch(report -> Objects.equals("V1.0", report.versionNo())));
+        assertTrue(pageResult.getList().stream().anyMatch(report -> Objects.equals("V2.0", report.versionNo())));
     }
 
     @Test

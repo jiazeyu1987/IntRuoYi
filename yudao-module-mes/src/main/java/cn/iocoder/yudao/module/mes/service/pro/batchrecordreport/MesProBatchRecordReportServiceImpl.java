@@ -1165,13 +1165,16 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     @Transactional(rollbackFor = Exception.class)
     public MesProBatchRecordImportResult uploadExtraFormSlot(MultipartFile file, String batchRecordName,
                                                              String formSlotType) {
+        return uploadExtraFormSlot(file, batchRecordName, formSlotType, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProBatchRecordImportResult uploadExtraFormSlot(MultipartFile file, String batchRecordName,
+                                                             String formSlotType,
+                                                             Long approvalSubmitterUserId) {
         String normalizedBatchRecordName = normalizeBatchRecordName(batchRecordName);
         String normalizedFormSlotType = normalizeExtraFormSlotType(formSlotType);
-        if (reportMapper.selectOneByBatchRecordNameAndFormSlotType(normalizedBatchRecordName,
-                normalizedFormSlotType) != null) {
-            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FORM_SLOT_EXISTS,
-                    normalizedBatchRecordName, MesProBatchRecordFormSlotType.displayName(normalizedFormSlotType));
-        }
         validateExtraSlotWordFile(file);
         byte[] bytes = getBytes(file);
         String sourceFileName = normalizeFileName(file.getOriginalFilename());
@@ -1182,10 +1185,45 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                     parsedTables.size());
         }
         String sha256 = sha256(bytes);
-        return saveGeneratedReports(parsedTables, sourceFileName, sha256,
-                scopeSampleKeyByTenant(buildExtraFormSlotSampleKey(normalizedBatchRecordName, normalizedFormSlotType)),
+        ExtraFormSlotVersionContext versionContext = prepareExtraFormSlotVersion(
+                normalizedBatchRecordName, normalizedFormSlotType);
+        MesProBatchRecordDefinitionDO definition = versionContext.definition();
+        MesProBatchRecordVersionDO sourceVersion = versionContext.currentVersion();
+        MesProBatchRecordVersionDO reusablePendingVersion =
+                sourceVersion == null ? null : versionMapper.selectReusablePendingByHash(definition.getId(), sha256);
+        if (reusablePendingVersion != null && hasGeneratedReports(definition.getId(), reusablePendingVersion.getId())) {
+            return buildReusableImportResult(definition, reusablePendingVersion,
+                    normalizedBatchRecordName, approvalSubmitterUserId);
+        }
+        MesProBatchRecordVersionDO targetVersion = reusablePendingVersion == null
+                ? createPrecheckVersion(definition, sourceVersion, sourceFileName, sha256, null)
+                : reusablePendingVersion;
+        MesProBatchRecordImportResult importResult = saveGeneratedReports(parsedTables, sourceFileName, sha256,
+                scopeSampleKeyByTenant(buildExtraFormSlotVersionSampleKey(
+                        normalizedBatchRecordName, normalizedFormSlotType, targetVersion.getId())),
                 normalizedFormSlotType, normalizedBatchRecordName, GeneratedReportSource.UPLOADED_DOC, false,
-                normalizedFormSlotType, null, null, true, normalizedBatchRecordName);
+                normalizedFormSlotType, definition.getId(), targetVersion.getId(), true, normalizedBatchRecordName);
+        if (sourceVersion != null) {
+            copySourceVersionReportFillRules(definition.getId(), sourceVersion, targetVersion,
+                    importResult.reports());
+        }
+        if (sourceVersion == null) {
+            activateInitialVersionWithoutApproval(targetVersion);
+        } else if (approvalSubmitterUserId != null && Objects.equals("PRECHECK_PASSED", targetVersion.getStatus())) {
+            submitPrecheckVersionForApproval(targetVersion, approvalSubmitterUserId);
+        }
+        return MesProBatchRecordImportResult.builder()
+                .importedCount(importResult.importedCount())
+                .createdCount(importResult.createdCount())
+                .updatedCount(importResult.updatedCount())
+                .batchRecordDefinitionId(definition.getId())
+                .batchRecordVersionId(targetVersion.getId())
+                .sourceBatchRecordVersionId(targetVersion.getSourceVersionId())
+                .versionNo(targetVersion.getVersionNo())
+                .versionStatus(targetVersion.getStatus())
+                .approvalInstanceId(targetVersion.getApprovalInstanceId())
+                .reports(importResult.reports())
+                .build();
     }
 
     @Override
@@ -1686,6 +1724,59 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .setDueMinutes(sourceRule.getDueMinutes())
                 .setEnabled(Boolean.TRUE.equals(sourceRule.getEnabled()))
                 .setRemark(sourceRule.getRemark());
+    }
+
+    private ExtraFormSlotVersionContext prepareExtraFormSlotVersion(String batchRecordName, String formSlotType) {
+        MesProBatchRecordDefinitionDO definition = getOrCreateDefinition(batchRecordName, formSlotType);
+        MesProBatchRecordVersionDO currentVersion = definition.getCurrentVersionId() == null
+                ? null : versionMapper.selectById(definition.getCurrentVersionId());
+        if (currentVersion != null) {
+            return new ExtraFormSlotVersionContext(definition, currentVersion);
+        }
+        List<MesProBatchRecordReportDO> legacyReports = reportMapper
+                .selectListByBatchRecordNameAndFormSlotType(batchRecordName, formSlotType)
+                .stream()
+                .filter(report -> report.getBatchRecordVersionId() == null)
+                .toList();
+        if (legacyReports.isEmpty()) {
+            return new ExtraFormSlotVersionContext(definition, null);
+        }
+        MesProBatchRecordVersionDO initialVersion = createPrecheckVersion(
+                definition, null,
+                resolveLegacyExtraSlotSourceFileName(legacyReports),
+                resolveLegacyExtraSlotSourceFileSha256(legacyReports),
+                null);
+        for (MesProBatchRecordReportDO legacyReport : legacyReports) {
+            legacyReport.setBatchRecordDefinitionId(definition.getId());
+            legacyReport.setBatchRecordVersionId(initialVersion.getId());
+            legacyReport.setBatchRecordName(batchRecordName);
+            legacyReport.setProductName(StrUtil.blankToDefault(legacyReport.getProductName(), batchRecordName));
+            legacyReport.setFormSlotType(formSlotType);
+            legacyReport.setRouteKey(formSlotType);
+            reportMapper.updateById(legacyReport);
+        }
+        activateInitialVersionWithoutApproval(initialVersion);
+        return new ExtraFormSlotVersionContext(definition, initialVersion);
+    }
+
+    private String resolveLegacyExtraSlotSourceFileName(List<MesProBatchRecordReportDO> legacyReports) {
+        return legacyReports.stream()
+                .map(MesProBatchRecordReportDO::getSourceFileName)
+                .filter(StrUtil::isNotBlank)
+                .findFirst()
+                .orElse("legacy-extra-slot.doc");
+    }
+
+    private String resolveLegacyExtraSlotSourceFileSha256(List<MesProBatchRecordReportDO> legacyReports) {
+        return legacyReports.stream()
+                .map(MesProBatchRecordReportDO::getSourceFileSha256)
+                .filter(StrUtil::isNotBlank)
+                .findFirst()
+                .orElseGet(() -> sha256(("legacy-extra-slot|" + legacyReports.size()).getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private record ExtraFormSlotVersionContext(MesProBatchRecordDefinitionDO definition,
+                                               MesProBatchRecordVersionDO currentVersion) {
     }
 
     private MesProBatchRecordDefinitionDO getOrCreateDefinition(String batchRecordName, String routeKey) {
@@ -2421,6 +2512,16 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         return "BATCH_SLOT_" + hash.substring(0, Math.min(32, hash.length()));
     }
 
+    private String buildExtraFormSlotVersionSampleKey(String batchRecordName, String formSlotType,
+                                                      Long batchRecordVersionId) {
+        if (batchRecordVersionId == null) {
+            return buildExtraFormSlotSampleKey(batchRecordName, formSlotType);
+        }
+        String hash = sha256((batchRecordName + "|" + formSlotType + "|VERSION|" + batchRecordVersionId)
+                .getBytes(StandardCharsets.UTF_8));
+        return "BATCH_SLOT_VERSION_" + hash.substring(0, Math.min(32, hash.length()));
+    }
+
     private String scopeSampleKeyByTenant(String baseSampleKey) {
         Long tenantId = TenantContextHolder.getTenantId();
         return tenantId == null ? baseSampleKey : baseSampleKey + "_TN" + tenantId;
@@ -2451,8 +2552,16 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                                               Long batchRecordVersionId) {
         String tenantCodeSegment = buildTenantCodeSegment();
         if (batchRecordVersionId != null) {
-            return String.format("EBR_%s%s_DOC_%s_V%d_T%02d", tenantCodeSegment, routeKey,
-                    sha256.substring(0, Math.min(8, sha256.length())), batchRecordVersionId, sourceTableIndex);
+            String hashSegment = sha256.substring(0, Math.min(8, sha256.length()));
+            String decimalVersionCode = String.valueOf(batchRecordVersionId);
+            String reportCode = String.format("EBR_%s%s_DOC_%s_V%s_T%02d", tenantCodeSegment, routeKey,
+                    hashSegment, decimalVersionCode, sourceTableIndex);
+            if (reportCode.length() <= 50) {
+                return reportCode;
+            }
+            String compactVersionCode = Long.toUnsignedString(batchRecordVersionId, 36).toUpperCase(Locale.ROOT);
+            return String.format("EBR_%s%s_DOC_%s_V%s_T%02d", tenantCodeSegment, routeKey,
+                    hashSegment, compactVersionCode, sourceTableIndex);
         }
         return String.format("EBR_%s%s_DOC_%s_T%02d", tenantCodeSegment, routeKey,
                 sha256.substring(0, Math.min(8, sha256.length())), sourceTableIndex);

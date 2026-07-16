@@ -118,7 +118,8 @@ public class MesProBatchRecordReportController {
             @RequestParam("file") MultipartFile file,
             @RequestParam("batchRecordName") String batchRecordName,
             @RequestParam("formSlotType") String formSlotType) {
-        return success(toImportRespVO(batchRecordReportService.uploadExtraFormSlot(file, batchRecordName, formSlotType)));
+        return success(toImportRespVO(batchRecordReportService.uploadExtraFormSlot(
+                file, batchRecordName, formSlotType, getLoginUserId())));
     }
 
     @GetMapping("/exists")

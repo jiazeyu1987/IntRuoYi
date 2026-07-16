@@ -88,6 +88,9 @@ public interface MesProBatchRecordReportService {
 
     MesProBatchRecordImportResult uploadExtraFormSlot(MultipartFile file, String batchRecordName, String formSlotType);
 
+    MesProBatchRecordImportResult uploadExtraFormSlot(MultipartFile file, String batchRecordName, String formSlotType,
+                                                      Long approvalSubmitterUserId);
+
     Boolean existsBatchRecordName(String routeKey, String batchRecordName);
 
     List<String> getBatchRecordNameOptions();
