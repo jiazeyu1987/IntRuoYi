@@ -127,6 +127,20 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
             DccControlledFileSignatureDO signature = dccSignatureMapper.selectById(record.getSourceRecordId());
             return signatureImageService.verifySignatureSnapshot(signature);
         }
+        if (record.getSignatureImageId() != null || record.getSignatureImageFileId() != null
+                || StrUtil.isNotBlank(record.getSignatureImageSha256())) {
+            return signatureImageService.verifySignatureSnapshot(DccElectronicSignatureImageSnapshot.builder()
+                    .imageId(record.getSignatureImageId())
+                    .versionNo(record.getSignatureImageVersionNo())
+                    .fileId(record.getSignatureImageFileId())
+                    .fileUrl(record.getSignatureImageFileUrl())
+                    .contentType(record.getSignatureImageContentType())
+                    .fileSize(record.getSignatureImageFileSize())
+                    .sha256(record.getSignatureImageSha256())
+                    .imageStatus(record.getSignatureImageStatusSnapshot())
+                    .verifiedStatus(record.getSignatureImageVerifiedStatus())
+                    .build());
+        }
         return signatureImageService.requireActiveSnapshot(record.getSignerUserId());
     }
 

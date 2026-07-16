@@ -179,6 +179,35 @@ public class DccElectronicSignatureImageServiceImpl implements DccElectronicSign
     }
 
     @Override
+    public DccElectronicSignatureImageSnapshot verifySignatureSnapshot(DccElectronicSignatureImageSnapshot signature) {
+        if (signature == null || signature.getImageId() == null || signature.getFileId() == null
+                || StrUtil.hasBlank(signature.getSha256(), signature.getImageStatus())) {
+            throw exception(CONTROLLED_FILE_SIGNATURE_IMAGE_MISSING);
+        }
+        DccElectronicSignatureImageDO image = signatureImageMapper.selectById(signature.getImageId());
+        if (image == null || !signature.getFileId().equals(image.getFileId())) {
+            throw exception(CONTROLLED_FILE_SIGNATURE_IMAGE_MISSING);
+        }
+        byte[] content = verifyStoredImage(image);
+        if (!StrUtil.equalsIgnoreCase(signature.getSha256(), sha256(content))) {
+            throw exception(CONTROLLED_FILE_SIGNATURE_IMAGE_HASH_MISMATCH);
+        }
+        return DccElectronicSignatureImageSnapshot.builder()
+                .imageId(signature.getImageId())
+                .versionNo(signature.getVersionNo())
+                .fileId(signature.getFileId())
+                .fileUrl(signature.getFileUrl())
+                .fileName(image.getFileName())
+                .contentType(signature.getContentType())
+                .fileSize(signature.getFileSize())
+                .sha256(signature.getSha256())
+                .imageStatus(signature.getImageStatus())
+                .verifiedStatus(signature.getVerifiedStatus())
+                .content(content)
+                .build();
+    }
+
+    @Override
     public void markReferenced(Long imageId) {
         if (imageId == null) {
             return;

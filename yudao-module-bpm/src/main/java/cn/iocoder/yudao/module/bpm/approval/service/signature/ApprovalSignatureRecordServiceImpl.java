@@ -13,9 +13,12 @@ import java.util.Objects;
 public class ApprovalSignatureRecordServiceImpl implements ApprovalSignatureRecordService {
 
     private final BpmApprovalSignatureRecordMapper signatureRecordMapper;
+    private final ApprovalSignatureImageSnapshotProvider signatureImageSnapshotProvider;
 
-    public ApprovalSignatureRecordServiceImpl(BpmApprovalSignatureRecordMapper signatureRecordMapper) {
+    public ApprovalSignatureRecordServiceImpl(BpmApprovalSignatureRecordMapper signatureRecordMapper,
+                                              ApprovalSignatureImageSnapshotProvider signatureImageSnapshotProvider) {
         this.signatureRecordMapper = signatureRecordMapper;
+        this.signatureImageSnapshotProvider = signatureImageSnapshotProvider;
     }
 
     @Override
@@ -32,7 +35,9 @@ public class ApprovalSignatureRecordServiceImpl implements ApprovalSignatureReco
         if (context.getSignaturePassword() == null || context.getSignaturePassword().isBlank()) {
             throw new IllegalArgumentException("APPROVAL_SIGNATURE_PASSWORD_REQUIRED");
         }
-        signatureRecordMapper.insert(BpmApprovalSignatureRecordDO.builder()
+        ApprovalSignatureImageSnapshot imageSnapshot =
+                signatureImageSnapshotProvider.requireActiveSnapshot(context.getLoginUserId());
+        BpmApprovalSignatureRecordDO record = BpmApprovalSignatureRecordDO.builder()
                 .tenantId(TenantContextHolder.getRequiredTenantId())
                 .moduleCode(context.getModuleCode().name())
                 .sourceTaskType(context.getSourceTaskType().trim())
@@ -44,7 +49,18 @@ public class ApprovalSignatureRecordServiceImpl implements ApprovalSignatureReco
                 .reason(trimToNull(context.getReason()))
                 .passwordVerified(Boolean.TRUE)
                 .signedAt(LocalDateTime.now())
-                .build());
+                .signatureImageId(imageSnapshot.getImageId())
+                .signatureImageVersionNo(imageSnapshot.getVersionNo())
+                .signatureImageFileId(imageSnapshot.getFileId())
+                .signatureImageFileUrl(imageSnapshot.getFileUrl())
+                .signatureImageSha256(imageSnapshot.getSha256())
+                .signatureImageContentType(imageSnapshot.getContentType())
+                .signatureImageFileSize(imageSnapshot.getFileSize())
+                .signatureImageStatusSnapshot(imageSnapshot.getImageStatus())
+                .signatureImageVerifiedStatus(imageSnapshot.getVerifiedStatus())
+                .build();
+        signatureRecordMapper.insert(record);
+        signatureImageSnapshotProvider.markReferenced(imageSnapshot.getImageId());
     }
 
     private static String trimToNull(String value) {

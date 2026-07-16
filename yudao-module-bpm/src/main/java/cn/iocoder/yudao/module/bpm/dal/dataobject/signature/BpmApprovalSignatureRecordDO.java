@@ -46,6 +46,24 @@ public class BpmApprovalSignatureRecordDO extends BaseDO {
 
     private Boolean passwordVerified;
 
+    private Long signatureImageId;
+
+    private Integer signatureImageVersionNo;
+
+    private Long signatureImageFileId;
+
+    private String signatureImageFileUrl;
+
+    private String signatureImageSha256;
+
+    private String signatureImageContentType;
+
+    private Long signatureImageFileSize;
+
+    private String signatureImageStatusSnapshot;
+
+    private String signatureImageVerifiedStatus;
+
     private LocalDateTime signedAt;
 
     private Long tenantId;

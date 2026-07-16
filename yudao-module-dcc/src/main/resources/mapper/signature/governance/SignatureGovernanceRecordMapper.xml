@@ -29,6 +29,15 @@
             merged.signed_at,
             merged.evidence_hash,
             merged.evidence_status,
+            merged.signature_image_id,
+            merged.signature_image_version_no,
+            merged.signature_image_file_id,
+            merged.signature_image_file_url,
+            merged.signature_image_sha256,
+            merged.signature_image_content_type,
+            merged.signature_image_file_size,
+            merged.signature_image_status_snapshot,
+            merged.signature_image_verified_status,
             merged.detail_route_name,
             merged.detail_path
         FROM (
@@ -56,6 +65,15 @@
                 sig.signed_at AS signed_at,
                 CONVERT(sig.evidence_hash USING utf8mb4) AS evidence_hash,
                 CONVERT(sig.evidence_status USING utf8mb4) AS evidence_status,
+                sig.signature_image_id AS signature_image_id,
+                sig.signature_image_version_no AS signature_image_version_no,
+                sig.signature_image_file_id AS signature_image_file_id,
+                CONVERT(sig.signature_image_file_url USING utf8mb4) AS signature_image_file_url,
+                CONVERT(sig.signature_image_sha256 USING utf8mb4) AS signature_image_sha256,
+                CONVERT(sig.signature_image_content_type USING utf8mb4) AS signature_image_content_type,
+                sig.signature_image_file_size AS signature_image_file_size,
+                CONVERT(sig.signature_image_status_snapshot USING utf8mb4) AS signature_image_status_snapshot,
+                CONVERT(sig.signature_image_verified_status USING utf8mb4) AS signature_image_verified_status,
                 CONVERT('DccControlledFileDetail' USING utf8mb4) AS detail_route_name,
                 CONVERT(CONCAT('/dcc/controlled-file/detail?id=', sig.controlled_file_id) USING utf8mb4) AS detail_path
             FROM dcc_controlled_file_signature sig
@@ -91,6 +109,15 @@
                 CONVERT(COALESCE(sig.signature_challenge_hash, sig.field_audit_head_hash, sig.cell_values_hash,
                          execution.cell_values_hash, execution.domain_trace_hash) USING utf8mb4) AS evidence_hash,
                 CONVERT(COALESCE(sig.snapshot_status, execution.domain_trace_status) USING utf8mb4) AS evidence_status,
+                NULL AS signature_image_id,
+                NULL AS signature_image_version_no,
+                NULL AS signature_image_file_id,
+                CONVERT(NULL USING utf8mb4) AS signature_image_file_url,
+                CONVERT(NULL USING utf8mb4) AS signature_image_sha256,
+                CONVERT(NULL USING utf8mb4) AS signature_image_content_type,
+                NULL AS signature_image_file_size,
+                CONVERT(NULL USING utf8mb4) AS signature_image_status_snapshot,
+                CONVERT(NULL USING utf8mb4) AS signature_image_verified_status,
                 CONVERT('MesProFeedbackEdhrSignatures' USING utf8mb4) AS detail_route_name,
                 CONVERT(CONCAT('/mes/pro/feedback/edhr-signatures?executionId=', sig.execution_id) USING utf8mb4) AS detail_path
             FROM mes_pro_batch_record_execution_signature sig
@@ -123,6 +150,15 @@
                 sig.signed_at AS signed_at,
                 CONVERT(NULL USING utf8mb4) AS evidence_hash,
                 CONVERT(NULL USING utf8mb4) AS evidence_status,
+                NULL AS signature_image_id,
+                NULL AS signature_image_version_no,
+                NULL AS signature_image_file_id,
+                CONVERT(NULL USING utf8mb4) AS signature_image_file_url,
+                CONVERT(NULL USING utf8mb4) AS signature_image_sha256,
+                CONVERT(NULL USING utf8mb4) AS signature_image_content_type,
+                NULL AS signature_image_file_size,
+                CONVERT(NULL USING utf8mb4) AS signature_image_status_snapshot,
+                CONVERT(NULL USING utf8mb4) AS signature_image_verified_status,
                 CONVERT('ShowroomChangeRequestDetail' USING utf8mb4) AS detail_route_name,
                 CONVERT(CONCAT('/showroom/change-request/detail?id=', sig.change_request_id) USING utf8mb4) AS detail_path
             FROM showroom_change_request_signature sig
@@ -179,6 +215,15 @@
                     WHEN sig.password_verified = b'1' THEN 'PASSWORD_VERIFIED'
                     ELSE 'PASSWORD_NOT_VERIFIED'
                 END USING utf8mb4) AS evidence_status,
+                sig.signature_image_id AS signature_image_id,
+                sig.signature_image_version_no AS signature_image_version_no,
+                sig.signature_image_file_id AS signature_image_file_id,
+                CONVERT(sig.signature_image_file_url USING utf8mb4) AS signature_image_file_url,
+                CONVERT(sig.signature_image_sha256 USING utf8mb4) AS signature_image_sha256,
+                CONVERT(sig.signature_image_content_type USING utf8mb4) AS signature_image_content_type,
+                sig.signature_image_file_size AS signature_image_file_size,
+                CONVERT(sig.signature_image_status_snapshot USING utf8mb4) AS signature_image_status_snapshot,
+                CONVERT(sig.signature_image_verified_status USING utf8mb4) AS signature_image_verified_status,
                 CONVERT(CASE
                     WHEN sig.module_code = 'BPM' THEN 'BpmProcessInstanceDetail'
                     WHEN sig.module_code = 'MES_FEEDBACK' THEN 'MesProFeedback'
@@ -258,6 +303,15 @@
             merged.signed_at,
             merged.evidence_hash,
             merged.evidence_status,
+            merged.signature_image_id,
+            merged.signature_image_version_no,
+            merged.signature_image_file_id,
+            merged.signature_image_file_url,
+            merged.signature_image_sha256,
+            merged.signature_image_content_type,
+            merged.signature_image_file_size,
+            merged.signature_image_status_snapshot,
+            merged.signature_image_verified_status,
             merged.detail_route_name,
             merged.detail_path
         FROM (
@@ -285,6 +339,15 @@
                 sig.signed_at AS signed_at,
                 CONVERT(sig.evidence_hash USING utf8mb4) AS evidence_hash,
                 CONVERT(sig.evidence_status USING utf8mb4) AS evidence_status,
+                sig.signature_image_id AS signature_image_id,
+                sig.signature_image_version_no AS signature_image_version_no,
+                sig.signature_image_file_id AS signature_image_file_id,
+                CONVERT(sig.signature_image_file_url USING utf8mb4) AS signature_image_file_url,
+                CONVERT(sig.signature_image_sha256 USING utf8mb4) AS signature_image_sha256,
+                CONVERT(sig.signature_image_content_type USING utf8mb4) AS signature_image_content_type,
+                sig.signature_image_file_size AS signature_image_file_size,
+                CONVERT(sig.signature_image_status_snapshot USING utf8mb4) AS signature_image_status_snapshot,
+                CONVERT(sig.signature_image_verified_status USING utf8mb4) AS signature_image_verified_status,
                 CONVERT('DccControlledFileDetail' USING utf8mb4) AS detail_route_name,
                 CONVERT(CONCAT('/dcc/controlled-file/detail?id=', sig.controlled_file_id) USING utf8mb4) AS detail_path
             FROM dcc_controlled_file_signature sig
@@ -320,6 +383,15 @@
                 CONVERT(COALESCE(sig.signature_challenge_hash, sig.field_audit_head_hash, sig.cell_values_hash,
                          execution.cell_values_hash, execution.domain_trace_hash) USING utf8mb4) AS evidence_hash,
                 CONVERT(COALESCE(sig.snapshot_status, execution.domain_trace_status) USING utf8mb4) AS evidence_status,
+                NULL AS signature_image_id,
+                NULL AS signature_image_version_no,
+                NULL AS signature_image_file_id,
+                CONVERT(NULL USING utf8mb4) AS signature_image_file_url,
+                CONVERT(NULL USING utf8mb4) AS signature_image_sha256,
+                CONVERT(NULL USING utf8mb4) AS signature_image_content_type,
+                NULL AS signature_image_file_size,
+                CONVERT(NULL USING utf8mb4) AS signature_image_status_snapshot,
+                CONVERT(NULL USING utf8mb4) AS signature_image_verified_status,
                 CONVERT('MesProFeedbackEdhrSignatures' USING utf8mb4) AS detail_route_name,
                 CONVERT(CONCAT('/mes/pro/feedback/edhr-signatures?executionId=', sig.execution_id) USING utf8mb4) AS detail_path
             FROM mes_pro_batch_record_execution_signature sig
@@ -352,6 +424,15 @@
                 sig.signed_at AS signed_at,
                 CONVERT(NULL USING utf8mb4) AS evidence_hash,
                 CONVERT(NULL USING utf8mb4) AS evidence_status,
+                NULL AS signature_image_id,
+                NULL AS signature_image_version_no,
+                NULL AS signature_image_file_id,
+                CONVERT(NULL USING utf8mb4) AS signature_image_file_url,
+                CONVERT(NULL USING utf8mb4) AS signature_image_sha256,
+                CONVERT(NULL USING utf8mb4) AS signature_image_content_type,
+                NULL AS signature_image_file_size,
+                CONVERT(NULL USING utf8mb4) AS signature_image_status_snapshot,
+                CONVERT(NULL USING utf8mb4) AS signature_image_verified_status,
                 CONVERT('ShowroomChangeRequestDetail' USING utf8mb4) AS detail_route_name,
                 CONVERT(CONCAT('/showroom/change-request/detail?id=', sig.change_request_id) USING utf8mb4) AS detail_path
             FROM showroom_change_request_signature sig
@@ -408,6 +489,15 @@
                     WHEN sig.password_verified = b'1' THEN 'PASSWORD_VERIFIED'
                     ELSE 'PASSWORD_NOT_VERIFIED'
                 END USING utf8mb4) AS evidence_status,
+                sig.signature_image_id AS signature_image_id,
+                sig.signature_image_version_no AS signature_image_version_no,
+                sig.signature_image_file_id AS signature_image_file_id,
+                CONVERT(sig.signature_image_file_url USING utf8mb4) AS signature_image_file_url,
+                CONVERT(sig.signature_image_sha256 USING utf8mb4) AS signature_image_sha256,
+                CONVERT(sig.signature_image_content_type USING utf8mb4) AS signature_image_content_type,
+                sig.signature_image_file_size AS signature_image_file_size,
+                CONVERT(sig.signature_image_status_snapshot USING utf8mb4) AS signature_image_status_snapshot,
+                CONVERT(sig.signature_image_verified_status USING utf8mb4) AS signature_image_verified_status,
                 CONVERT(CASE
                     WHEN sig.module_code = 'BPM' THEN 'BpmProcessInstanceDetail'
                     WHEN sig.module_code = 'MES_FEEDBACK' THEN 'MesProFeedback'

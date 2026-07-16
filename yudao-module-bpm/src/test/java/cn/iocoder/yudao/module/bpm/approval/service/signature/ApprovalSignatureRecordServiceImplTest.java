@@ -17,12 +17,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ApprovalSignatureRecordServiceImplTest {
 
     @Mock
     private BpmApprovalSignatureRecordMapper signatureRecordMapper;
+    @Mock
+    private ApprovalSignatureImageSnapshotProvider signatureImageSnapshotProvider;
 
     @AfterEach
     void tearDown() {
@@ -32,7 +35,8 @@ class ApprovalSignatureRecordServiceImplTest {
     @Test
     void recordReviewSignaturePersistsNativeBpmReviewSignature() {
         TenantContextHolder.setTenantId(122L);
-        ApprovalSignatureRecordServiceImpl service = new ApprovalSignatureRecordServiceImpl(signatureRecordMapper);
+        ApprovalSignatureRecordServiceImpl service = newService();
+        when(signatureImageSnapshotProvider.requireActiveSnapshot(100L)).thenReturn(signatureImageSnapshot());
 
         service.recordReviewSignature(ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.BPM,
                 "BPM_TASK_TODO", "task-100", "pi-100", "pi-100",
@@ -49,12 +53,15 @@ class ApprovalSignatureRecordServiceImplTest {
         assertEquals("APPROVE", record.getReviewResult());
         assertTrue(record.getPasswordVerified());
         assertNotNull(record.getSignedAt());
+        assertSignatureImageSnapshot(record);
+        verify(signatureImageSnapshotProvider).markReferenced(9101L);
     }
 
     @Test
     void recordReviewSignaturePersistsMesFeedbackReviewSignature() {
         TenantContextHolder.setTenantId(122L);
-        ApprovalSignatureRecordServiceImpl service = new ApprovalSignatureRecordServiceImpl(signatureRecordMapper);
+        ApprovalSignatureRecordServiceImpl service = newService();
+        when(signatureImageSnapshotProvider.requireActiveSnapshot(101L)).thenReturn(signatureImageSnapshot());
 
         service.recordReviewSignature(ApprovalTaskReviewContext.of(101L, ApprovalModuleCode.MES_FEEDBACK,
                 "MES_PRO_FEEDBACK", "9001", "9001", null,
@@ -71,6 +78,40 @@ class ApprovalSignatureRecordServiceImplTest {
         assertEquals("quality data missing", record.getReason());
         assertTrue(record.getPasswordVerified());
         assertNotNull(record.getSignedAt());
+        assertSignatureImageSnapshot(record);
+        verify(signatureImageSnapshotProvider).markReferenced(9101L);
+    }
+
+    private ApprovalSignatureRecordServiceImpl newService() {
+        return new ApprovalSignatureRecordServiceImpl(signatureRecordMapper, signatureImageSnapshotProvider);
+    }
+
+    private static ApprovalSignatureImageSnapshot signatureImageSnapshot() {
+        return ApprovalSignatureImageSnapshot.builder()
+                .imageId(9101L)
+                .versionNo(2)
+                .fileId(8101L)
+                .fileUrl("/admin-api/infra/file/28/get/dcc/signature-images/signature.png")
+                .sha256("87b335f7e9429e37ff0df4c0c966681a86932139eade14bf1957d1fda2a19430")
+                .contentType("image/png")
+                .fileSize(2048L)
+                .imageStatus("ACTIVE")
+                .verifiedStatus("VALID")
+                .build();
+    }
+
+    private static void assertSignatureImageSnapshot(BpmApprovalSignatureRecordDO record) {
+        assertEquals(9101L, record.getSignatureImageId());
+        assertEquals(2, record.getSignatureImageVersionNo());
+        assertEquals(8101L, record.getSignatureImageFileId());
+        assertEquals("/admin-api/infra/file/28/get/dcc/signature-images/signature.png",
+                record.getSignatureImageFileUrl());
+        assertEquals("87b335f7e9429e37ff0df4c0c966681a86932139eade14bf1957d1fda2a19430",
+                record.getSignatureImageSha256());
+        assertEquals("image/png", record.getSignatureImageContentType());
+        assertEquals(2048L, record.getSignatureImageFileSize());
+        assertEquals("ACTIVE", record.getSignatureImageStatusSnapshot());
+        assertEquals("VALID", record.getSignatureImageVerifiedStatus());
     }
 
     private BpmApprovalSignatureRecordDO captureInsertedRecord() {

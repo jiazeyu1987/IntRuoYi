@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
@@ -190,9 +191,19 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         row.setComment("APPROVE");
         row.setSignedAt(LocalDateTime.of(2026, 7, 15, 17, 30, 14));
         row.setEvidenceStatus("PASSWORD_VERIFIED");
+        row.setSignatureImageId(9101L);
+        row.setSignatureImageVersionNo(2);
+        row.setSignatureImageFileId(8101L);
+        row.setSignatureImageFileUrl("/admin-api/infra/file/28/get/dcc/signature-images/signature.png");
+        row.setSignatureImageSha256("image-sha256");
+        row.setSignatureImageContentType("image/png");
+        row.setSignatureImageFileSize(2048L);
+        row.setSignatureImageStatusSnapshot("ACTIVE");
+        row.setSignatureImageVerifiedStatus("VALID");
         byte[] imageContent = tinyPng();
         when(recordMapper.selectSignatureRecordByGlobalId("BPM-3")).thenReturn(row);
-        when(signatureImageService.requireActiveSnapshot(101L)).thenReturn(DccElectronicSignatureImageSnapshot.builder()
+        when(signatureImageService.verifySignatureSnapshot(any(DccElectronicSignatureImageSnapshot.class)))
+                .thenReturn(DccElectronicSignatureImageSnapshot.builder()
                 .imageId(9101L)
                 .versionNo(2)
                 .fileId(8101L)
@@ -206,7 +217,14 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         SignatureGovernanceRecordPdfArtifact artifact = newService().exportRecordPdf("BPM-3");
 
         assertPdfContainsImage(artifact.content());
-        verify(signatureImageService).requireActiveSnapshot(101L);
+        ArgumentCaptor<DccElectronicSignatureImageSnapshot> snapshotCaptor =
+                ArgumentCaptor.forClass(DccElectronicSignatureImageSnapshot.class);
+        verify(signatureImageService).verifySignatureSnapshot(snapshotCaptor.capture());
+        assertEquals(9101L, snapshotCaptor.getValue().getImageId());
+        assertEquals(2, snapshotCaptor.getValue().getVersionNo());
+        assertEquals(8101L, snapshotCaptor.getValue().getFileId());
+        assertEquals("image-sha256", snapshotCaptor.getValue().getSha256());
+        verify(signatureImageService, never()).requireActiveSnapshot(101L);
     }
 
     @Test

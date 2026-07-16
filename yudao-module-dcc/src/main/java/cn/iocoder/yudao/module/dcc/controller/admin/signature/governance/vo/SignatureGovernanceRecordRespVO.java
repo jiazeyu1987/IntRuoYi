@@ -78,6 +78,33 @@ public class SignatureGovernanceRecordRespVO {
     @Schema(description = "证据状态")
     private String evidenceStatus;
 
+    @Schema(description = "签名图片 ID")
+    private Long signatureImageId;
+
+    @Schema(description = "签名图片版本号")
+    private Integer signatureImageVersionNo;
+
+    @Schema(description = "签名图片文件 ID")
+    private Long signatureImageFileId;
+
+    @Schema(description = "签名图片文件 URL")
+    private String signatureImageFileUrl;
+
+    @Schema(description = "签名图片 SHA-256")
+    private String signatureImageSha256;
+
+    @Schema(description = "签名图片内容类型")
+    private String signatureImageContentType;
+
+    @Schema(description = "签名图片文件大小")
+    private Long signatureImageFileSize;
+
+    @Schema(description = "签名图片状态快照")
+    private String signatureImageStatusSnapshot;
+
+    @Schema(description = "签名图片校验状态")
+    private String signatureImageVerifiedStatus;
+
     @Schema(description = "详情路由名")
     private String detailRouteName;
 

@@ -18,5 +18,7 @@ public interface DccElectronicSignatureImageService {
 
     DccElectronicSignatureImageSnapshot verifySignatureSnapshot(DccControlledFileSignatureDO signature);
 
+    DccElectronicSignatureImageSnapshot verifySignatureSnapshot(DccElectronicSignatureImageSnapshot signature);
+
     void markReferenced(Long imageId);
 }
