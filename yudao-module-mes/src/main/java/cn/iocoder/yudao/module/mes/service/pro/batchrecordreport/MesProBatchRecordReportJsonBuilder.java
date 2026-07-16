@@ -28,6 +28,7 @@ public class MesProBatchRecordReportJsonBuilder {
     }
 
     public String build(MesProBatchRecordParsedTable parsedTable, String reportCode) {
+        parsedTable = expandInlineCheckboxChoiceCells(parsedTable);
         int effectiveColumnCount = resolveEffectiveColumnCount(parsedTable);
         List<Integer> fixedColumnWidths = resolveFixedColumnWidths(parsedTable);
         if (!fixedColumnWidths.isEmpty()) {
@@ -303,6 +304,153 @@ public class MesProBatchRecordReportJsonBuilder {
         root.put("merges", merges);
         root.put("dataRectWidth", dataRectWidth);
         return JSON.toJSONString(root);
+    }
+
+    private MesProBatchRecordParsedTable expandInlineCheckboxChoiceCells(MesProBatchRecordParsedTable parsedTable) {
+        if (parsedTable == null || parsedTable.getRows() == null || parsedTable.getRows().isEmpty()) {
+            return parsedTable;
+        }
+        boolean changed = false;
+        int maxColumnCount = Math.max(parsedTable.getColumnCount(), 1);
+        List<List<MesProBatchRecordParsedCell>> expandedRows = new ArrayList<>();
+        for (List<MesProBatchRecordParsedCell> row : parsedTable.getRows()) {
+            List<MesProBatchRecordParsedCell> expandedRow = new ArrayList<>();
+            int rowColumnCount = 0;
+            for (MesProBatchRecordParsedCell cell : row) {
+                if (cell == null) {
+                    continue;
+                }
+                List<MesProBatchRecordParsedCell> expandedCells = expandInlineCheckboxChoiceCell(cell);
+                if (expandedCells.size() > 1) {
+                    changed = true;
+                    expandedRow.addAll(expandedCells);
+                    rowColumnCount += expandedCells.stream().mapToInt(item -> Math.max(item.getColSpan(), 1)).sum();
+                } else {
+                    expandedRow.add(cell);
+                    rowColumnCount += Math.max(cell.getColSpan(), 1);
+                }
+            }
+            maxColumnCount = Math.max(maxColumnCount, rowColumnCount);
+            expandedRows.add(expandedRow);
+        }
+        if (!changed) {
+            return parsedTable;
+        }
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(parsedTable.getSourceTableIndex())
+                .sourceTopLevelTableIndex(parsedTable.getSourceTopLevelTableIndex())
+                .sourceSplitIndex(parsedTable.getSourceSplitIndex())
+                .tableTitle(parsedTable.getTableTitle())
+                .rowCount(parsedTable.getRowCount())
+                .columnCount(maxColumnCount)
+                .columnWidths(parsedTable.getColumnWidths())
+                .preserveSourceGrid(parsedTable.getPreserveSourceGrid())
+                .routeBSource(parsedTable.getRouteBSource())
+                .documentFrame(parsedTable.getDocumentFrame())
+                .rows(expandedRows)
+                .build();
+    }
+
+    private List<MesProBatchRecordParsedCell> expandInlineCheckboxChoiceCell(MesProBatchRecordParsedCell cell) {
+        if (cell == null) {
+            return List.of();
+        }
+        if (cell.isFillable() || cell.isVisualBlank() || cell.isDiagonalSlash()) {
+            return List.of(cell);
+        }
+        String text = MesProBatchRecordReportShapeRules.normalizeRecognizedText(cell.getText());
+        if (text.isBlank()) {
+            return List.of(cell);
+        }
+        List<MesProBatchRecordParsedCell> parts = splitInlineCheckboxChoiceParts(cell, text);
+        if (parts.size() <= 1) {
+            return List.of(cell);
+        }
+        int originalColSpan = Math.max(cell.getColSpan(), 1);
+        if (originalColSpan < parts.size()) {
+            return List.of(cell);
+        }
+        int[] colSpans = distributeColSpans(originalColSpan, parts.size());
+        List<MesProBatchRecordParsedCell> expandedCells = new ArrayList<>();
+        for (int index = 0; index < parts.size(); index++) {
+            expandedCells.add(copyInlineCheckboxPart(cell, parts.get(index), colSpans[index], index == 0));
+        }
+        return expandedCells;
+    }
+
+    private List<MesProBatchRecordParsedCell> splitInlineCheckboxChoiceParts(MesProBatchRecordParsedCell sourceCell,
+                                                                            String text) {
+        if (MesProBatchRecordFillablePatternSupport.hasTrailingUnderlineFillable(text)) {
+            String labelText = MesProBatchRecordFillablePatternSupport.removeTrailingUnderline(text);
+            if (!MesProBatchRecordCellRuleSupport.hasMultipleUncheckedCheckboxChoiceLabels(labelText)) {
+                return List.of();
+            }
+            return MesProBatchRecordFillablePatternSupport.splitTrailingUnderlineFillable(
+                    text,
+                    Math.max(sourceCell.getWidthPx(), MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX),
+                    sourceCell.getHeightPx(),
+                    MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT);
+        }
+        List<String> labels = MesProBatchRecordCellRuleSupport.splitUncheckedCheckboxChoiceLabels(text);
+        if (labels.size() <= 1 || Math.max(sourceCell.getColSpan(), 1) < labels.size()) {
+            return List.of();
+        }
+        int labelWidth = Math.max(MesProBatchRecordReportShapeRules.CHECKLIST_CHOICE_COLUMN_WIDTH_FLOOR_PX,
+                sourceCell.getWidthPx() / labels.size());
+        return labels.stream()
+                .map(label -> MesProBatchRecordParsedCell.builder()
+                        .text(label)
+                        .widthPx(labelWidth)
+                        .heightPx(sourceCell.getHeightPx())
+                        .horizontalAlign("center")
+                        .verticalAlign("middle")
+                        .build())
+                .toList();
+    }
+
+    private int[] distributeColSpans(int totalColSpan, int partCount) {
+        int[] colSpans = new int[partCount];
+        for (int index = 0; index < partCount; index++) {
+            colSpans[index] = 1;
+        }
+        int remaining = totalColSpan - partCount;
+        for (int index = partCount - 1; remaining > 0; index = Math.max(0, index - 1)) {
+            colSpans[index]++;
+            remaining--;
+        }
+        return colSpans;
+    }
+
+    private MesProBatchRecordParsedCell copyInlineCheckboxPart(MesProBatchRecordParsedCell sourceCell,
+                                                              MesProBatchRecordParsedCell part,
+                                                              int colSpan,
+                                                              boolean firstPart) {
+        return MesProBatchRecordParsedCell.builder()
+                .text(part.getText())
+                .rowSpan(Math.max(sourceCell.getRowSpan(), 1))
+                .colSpan(colSpan)
+                .columnIndex(firstPart ? sourceCell.getColumnIndex() : null)
+                .logicalColumnIndex(firstPart ? sourceCell.getLogicalColumnIndex() : null)
+                .logicalColSpan(null)
+                .bold(sourceCell.isBold())
+                .fontSize(sourceCell.getFontSize())
+                .horizontalAlign(part.getHorizontalAlign())
+                .verticalAlign(part.getVerticalAlign())
+                .widthPx(part.getWidthPx())
+                .heightPx(sourceCell.getHeightPx())
+                .fillable(part.isFillable())
+                .visualBlank(false)
+                .borderless(sourceCell.isBorderless())
+                .diagonalSlash(false)
+                .topBorderStyle(sourceCell.getTopBorderStyle())
+                .bottomBorderStyle(sourceCell.getBottomBorderStyle())
+                .leftBorderStyle(sourceCell.getLeftBorderStyle())
+                .rightBorderStyle(sourceCell.getRightBorderStyle())
+                .backgroundColor(sourceCell.getBackgroundColor())
+                .documentFrameRole(sourceCell.getDocumentFrameRole())
+                .placeholder(part.getPlaceholder())
+                .inputType(part.getInputType())
+                .build();
     }
 
     private List<Integer> resolveFixedColumnWidths(MesProBatchRecordParsedTable parsedTable) {

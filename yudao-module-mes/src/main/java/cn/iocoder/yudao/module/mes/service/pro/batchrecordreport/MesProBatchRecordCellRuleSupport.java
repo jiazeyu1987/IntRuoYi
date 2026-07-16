@@ -221,6 +221,47 @@ public final class MesProBatchRecordCellRuleSupport {
         return StrUtil.blankToDefault(label, "勾选");
     }
 
+    public static List<String> splitUncheckedCheckboxChoiceLabels(String text) {
+        String normalized = StrUtil.blankToDefault(text, "")
+                .replace('\r', ' ')
+                .replace('\n', ' ')
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (normalized.isBlank() || !startsWithUncheckedCheckboxMarker(normalized)) {
+            return List.of();
+        }
+        List<Integer> markerIndexes = uncheckedCheckboxMarkerIndexes(normalized);
+        if (markerIndexes.size() <= 1) {
+            return List.of();
+        }
+        List<String> labels = new ArrayList<>();
+        for (int index = 0; index < markerIndexes.size(); index++) {
+            int start = markerIndexes.get(index);
+            int end = index + 1 < markerIndexes.size() ? markerIndexes.get(index + 1) : normalized.length();
+            String label = normalized.substring(start, end).trim();
+            if (!label.isBlank()) {
+                labels.add(label);
+            }
+        }
+        return labels;
+    }
+
+    public static boolean hasMultipleUncheckedCheckboxChoiceLabels(String text) {
+        return splitUncheckedCheckboxChoiceLabels(text).size() > 1;
+    }
+
+    private static List<Integer> uncheckedCheckboxMarkerIndexes(String text) {
+        List<Integer> indexes = new ArrayList<>();
+        for (int offset = 0; offset < text.length(); ) {
+            int codePoint = text.codePointAt(offset);
+            if (codePoint == '□' || codePoint == '☐') {
+                indexes.add(offset);
+            }
+            offset += Character.charCount(codePoint);
+        }
+        return indexes;
+    }
+
     public static boolean isManualFillCell(JSONObject cell) {
         JSONObject fillForm = cell == null ? null : cell.getJSONObject(FILL_FORM_KEY);
         return fillForm != null && Boolean.TRUE.equals(fillForm.getBoolean(MANUAL_FILL_CELL_KEY));
