@@ -1,8 +1,11 @@
 package cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteResourceCapacityPreviewRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchCapacityUnificationAuditRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchPolicySettingsRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchShiftHoursRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.infra.controller.admin.config.vo.ConfigSaveReqVO;
 import cn.iocoder.yudao.module.infra.dal.dataobject.config.ConfigDO;
@@ -10,19 +13,23 @@ import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedulerworkbench.MesProSchedulerWorkbenchMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigService;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.MesProScheduleCalendarService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -35,8 +42,10 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
 
     private static final String POLICY_SETTINGS_CONFIG_KEY = "mes.scheduler-workbench.policy-settings";
     private static final Set<String> PRIORITY_RULES = Set.of("PROMISE_DATE", "ORDER_PRIORITY", "CREATED_TIME");
+    private static final BigDecimal CAPACITY_DIFF_EPSILON = new BigDecimal("0.000001");
     private static final Set<String> DEFAULT_SCHEDULE_CAPACITY_MODES = Set.of(
-            MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(),
+            MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode(),
+            MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode(),
             MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode());
 
     @Resource
@@ -49,6 +58,12 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
     @Resource
     private MesProScheduleCalendarService scheduleCalendarService;
+    @Resource
+    private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
+    @Resource
+    private MesProRouteScheduleConfigService routeScheduleConfigService;
+    @Value("${mes.schedule.capacity-audit-enabled:true}")
+    private boolean capacityAuditEnabled = true;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
@@ -132,6 +147,84 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         return normalizedReqVO;
     }
 
+    @Override
+    public MesProSchedulerWorkbenchCapacityUnificationAuditRespVO getCapacityUnificationAudit() {
+        MesProSchedulerWorkbenchCapacityUnificationAuditRespVO audit = new MesProSchedulerWorkbenchCapacityUnificationAuditRespVO();
+        audit.setEnabled(capacityAuditEnabled);
+        if (!capacityAuditEnabled) {
+            return audit;
+        }
+        List<MesProSchedulerWorkbenchCapacityUnificationAuditRespVO.Issue> issues = new ArrayList<>();
+        long legacyCount = 0L;
+        long manualDiffCount = 0L;
+        long resourceMissingCount = 0L;
+        long machineryProcessCapacityMissingCount = 0L;
+        for (MesProRouteScheduleConfigDO config : routeScheduleConfigMapper.selectListForCapacityUnificationAudit()) {
+            if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(config.getCapacityMode())) {
+                legacyCount++;
+                issues.add(buildAuditIssue(config, "LEGACY_FINITE_HOURLY",
+                        "Legacy finite hourly capacity mode must be migrated", null, null));
+                continue;
+            }
+            if (config.getRouteProcessId() == null
+                    || MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(config.getCapacityMode())) {
+                continue;
+            }
+            MesProRouteResourceCapacityPreviewRespVO preview = routeScheduleConfigService
+                    .getResourcePreview(config.getRouteProcessId());
+            for (MesProRouteResourceCapacityPreviewRespVO.BlockingIssue blocker : preview.getBlockingIssues()) {
+                resourceMissingCount++;
+                if ("BLOCKED_NO_MACHINERY_PROCESS_CAPACITY".equals(blocker.getCode())) {
+                    machineryProcessCapacityMissingCount++;
+                }
+                issues.add(buildAuditIssue(config, blocker.getCode(), blocker.getMessage(), preview, blocker));
+            }
+            if (MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode().equals(config.getCapacityMode())
+                    && positive(config.getHourlyCapacity())
+                    && positive(preview.getResourceCapacityHourly())
+                    && config.getHourlyCapacity().subtract(preview.getResourceCapacityHourly()).abs()
+                    .compareTo(CAPACITY_DIFF_EPSILON) > 0) {
+                manualDiffCount++;
+                issues.add(buildAuditIssue(config, "MANUAL_OVERRIDE_RESOURCE_DIFF",
+                        "Manual override differs from resource capacity", preview, null));
+            }
+        }
+        audit.setLegacyFiniteHourlyConfigCount(legacyCount);
+        audit.setManualOverrideDiffCount(manualDiffCount);
+        audit.setResourceMissingCount(resourceMissingCount);
+        audit.setMachineryProcessCapacityMissingCount(machineryProcessCapacityMissingCount);
+        audit.setTotalIssueCount((long) issues.size());
+        audit.setIssues(issues);
+        return audit;
+    }
+
+    private MesProSchedulerWorkbenchCapacityUnificationAuditRespVO.Issue buildAuditIssue(
+            MesProRouteScheduleConfigDO config,
+            String code,
+            String message,
+            MesProRouteResourceCapacityPreviewRespVO preview,
+            MesProRouteResourceCapacityPreviewRespVO.BlockingIssue blocker) {
+        MesProSchedulerWorkbenchCapacityUnificationAuditRespVO.Issue issue =
+                new MesProSchedulerWorkbenchCapacityUnificationAuditRespVO.Issue();
+        issue.setCode(code);
+        issue.setMessage(message);
+        issue.setRouteScheduleConfigId(config.getId());
+        issue.setRouteProcessId(config.getRouteProcessId());
+        issue.setCapacityMode(config.getCapacityMode());
+        issue.setManualHourlyCapacity(config.getHourlyCapacity());
+        if (preview != null) {
+            issue.setResourceCapacityHourly(preview.getResourceCapacityHourly());
+            issue.setCapacitySource(preview.getCapacitySource());
+        }
+        if (blocker != null) {
+            issue.setRouteProcessId(blocker.getRouteProcessId());
+            issue.setWorkstationId(blocker.getWorkstationId());
+            issue.setWorkstationCode(blocker.getWorkstationCode());
+            issue.setMachineryId(blocker.getMachineryId());
+            issue.setMachineryCode(blocker.getMachineryCode());
+        }
+        return issue;
+    }
     private String buildDeviationText(BigDecimal deviationQuantity) {
         if (deviationQuantity == null || deviationQuantity.compareTo(BigDecimal.ZERO) == 0) {
             return "无偏差";
@@ -216,7 +309,7 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         respVO.setProtectCompletedTasks(true);
         respVO.setProtectLockedTasks(true);
         respVO.setDefaultScheduleUseEnabled(true);
-        respVO.setDefaultScheduleCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        respVO.setDefaultScheduleCapacityMode(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode());
         respVO.setDefaultFiniteHourlyCapacity(new BigDecimal("30"));
         respVO.setDefaultInfiniteDurationQuantityFactorHours(null);
         respVO.setDefaultInfiniteDurationBaseHours(null);
@@ -253,13 +346,14 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         if (!DEFAULT_SCHEDULE_CAPACITY_MODES.contains(reqVO.getDefaultScheduleCapacityMode())) {
             throw exception(PRO_SCHEDULER_WORKBENCH_POLICY_SETTINGS_INVALID);
         }
-        if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(reqVO.getDefaultScheduleCapacityMode())) {
+        if (MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode().equals(reqVO.getDefaultScheduleCapacityMode())) {
             if (!positiveInteger(reqVO.getDefaultFiniteHourlyCapacity())) {
                 throw exception(PRO_SCHEDULER_WORKBENCH_POLICY_SETTINGS_INVALID);
             }
-        } else if (!positive(reqVO.getDefaultInfiniteDurationQuantityFactorHours())
+        } else if (MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(reqVO.getDefaultScheduleCapacityMode())
+                && (!positive(reqVO.getDefaultInfiniteDurationQuantityFactorHours())
                 || reqVO.getDefaultInfiniteDurationBaseHours() == null
-                || reqVO.getDefaultInfiniteDurationBaseHours().compareTo(BigDecimal.ZERO) < 0) {
+                || reqVO.getDefaultInfiniteDurationBaseHours().compareTo(BigDecimal.ZERO) < 0)) {
             throw exception(PRO_SCHEDULER_WORKBENCH_POLICY_SETTINGS_INVALID);
         }
         if (reqVO.getDefaultWorkerQuantity() == null || reqVO.getDefaultWorkerQuantity() <= 0) {
@@ -294,6 +388,9 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         target.setDefaultScheduleCapacityMode(defaultIfBlank(
                 source == null ? null : source.getDefaultScheduleCapacityMode(),
                 defaults.getDefaultScheduleCapacityMode()));
+        if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(target.getDefaultScheduleCapacityMode())) {
+            target.setDefaultScheduleCapacityMode(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode());
+        }
         target.setDefaultFiniteHourlyCapacity(source == null || source.getDefaultFiniteHourlyCapacity() == null
                 ? defaults.getDefaultFiniteHourlyCapacity() : source.getDefaultFiniteHourlyCapacity());
         target.setDefaultInfiniteDurationQuantityFactorHours(
@@ -307,11 +404,15 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
                 source == null || source.getDefaultWorkerSingleHourlyCapacity() == null
                         ? defaults.getDefaultWorkerSingleHourlyCapacity()
                         : source.getDefaultWorkerSingleHourlyCapacity());
-        if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(target.getDefaultScheduleCapacityMode())) {
+        if (MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode().equals(target.getDefaultScheduleCapacityMode())) {
             target.setDefaultInfiniteDurationQuantityFactorHours(null);
             target.setDefaultInfiniteDurationBaseHours(null);
+        } else if (MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(target.getDefaultScheduleCapacityMode())) {
+            target.setDefaultFiniteHourlyCapacity(null);
         } else {
             target.setDefaultFiniteHourlyCapacity(null);
+            target.setDefaultInfiniteDurationQuantityFactorHours(null);
+            target.setDefaultInfiniteDurationBaseHours(null);
         }
         return target;
     }
@@ -325,7 +426,7 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         respVO.setProtectCompletedTasks(true);
         respVO.setProtectLockedTasks(true);
         respVO.setDefaultScheduleUseEnabled(true);
-        respVO.setDefaultScheduleCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        respVO.setDefaultScheduleCapacityMode(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode());
         respVO.setDefaultFiniteHourlyCapacity(new BigDecimal("30"));
         respVO.setDefaultNightShiftEnabled(false);
         respVO.setDefaultWorkerQuantity(5);

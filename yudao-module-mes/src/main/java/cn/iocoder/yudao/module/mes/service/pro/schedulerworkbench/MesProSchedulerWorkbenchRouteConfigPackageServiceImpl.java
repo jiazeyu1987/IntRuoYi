@@ -26,6 +26,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationWorkerService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteResourceService;
@@ -263,7 +264,7 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         reqVO.setRouteVersionId(resolvedContext.routeVersionId());
         reqVO.setRouteProcessId(resolvedContext.resolveRouteProcessId(scheduleConfig.getRouteProcessId(),
                 null, null));
-        reqVO.setCapacityMode(scheduleConfig.getCapacityMode());
+        reqVO.setCapacityMode(normalizeImportedCapacityMode(scheduleConfig.getCapacityMode()));
         reqVO.setHourlyCapacity(scheduleConfig.getHourlyCapacity());
         reqVO.setInfiniteDurationQuantityFactor(scheduleConfig.getInfiniteDurationQuantityFactor());
         reqVO.setInfiniteDurationBaseMinutes(scheduleConfig.getInfiniteDurationBaseMinutes());
@@ -272,6 +273,12 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         reqVO.setConfigVersion(scheduleConfig.getConfigVersion());
         reqVO.setRemark(scheduleConfig.getRemark());
         return reqVO;
+    }
+
+    private String normalizeImportedCapacityMode(String capacityMode) {
+        return MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(capacityMode)
+                ? MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode()
+                : capacityMode;
     }
 
     private MesProRouteResourceSaveReqVO buildResourceSaveReq(MesProRouteResourceRespVO resource,

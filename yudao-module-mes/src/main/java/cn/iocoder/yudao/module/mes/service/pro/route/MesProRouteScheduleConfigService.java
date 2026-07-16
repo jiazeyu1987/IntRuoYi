@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteResourceCapacityPreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
@@ -14,5 +15,7 @@ public interface MesProRouteScheduleConfigService {
     List<MesProRouteScheduleConfigDO> getConfigListByRouteVersionId(Long routeVersionId);
 
     List<MesProRouteScheduleConfigRespVO> getConfigRespListByRouteVersionId(Long routeVersionId);
+
+    MesProRouteResourceCapacityPreviewRespVO getResourcePreview(Long routeProcessId);
 
 }

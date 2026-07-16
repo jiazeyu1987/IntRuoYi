@@ -26,6 +26,13 @@ public interface MesProRouteScheduleConfigMapper extends BaseMapperX<MesProRoute
                 .isNull(MesProRouteScheduleConfigDO::getItemId));
     }
 
+    default List<MesProRouteScheduleConfigDO> selectListForCapacityUnificationAudit() {
+        return selectList(new LambdaQueryWrapperX<MesProRouteScheduleConfigDO>()
+                .isNull(MesProRouteScheduleConfigDO::getItemId)
+                .orderByAsc(MesProRouteScheduleConfigDO::getRouteVersionId)
+                .orderByAsc(MesProRouteScheduleConfigDO::getRouteProcessId));
+    }
+
     default int deleteByRouteVersionId(Long routeVersionId) {
         return delete(new LambdaQueryWrapperX<MesProRouteScheduleConfigDO>()
                 .eq(MesProRouteScheduleConfigDO::getRouteVersionId, routeVersionId)

@@ -124,11 +124,7 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
             return machineryProcess.getStandardHourlyCapacity()
                     .multiply(BigDecimal.valueOf(machineBinding.getQuantity()));
         }
-        MesDvMachineryDO machinery = machineryMap.get(machineBinding.getMachineryId());
-        if (machinery == null || machinery.getStandardHourlyCapacity() == null) {
-            return BigDecimal.ZERO;
-        }
-        return machinery.getStandardHourlyCapacity().multiply(BigDecimal.valueOf(machineBinding.getQuantity()));
+        return BigDecimal.ZERO;
     }
 
     private MesDvMachineryProcessDO pickProcessCapacityRow(MesDvMachineryProcessDO existing,

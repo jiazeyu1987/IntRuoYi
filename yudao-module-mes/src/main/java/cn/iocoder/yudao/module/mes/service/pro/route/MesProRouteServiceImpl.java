@@ -502,17 +502,20 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             }
             return;
         }
-        boolean finiteCapacityMode = MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode()
-                .equals(defaults.getDefaultScheduleCapacityMode());
+        boolean manualOverrideMode = MesProScheduleCapacityModeEnum.isManualOverrideLike(
+                defaults.getDefaultScheduleCapacityMode());
         boolean nightShiftEnabled = Boolean.TRUE.equals(defaults.getDefaultNightShiftEnabled());
         routeScheduleConfigMapper.insert(MesProRouteScheduleConfigDO.builder()
                 .routeVersionId(activeVersion.getId())
                 .routeProcessId(routeProcess.getId())
-                .capacityMode(defaults.getDefaultScheduleCapacityMode())
-                .hourlyCapacity(finiteCapacityMode ? defaults.getDefaultFiniteHourlyCapacity() : null)
-                .infiniteDurationQuantityFactor(finiteCapacityMode
+                .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode()
+                        .equals(defaults.getDefaultScheduleCapacityMode())
+                        ? MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode()
+                        : defaults.getDefaultScheduleCapacityMode())
+                .hourlyCapacity(manualOverrideMode ? defaults.getDefaultFiniteHourlyCapacity() : null)
+                .infiniteDurationQuantityFactor(manualOverrideMode
                         ? null : hoursToMinutes(defaults.getDefaultInfiniteDurationQuantityFactorHours()))
-                .infiniteDurationBaseMinutes(finiteCapacityMode
+                .infiniteDurationBaseMinutes(manualOverrideMode
                         ? null : hoursToMinutes(defaults.getDefaultInfiniteDurationBaseHours()))
                 .nightShiftEnabled(nightShiftEnabled)
                 .calendarRuleId(resolveDefaultCalendarRuleId(nightShiftEnabled))

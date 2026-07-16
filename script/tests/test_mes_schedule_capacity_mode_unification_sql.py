@@ -1,0 +1,44 @@
+from pathlib import Path
+
+
+MIGRATION = Path("sql/mysql/20260715_mes_schedule_capacity_mode_unification.sql")
+FULL_SCHEMA = Path("sql/mysql/ruoyi-vue-pro.sql")
+TEST_SCHEMA = Path("yudao-module-mes/src/test/resources/sql/create_tables.sql")
+
+
+def read(path: Path) -> str:
+    assert path.exists(), f"required file missing: {path}"
+    return path.read_text(encoding="utf-8")
+
+
+def test_capacity_mode_unification_migration_is_release_managed_and_idempotent():
+    sql = read(MIGRATION)
+
+    assert sql.startswith("-- release-migration:")
+    assert "riskLevel=high" in sql
+    assert "FINITE_HOURLY" in sql
+    assert "MANUAL_OVERRIDE" in sql
+    assert "WHERE `capacity_mode` = 'FINITE_HOURLY'" in sql
+    assert "`capacity_mode` NOT IN ('RESOURCE_CALCULATED', 'MANUAL_OVERRIDE', 'INFINITE_FORMULA')" in sql
+    assert "SIGNAL SQLSTATE '45000'" in sql
+
+
+def test_capacity_mode_unification_backfills_machinery_process_from_master_only_when_unique():
+    sql = read(MIGRATION)
+
+    assert "mes_md_workstation_machine" in sql
+    assert "mes_md_workstation" in sql
+    assert "mes_dv_machinery_process" in sql
+    assert "mes_dv_machinery" in sql
+    assert "standard_hourly_capacity" in sql
+    assert "LEFT JOIN `mes_dv_machinery_process`" in sql
+    assert "process_capacity.`id` IS NULL" in sql
+    assert "master_machinery.`standard_hourly_capacity` IS NOT NULL" in sql
+
+
+def test_capacity_mode_values_are_documented_in_schema_comments():
+    for schema_path in (FULL_SCHEMA, TEST_SCHEMA):
+        schema = read(schema_path)
+        assert "RESOURCE_CALCULATED" in schema
+        assert "MANUAL_OVERRIDE" in schema
+        assert "INFINITE_FORMULA" in schema

@@ -2,9 +2,15 @@ package cn.iocoder.yudao.module.mes;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteResourceCapacityPreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProductionLineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
@@ -17,7 +23,12 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
+import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryProcessService;
+import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationWorkerService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteCandidateConfigService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionLifecycleServiceImpl;
@@ -35,11 +46,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_INFINITE_DURATION_FORMULA_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_MANUAL_CAPACITY_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_STALE;
@@ -50,6 +65,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.lenient;
@@ -76,6 +92,16 @@ class MesProRouteScheduleConfigServiceTest {
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
     @Mock
     private MesMdWorkstationService workstationService;
+    @Mock
+    private MesMdWorkstationMachineService workstationMachineService;
+    @Mock
+    private MesMdWorkstationWorkerService workstationWorkerService;
+    @Mock
+    private MesDvMachineryService machineryService;
+    @Mock
+    private MesDvMachineryProcessService machineryProcessService;
+    @Mock
+    private MesMdProductionLineService productionLineService;
     @Mock
     private MesProScheduleOrderMapper scheduleOrderMapper;
     @Mock
@@ -117,7 +143,7 @@ class MesProRouteScheduleConfigServiceTest {
     @Test
     void saveConfig_shouldUpdateHistoricalRouteProcessConfigInsteadOfRejectingIt() {
         MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
-        reqVO.setCapacityMode("FINITE_HOURLY");
+        reqVO.setCapacityMode("MANUAL_OVERRIDE");
         reqVO.setHourlyCapacity(new BigDecimal("12"));
         MesProRouteScheduleConfigDO historicalConfig = MesProRouteScheduleConfigDO.builder()
                 .id(700L)
@@ -149,7 +175,7 @@ class MesProRouteScheduleConfigServiceTest {
     void saveConfig_shouldWriteDraftCandidateScheduleSnapshotWithoutUpdatingActiveConfig() {
         MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
         reqVO.setRouteVersionId(1002L);
-        reqVO.setCapacityMode("FINITE_HOURLY");
+        reqVO.setCapacityMode("MANUAL_OVERRIDE");
         reqVO.setHourlyCapacity(new BigDecimal("12"));
         MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
                 .id(1002L)
@@ -170,10 +196,32 @@ class MesProRouteScheduleConfigServiceTest {
     }
 
     @Test
+    void saveConfig_shouldRejectDraftLegacyFiniteHourlyModeAfterCapacityModeUnification() {
+        MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
+        reqVO.setRouteVersionId(1002L);
+        reqVO.setCapacityMode("FINITE_HOURLY");
+        reqVO.setHourlyCapacity(new BigDecimal("12"));
+        MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
+                .id(1002L)
+                .routeId(10L)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .build();
+        when(routeVersionMapper.selectById(1002L)).thenReturn(candidate);
+        when(routeProcessService.resolveCurrentRouteProcess(200L, 10L, null)).thenReturn(process());
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.saveConfig(reqVO));
+
+        assertEquals(PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID.getCode(), ex.getCode());
+        verify(routeCandidateConfigService, never()).saveConfigSnapshot(anyLong(), anyString(), any());
+        verify(routeScheduleConfigMapper, never()).updateById(any(MesProRouteScheduleConfigDO.class));
+    }
+
+    @Test
     void saveConfig_shouldRejectStaleRouteVersion() {
         MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
         reqVO.setRouteVersionId(99L);
-        reqVO.setCapacityMode("FINITE_HOURLY");
+        reqVO.setCapacityMode("MANUAL_OVERRIDE");
         reqVO.setHourlyCapacity(new BigDecimal("12"));
         when(routeVersionMapper.selectById(99L)).thenReturn(
                 MesProRouteVersionDO.builder().id(99L).routeId(10L).active(Boolean.FALSE).build());
@@ -189,7 +237,7 @@ class MesProRouteScheduleConfigServiceTest {
     @Test
     void saveConfig_shouldRejectFiniteCapacityWhenHourlyCapacityIsNotPositive() {
         MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
-        reqVO.setCapacityMode("FINITE_HOURLY");
+        reqVO.setCapacityMode("MANUAL_OVERRIDE");
         reqVO.setHourlyCapacity(BigDecimal.ZERO);
 
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
@@ -197,8 +245,171 @@ class MesProRouteScheduleConfigServiceTest {
 
         ServiceException ex = assertThrows(ServiceException.class, () -> service.saveConfig(reqVO));
 
-        assertEquals(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED.getCode(), ex.getCode());
+        assertEquals(PRO_ROUTE_SCHEDULE_MANUAL_CAPACITY_REQUIRED.getCode(), ex.getCode());
         verify(routeScheduleConfigMapper, never()).insert(any(MesProRouteScheduleConfigDO.class));
+    }
+
+    @Test
+    void saveConfig_shouldRejectLegacyFiniteHourlyModeAfterCapacityModeUnification() {
+        MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
+        reqVO.setCapacityMode("FINITE_HOURLY");
+        reqVO.setHourlyCapacity(new BigDecimal("12"));
+
+        when(routeVersionMapper.selectById(100L)).thenReturn(version());
+        when(routeProcessService.resolveCurrentRouteProcess(200L, 10L, null)).thenReturn(process());
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.saveConfig(reqVO));
+
+        assertEquals(PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID.getCode(), ex.getCode());
+        verify(routeScheduleConfigMapper, never()).updateById(any(MesProRouteScheduleConfigDO.class));
+    }
+
+    @Test
+    void getResourcePreview_shouldReturnMachineCapacityBlockerWhenMachineryProcessCapacityMissing() {
+        when(routeProcessService.getRouteProcess(200L)).thenReturn(process());
+        when(workstationService.getWorkstationListByProcessIds(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of(MesMdWorkstationDO.builder()
+                        .id(800L)
+                        .code("WS-01")
+                        .name("焊接工作站")
+                        .processId(300L)
+                        .productionLineId(600L)
+                        .shiftHours(new BigDecimal("10.5"))
+                        .build()));
+        when(productionLineService.getProductionLineMap(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(Map.of(600L, MesMdProductionLineDO.builder()
+                        .id(600L)
+                        .name("一号产线")
+                        .build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of(MesMdWorkstationMachineDO.builder()
+                        .id(900L)
+                        .workstationId(800L)
+                        .machineryId(901L)
+                        .quantity(2)
+                        .build()));
+        when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of());
+        when(machineryService.getMachineryMap(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(Map.of(901L, MesDvMachineryDO.builder()
+                        .id(901L)
+                        .code("EQ-01")
+                        .name("焊接机")
+                        .build()));
+        when(machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of());
+
+        MesProRouteResourceCapacityPreviewRespVO preview = service.getResourcePreview(200L);
+
+        assertEquals(200L, preview.getRouteProcessId());
+        assertEquals(300L, preview.getProcessId());
+        assertEquals("MACHINE", preview.getCapacitySource());
+        assertEquals(BigDecimal.ZERO, preview.getResourceCapacityHourly());
+        assertEquals(1, preview.getWorkstationRows().size());
+        assertEquals("一号产线", preview.getWorkstationRows().get(0).getProductionLineName());
+        assertEquals(1, preview.getBlockingIssues().size());
+        assertEquals("BLOCKED_NO_MACHINERY_PROCESS_CAPACITY", preview.getBlockingIssues().get(0).getCode());
+        assertEquals(901L, preview.getBlockingIssues().get(0).getMachineryId());
+    }
+
+    @Test
+    void getResourcePreview_shouldReturnWorkerCapacityWhenNoMachineBindingsExist() {
+        when(routeProcessService.getRouteProcess(200L)).thenReturn(process());
+        when(workstationService.getWorkstationListByProcessIds(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of(MesMdWorkstationDO.builder()
+                        .id(800L)
+                        .code("WS-02")
+                        .name("人工工作站")
+                        .processId(300L)
+                        .productionLineId(600L)
+                        .singleStandardHourlyCapacity(new BigDecimal("4"))
+                        .shiftHours(new BigDecimal("10.5"))
+                        .build()));
+        when(productionLineService.getProductionLineMap(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(Map.of(600L, MesMdProductionLineDO.builder()
+                        .id(600L)
+                        .name("一号产线")
+                        .build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of());
+        when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of(MesMdWorkstationWorkerDO.builder()
+                        .id(910L)
+                        .workstationId(800L)
+                        .quantity(3)
+                        .build()));
+        when(machineryService.getMachineryMap(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(Map.of());
+        when(machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of());
+
+        MesProRouteResourceCapacityPreviewRespVO preview = service.getResourcePreview(200L);
+
+        assertEquals("WORKER", preview.getCapacitySource());
+        assertEquals(0, preview.getResourceCapacityHourly().compareTo(new BigDecimal("12")));
+        assertEquals(0, preview.getBlockingIssues().size());
+        assertEquals(3, preview.getWorkstationRows().get(0).getWorkerQuantity());
+    }
+
+    @Test
+    void saveConfig_shouldAcceptManualOverrideAndKeepHourlyCapacityAsExplicitOverride() {
+        MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
+        reqVO.setCapacityMode("MANUAL_OVERRIDE");
+        reqVO.setHourlyCapacity(new BigDecimal("12"));
+        reqVO.setNightShiftEnabled(Boolean.FALSE);
+        reqVO.setInfiniteDurationQuantityFactor(new BigDecimal("2"));
+        reqVO.setInfiniteDurationBaseMinutes(new BigDecimal("8"));
+
+        when(routeVersionMapper.selectById(100L)).thenReturn(version());
+        when(routeProcessService.resolveCurrentRouteProcess(200L, 10L, null)).thenReturn(process());
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L)).thenReturn(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(701L)
+                        .routeVersionId(100L)
+                        .routeProcessId(200L)
+                        .capacityMode("MANUAL_OVERRIDE")
+                        .hourlyCapacity(new BigDecimal("10"))
+                        .build());
+
+        service.saveConfig(reqVO);
+
+        ArgumentCaptor<MesProRouteScheduleConfigDO> captor =
+                ArgumentCaptor.forClass(MesProRouteScheduleConfigDO.class);
+        verify(routeScheduleConfigMapper).updateById(captor.capture());
+        MesProRouteScheduleConfigDO saved = captor.getValue();
+        assertEquals("MANUAL_OVERRIDE", saved.getCapacityMode());
+        assertEquals(new BigDecimal("12"), saved.getHourlyCapacity());
+        assertNull(saved.getInfiniteDurationQuantityFactor());
+        assertNull(saved.getInfiniteDurationBaseMinutes());
+    }
+
+    @Test
+    void getConfigRespListByRouteVersionId_shouldExposeShiftCapacityForManualOverrideConfig() {
+        when(routeVersionMapper.selectById(100L)).thenReturn(version());
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(100L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(700L)
+                        .routeVersionId(100L)
+                        .routeProcessId(200L)
+                        .capacityMode("MANUAL_OVERRIDE")
+                        .hourlyCapacity(new BigDecimal("47.619048"))
+                        .build()
+        ));
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(process()));
+        when(workstationService.getWorkstationListByProcessIds(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of(MesMdWorkstationDO.builder()
+                        .id(800L)
+                        .processId(300L)
+                        .shiftHours(new BigDecimal("10.5"))
+                        .build()));
+
+        List<MesProRouteScheduleConfigRespVO> rows = service.getConfigRespListByRouteVersionId(100L);
+
+        assertEquals(1, rows.size());
+        assertEquals(0, rows.get(0).getShiftHours().compareTo(new BigDecimal("10.5")));
+        assertEquals(0, rows.get(0).getStandardShiftCapacity().compareTo(new BigDecimal("500.0000040")));
     }
 
     @Test
@@ -213,7 +424,7 @@ class MesProRouteScheduleConfigServiceTest {
 
         ServiceException ex = assertThrows(ServiceException.class, () -> service.saveConfig(reqVO));
 
-        assertEquals(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED.getCode(), ex.getCode());
+        assertEquals(PRO_ROUTE_SCHEDULE_INFINITE_DURATION_FORMULA_REQUIRED.getCode(), ex.getCode());
         verify(routeScheduleConfigMapper, never()).insert(any(MesProRouteScheduleConfigDO.class));
     }
 
@@ -266,11 +477,11 @@ class MesProRouteScheduleConfigServiceTest {
     void saveConfig_shouldUpdateSameRouteProcessConfigAcrossDifferentItems() {
         MesProRouteScheduleConfigSaveReqVO firstReq = baseReq();
         firstReq.setItemId(9001L);
-        firstReq.setCapacityMode("FINITE_HOURLY");
+        firstReq.setCapacityMode("MANUAL_OVERRIDE");
         firstReq.setHourlyCapacity(new BigDecimal("12"));
         MesProRouteScheduleConfigSaveReqVO secondReq = baseReq();
         secondReq.setItemId(9002L);
-        secondReq.setCapacityMode("FINITE_HOURLY");
+        secondReq.setCapacityMode("MANUAL_OVERRIDE");
         secondReq.setHourlyCapacity(new BigDecimal("25"));
         MesProRouteScheduleConfigDO existing = MesProRouteScheduleConfigDO.builder()
                 .id(701L)
@@ -303,7 +514,7 @@ class MesProRouteScheduleConfigServiceTest {
     @Test
     void saveConfig_shouldSynchronizeOnlyMatchingActiveWipSnapshots() {
         MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
-        reqVO.setCapacityMode("FINITE_HOURLY");
+        reqVO.setCapacityMode("MANUAL_OVERRIDE");
         reqVO.setHourlyCapacity(new BigDecimal("12"));
         reqVO.setNightShiftEnabled(Boolean.FALSE);
         MesProRouteScheduleConfigDO existing = MesProRouteScheduleConfigDO.builder()
@@ -369,7 +580,7 @@ class MesProRouteScheduleConfigServiceTest {
     void saveConfig_shouldIgnoreItemThatDoesNotBelongToRoute() {
         MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
         reqVO.setItemId(9999L);
-        reqVO.setCapacityMode("FINITE_HOURLY");
+        reqVO.setCapacityMode("MANUAL_OVERRIDE");
         reqVO.setHourlyCapacity(new BigDecimal("12"));
 
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
@@ -394,7 +605,7 @@ class MesProRouteScheduleConfigServiceTest {
     @Test
     void saveConfig_shouldRejectMissingCanonicalConfig() {
         MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
-        reqVO.setCapacityMode("FINITE_HOURLY");
+        reqVO.setCapacityMode("MANUAL_OVERRIDE");
         reqVO.setHourlyCapacity(new BigDecimal("12"));
 
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
@@ -410,7 +621,7 @@ class MesProRouteScheduleConfigServiceTest {
     @Test
     void saveConfig_shouldReturnBusinessErrorWhenNightShiftCalendarRuleIsMissing() {
         MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
-        reqVO.setCapacityMode("FINITE_HOURLY");
+        reqVO.setCapacityMode("MANUAL_OVERRIDE");
         reqVO.setHourlyCapacity(new BigDecimal("12"));
         reqVO.setNightShiftEnabled(Boolean.TRUE);
 

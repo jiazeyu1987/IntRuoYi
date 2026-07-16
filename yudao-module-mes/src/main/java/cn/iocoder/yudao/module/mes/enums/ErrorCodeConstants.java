@@ -178,6 +178,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_AUTO_SCHEDULE_ACTIVE_TASK_REQUIRED = new ErrorCode(1_040_250_017, "排产工序仍有剩余报工量，但未生成活动任务，不能发布重排");
     ErrorCode PRO_AUTO_SCHEDULE_ORDER_NOT_SCHEDULABLE = new ErrorCode(1_040_250_018, "排产范围包含不可自动排产、已冻结或不存在的排产工单：{}");
     ErrorCode PRO_AUTO_SCHEDULE_ORDER_BLOCKED = new ErrorCode(1_040_250_019, "排产工单{}排产失败：{}");
+    ErrorCode PRO_AUTO_SCHEDULE_ROUTE_VERSION_REQUIRED = new ErrorCode(1_040_250_020, "排产工单缺少冻结工艺路线版本，scheduleOrderId={}");
 
     // ========== MES 排程日历（1-040-260-000） ==========
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_MONTH = new ErrorCode(1_040_260_000, "排程日历月份格式无效");
@@ -271,10 +272,15 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE = new ErrorCode(1_040_271_033, "工艺路线候选版本未满足发布条件，routeVersionId={}，status={}");
     ErrorCode PRO_ROUTE_VERSION_PRODUCTION_REFERENCE_FORBIDDEN = new ErrorCode(1_040_271_034, "未发布的工艺路线版本不能用于生产引用，routeVersionId={}，status={}");
     ErrorCode PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE = new ErrorCode(1_040_271_035, "工艺路线候选版本快照不完整，routeVersionId={}");
+    ErrorCode PRO_ROUTE_VERSION_APPROVAL_NOT_EXISTS = new ErrorCode(1_040_271_039, "工艺路线版本审批实例不存在，approvalProcessInstanceId={}");
+    ErrorCode PRO_ROUTE_VERSION_APPROVAL_RESULT_INVALID = new ErrorCode(1_040_271_040, "工艺路线版本审批结果无效，approvalResult={}");
     ErrorCode PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED = new ErrorCode(1_040_271_010, "工艺路线工序缺少排产班次小时配置，processId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED = new ErrorCode(1_040_271_011, "工艺路线排产配置引用的排程日历规则不存在或未配置");
     ErrorCode PRO_ROUTE_SCHEDULE_HOURLY_CAPACITY_REQUIRED = new ErrorCode(1_040_271_012, "工艺路线工序排产小时产能必须大于 0，routeProcessId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED = new ErrorCode(1_040_271_013, "工艺路线工序缺少通用排产配置，routeVersionId={}，routeProcessId={}");
+    ErrorCode PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID = new ErrorCode(1_040_271_036, "排产策略已升级，请选择资源计算、手工覆盖或无限公式，routeProcessId={}");
+    ErrorCode PRO_ROUTE_SCHEDULE_MANUAL_CAPACITY_REQUIRED = new ErrorCode(1_040_271_037, "手工覆盖小时产能必须大于 0，routeProcessId={}");
+    ErrorCode PRO_ROUTE_SCHEDULE_INFINITE_DURATION_FORMULA_REQUIRED = new ErrorCode(1_040_271_038, "无限公式必须配置数量系数和基础分钟，routeProcessId={}");
 
     // ========== MES 设备管理-设备类型（1-040-300-000） ==========
     ErrorCode DV_MACHINERY_TYPE_NOT_EXISTS = new ErrorCode(1_040_300_000, "设备类型不存在");

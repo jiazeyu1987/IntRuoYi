@@ -3,9 +3,15 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteResourceCapacityPreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProductionLineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
@@ -19,24 +25,38 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendar
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
+import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryProcessService;
+import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationWorkerService;
 import jakarta.annotation.Resource;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap;
+import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMultiMap;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_INFINITE_DURATION_FORMULA_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_MANUAL_CAPACITY_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_STALE;
@@ -47,6 +67,13 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
 
     private static final String NIGHT_SHIFT_MARK = "DAY_AND_NIGHT";
     private static final BigDecimal DEFAULT_SHIFT_HOURS = new BigDecimal("10.5");
+    private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
+    private static final String CAPACITY_SOURCE_WORKER = "WORKER";
+    private static final String CAPACITY_SOURCE_UNCONFIGURED = "UNCONFIGURED";
+
+    @Value("${mes.schedule.allow-legacy-finite-hourly-write:false}")
+    private boolean allowLegacyFiniteHourlyWrite = false;
+
     @Resource
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
@@ -59,6 +86,16 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
     @Resource
     private MesMdWorkstationService workstationService;
+    @Resource
+    private MesMdWorkstationMachineService workstationMachineService;
+    @Resource
+    private MesMdWorkstationWorkerService workstationWorkerService;
+    @Resource
+    private MesDvMachineryService machineryService;
+    @Resource
+    private MesDvMachineryProcessService machineryProcessService;
+    @Resource
+    private MesMdProductionLineService productionLineService;
     @Resource
     private MesProScheduleOrderMapper scheduleOrderMapper;
     @Resource
@@ -80,6 +117,7 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         }
         validateCapacity(reqVO);
         if (isDraftCandidate(routeVersion)) {
+            rejectLegacyFiniteHourlyWriteAfterMigration(reqVO, null);
             routeCandidateConfigService.saveConfigSnapshot(routeVersion.getId(), "scheduleConfigs",
                     buildScheduleConfigSnapshot(reqVO, routeVersion, routeProcess));
             return routeVersion.getId();
@@ -98,6 +136,7 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
             throw exception(PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED,
                     reqVO.getRouteVersionId(), reqVO.getRouteProcessId());
         }
+        rejectLegacyFiniteHourlyWriteAfterMigration(reqVO, existing);
         normalizeConfig(config, existing);
         config.setId(existing.getId());
         routeScheduleConfigMapper.updateById(config);
@@ -191,7 +230,7 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
             updateObj.setHourlyCapacityTotal(config.getHourlyCapacity());
             updateObj.setInfiniteDurationQuantityFactor(config.getInfiniteDurationQuantityFactor());
             updateObj.setInfiniteDurationBaseMinutes(config.getInfiniteDurationBaseMinutes());
-            if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(config.getCapacityMode())
+            if (MesProScheduleCapacityModeEnum.isManualOverrideLike(config.getCapacityMode())
                     && config.getHourlyCapacity() != null) {
                 updateObj.setShiftCapacityTotal(config.getHourlyCapacity()
                         .multiply(resolveShiftHours(process.getShiftHours())));
@@ -225,13 +264,191 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
             BigDecimal shiftHours = shiftHoursMap.get(vo.getRouteProcessId());
             shiftHours = resolveShiftHours(shiftHours);
             vo.setShiftHours(shiftHours);
-            if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(vo.getCapacityMode())
+            if (MesProScheduleCapacityModeEnum.isManualOverrideLike(vo.getCapacityMode())
                     && vo.getHourlyCapacity() != null) {
                 vo.setStandardShiftCapacity(vo.getHourlyCapacity().multiply(shiftHours));
             }
         });
     }
 
+    @Override
+    public MesProRouteResourceCapacityPreviewRespVO getResourcePreview(Long routeProcessId) {
+        MesProRouteProcessDO routeProcess = routeProcessService.getRouteProcess(routeProcessId);
+        if (routeProcess == null || routeProcess.getProcessId() == null) {
+            throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
+        }
+        MesProRouteResourceCapacityPreviewRespVO preview = new MesProRouteResourceCapacityPreviewRespVO();
+        preview.setRouteProcessId(routeProcess.getId());
+        preview.setProcessId(routeProcess.getProcessId());
+
+        List<MesMdWorkstationDO> workstations = workstationService.getWorkstationListByProcessIds(
+                Set.of(routeProcess.getProcessId()));
+        if (workstations == null || workstations.isEmpty()) {
+            preview.setCapacitySource(CAPACITY_SOURCE_UNCONFIGURED);
+            addIssue(preview, null, "BLOCKED_NO_WORKSTATION", "No workstation configured", null, null);
+            return preview;
+        }
+
+        List<Long> workstationIds = workstations.stream()
+                .map(MesMdWorkstationDO::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        Map<Long, List<MesMdWorkstationMachineDO>> machineMap = convertMultiMap(
+                workstationMachineService.getWorkstationMachineListByWorkstationIds(workstationIds),
+                MesMdWorkstationMachineDO::getWorkstationId);
+        Map<Long, List<MesMdWorkstationWorkerDO>> workerMap = convertMultiMap(
+                workstationWorkerService.getWorkstationWorkerListByWorkstationIds(workstationIds),
+                MesMdWorkstationWorkerDO::getWorkstationId);
+        Set<Long> productionLineIds = workstations.stream()
+                .map(MesMdWorkstationDO::getProductionLineId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
+        Map<Long, MesMdProductionLineDO> productionLineMap = productionLineService.getProductionLineMap(productionLineIds);
+        Set<Long> machineryIds = machineMap.values().stream()
+                .flatMap(List::stream)
+                .map(MesMdWorkstationMachineDO::getMachineryId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
+        Map<Long, MesDvMachineryDO> machineryMap = machineryService.getMachineryMap(machineryIds);
+        Map<String, MesDvMachineryProcessDO> machineryProcessMap = buildMachineryProcessMap(
+                machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(
+                        machineryIds, Set.of(routeProcess.getProcessId())));
+
+        BigDecimal resourceCapacityHourly = BigDecimal.ZERO;
+        boolean hasMachine = false;
+        boolean hasWorker = false;
+        for (MesMdWorkstationDO workstation : workstations.stream()
+                .sorted(Comparator.comparing(MesMdWorkstationDO::getId, Comparator.nullsLast(Long::compareTo)))
+                .toList()) {
+            MesProRouteResourceCapacityPreviewRespVO.WorkstationRow row = new MesProRouteResourceCapacityPreviewRespVO.WorkstationRow();
+            row.setWorkstationId(workstation.getId());
+            row.setWorkstationCode(workstation.getCode());
+            row.setWorkstationName(workstation.getName());
+            row.setProductionLineId(workstation.getProductionLineId());
+            MesMdProductionLineDO productionLine = workstation.getProductionLineId() == null
+                    ? null : productionLineMap.get(workstation.getProductionLineId());
+            row.setProductionLineName(productionLine == null ? null : productionLine.getName());
+            row.setShiftHours(resolveShiftHours(workstation.getShiftHours()));
+            if (workstation.getProductionLineId() == null || productionLine == null) {
+                addIssue(preview, row, "BLOCKED_NO_LINE", "Production line missing", null, null);
+            }
+
+            List<MesMdWorkstationMachineDO> machines = machineMap.getOrDefault(workstation.getId(), Collections.emptyList());
+            if (!machines.isEmpty()) {
+                hasMachine = true;
+                row.setResourceType(CAPACITY_SOURCE_MACHINE);
+                BigDecimal rowCapacity = BigDecimal.ZERO;
+                for (MesMdWorkstationMachineDO machineBinding : machines.stream()
+                        .sorted(Comparator.comparing(MesMdWorkstationMachineDO::getId, Comparator.nullsLast(Long::compareTo)))
+                        .toList()) {
+                    MesProRouteResourceCapacityPreviewRespVO.MachineRow machineRow = new MesProRouteResourceCapacityPreviewRespVO.MachineRow();
+                    machineRow.setWorkstationMachineId(machineBinding.getId());
+                    machineRow.setMachineryId(machineBinding.getMachineryId());
+                    machineRow.setQuantity(machineBinding.getQuantity());
+                    MesDvMachineryDO machinery = machineryMap.get(machineBinding.getMachineryId());
+                    if (machinery != null) {
+                        machineRow.setMachineryCode(machinery.getCode());
+                        machineRow.setMachineryName(machinery.getName());
+                    }
+                    MesDvMachineryProcessDO machineryProcess = machineryProcessMap.get(
+                            buildMachineryProcessKey(machineBinding.getMachineryId(), routeProcess.getProcessId()));
+                    BigDecimal standardHourlyCapacity = machineryProcess == null
+                            ? null : machineryProcess.getStandardHourlyCapacity();
+                    machineRow.setStandardHourlyCapacity(standardHourlyCapacity);
+                    if (standardHourlyCapacity == null || standardHourlyCapacity.compareTo(BigDecimal.ZERO) <= 0) {
+                        addIssue(preview, row, "BLOCKED_NO_MACHINERY_PROCESS_CAPACITY",
+                                "Machinery process capacity missing", machineBinding, machinery);
+                    } else if (machineBinding.getQuantity() == null || machineBinding.getQuantity() <= 0) {
+                        addIssue(preview, row, "BLOCKED_NO_RESOURCE_QUANTITY",
+                                "Machinery quantity missing", machineBinding, machinery);
+                    } else {
+                        BigDecimal machineCapacity = standardHourlyCapacity.multiply(BigDecimal.valueOf(machineBinding.getQuantity()));
+                        machineRow.setHourlyCapacity(machineCapacity);
+                        rowCapacity = rowCapacity.add(machineCapacity);
+                    }
+                    row.getMachineRows().add(machineRow);
+                }
+                row.setHourlyCapacity(rowCapacity);
+                resourceCapacityHourly = resourceCapacityHourly.add(rowCapacity);
+            } else {
+                hasWorker = true;
+                row.setResourceType(CAPACITY_SOURCE_WORKER);
+                int workerQuantity = workerMap.getOrDefault(workstation.getId(), Collections.emptyList()).stream()
+                        .map(MesMdWorkstationWorkerDO::getQuantity)
+                        .filter(Objects::nonNull)
+                        .reduce(0, Integer::sum);
+                row.setWorkerQuantity(workerQuantity);
+                row.setSingleStandardHourlyCapacity(workstation.getSingleStandardHourlyCapacity());
+                if (workerQuantity <= 0 || !positive(workstation.getSingleStandardHourlyCapacity())) {
+                    addIssue(preview, row, "BLOCKED_NO_WORKER_CAPACITY", "Worker capacity missing", null, null);
+                } else {
+                    BigDecimal workerCapacity = workstation.getSingleStandardHourlyCapacity()
+                            .multiply(BigDecimal.valueOf(workerQuantity));
+                    row.setHourlyCapacity(workerCapacity);
+                    resourceCapacityHourly = resourceCapacityHourly.add(workerCapacity);
+                }
+            }
+            preview.getWorkstationRows().add(row);
+        }
+        preview.setResourceCapacityHourly(resourceCapacityHourly);
+        preview.setCapacitySource(hasMachine ? CAPACITY_SOURCE_MACHINE : hasWorker ? CAPACITY_SOURCE_WORKER : CAPACITY_SOURCE_UNCONFIGURED);
+        return preview;
+    }
+
+    private Map<String, MesDvMachineryProcessDO> buildMachineryProcessMap(List<MesDvMachineryProcessDO> rows) {
+        Map<String, MesDvMachineryProcessDO> result = new LinkedHashMap<>();
+        if (rows == null) {
+            return result;
+        }
+        for (MesDvMachineryProcessDO row : rows) {
+            result.merge(buildMachineryProcessKey(row.getMachineryId(), row.getProcessId()), row,
+                    this::pickProcessCapacityRow);
+        }
+        return result;
+    }
+
+    private MesDvMachineryProcessDO pickProcessCapacityRow(MesDvMachineryProcessDO existing,
+                                                           MesDvMachineryProcessDO current) {
+        if (existing == null || existing.getStandardHourlyCapacity() == null) {
+            return current;
+        }
+        if (current.getStandardHourlyCapacity() == null
+                || existing.getStandardHourlyCapacity().compareTo(current.getStandardHourlyCapacity()) == 0) {
+            return existing;
+        }
+        throw new IllegalStateException(String.format("Machinery process capacity conflict: machineryId=%s, processId=%s",
+                current.getMachineryId(), current.getProcessId()));
+    }
+
+    private void addIssue(MesProRouteResourceCapacityPreviewRespVO preview,
+                          MesProRouteResourceCapacityPreviewRespVO.WorkstationRow row,
+                          String code,
+                          String message,
+                          MesMdWorkstationMachineDO machineBinding,
+                          MesDvMachineryDO machinery) {
+        MesProRouteResourceCapacityPreviewRespVO.BlockingIssue issue = new MesProRouteResourceCapacityPreviewRespVO.BlockingIssue();
+        issue.setCode(code);
+        issue.setMessage(message);
+        issue.setRouteProcessId(preview.getRouteProcessId());
+        if (row != null) {
+            issue.setWorkstationId(row.getWorkstationId());
+            issue.setWorkstationCode(row.getWorkstationCode());
+        }
+        if (machineBinding != null) {
+            issue.setMachineryId(machineBinding.getMachineryId());
+        }
+        if (machinery != null) {
+            issue.setMachineryCode(machinery.getCode());
+        }
+        preview.getBlockingIssues().add(issue);
+        if (row != null) {
+            row.getBlockingIssues().add(issue);
+        }
+    }
+
+    private String buildMachineryProcessKey(Long machineryId, Long processId) {
+        return machineryId + ":" + processId;
+    }
     private List<MesProRouteScheduleConfigDO> normalizeConfigRouteProcessIds(
             MesProRouteVersionDO routeVersion, List<MesProRouteScheduleConfigDO> configs) {
         for (MesProRouteScheduleConfigDO config : configs) {
@@ -246,25 +463,50 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
 
     private void validateCapacity(MesProRouteScheduleConfigSaveReqVO reqVO) {
         if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(reqVO.getCapacityMode())) {
-            if (!positive(reqVO.getHourlyCapacity())) {
-                throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
+            if (!allowLegacyFiniteHourlyWrite) {
+                throw exception(PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID, reqVO.getRouteProcessId());
             }
+            if (!positive(reqVO.getHourlyCapacity())) {
+                throw exception(PRO_ROUTE_SCHEDULE_MANUAL_CAPACITY_REQUIRED, reqVO.getRouteProcessId());
+            }
+            return;
+        }
+        if (MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode().equals(reqVO.getCapacityMode())) {
+            if (!positive(reqVO.getHourlyCapacity())) {
+                throw exception(PRO_ROUTE_SCHEDULE_MANUAL_CAPACITY_REQUIRED, reqVO.getRouteProcessId());
+            }
+            return;
+        }
+        if (MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode().equals(reqVO.getCapacityMode())) {
             return;
         }
         if (MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(reqVO.getCapacityMode())) {
             if (!positive(reqVO.getInfiniteDurationQuantityFactor())
                     || reqVO.getInfiniteDurationBaseMinutes() == null
                     || reqVO.getInfiniteDurationBaseMinutes().compareTo(BigDecimal.ZERO) < 0) {
-                throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
+                throw exception(PRO_ROUTE_SCHEDULE_INFINITE_DURATION_FORMULA_REQUIRED, reqVO.getRouteProcessId());
             }
             return;
         }
-        throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
+        throw exception(PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID, reqVO.getRouteProcessId());
     }
 
+    private void rejectLegacyFiniteHourlyWriteAfterMigration(MesProRouteScheduleConfigSaveReqVO reqVO,
+                                                            MesProRouteScheduleConfigDO existing) {
+        if (!MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(reqVO.getCapacityMode())) {
+            return;
+        }
+        if (allowLegacyFiniteHourlyWrite) {
+            return;
+        }
+        throw exception(PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID, reqVO.getRouteProcessId());
+    }
     private void normalizeConfig(MesProRouteScheduleConfigDO config, MesProRouteScheduleConfigDO existing) {
-        boolean finiteCapacityMode = MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(config.getCapacityMode());
-        if (finiteCapacityMode) {
+        if (MesProScheduleCapacityModeEnum.isManualOverrideLike(config.getCapacityMode())) {
+            config.setInfiniteDurationQuantityFactor(null);
+            config.setInfiniteDurationBaseMinutes(null);
+        } else if (MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode().equals(config.getCapacityMode())) {
+            config.setHourlyCapacity(null);
             config.setInfiniteDurationQuantityFactor(null);
             config.setInfiniteDurationBaseMinutes(null);
         } else {

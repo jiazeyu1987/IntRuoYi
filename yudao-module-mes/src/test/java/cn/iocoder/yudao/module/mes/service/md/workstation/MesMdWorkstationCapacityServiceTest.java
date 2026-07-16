@@ -114,6 +114,28 @@ class MesMdWorkstationCapacityServiceTest {
     }
 
     @Test
+    void getCapacityMetrics_withMachineryBindingsButNoProcessCapacity_doesNotFallbackToMachineryMasterCapacity() {
+        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder()
+                .id(6L).processId(106L).singleStandardHourlyCapacity(new BigDecimal("15")).build();
+        when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(any()))
+                .thenReturn(List.of(MesMdWorkstationWorkerDO.builder().workstationId(6L).quantity(2).build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any()))
+                .thenReturn(List.of(MesMdWorkstationMachineDO.builder().workstationId(6L).machineryId(61L).quantity(3).build()));
+        when(workRecordService.getClockInWorkRecordListByWorkstationIds(any())).thenReturn(List.of());
+        when(machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(any(), any()))
+                .thenReturn(List.of());
+        when(machineryService.getMachineryMap(any()))
+                .thenReturn(Map.of(61L, MesDvMachineryDO.builder().id(61L)
+                        .standardHourlyCapacity(new BigDecimal("77")).build()));
+
+        MesMdWorkstationCapacityMetrics metrics = capacityService
+                .getCapacityMetrics(List.of(workstation), new BigDecimal("8")).get(6L);
+
+        assertEquals(0, metrics.getMachineryStandardHourlyCapacity().compareTo(BigDecimal.ZERO));
+        assertEquals(0, metrics.getTodayCapacity().compareTo(BigDecimal.ZERO));
+    }
+
+    @Test
     void getCapacityMetrics_currentWorkerCount_onlyCountsClockInSnapshots() {
         MesMdWorkstationDO workstation = MesMdWorkstationDO.builder()
                 .id(4L).singleStandardHourlyCapacity(new BigDecimal("10")).build();

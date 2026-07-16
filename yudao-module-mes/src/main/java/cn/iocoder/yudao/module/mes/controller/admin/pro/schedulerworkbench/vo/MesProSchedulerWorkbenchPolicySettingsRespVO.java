@@ -44,12 +44,12 @@ public class MesProSchedulerWorkbenchPolicySettingsRespVO {
     @NotNull(message = "默认智能排产用途不能为空")
     private Boolean defaultScheduleUseEnabled;
 
-    @Schema(description = "默认产能模式", requiredMode = Schema.RequiredMode.REQUIRED, example = "FINITE_HOURLY")
+    @Schema(description = "默认产能模式", requiredMode = Schema.RequiredMode.REQUIRED, example = "MANUAL_OVERRIDE")
     @NotBlank(message = "默认产能模式不能为空")
     private String defaultScheduleCapacityMode;
 
-    @Schema(description = "默认有限产能(h)", example = "30")
-    @DecimalMin(value = "1", message = "默认有限产能必须大于 0")
+    @Schema(description = "默认手工覆盖产能(h)", example = "30")
+    @DecimalMin(value = "1", message = "默认手工覆盖产能必须大于 0")
     private BigDecimal defaultFiniteHourlyCapacity;
 
     @Schema(description = "默认无限产能公式数量系数 a(小时/件)", example = "0.02")

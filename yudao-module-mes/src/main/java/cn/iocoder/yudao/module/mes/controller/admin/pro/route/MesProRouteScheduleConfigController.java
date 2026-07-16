@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.route;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteResourceCapacityPreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigSaveReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigService;
@@ -45,6 +46,15 @@ public class MesProRouteScheduleConfigController {
     public CommonResult<List<MesProRouteScheduleConfigRespVO>> getConfigListByRouteVersion(
             @RequestParam("routeVersionId") Long routeVersionId) {
         return success(routeScheduleConfigService.getConfigRespListByRouteVersionId(routeVersionId));
+    }
+
+    @GetMapping("/resource-preview")
+    @Operation(summary = "预览路线工序资源计算产能")
+    @Parameter(name = "routeProcessId", description = "路线工序编号", required = true)
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:schedule-config:query')")
+    public CommonResult<MesProRouteResourceCapacityPreviewRespVO> getResourcePreview(
+            @RequestParam("routeProcessId") Long routeProcessId) {
+        return success(routeScheduleConfigService.getResourcePreview(routeProcessId));
     }
 
 }

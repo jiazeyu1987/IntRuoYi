@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.http.HttpUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchCapacityUnificationAuditRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchFullConfigImportRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchPolicySettingsRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchRouteConfigImportRespVO;
@@ -82,6 +83,12 @@ public class MesProSchedulerWorkbenchController {
     @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
     public CommonResult<MesProSchedulerWorkbenchPolicySettingsRespVO> getPolicySettings() {
         return success(schedulerWorkbenchService.getPolicySettings());
+    }
+    @GetMapping("/capacity-unification-audit")
+    @Operation(summary = "获得产能统一审计")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    public CommonResult<MesProSchedulerWorkbenchCapacityUnificationAuditRespVO> getCapacityUnificationAudit() {
+        return success(schedulerWorkbenchService.getCapacityUnificationAudit());
     }
 
     @PutMapping("/policy-settings")

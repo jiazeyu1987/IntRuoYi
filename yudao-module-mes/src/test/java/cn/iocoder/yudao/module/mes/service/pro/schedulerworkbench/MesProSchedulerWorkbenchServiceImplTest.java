@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench;
 
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteResourceCapacityPreviewRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchCapacityUnificationAuditRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchPolicySettingsRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchShiftHoursRespVO;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -8,9 +10,12 @@ import cn.iocoder.yudao.module.infra.controller.admin.config.vo.ConfigSaveReqVO;
 import cn.iocoder.yudao.module.infra.dal.dataobject.config.ConfigDO;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedulerworkbench.MesProSchedulerWorkbenchMapper;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigService;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.MesProScheduleCalendarService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -50,6 +55,10 @@ class MesProSchedulerWorkbenchServiceImplTest {
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
     @Mock
     private MesProScheduleCalendarService scheduleCalendarService;
+    @Mock
+    private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
+    @Mock
+    private MesProRouteScheduleConfigService routeScheduleConfigService;
 
     @Test
     void getSummary_shouldAggregateTodayStatsAndFixedSchedulerSteps() {
@@ -137,7 +146,7 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals("待确认生产订单", summary.getSteps().get(0).getPrimaryMetricName());
         assertEquals("排产工单池", summary.getSteps().get(1).getName());
         assertEquals("待排产工单", summary.getSteps().get(1).getPrimaryMetricName());
-        assertEquals("工艺路线与资源", summary.getSteps().get(2).getName());
+        assertEquals("工艺流程与资源", summary.getSteps().get(2).getName());
         assertEquals("/mes/pro/route?tab=schedule-config", summary.getSteps().get(2).getPrimaryPath());
         assertEquals("今日资源调整", summary.getSteps().get(3).getName());
         assertEquals("/mes/pro/route?tab=schedule-config", summary.getSteps().get(3).getPrimaryPath());
@@ -217,7 +226,7 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals(true, settings.getProtectCompletedTasks());
         assertEquals(true, settings.getProtectLockedTasks());
         assertEquals(true, settings.getDefaultScheduleUseEnabled());
-        assertEquals("FINITE_HOURLY", settings.getDefaultScheduleCapacityMode());
+        assertEquals("MANUAL_OVERRIDE", settings.getDefaultScheduleCapacityMode());
         assertEquals(new BigDecimal("30"), settings.getDefaultFiniteHourlyCapacity());
         assertEquals(false, settings.getDefaultNightShiftEnabled());
         assertEquals(5, settings.getDefaultWorkerQuantity());
@@ -240,12 +249,14 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals("03:15", saved.getNightlyReplanTime());
         assertEquals("ORDER_PRIORITY", saved.getPriorityRule());
         assertEquals(false, saved.getProtectCompletedTasks());
-        assertEquals("FINITE_HOURLY", saved.getDefaultScheduleCapacityMode());
+        assertEquals("MANUAL_OVERRIDE", saved.getDefaultScheduleCapacityMode());
         assertEquals(new BigDecimal("96"), saved.getDefaultFiniteHourlyCapacity());
         assertEquals(6, saved.getDefaultWorkerQuantity());
         verify(configService).createConfig(argThat((ConfigSaveReqVO config) ->
                 "mes.scheduler-workbench.policy-settings".equals(config.getKey())
                         && config.getValue().contains("\"erpWorkOrderSyncTime\":\"01:30\"")
+                        && config.getValue().contains("\"defaultScheduleCapacityMode\":\"MANUAL_OVERRIDE\"")
+                        && !config.getValue().contains("\"defaultScheduleCapacityMode\":\"FINITE_HOURLY\"")
                         && config.getValue().contains("\"defaultFiniteHourlyCapacity\":96")
                         && config.getValue().contains("\"defaultWorkerQuantity\":6")
                         && Boolean.FALSE.equals(config.getVisible())));
@@ -260,7 +271,7 @@ class MesProSchedulerWorkbenchServiceImplTest {
 
         service.savePolicySettings(policySettings("05:00", "06:00", "CREATED_TIME",
                 false, true, true,
-                true, "FINITE_HOURLY", new BigDecimal("88"), null, null,
+                true, "MANUAL_OVERRIDE", new BigDecimal("88"), null, null,
                 false, 4, new BigDecimal("32")));
 
         verify(configService).updateConfig(argThat((ConfigSaveReqVO update) ->
@@ -284,11 +295,47 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals("02:00", settings.getErpWorkOrderSyncTime());
         assertEquals("03:00", settings.getNightlyReplanTime());
         assertEquals(true, settings.getDefaultScheduleUseEnabled());
-        assertEquals("FINITE_HOURLY", settings.getDefaultScheduleCapacityMode());
+        assertEquals("MANUAL_OVERRIDE", settings.getDefaultScheduleCapacityMode());
         assertEquals(new BigDecimal("30"), settings.getDefaultFiniteHourlyCapacity());
         assertEquals(false, settings.getDefaultNightShiftEnabled());
         assertEquals(5, settings.getDefaultWorkerQuantity());
         assertEquals(new BigDecimal("30"), settings.getDefaultWorkerSingleHourlyCapacity());
+    }
+
+    @Test
+    void getPolicySettings_shouldNormalizeLegacyFiniteHourlyDefaultToManualOverride() {
+        ConfigDO config = new ConfigDO();
+        config.setId(9004L);
+        config.setValue("""
+                {"erpWorkOrderSyncTime":"02:00","nightlyReplanTime":"03:00","priorityRule":"PROMISE_DATE","protectReportedTasks":true,"protectCompletedTasks":true,"protectLockedTasks":true,"defaultScheduleUseEnabled":true,"defaultScheduleCapacityMode":"FINITE_HOURLY","defaultFiniteHourlyCapacity":55,"defaultNightShiftEnabled":false,"defaultWorkerQuantity":5,"defaultWorkerSingleHourlyCapacity":30}
+                """);
+        when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(config);
+
+        MesProSchedulerWorkbenchPolicySettingsRespVO settings = service.getPolicySettings();
+
+        assertEquals("MANUAL_OVERRIDE", settings.getDefaultScheduleCapacityMode());
+        assertEquals(new BigDecimal("55"), settings.getDefaultFiniteHourlyCapacity());
+        assertEquals(null, settings.getDefaultInfiniteDurationQuantityFactorHours());
+        assertEquals(null, settings.getDefaultInfiniteDurationBaseHours());
+    }
+
+    @Test
+    void savePolicySettings_shouldAcceptResourceCalculatedWithoutManualOrFormulaDefaults() {
+        when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(null);
+
+        MesProSchedulerWorkbenchPolicySettingsRespVO saved = service.savePolicySettings(policySettings("01:30", "03:15",
+                "ORDER_PRIORITY", true, false, true,
+                true, "RESOURCE_CALCULATED", new BigDecimal("96"), new BigDecimal("0.5"), new BigDecimal("1"),
+                false, 6, new BigDecimal("28.5")));
+
+        assertEquals("RESOURCE_CALCULATED", saved.getDefaultScheduleCapacityMode());
+        assertEquals(null, saved.getDefaultFiniteHourlyCapacity());
+        assertEquals(null, saved.getDefaultInfiniteDurationQuantityFactorHours());
+        assertEquals(null, saved.getDefaultInfiniteDurationBaseHours());
+        verify(configService).createConfig(argThat((ConfigSaveReqVO config) ->
+                config.getValue().contains("\"defaultScheduleCapacityMode\":\"RESOURCE_CALCULATED\"")
+                        && config.getValue().contains("\"defaultFiniteHourlyCapacity\":null")
+                        && config.getValue().contains("\"defaultInfiniteDurationQuantityFactorHours\":null")));
     }
 
     @Test
@@ -301,6 +348,61 @@ class MesProSchedulerWorkbenchServiceImplTest {
         ServiceException ex = assertThrows(ServiceException.class, () -> service.getPolicySettings());
 
         assertEquals("排产员工作台策略配置无效，请重新保存工作台默认值。", ex.getMessage());
+    }
+
+    @Test
+    void getCapacityUnificationAudit_shouldReportLegacyManualDiffAndResourceBlockers() {
+        when(routeScheduleConfigMapper.selectListForCapacityUnificationAudit()).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(700L)
+                        .routeProcessId(200L)
+                        .capacityMode("FINITE_HOURLY")
+                        .hourlyCapacity(new BigDecimal("10"))
+                        .build(),
+                MesProRouteScheduleConfigDO.builder()
+                        .id(701L)
+                        .routeProcessId(201L)
+                        .capacityMode("MANUAL_OVERRIDE")
+                        .hourlyCapacity(new BigDecimal("12"))
+                        .build(),
+                MesProRouteScheduleConfigDO.builder()
+                        .id(702L)
+                        .routeProcessId(202L)
+                        .capacityMode("RESOURCE_CALCULATED")
+                        .build()));
+        MesProRouteResourceCapacityPreviewRespVO manualPreview = new MesProRouteResourceCapacityPreviewRespVO();
+        manualPreview.setRouteProcessId(201L);
+        manualPreview.setResourceCapacityHourly(new BigDecimal("15"));
+        manualPreview.setCapacitySource("WORKER");
+        when(routeScheduleConfigService.getResourcePreview(201L)).thenReturn(manualPreview);
+        MesProRouteResourceCapacityPreviewRespVO resourcePreview = new MesProRouteResourceCapacityPreviewRespVO();
+        resourcePreview.setRouteProcessId(202L);
+        resourcePreview.setResourceCapacityHourly(BigDecimal.ZERO);
+        resourcePreview.setCapacitySource("MACHINE");
+        MesProRouteResourceCapacityPreviewRespVO.BlockingIssue blocker =
+                new MesProRouteResourceCapacityPreviewRespVO.BlockingIssue();
+        blocker.setCode("BLOCKED_NO_MACHINERY_PROCESS_CAPACITY");
+        blocker.setMessage("设备工序产能缺失");
+        blocker.setRouteProcessId(202L);
+        blocker.setWorkstationId(800L);
+        blocker.setMachineryId(900L);
+        resourcePreview.setBlockingIssues(List.of(blocker));
+        when(routeScheduleConfigService.getResourcePreview(202L)).thenReturn(resourcePreview);
+
+        MesProSchedulerWorkbenchCapacityUnificationAuditRespVO audit = service.getCapacityUnificationAudit();
+
+        assertEquals(true, audit.getEnabled());
+        assertEquals(1L, audit.getLegacyFiniteHourlyConfigCount());
+        assertEquals(1L, audit.getManualOverrideDiffCount());
+        assertEquals(1L, audit.getResourceMissingCount());
+        assertEquals(1L, audit.getMachineryProcessCapacityMissingCount());
+        assertEquals(3L, audit.getTotalIssueCount());
+        assertTrue(audit.getIssues().stream().anyMatch(issue -> "LEGACY_FINITE_HOURLY".equals(issue.getCode())));
+        assertTrue(audit.getIssues().stream().anyMatch(issue -> "MANUAL_OVERRIDE_RESOURCE_DIFF".equals(issue.getCode())
+                && issue.getManualHourlyCapacity().compareTo(new BigDecimal("12")) == 0
+                && issue.getResourceCapacityHourly().compareTo(new BigDecimal("15")) == 0));
+        assertTrue(audit.getIssues().stream().anyMatch(issue -> "BLOCKED_NO_MACHINERY_PROCESS_CAPACITY".equals(issue.getCode())
+                && Long.valueOf(900L).equals(issue.getMachineryId())));
     }
 
     private MesProSchedulerWorkbenchPolicySettingsRespVO policySettings(String erpSyncTime,
