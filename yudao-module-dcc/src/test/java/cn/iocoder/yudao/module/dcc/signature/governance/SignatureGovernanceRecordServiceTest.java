@@ -4,19 +4,33 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.governance.vo.SignatureGovernanceRecordPageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.governance.vo.SignatureGovernanceRecordRespVO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.signature.governance.SignatureGovernanceRecordMapper;
+import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureImageService;
+import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureImageSnapshot;
 import cn.iocoder.yudao.module.dcc.signature.service.records.SignatureGovernanceRecordPdfArtifact;
 import cn.iocoder.yudao.module.dcc.signature.service.records.SignatureGovernanceRecordServiceImpl;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.graphics.PDXObject;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.Iterator;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -31,6 +45,10 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
 
     @Mock
     private SignatureGovernanceRecordMapper recordMapper;
+    @Mock
+    private DccElectronicSignatureImageService signatureImageService;
+    @Mock
+    private DccControlledFileSignatureMapper dccSignatureMapper;
 
     @Test
     void pageDelegatesToUnionMapperAndKeepsGlobalPaginationMetadata() {
@@ -64,7 +82,7 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         mapperPage.setRecords(List.of(row));
         when(recordMapper.selectSignatureRecordPage(any(), same(reqVO))).thenReturn(mapperPage);
 
-        SignatureGovernanceRecordServiceImpl service = new SignatureGovernanceRecordServiceImpl(recordMapper);
+        SignatureGovernanceRecordServiceImpl service = newService();
         PageResult<SignatureGovernanceRecordRespVO> result = service.getPage(reqVO);
 
         assertEquals(3L, result.getTotal());
@@ -114,7 +132,7 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void exportRecordPdfLoadsExactGlobalRecordAndRendersPdfArtifact() {
+    void exportRecordPdfLoadsExactGlobalRecordAndRendersPdfArtifact() throws Exception {
         SignatureGovernanceRecordRespVO row = new SignatureGovernanceRecordRespVO();
         row.setGlobalId("BPM-1784126214000");
         row.setSourceCode("BPM");
@@ -123,6 +141,7 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         row.setSourceRecordId(1784126214000L);
         row.setBusinessRecordCode("e102a571-804d-11f1-be22");
         row.setBusinessRecordName("BPM审批 e102a571-804d-11f1-be22");
+        row.setSignerUserId(101L);
         row.setSignerName("玻璃管理员");
         row.setActionCode("APPROVE");
         row.setActionLabel("审批通过");
@@ -131,8 +150,18 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         row.setSignedAt(LocalDateTime.of(2026, 7, 15, 17, 30, 14));
         row.setEvidenceStatus("PASSWORD_VERIFIED");
         when(recordMapper.selectSignatureRecordByGlobalId("BPM-1784126214000")).thenReturn(row);
+        when(signatureImageService.requireActiveSnapshot(101L)).thenReturn(DccElectronicSignatureImageSnapshot.builder()
+                .imageId(9101L)
+                .versionNo(1)
+                .fileId(8101L)
+                .contentType("image/png")
+                .sha256("image-sha256")
+                .imageStatus("ACTIVE")
+                .verifiedStatus("VALID")
+                .content(tinyPng())
+                .build());
 
-        SignatureGovernanceRecordServiceImpl service = new SignatureGovernanceRecordServiceImpl(recordMapper);
+        SignatureGovernanceRecordServiceImpl service = newService();
         SignatureGovernanceRecordPdfArtifact artifact = service.exportRecordPdf("BPM-1784126214000");
 
         assertEquals("electronic-signature-BPM-1784126214000.pdf", artifact.fileName());
@@ -140,5 +169,77 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         assertTrue(new String(artifact.content(), 0, 5, StandardCharsets.UTF_8).startsWith("%PDF"));
         assertTrue(artifact.content().length > 1000);
         verify(recordMapper).selectSignatureRecordByGlobalId("BPM-1784126214000");
+    }
+
+    @Test
+    void exportRecordPdfEmbedsSignerUploadedSignatureImage() throws Exception {
+        SignatureGovernanceRecordRespVO row = new SignatureGovernanceRecordRespVO();
+        row.setGlobalId("BPM-3");
+        row.setSourceCode("BPM");
+        row.setSourceLabel("BPM审批");
+        row.setSourceTable("bpm_approval_signature_record");
+        row.setSourceRecordId(3L);
+        row.setBusinessRecordCode("e102a571-804d-11f1-be22");
+        row.setBusinessRecordName("BPM审批 e102a571-804d-11f1-be22");
+        row.setSignerUserId(101L);
+        row.setSignerName("玻璃管理员");
+        row.setActionCode("APPROVE");
+        row.setActionLabel("审批通过");
+        row.setMeaningLabel("电子签名密码已验证");
+        row.setComment("APPROVE");
+        row.setSignedAt(LocalDateTime.of(2026, 7, 15, 17, 30, 14));
+        row.setEvidenceStatus("PASSWORD_VERIFIED");
+        byte[] imageContent = tinyPng();
+        when(recordMapper.selectSignatureRecordByGlobalId("BPM-3")).thenReturn(row);
+        when(signatureImageService.requireActiveSnapshot(101L)).thenReturn(DccElectronicSignatureImageSnapshot.builder()
+                .imageId(9101L)
+                .versionNo(2)
+                .fileId(8101L)
+                .contentType("image/png")
+                .sha256("image-sha256")
+                .imageStatus("ACTIVE")
+                .verifiedStatus("VALID")
+                .content(imageContent)
+                .build());
+
+        SignatureGovernanceRecordPdfArtifact artifact = newService().exportRecordPdf("BPM-3");
+
+        assertPdfContainsImage(artifact.content());
+        verify(signatureImageService).requireActiveSnapshot(101L);
+    }
+
+    private SignatureGovernanceRecordServiceImpl newService() {
+        return new SignatureGovernanceRecordServiceImpl(recordMapper, signatureImageService, dccSignatureMapper);
+    }
+
+    private static void assertPdfContainsImage(byte[] pdf) throws Exception {
+        try (PDDocument document = PDDocument.load(new ByteArrayInputStream(pdf))) {
+            for (int pageIndex = 0; pageIndex < document.getNumberOfPages(); pageIndex++) {
+                Iterator<COSName> xObjectNames = document.getPage(pageIndex).getResources().getXObjectNames().iterator();
+                while (xObjectNames.hasNext()) {
+                    PDXObject xObject = document.getPage(pageIndex).getResources().getXObject(xObjectNames.next());
+                    if (xObject instanceof PDImageXObject) {
+                        return;
+                    }
+                }
+            }
+        }
+        throw new AssertionError("PDF should contain uploaded signature image XObject");
+    }
+
+    private static byte[] tinyPng() throws Exception {
+        BufferedImage image = new BufferedImage(24, 10, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        try {
+            graphics.setColor(Color.WHITE);
+            graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
+            graphics.setColor(Color.BLACK);
+            graphics.drawLine(2, 7, 21, 3);
+        } finally {
+            graphics.dispose();
+        }
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", outputStream);
+        return outputStream.toByteArray();
     }
 }

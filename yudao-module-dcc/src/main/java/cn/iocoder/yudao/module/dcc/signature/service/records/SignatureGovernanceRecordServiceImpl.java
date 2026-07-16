@@ -5,7 +5,11 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.governance.vo.SignatureGovernanceRecordPageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.governance.vo.SignatureGovernanceRecordRespVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.signature.governance.SignatureGovernanceRecordMapper;
+import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureImageService;
+import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureImageSnapshot;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -14,6 +18,7 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
@@ -40,11 +45,18 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
     private static final float PDF_BODY_FONT_SIZE = 10.5F;
     private static final float PDF_TITLE_FONT_SIZE = 18F;
     private static final float PDF_LINE_GAP = 6F;
+    private static final String DCC_SIGNATURE_SOURCE_TABLE = "dcc_controlled_file_signature";
 
     private final SignatureGovernanceRecordMapper recordMapper;
+    private final DccElectronicSignatureImageService signatureImageService;
+    private final DccControlledFileSignatureMapper dccSignatureMapper;
 
-    public SignatureGovernanceRecordServiceImpl(SignatureGovernanceRecordMapper recordMapper) {
+    public SignatureGovernanceRecordServiceImpl(SignatureGovernanceRecordMapper recordMapper,
+                                                DccElectronicSignatureImageService signatureImageService,
+                                                DccControlledFileSignatureMapper dccSignatureMapper) {
         this.recordMapper = recordMapper;
+        this.signatureImageService = signatureImageService;
+        this.dccSignatureMapper = dccSignatureMapper;
     }
 
     @Override
@@ -65,13 +77,15 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
         if (record == null) {
             throw exception(SIGNATURE_GOVERNANCE_RECORD_NOT_EXISTS, normalizedGlobalId);
         }
+        DccElectronicSignatureImageSnapshot signatureImage = resolveSignatureImage(record);
         return new SignatureGovernanceRecordPdfArtifact(
                 "electronic-signature-" + sanitizeFileNameSegment(normalizedGlobalId) + ".pdf",
                 PDF_CONTENT_TYPE,
-                renderRecordPdf(record));
+                renderRecordPdf(record, signatureImage));
     }
 
-    private byte[] renderRecordPdf(SignatureGovernanceRecordRespVO record) {
+    private byte[] renderRecordPdf(SignatureGovernanceRecordRespVO record,
+                                   DccElectronicSignatureImageSnapshot signatureImage) {
         try (PDDocument document = new PDDocument();
              ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
             File fontFile = new File(PDF_FONT_PATH);
@@ -85,8 +99,8 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
                 float y = PDRectangle.A4.getHeight() - PDF_MARGIN;
                 y = writeLine(contentStream, font, PDF_TITLE_FONT_SIZE, PDF_MARGIN, y, "电子签名记录");
                 y = writeLine(contentStream, font, 11.5F, PDF_MARGIN, y - 4F, "Electronic Signature Record");
-                y -= 12F;
-                for (PdfField field : buildPdfFields(record)) {
+                y = writeSignatureImageBlock(document, contentStream, font, y - 8F, signatureImage);
+                for (PdfField field : buildPdfFields(record, signatureImage)) {
                     y = writeWrappedLine(contentStream, font, PDF_BODY_FONT_SIZE, PDF_MARGIN, y,
                             field.label() + "：" + field.value());
                 }
@@ -100,7 +114,19 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
         }
     }
 
-    private List<PdfField> buildPdfFields(SignatureGovernanceRecordRespVO record) {
+    private DccElectronicSignatureImageSnapshot resolveSignatureImage(SignatureGovernanceRecordRespVO record) {
+        if (record.getSignerUserId() == null) {
+            throw exception(SIGNATURE_GOVERNANCE_RECORD_PDF_EXPORT_FAILED, "签名人用户ID缺失，无法读取上传签名图片");
+        }
+        if (DCC_SIGNATURE_SOURCE_TABLE.equals(record.getSourceTable()) && record.getSourceRecordId() != null) {
+            DccControlledFileSignatureDO signature = dccSignatureMapper.selectById(record.getSourceRecordId());
+            return signatureImageService.verifySignatureSnapshot(signature);
+        }
+        return signatureImageService.requireActiveSnapshot(record.getSignerUserId());
+    }
+
+    private List<PdfField> buildPdfFields(SignatureGovernanceRecordRespVO record,
+                                          DccElectronicSignatureImageSnapshot signatureImage) {
         return List.of(
                 field("全局记录 ID", record.getGlobalId()),
                 field("来源", value(record.getSourceLabel()) + " / " + value(record.getSourceCode())),
@@ -115,11 +141,40 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
                 field("签名含义", value(record.getMeaningLabel()) + " / " + value(record.getMeaningCode())),
                 field("签名意见", record.getComment()),
                 field("签名时间", formatTime(record.getSignedAt())),
+                field("签名图片文件 ID", signatureImage.getFileId()),
+                field("签名图片版本", signatureImage.getVersionNo()),
+                field("签名图片 Hash", signatureImage.getSha256()),
+                field("签名图片校验", signatureImage.getVerifiedStatus()),
                 field("证据状态", record.getEvidenceStatus()),
                 field("证据 Hash", record.getEvidenceHash()),
                 field("详情路径", record.getDetailPath()),
                 field("PDF 生成时间", LocalDateTime.now().format(DISPLAY_TIME_FORMATTER))
         );
+    }
+
+    private float writeSignatureImageBlock(PDDocument document, PDPageContentStream contentStream, PDFont font,
+                                           float y, DccElectronicSignatureImageSnapshot signatureImage)
+            throws IOException {
+        byte[] imageContent = signatureImage == null ? null : signatureImage.getContent();
+        if (imageContent == null || imageContent.length == 0) {
+            throw exception(SIGNATURE_GOVERNANCE_RECORD_PDF_EXPORT_FAILED, "签名图片内容为空");
+        }
+        PDImageXObject image = PDImageXObject.createFromByteArray(document, imageContent,
+                "signature-image-" + value(signatureImage.getFileId()));
+        float maxWidth = 190F;
+        float maxHeight = 82F;
+        float width = Math.max(1F, image.getWidth());
+        float height = Math.max(1F, image.getHeight());
+        float scale = Math.min(maxWidth / width, maxHeight / height);
+        float drawWidth = Math.max(1F, width * scale);
+        float drawHeight = Math.max(1F, height * scale);
+        float labelY = writeLine(contentStream, font, PDF_BODY_FONT_SIZE, PDF_MARGIN, y,
+                "上传签名图片 / Electronic Signature Image");
+        float imageY = labelY - drawHeight - 4F;
+        contentStream.addRect(PDF_MARGIN, imageY - 6F, drawWidth + 12F, drawHeight + 12F);
+        contentStream.stroke();
+        contentStream.drawImage(image, PDF_MARGIN + 6F, imageY, drawWidth, drawHeight);
+        return imageY - 18F;
     }
 
     private float writeLine(PDPageContentStream contentStream, PDFont font, float fontSize,
