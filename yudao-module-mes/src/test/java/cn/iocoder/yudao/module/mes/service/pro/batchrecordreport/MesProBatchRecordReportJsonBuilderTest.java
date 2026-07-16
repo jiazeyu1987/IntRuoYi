@@ -893,6 +893,116 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldShowVisibleSingleLineInputsForGenericMaterialBatchBlankCells() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("generic process material matrix")
+                .rowCount(1)
+                .columnCount(10)
+                .rows(List.of(List.of(
+                        MesProBatchRecordParsedCell.builder()
+                                .text("生产操作及自检记录")
+                                .rowSpan(4)
+                                .colSpan(1)
+                                .widthPx(60)
+                                .heightPx(24)
+                                .bold(true)
+                                .build(),
+                        MesProBatchRecordParsedCell.builder()
+                                .text("""
+                                        物料编码
+                                        物料名称
+                                        批号
+                                        物料编码
+                                        物料名称
+                                        批号
+                                        /
+                                        三通旋塞-I
+                                        /
+                                        吸塑盒
+                                        /
+                                        顶头袋
+                                        /
+                                        面纸
+                                        /
+                                        说明书
+                                        /
+                                        彩盒
+                                        /
+                                        中盒
+                                        /
+                                        大箱
+                                        """)
+                                .rowSpan(1)
+                                .colSpan(9)
+                                .widthPx(900)
+                                .heightPx(96)
+                                .build()
+                )))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(table);
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        List<String> materialNames = List.of("三通旋塞-I", "吸塑盒", "顶头袋", "面纸", "说明书", "彩盒", "中盒", "大箱");
+        List<JSONObject> materialBatchBlankCells = new ArrayList<>();
+        findRenderedRowIndexes(root,
+                row -> materialNames.stream().anyMatch(name -> renderedRowText(row).contains(name)))
+                .forEach(rowIndex -> {
+                    JSONObject cells = root.getJSONObject("rows")
+                            .getJSONObject(String.valueOf(rowIndex))
+                            .getJSONObject("cells");
+                    for (String columnKey : cells.keySet()) {
+                        JSONObject cell = cells.getJSONObject(columnKey);
+                        if (cell != null && "".equals(cell.getString("text"))) {
+                            materialBatchBlankCells.add(cell);
+                        }
+                    }
+                });
+
+        assertEquals(8, materialBatchBlankCells.size());
+        for (JSONObject cell : materialBatchBlankCells) {
+            JSONObject fillForm = cell.getJSONObject("fillForm");
+            assertNotNull(fillForm);
+            assertEquals("input-text", fillForm.getString("componentFlag"));
+            assertEquals("请填写", fillForm.getString("placeholder"));
+        }
+    }
+
+    @Test
+    void build_pressurePumpSinglePackaging_shouldShowVisibleBatchInputsInMaterialMatrix() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PRESSURE_PUMP_SAMPLE), "pressure pump source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PRESSURE_PUMP_SAMPLE);
+        MesProBatchRecordParsedTable singlePackaging = parser.parse(bytes).stream()
+                .filter(item -> "单包装工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(singlePackaging);
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        List<String> materialNames = List.of("三通旋塞", "顶头袋", "面纸", "吸塑盒", "条形码");
+        List<JSONObject> visibleBatchInputs = new ArrayList<>();
+        findRenderedRowIndexes(root, row -> materialNames.stream().anyMatch(name -> renderedRowText(row).contains(name)))
+                .forEach(rowIndex -> {
+                    JSONObject cells = root.getJSONObject("rows")
+                            .getJSONObject(String.valueOf(rowIndex))
+                            .getJSONObject("cells");
+                    for (String columnKey : cells.keySet()) {
+                        JSONObject cell = cells.getJSONObject(columnKey);
+                        JSONObject fillForm = cell == null ? null : cell.getJSONObject("fillForm");
+                        if (cell != null && "".equals(cell.getString("text"))
+                                && fillForm != null
+                                && "input-text".equals(fillForm.getString("componentFlag"))
+                                && "请填写".equals(fillForm.getString("placeholder"))) {
+                            visibleBatchInputs.add(cell);
+                        }
+                    }
+                });
+
+        assertTrue(visibleBatchInputs.size() >= 5,
+                "single packaging material matrix batch cells should be visible fillable inputs");
+    }
+
+    @Test
     void build_shouldNotSynthesizeBlankCellsOutsideSourceCoverageBounds() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)
@@ -1328,6 +1438,58 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals("", operatorCell.getJSONObject("fillForm").getString("placeholder"));
         assertEquals(false, operatorCell.getJSONObject("fillForm").getJSONObject("props").getBooleanValue("border"));
         assertEquals("small", operatorCell.getJSONObject("fillForm").getJSONObject("props").getString("size"));
+    }
+
+    @Test
+    void build_shouldGenerateFillFormForPackedMaterialMatrixBlankBatchCells() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(6)
+                .tableTitle("generic packed material matrix")
+                .rowCount(3)
+                .columnCount(7)
+                .rows(List.of(
+                        List.of(sourceBackedCell("通用工序生产记录", 1, 7, 420, 24, false, false, true)),
+                        List.of(
+                                sourceBackedCell("生产操作及自检记录", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("""
+                                                物料编码
+                                                物料名称
+                                                批号
+                                                物料编码
+                                                物料名称
+                                                批号
+                                                /
+                                                三通旋塞-I
+                                                /
+                                                吸塑盒
+                                                /
+                                                顶头袋
+                                                /
+                                                条形码
+                                                """,
+                                        1, 6, 360, 96, false, false, false)
+                        )
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(calibrator.calibrate(parsedTable), REPORT_CODE));
+        int firstMaterialRowIndex = findRenderedRowIndexByText(root, "三通旋塞-I");
+        JSONObject cells = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(firstMaterialRowIndex))
+                .getJSONObject("cells");
+        JSONObject leftBatchCell = cells.getJSONObject("3");
+        JSONObject rightBatchCell = cells.getJSONObject("6");
+
+        assertEquals("/", cells.getJSONObject("1").getString("text"));
+        assertEquals("三通旋塞-I", cells.getJSONObject("2").getString("text"));
+        assertEquals("/", cells.getJSONObject("4").getString("text"));
+        assertEquals("吸塑盒", cells.getJSONObject("5").getString("text"));
+        assertNotNull(leftBatchCell.getJSONObject("fillForm"),
+                "blank batch cells expanded from a packed material matrix must be editable");
+        assertNotNull(rightBatchCell.getJSONObject("fillForm"),
+                "both repeated material groups must keep the blank batch input");
+        assertEquals("input-text", leftBatchCell.getJSONObject("fillForm").getString("componentFlag"));
+        assertEquals("请填写", leftBatchCell.getJSONObject("fillForm").getString("placeholder"));
     }
 
     @Test

@@ -767,9 +767,12 @@ public class MesProBatchRecordReportJsonBuilder {
         }
         boolean renderFillForm = shouldRenderFillForm(cell, rowType, sourceRow, effectiveWidth);
         if (renderFillForm) {
+            boolean visibleSingleLineBlankEntry = isVisibleSingleLineBlankEntryCell(cell, sourceRow);
             cellObject.put("text", visibleText);
             cellObject.put("fillForm", buildFillForm(cell, reportCode, rowIndex, columnIndex, effectiveWidth,
-                    compactFillLayout, shouldUseVisuallyQuietBlankFillForm(cell, rowType, sourceRow)));
+                    compactFillLayout,
+                    !visibleSingleLineBlankEntry && shouldUseVisuallyQuietBlankFillForm(cell, rowType, sourceRow),
+                    visibleSingleLineBlankEntry));
             if (isRecognizedCheckboxChoiceCell(cell)) {
                 cellObject.put(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY,
                         MesProBatchRecordCellRuleSupport.toRuleJson(buildCheckboxCellRule(cell, rowIndex, columnIndex)));
@@ -807,7 +810,8 @@ public class MesProBatchRecordReportJsonBuilder {
         if (shouldUseVisuallyQuietBlankFillForm(cell, rowType, sourceRow)) {
             return false;
         }
-        return !resolveFillPlaceholder(cell, effectiveWidth, compactFillLayout, false).isBlank();
+        return !resolveFillPlaceholder(cell, effectiveWidth, compactFillLayout, false,
+                isVisibleSingleLineBlankEntryCell(cell, sourceRow)).isBlank();
     }
 
     private void fillBlankCells(MesProBatchRecordParsedTable parsedTable, int rowIndex,
@@ -872,7 +876,8 @@ public class MesProBatchRecordReportJsonBuilder {
                 int effectiveWidth = resolveEffectiveCellWidth(columnWidthMap, columnIndex, 1);
                 blankObject.put("fillForm",
                         buildFillForm(blankCell, reportCode, rowIndex, columnIndex, effectiveWidth,
-                                compactFillLayout, shouldUseVisuallyQuietBlankFillForm(blankCell, rowType, sourceRow)));
+                                compactFillLayout, shouldUseVisuallyQuietBlankFillForm(blankCell, rowType, sourceRow),
+                                false));
             }
             cellsObject.put(String.valueOf(columnIndex), blankObject);
         }
@@ -1175,6 +1180,63 @@ public class MesProBatchRecordReportJsonBuilder {
         }
         return rowType == MesProBatchRecordSharedRowTypeRules.RowType.DETAIL_DATA
                 || isRepeatedEquipmentMatrixRow(sourceRow);
+    }
+
+    private boolean isVisibleSingleLineBlankEntryCell(MesProBatchRecordParsedCell cell,
+                                                      List<MesProBatchRecordParsedCell> sourceRow) {
+        if (cell == null || sourceRow == null || sourceRow.size() < 3
+                || !MesProBatchRecordReportShapeRules.isFillable(cell)
+                || !MesProBatchRecordReportShapeRules.normalizeRecognizedText(cell.getText()).isBlank()
+                || MesProBatchRecordReportShapeRules.INPUT_TYPE_TEXTAREA.equals(
+                MesProBatchRecordReportShapeRules.resolveInputType(cell))) {
+            return false;
+        }
+        int cellIndex = indexOfCellByIdentity(sourceRow, cell);
+        if (cellIndex < 2) {
+            return false;
+        }
+        String previousText = compactText(sourceRow.get(cellIndex - 1).getText());
+        String previousPreviousText = compactText(sourceRow.get(cellIndex - 2).getText());
+        if (!"/".equals(previousPreviousText) || !isMaterialMatrixItemText(previousText)) {
+            return false;
+        }
+        int materialTripletCount = 0;
+        for (int index = 2; index < sourceRow.size(); index++) {
+            MesProBatchRecordParsedCell candidate = sourceRow.get(index);
+            if (candidate == null
+                    || !MesProBatchRecordReportShapeRules.isFillable(candidate)
+                    || !MesProBatchRecordReportShapeRules.normalizeRecognizedText(candidate.getText()).isBlank()) {
+                continue;
+            }
+            String itemText = compactText(sourceRow.get(index - 1).getText());
+            String slashText = compactText(sourceRow.get(index - 2).getText());
+            if ("/".equals(slashText) && isMaterialMatrixItemText(itemText)) {
+                materialTripletCount++;
+            }
+        }
+        return materialTripletCount >= 1;
+    }
+
+    private int indexOfCellByIdentity(List<MesProBatchRecordParsedCell> sourceRow, MesProBatchRecordParsedCell cell) {
+        if (sourceRow == null || cell == null) {
+            return -1;
+        }
+        for (int index = 0; index < sourceRow.size(); index++) {
+            if (sourceRow.get(index) == cell) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    private boolean isMaterialMatrixItemText(String text) {
+        if (text == null || text.isBlank() || "/".equals(text)) {
+            return false;
+        }
+        if (isRecognizedCheckboxChoiceCell(MesProBatchRecordParsedCell.builder().text(text).build())) {
+            return false;
+        }
+        return text.length() <= 32 && !MesProBatchRecordReportShapeRules.isNarrativeText(text);
     }
 
     private int resolveEffectiveColumnCount(MesProBatchRecordParsedTable parsedTable) {
@@ -2304,7 +2366,8 @@ public class MesProBatchRecordReportJsonBuilder {
 
     private JSONObject buildFillForm(MesProBatchRecordParsedCell cell, String reportCode,
                                      int rowIndex, int columnIndex, int effectiveWidth,
-                                     boolean compactFillLayout, boolean visuallyQuietFillCell) {
+                                     boolean compactFillLayout, boolean visuallyQuietFillCell,
+                                     boolean visibleSingleLineBlankEntry) {
         JSONObject fillForm = new JSONObject(true);
         String inputType = resolveFillInputType(cell, effectiveWidth);
         boolean compactFillCell = compactFillLayout
@@ -2322,7 +2385,8 @@ public class MesProBatchRecordReportJsonBuilder {
         fillForm.put("defaultValue", defaultValue);
         fillForm.put("placeholder", checkboxFillCell
                 ? ""
-                : resolveFillPlaceholder(cell, effectiveWidth, compactFillLayout, visuallyQuietFillCell));
+                : resolveFillPlaceholder(cell, effectiveWidth, compactFillLayout, visuallyQuietFillCell,
+                visibleSingleLineBlankEntry));
         fillForm.put("required", false);
         fillForm.put("requiredTip", "\u4e0d\u80fd\u4e3a\u7a7a~");
         fillForm.put("label", "");
@@ -2352,9 +2416,14 @@ public class MesProBatchRecordReportJsonBuilder {
     }
 
     private String resolveFillPlaceholder(MesProBatchRecordParsedCell cell, int effectiveWidth,
-                                          boolean compactFillLayout, boolean visuallyQuietFillCell) {
+                                          boolean compactFillLayout, boolean visuallyQuietFillCell,
+                                          boolean visibleSingleLineBlankEntry) {
         if (isRecognizedCheckboxChoiceCell(cell)) {
             return "";
+        }
+        if (visibleSingleLineBlankEntry
+                && MesProBatchRecordReportShapeRules.normalizeRecognizedText(cell == null ? null : cell.getText()).isBlank()) {
+            return MesProBatchRecordReportShapeRules.resolvePlaceholder(cell);
         }
         if (visuallyQuietFillCell) {
             return "";
