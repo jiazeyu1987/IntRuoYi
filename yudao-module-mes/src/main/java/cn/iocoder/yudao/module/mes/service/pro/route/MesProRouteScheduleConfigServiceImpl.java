@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteResourceCapacityPreviewRespVO;
@@ -57,6 +58,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCH
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_INFINITE_DURATION_FORMULA_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_MANUAL_CAPACITY_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_NIGHT_SHIFT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_STALE;
@@ -115,6 +117,7 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         if (routeProcess == null || !routeVersion.getRouteId().equals(routeProcess.getRouteId())) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
         }
+        validateNightShiftExplicit(reqVO);
         validateCapacity(reqVO);
         if (isDraftCandidate(routeVersion)) {
             rejectLegacyFiniteHourlyWriteAfterMigration(reqVO, null);
@@ -226,19 +229,71 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
             updateObj.setRouteProcessId(currentRouteProcess.getId());
             updateObj.setProcessId(currentRouteProcess.getProcessId());
             updateObj.setRouteScheduleConfigId(config.getId());
-            updateObj.setCapacityMode(config.getCapacityMode());
-            updateObj.setHourlyCapacityTotal(config.getHourlyCapacity());
-            updateObj.setInfiniteDurationQuantityFactor(config.getInfiniteDurationQuantityFactor());
-            updateObj.setInfiniteDurationBaseMinutes(config.getInfiniteDurationBaseMinutes());
-            if (MesProScheduleCapacityModeEnum.isManualOverrideLike(config.getCapacityMode())
-                    && config.getHourlyCapacity() != null) {
-                updateObj.setShiftCapacityTotal(config.getHourlyCapacity()
-                        .multiply(resolveShiftHours(process.getShiftHours())));
-            }
+            applyActiveWipCapacitySnapshot(updateObj, config, currentRouteProcess, process);
             updateObj.setNightShiftEnabled(Boolean.TRUE.equals(config.getNightShiftEnabled()));
             updateObj.setCalendarRuleId(config.getCalendarRuleId());
             scheduleOrderProcessMapper.updateById(updateObj);
         }
+    }
+
+    private void applyActiveWipCapacitySnapshot(MesProScheduleOrderProcessDO updateObj,
+                                                MesProRouteScheduleConfigDO config,
+                                                MesProRouteProcessDO routeProcess,
+                                                MesProScheduleOrderProcessDO process) {
+        BigDecimal shiftHours = resolveShiftHours(process.getShiftHours());
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("routeScheduleConfigId", config.getId());
+        payload.put("routeProcessId", routeProcess.getId());
+        payload.put("processId", routeProcess.getProcessId());
+        payload.put("capacityMode", config.getCapacityMode());
+        payload.put("configVersion", config.getConfigVersion());
+        payload.put("shiftHours", shiftHours);
+        payload.put("nightShiftEnabled", Boolean.TRUE.equals(config.getNightShiftEnabled()));
+        payload.put("calendarRuleId", config.getCalendarRuleId());
+
+        updateObj.setCapacityMode(config.getCapacityMode());
+        updateObj.setInfiniteDurationQuantityFactor(config.getInfiniteDurationQuantityFactor());
+        updateObj.setInfiniteDurationBaseMinutes(config.getInfiniteDurationBaseMinutes());
+        if (MesProScheduleCapacityModeEnum.isManualOverrideLike(config.getCapacityMode())) {
+            BigDecimal hourlyCapacity = config.getHourlyCapacity();
+            BigDecimal shiftCapacity = hourlyCapacity == null ? null : hourlyCapacity.multiply(shiftHours);
+            updateObj.setCapacitySource(process.getCapacitySource());
+            updateObj.setHourlyCapacityTotal(hourlyCapacity);
+            updateObj.setShiftCapacityTotal(shiftCapacity);
+            payload.put("capacitySource", process.getCapacitySource());
+            payload.put("hourlyCapacityTotal", hourlyCapacity);
+            payload.put("shiftCapacityTotal", shiftCapacity);
+            updateObj.setResourceSnapshotJson(JsonUtils.toJsonString(payload));
+            return;
+        }
+        if (MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode().equals(config.getCapacityMode())) {
+            MesProRouteResourceCapacityPreviewRespVO preview = getResourcePreview(routeProcess.getId());
+            BigDecimal hourlyCapacity = nullToZero(preview.getResourceCapacityHourly());
+            BigDecimal shiftCapacity = hourlyCapacity.multiply(shiftHours);
+            updateObj.setCapacitySource(preview.getCapacitySource());
+            updateObj.setHourlyCapacityTotal(hourlyCapacity);
+            updateObj.setShiftCapacityTotal(shiftCapacity);
+            payload.put("capacitySource", preview.getCapacitySource());
+            payload.put("hourlyCapacityTotal", hourlyCapacity);
+            payload.put("shiftCapacityTotal", shiftCapacity);
+            payload.put("workstationRows", preview.getWorkstationRows());
+            payload.put("blockingIssues", preview.getBlockingIssues());
+            updateObj.setResourceSnapshotJson(JsonUtils.toJsonString(payload));
+            return;
+        }
+        if (MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(config.getCapacityMode())) {
+            updateObj.setCapacitySource(process.getCapacitySource());
+            updateObj.setHourlyCapacityTotal(process.getHourlyCapacityTotal());
+            updateObj.setShiftCapacityTotal(process.getShiftCapacityTotal());
+            payload.put("capacitySource", process.getCapacitySource());
+            payload.put("hourlyCapacityTotal", process.getHourlyCapacityTotal());
+            payload.put("shiftCapacityTotal", process.getShiftCapacityTotal());
+            payload.put("infiniteDurationQuantityFactor", config.getInfiniteDurationQuantityFactor());
+            payload.put("infiniteDurationBaseMinutes", config.getInfiniteDurationBaseMinutes());
+            updateObj.setResourceSnapshotJson(JsonUtils.toJsonString(payload));
+            return;
+        }
+        throw new IllegalStateException("未知排产产能模式，routeScheduleConfigId=" + config.getId());
     }
 
     @Override
@@ -461,6 +516,12 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         return configs;
     }
 
+    private void validateNightShiftExplicit(MesProRouteScheduleConfigSaveReqVO reqVO) {
+        if (reqVO.getNightShiftEnabled() == null) {
+            throw exception(PRO_ROUTE_SCHEDULE_NIGHT_SHIFT_REQUIRED, reqVO.getRouteProcessId());
+        }
+    }
+
     private void validateCapacity(MesProRouteScheduleConfigSaveReqVO reqVO) {
         if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(reqVO.getCapacityMode())) {
             if (!allowLegacyFiniteHourlyWrite) {
@@ -543,6 +604,10 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
 
     private boolean positive(BigDecimal value) {
         return value != null && value.compareTo(BigDecimal.ZERO) > 0;
+    }
+
+    private BigDecimal nullToZero(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
     }
 
     private Map<Long, BigDecimal> loadShiftHoursMap(Long routeId) {

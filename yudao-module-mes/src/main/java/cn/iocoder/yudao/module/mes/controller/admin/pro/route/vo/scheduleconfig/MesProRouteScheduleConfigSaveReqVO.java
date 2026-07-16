@@ -37,7 +37,8 @@ public class MesProRouteScheduleConfigSaveReqVO {
     @Schema(description = "无限产能公式基础分钟 b")
     private BigDecimal infiniteDurationBaseMinutes;
 
-    @Schema(description = "是否启用夜班")
+    @Schema(description = "是否启用夜班", requiredMode = Schema.RequiredMode.REQUIRED)
+    @NotNull(message = "夜班开关不能为空")
     private Boolean nightShiftEnabled;
 
     @Schema(description = "日历规则编号")

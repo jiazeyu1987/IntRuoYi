@@ -214,7 +214,7 @@ class MesProRouteVersionAndCopyTest {
         assertNull(copiedConfig.getItemId());
         assertEquals(201L, copiedConfig.getRouteProcessId());
         assertEquals(500L, copiedConfig.getCopiedFromConfigId());
-        assertEquals("FINITE_HOURLY", copiedConfig.getCapacityMode());
+        assertEquals("MANUAL_OVERRIDE", copiedConfig.getCapacityMode());
         assertEquals(new BigDecimal("12"), copiedConfig.getHourlyCapacity());
         assertEquals(Boolean.TRUE, copiedConfig.getNightShiftEnabled());
     }
@@ -590,6 +590,7 @@ class MesProRouteVersionAndCopyTest {
         assertEquals(601L, copiedConfig.getRouteVersionId());
         assertEquals(700L, copiedConfig.getRouteProcessId());
         assertEquals(900L, copiedConfig.getCopiedFromConfigId());
+        assertEquals("MANUAL_OVERRIDE", copiedConfig.getCapacityMode());
         assertEquals(new BigDecimal("16"), copiedConfig.getHourlyCapacity());
     }
 
@@ -649,5 +650,6 @@ class MesProRouteVersionAndCopyTest {
         verify(routeScheduleConfigMapper).insert(configCaptor.capture());
         assertEquals(611L, configCaptor.getValue().getRouteVersionId());
         assertEquals(910L, configCaptor.getValue().getCopiedFromConfigId());
+        assertEquals("MANUAL_OVERRIDE", configCaptor.getValue().getCapacityMode());
     }
 }
