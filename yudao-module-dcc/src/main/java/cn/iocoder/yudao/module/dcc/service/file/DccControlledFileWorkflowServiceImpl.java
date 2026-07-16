@@ -95,6 +95,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -106,6 +107,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DRAWING_PDF_FILE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DRAWING_PDF_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DISTRIBUTION_DEPARTMENT_REQUIRED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DISTRIBUTION_MEDIUM_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_CODE_INVALID;
@@ -666,10 +668,11 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (reqVO.getTrainingRecordFileId() != null) {
             throw exception(CONTROLLED_FILE_TRAINING_RECORD_REQUIRED);
         }
-        Map<Long, List<Long>> electronicRecipientsByDept =
-                resolveElectronicDistributionRecipientsByDept(reqVO.getSelectedDistributionDepartmentIds());
+        Long confirmedDirectoryId = resolveDocControlConfirmedDirectory(context.file(), reqVO.getConfirmedDirectoryId());
+        List<ResolvedDistributionPlan> distributionPlans =
+                resolveDistributionPlans(reqVO.getSelectedDistributionScopes());
         return new DocControlApprovalArtifacts(stampedPdf.storageFileId(), reqVO.getSessionId(),
-                reqVO.getStampedPdfUploadTicket(), electronicRecipientsByDept);
+                reqVO.getStampedPdfUploadTicket(), confirmedDirectoryId, distributionPlans);
     }
 
     private void persistDocControlApprovalArtifacts(Long userId,
@@ -680,63 +683,109 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         }
         controlledFileMapper.updateById(DccControlledFileDO.builder()
                 .id(context.file().getId())
+                .directoryId(artifacts.confirmedDirectoryId())
                 .publishedFileId(artifacts.stampedPdfFileId())
                 .stampedFileId(artifacts.stampedPdfFileId())
                 .stampedTime(LocalDateTime.now())
                 .build());
+        persistDocControlConfirmedDirectory(context.file(), artifacts.confirmedDirectoryId());
         uploadTicketService.markBound(new DccUploadTicketMarkBoundCommand(artifacts.stampedPdfUploadTicket(),
                 userId, artifacts.sessionId(), DccControlledFileUploadTypePolicy.PURPOSE_DRAWING_PDF,
                 context.file().getId()));
-        persistSingleFileElectronicDistributionPlan(context.file().getId(), artifacts.electronicRecipientsByDept());
+        persistSingleFileDistributionPlans(context.file().getId(), artifacts.distributionPlans());
     }
 
-    private Map<Long, List<Long>> resolveElectronicDistributionRecipientsByDept(List<Long> departmentIds) {
-        if (departmentIds == null || departmentIds.isEmpty()) {
-            throw exception(CONTROLLED_FILE_DISTRIBUTION_DEPARTMENT_REQUIRED);
+    private Long resolveDocControlConfirmedDirectory(DccControlledFileDO file, Long confirmedDirectoryId) {
+        if (confirmedDirectoryId == null) {
+            throw exception(CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID);
         }
-        List<Long> normalizedDepartmentIds = departmentIds.stream()
-                .filter(Objects::nonNull)
-                .toList();
-        if (normalizedDepartmentIds.size() != departmentIds.size()) {
-            throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+        DccCategoryDirectoryBindingDO binding = categoryDirectoryBindingMapper.selectActiveByCategoryId(file.getCategoryId());
+        if (binding == null) {
+            throw exception(FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS);
         }
-        LinkedHashSet<Long> uniqueDepartmentIds = new LinkedHashSet<>(normalizedDepartmentIds);
-        if (uniqueDepartmentIds.size() != normalizedDepartmentIds.size()) {
-            throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
-        }
-        Map<Long, List<Long>> recipientsByDept = new LinkedHashMap<>();
-        for (Long departmentId : uniqueDepartmentIds) {
-            List<AdminUserRespDTO> users = adminUserApi.getUserListByDeptIds(List.of(departmentId));
-            if (users == null || users.isEmpty()) {
-                throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
-            }
-            List<Long> recipientUserIds = users.stream()
-                    .filter(Objects::nonNull)
-                    .map(AdminUserRespDTO::getId)
-                    .filter(Objects::nonNull)
-                    .toList();
-            if (recipientUserIds.isEmpty()) {
-                throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
-            }
-            recipientsByDept.put(departmentId, recipientUserIds);
-        }
-        return recipientsByDept;
+        return validateSelectedDirectory(binding.getDirectoryId(), confirmedDirectoryId, true);
     }
 
-    private void persistSingleFileElectronicDistributionPlan(Long controlledFileId,
-                                                             Map<Long, List<Long>> electronicRecipientsByDept) {
-        if (electronicRecipientsByDept == null || electronicRecipientsByDept.isEmpty()) {
+    private void persistDocControlConfirmedDirectory(DccControlledFileDO file, Long confirmedDirectoryId) {
+        if (file.getMasterId() == null) {
+            throw new IllegalStateException("controlled file master id is required for doc control directory confirmation");
+        }
+        validateConfirmedDirectoryMasterConflict(file, confirmedDirectoryId);
+        controlledFileMasterMapper.updateById(DccControlledFileMasterDO.builder()
+                .id(file.getMasterId())
+                .directoryId(confirmedDirectoryId)
+                .build());
+    }
+
+    private void validateConfirmedDirectoryMasterConflict(DccControlledFileDO file, Long confirmedDirectoryId) {
+        if (Objects.equals(file.getDirectoryId(), confirmedDirectoryId)) {
             return;
         }
-        for (Map.Entry<Long, List<Long>> entry : electronicRecipientsByDept.entrySet()) {
+        if (StrUtil.isBlank(file.getFileName())) {
+            throw new IllegalStateException("controlled file name is required for doc control directory confirmation");
+        }
+        DccControlledFileMasterDO existingMaster = controlledFileMasterMapper.selectByCategoryIdAndDirectoryIdAndFileName(
+                file.getCategoryId(), confirmedDirectoryId, file.getFileName());
+        if (existingMaster != null && !Objects.equals(existingMaster.getId(), file.getMasterId())) {
+            throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
+        }
+    }
+
+    private List<ResolvedDistributionPlan> resolveDistributionPlans(
+            List<DccControlledFileApproveTaskReqVO.DistributionScope> scopes) {
+        if (scopes == null || scopes.isEmpty()) {
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_DEPARTMENT_REQUIRED);
+        }
+        LinkedHashSet<Long> uniqueDepartmentIds = new LinkedHashSet<>();
+        List<ResolvedDistributionPlan> plans = new ArrayList<>();
+        for (DccControlledFileApproveTaskReqVO.DistributionScope scope : scopes) {
+            if (scope == null || scope.getDepartmentId() == null) {
+                throw exception(CONTROLLED_FILE_DISTRIBUTION_DEPARTMENT_REQUIRED);
+            }
+            if (!uniqueDepartmentIds.add(scope.getDepartmentId())) {
+                throw exception(CONTROLLED_FILE_DISTRIBUTION_DEPARTMENT_REQUIRED);
+            }
+            String distributionMedium = StrUtil.trim(scope.getDistributionMedium());
+            if (StrUtil.isBlank(distributionMedium) || !DccDistributionMediumEnum.isValid(distributionMedium)) {
+                throw exception(CONTROLLED_FILE_DISTRIBUTION_MEDIUM_INVALID);
+            }
+            List<Long> recipientUserIds = DccDistributionMediumEnum.PUBLIC_FOLDER.getCode().equals(distributionMedium)
+                    ? resolveElectronicDistributionRecipientsByDept(scope.getDepartmentId()) : List.of();
+            plans.add(new ResolvedDistributionPlan(scope.getDepartmentId(), distributionMedium, recipientUserIds));
+        }
+        return plans;
+    }
+
+    private List<Long> resolveElectronicDistributionRecipientsByDept(Long departmentId) {
+        List<AdminUserRespDTO> users = adminUserApi.getUserListByDeptIds(List.of(departmentId));
+        if (users == null || users.isEmpty()) {
+            throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+        }
+        List<Long> recipientUserIds = users.stream()
+                .filter(Objects::nonNull)
+                .map(AdminUserRespDTO::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        if (recipientUserIds.isEmpty()) {
+            throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+        }
+        return recipientUserIds;
+    }
+
+    private void persistSingleFileDistributionPlans(Long controlledFileId,
+                                                    List<ResolvedDistributionPlan> distributionPlans) {
+        if (distributionPlans == null || distributionPlans.isEmpty()) {
+            return;
+        }
+        for (ResolvedDistributionPlan distributionPlan : distributionPlans) {
             DccControlledFileDistributionDO distribution = DccControlledFileDistributionDO.builder()
                     .controlledFileId(controlledFileId)
-                    .departmentId(entry.getKey())
-                    .distributionMedium(DccDistributionMediumEnum.PUBLIC_FOLDER.getCode())
+                    .departmentId(distributionPlan.departmentId())
+                    .distributionMedium(distributionPlan.distributionMedium())
                     .status(DccControlledFileDistributionStatusEnum.PENDING.getCode())
                     .build();
             distributionMapper.insert(distribution);
-            for (Long recipientUserId : entry.getValue()) {
+            for (Long recipientUserId : distributionPlan.recipientUserIds()) {
                 distributionRecipientMapper.insert(DccControlledFileDistributionRecipientDO.builder()
                         .distributionId(distribution.getId())
                         .userId(recipientUserId)
@@ -951,12 +1000,13 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                                                        boolean requireScreenshotMetadata, Long ignoredControlledFileId,
                                                        boolean requireUploadTickets) {
         validateSubmitRequest(reqVO, requireUploadTickets);
+        DccControlledFileVersion requestedVersion = parseVersion(reqVO.getVersionNo());
+        DccFileCategoryDO category = validateCategory(reqVO.getCategoryId());
+        validateProductBindingPolicy(category, reqVO.getProductMasterId());
         ResolvedDccProduct dccProduct = resolveDccProduct(reqVO.getProductMasterId());
         if (requireScreenshotMetadata) {
             validateScreenshotProductCode(dccProduct);
         }
-        DccControlledFileVersion requestedVersion = parseVersion(reqVO.getVersionNo());
-        DccFileCategoryDO category = validateCategory(reqVO.getCategoryId());
         DccCategoryDirectoryBindingDO binding = categoryDirectoryBindingMapper.selectActiveByCategoryId(category.getId());
         if (binding == null) {
             throw exception(FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS);
@@ -972,6 +1022,17 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             validateScreenshotSourceFiles(submitFiles);
         }
         return new PreparedSubmitContext(category, master, selectedDirectoryId, reqVO, submitFiles, dccProduct, changeType);
+    }
+
+    private void validateProductBindingPolicy(DccFileCategoryDO category, Long productMasterId) {
+        if (isProductBoundCategory(category) && productMasterId == null) {
+            throw exception(CONTROLLED_FILE_PRODUCT_MASTER_INVALID);
+        }
+    }
+
+    private boolean isProductBoundCategory(DccFileCategoryDO category) {
+        String categoryCode = StrUtil.trimToEmpty(category.getCode()).toUpperCase(Locale.ROOT);
+        return categoryCode.startsWith("DCC_FVM_DHF_") || categoryCode.startsWith("DCC_FVM_DMR_");
     }
 
     private void validateWithdrawnApplicantAction(Long userId, DccControlledFileDO file) {
@@ -1801,7 +1862,12 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
 
     private record DocControlApprovalArtifacts(Long stampedPdfFileId, String sessionId,
                                                String stampedPdfUploadTicket,
-                                               Map<Long, List<Long>> electronicRecipientsByDept) {
+                                               Long confirmedDirectoryId,
+                                               List<ResolvedDistributionPlan> distributionPlans) {
+    }
+
+    private record ResolvedDistributionPlan(Long departmentId, String distributionMedium,
+                                            List<Long> recipientUserIds) {
     }
 
     private List<Long> readCandidateSourceIds(String candidateSourceIds, Long fallbackId) {

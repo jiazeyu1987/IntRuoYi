@@ -28,6 +28,9 @@ public class DccControlledFileApproveTaskReqVO {
     @Schema(description = "第四节点上传的受控章 PDF 上传凭证", example = "UT-20260528-0001")
     private String stampedPdfUploadTicket;
 
+    @Schema(description = "第四节点确认的最终存入叶子目录编号", example = "1001")
+    private Long confirmedDirectoryId;
+
     @JsonIgnore
     @Schema(hidden = true)
     private Long stampedPdfFileId;
@@ -36,10 +39,19 @@ public class DccControlledFileApproveTaskReqVO {
     @Schema(hidden = true)
     private Long trainingRecordFileId;
 
-    @Schema(description = "第四节点选择的文件下发部门编号")
-    private List<Long> selectedDistributionDepartmentIds;
+    @Schema(description = "第四节点选择的文件下发范围与介质")
+    private List<DistributionScope> selectedDistributionScopes;
 
-    @Schema(description = "第四节点选择的电子发放接收人用户编号")
-    private List<Long> electronicDistributionRecipientUserIds;
+    @Schema(description = "管理后台 - DCC 受控文件审批通过下发范围")
+    @Data
+    public static class DistributionScope {
+
+        @Schema(description = "下发部门编号", example = "300")
+        private Long departmentId;
+
+        @Schema(description = "下发介质，PUBLIC_FOLDER=电子公共文件夹，PAPER=纸质", example = "PUBLIC_FOLDER")
+        private String distributionMedium;
+
+    }
 
 }
