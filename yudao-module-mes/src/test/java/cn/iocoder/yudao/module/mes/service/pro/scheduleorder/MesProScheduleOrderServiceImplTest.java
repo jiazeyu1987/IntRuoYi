@@ -2324,32 +2324,6 @@ class MesProScheduleOrderServiceImplTest {
                 MesProProcessDO.builder().id(40L).code("B010").name("吹球囊成型").build(),
                 MesProProcessDO.builder().id(41L).code("B020").name("球囊全检").build()
         ));
-        MesMdWorkstationDO finiteWorkstation = MesMdWorkstationDO.builder()
-                .id(510L)
-                .code("WS-FINITE")
-                .name("有限产能工位")
-                .processId(40L)
-                .shiftHours(new BigDecimal("10.5"))
-                .build();
-        when(workstationMapper.selectListByProcessIds(List.of(40L, 41L))).thenReturn(List.of(finiteWorkstation));
-        when(workstationMachineMapper.selectListByWorkstationIds(List.of(510L))).thenReturn(List.of(
-                MesMdWorkstationMachineDO.builder()
-                        .id(610L)
-                        .workstationId(510L)
-                        .machineryId(710L)
-                        .quantity(1)
-                        .build()));
-        when(workstationWorkerMapper.selectListByWorkstationIds(List.of(510L))).thenReturn(List.of());
-        when(machineryMapper.selectBatchIds(any())).thenReturn(List.of(
-                MesDvMachineryDO.builder().id(710L).code("MC-710").name("有限产能设备").build()
-        ));
-        when(machineryProcessMapper.selectListByMachineryIds(any())).thenReturn(List.of(
-                MesDvMachineryProcessDO.builder()
-                        .machineryId(710L)
-                        .processId(40L)
-                        .standardHourlyCapacity(new BigDecimal("8.000000"))
-                        .build()
-        ));
         doAnswer(invocation -> {
             MesProScheduleOrderDO scheduleOrder = invocation.getArgument(0);
             scheduleOrder.setId(901L);
