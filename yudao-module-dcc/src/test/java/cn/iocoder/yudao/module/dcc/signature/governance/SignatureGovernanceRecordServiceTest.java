@@ -256,11 +256,10 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         assertTrue(text.contains("签名时间：2026-07-15 17:30:14"));
         assertTrue(text.contains("签名采用方式：上传签名图片"));
         assertTrue(text.contains("签名编号：BPM-3"));
+        assertTrue(text.contains("签名审计信息"));
         assertTrue(text.contains("来源：审批"));
         assertTrue(text.contains("来源表：审批签名记录"));
         assertTrue(text.contains("业务名称：审批 e102a571-804d-11f1-be22"));
-        assertTrue(text.contains("签名动作：审批通过"));
-        assertTrue(text.contains("签名含义：电子签名密码已验证"));
         assertTrue(text.contains("签名图片校验：有效"));
         assertTrue(text.contains("证据状态：签名密码已验证"));
         assertTrue(text.contains("签名图片哈希："));
@@ -284,6 +283,22 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         assertFalse(text.contains("VALID"));
         assertFalse(text.contains("bpm_approval_signature_record"));
         assertFalse(text.contains("BPM审批"));
+        String auditSection = auditSectionText(normalizedText);
+        assertTrue(auditSection.contains("来源记录编号：3"));
+        assertTrue(auditSection.contains("部门/岗位：质量部 / 管理员"));
+        assertTrue(auditSection.contains("角色：-"));
+        assertTrue(auditSection.contains("签名图片文件编号：8101"));
+        assertTrue(auditSection.contains("签名图片版本：2"));
+        assertTrue(auditSection.contains("签名图片校验：有效"));
+        assertFalse(auditSection.contains("全局记录编号："), "全局记录编号与上方签名编号一致，审计区不应重复");
+        assertFalse(auditSection.contains("签名人："), "签名人已在上方签名块展示，审计区不应重复");
+        assertFalse(auditSection.contains("签名动作："), "签名动作已作为签名原因展示，审计区不应重复");
+        assertFalse(auditSection.contains("签名含义："), "签名含义已由证据状态补充表达，审计区不应重复");
+        assertFalse(auditSection.contains("签名意见："), "签名意见已作为签名原因展示，审计区不应重复");
+        assertFalse(auditSection.contains("签名时间："), "签名时间已在上方签名块展示，审计区不应重复");
+        assertFalse(auditSection.contains("签名采用方式："), "签名采用方式已在签名块下方展示，审计区不应重复");
+        assertFalse(auditSection.contains("签名编号："), "签名编号已在签名块下方展示，审计区不应重复");
+        assertFalse(auditSection.contains("签名图片哈希："), "签名图片哈希已在上方签名块展示，审计区不应重复");
         assertPdfContainsImage(artifact.content());
     }
 
@@ -320,6 +335,13 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         int hashEnd = afterHashLabel.indexOf("\n签名采用方式");
         assertTrue(hashEnd > 0, "签名块 Hash 后应继续展示签名采用方式");
         return afterHashLabel.substring(0, hashEnd);
+    }
+
+    private static String auditSectionText(String normalizedPdfText) {
+        String auditLabel = "签名审计信息\n";
+        int auditStart = normalizedPdfText.indexOf(auditLabel);
+        assertTrue(auditStart >= 0, "PDF 应包含签名审计信息区域");
+        return normalizedPdfText.substring(auditStart + auditLabel.length());
     }
 
     private static void writeSamplePdfIfRequested(byte[] pdf) throws Exception {
