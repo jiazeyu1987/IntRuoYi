@@ -14,7 +14,7 @@ import java.util.Objects;
 public class MesProBatchRecordLossReportNormalizer implements MesProBatchRecordFormProfile {
 
     private static final int MIN_COLUMN_WIDTH_PX = 72;
-    private static final int LOSS_REPORT_COLUMN_COUNT = 8;
+    private static final int LOSS_REPORT_COLUMN_COUNT = 9;
     private static final String LOSS_REPORT_DISPOSAL_LABEL_TEXT = "□报废   □其他：";
 
     @Override
@@ -51,14 +51,15 @@ public class MesProBatchRecordLossReportNormalizer implements MesProBatchRecordF
     public MesProBatchRecordParsedTable normalizeLossReportSourceTable(int templateIndex,
                                                                        MesProBatchRecordParsedTable sourceTable) {
         List<List<MesProBatchRecordParsedCell>> rows = expandLossReportSourceRows(sourceTable);
+        int columnCount = resolveColumnCount(rows);
         return MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(templateIndex)
                 .sourceTopLevelTableIndex(sourceTable.getSourceTopLevelTableIndex())
                 .sourceSplitIndex(sourceTable.getSourceSplitIndex())
                 .tableTitle(sourceTable.getTableTitle())
                 .rowCount(rows.size())
-                .columnCount(resolveColumnCount(rows))
-                .columnWidths(sourceTable.getColumnWidths())
+                .columnCount(columnCount)
+                .columnWidths(normalizeColumnWidths(sourceTable.getColumnWidths(), columnCount))
                 .preserveSourceGrid(Boolean.TRUE)
                 .routeBSource(sourceTable.getRouteBSource())
                 .documentFrame(sourceTable.getDocumentFrame())
@@ -148,6 +149,27 @@ public class MesProBatchRecordLossReportNormalizer implements MesProBatchRecordF
 
     public String textOf(MesProBatchRecordParsedCell cell) {
         return cell == null || cell.getText() == null ? "" : cell.getText().trim();
+    }
+
+    private List<Integer> normalizeColumnWidths(List<Integer> sourceColumnWidths, int columnCount) {
+        if (sourceColumnWidths == null || sourceColumnWidths.isEmpty() || sourceColumnWidths.size() == columnCount) {
+            return sourceColumnWidths;
+        }
+        if (sourceColumnWidths.size() == 8 && columnCount == LOSS_REPORT_COLUMN_COUNT) {
+            int disposalWidth = Math.max(3, sourceColumnWidths.get(4) + sourceColumnWidths.get(5));
+            int firstDisposalWidth = Math.max(1, disposalWidth / 3);
+            int secondDisposalWidth = Math.max(1, disposalWidth / 3);
+            int otherTextWidth = Math.max(1, disposalWidth - firstDisposalWidth - secondDisposalWidth);
+            List<Integer> widths = new ArrayList<>();
+            widths.addAll(sourceColumnWidths.subList(0, 4));
+            widths.add(firstDisposalWidth);
+            widths.add(secondDisposalWidth);
+            widths.add(otherTextWidth);
+            widths.add(sourceColumnWidths.get(6));
+            widths.add(sourceColumnWidths.get(7));
+            return widths;
+        }
+        return sourceColumnWidths;
     }
 
     private List<List<MesProBatchRecordParsedCell>> expandLossReportSourceRows(MesProBatchRecordParsedTable sourceTable) {
@@ -259,7 +281,7 @@ public class MesProBatchRecordLossReportNormalizer implements MesProBatchRecordF
                 labelCell("工序名称", 1, width / LOSS_REPORT_COLUMN_COUNT, 44),
                 labelCell("不合格数量", 1, width / LOSS_REPORT_COLUMN_COUNT, 44),
                 labelCell("不合格原因", 1, width / LOSS_REPORT_COLUMN_COUNT, 44),
-                labelCell("处置方式", 2, width * 2 / LOSS_REPORT_COLUMN_COUNT, 44),
+                labelCell("处置方式", 3, width * 3 / LOSS_REPORT_COLUMN_COUNT, 44),
                 labelCell("生产人员/日期", 1, width / LOSS_REPORT_COLUMN_COUNT, 44),
                 labelCell("检验人员\n确认/日期", 1, width / LOSS_REPORT_COLUMN_COUNT, 44)
         );
@@ -280,7 +302,7 @@ public class MesProBatchRecordLossReportNormalizer implements MesProBatchRecordF
                 MesProBatchRecordReportShapeRules.INPUT_TYPE_TEXTAREA));
         row.addAll(MesProBatchRecordFillablePatternSupport.splitTrailingUnderlineFillable(
                 LOSS_REPORT_DISPOSAL_LABEL_TEXT + "______________",
-                width * 2 / LOSS_REPORT_COLUMN_COUNT,
+                width * 3 / LOSS_REPORT_COLUMN_COUNT,
                 32,
                 MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT));
         if (detailIndex == 0) {
@@ -297,7 +319,7 @@ public class MesProBatchRecordLossReportNormalizer implements MesProBatchRecordF
         int height = sourceCell == null || sourceCell.getHeightPx() <= 0 ? 48 : sourceCell.getHeightPx();
         return List.of(
                 labelCell("批准人/日期：", 2, width * 2 / LOSS_REPORT_COLUMN_COUNT, height),
-                fillableCell("", 6, width * 6 / LOSS_REPORT_COLUMN_COUNT, height,
+                fillableCell("", 7, width * 7 / LOSS_REPORT_COLUMN_COUNT, height,
                         MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT)
         );
     }
@@ -479,6 +501,12 @@ public class MesProBatchRecordLossReportNormalizer implements MesProBatchRecordF
         JSONObject descriptionCell = cellAt(rows, 1, 0);
         JSONObject headerRow = rows.getJSONObject("2");
         JSONObject headerCells = headerRow == null ? null : headerRow.getJSONObject("cells");
+        boolean oldEightColumnTail = headerCells != null
+                && "生产人员/日期".equals(cellText(headerCells.getJSONObject("6")))
+                && cellText(headerCells.getJSONObject("7")).contains("检验人员");
+        boolean splitDisposalTail = headerCells != null
+                && "生产人员/日期".equals(cellText(headerCells.getJSONObject("7")))
+                && cellText(headerCells.getJSONObject("8")).contains("检验人员");
         return cellText(descriptionCell).contains("损耗描述")
                 && headerCells != null
                 && "不合格日期".equals(cellText(headerCells.getJSONObject("0")))
@@ -486,8 +514,7 @@ public class MesProBatchRecordLossReportNormalizer implements MesProBatchRecordF
                 && "不合格数量".equals(cellText(headerCells.getJSONObject("2")))
                 && "不合格原因".equals(cellText(headerCells.getJSONObject("3")))
                 && "处置方式".equals(cellText(headerCells.getJSONObject("4")))
-                && "生产人员/日期".equals(cellText(headerCells.getJSONObject("6")))
-                && cellText(headerCells.getJSONObject("7")).contains("检验人员");
+                && (oldEightColumnTail || splitDisposalTail);
     }
 
     private boolean isLegacyWholeDisposalLossReportLayout(JSONObject root) {
@@ -620,14 +647,14 @@ public class MesProBatchRecordLossReportNormalizer implements MesProBatchRecordF
         rows.add(List.of(MesProBatchRecordParsedCell.builder()
                 .text(buildLegacyVerticalLossReportBodyText(disposalLineCount))
                 .rowSpan(1)
-                .colSpan(8)
+                .colSpan(LOSS_REPORT_COLUMN_COUNT)
                 .widthPx(fullWidth)
                 .heightPx(220)
                 .build()));
         rows.add(List.of(MesProBatchRecordParsedCell.builder()
                 .text("批准人/日期：")
                 .rowSpan(1)
-                .colSpan(8)
+                .colSpan(LOSS_REPORT_COLUMN_COUNT)
                 .widthPx(fullWidth)
                 .heightPx(48)
                 .build()));
@@ -639,7 +666,7 @@ public class MesProBatchRecordLossReportNormalizer implements MesProBatchRecordF
                 .sourceTableIndex(metadata.getSourceTableIndex())
                 .tableTitle(metadata.getReportName())
                 .rowCount(rows.size())
-                .columnCount(8)
+                .columnCount(LOSS_REPORT_COLUMN_COUNT)
                 .columnWidths(readLegacyColumnWidths(root))
                 .preserveSourceGrid(Boolean.TRUE)
                 .rows(rows)

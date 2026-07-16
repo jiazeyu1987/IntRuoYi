@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MesProBatchRecordFillablePatternSupportTest {
 
     @Test
-    void splitTrailingUnderlineFillable_whenCheckboxOtherHasUnderline_returnsStaticLabelAndTextInput() {
+    void splitTrailingUnderlineFillable_whenCheckboxOtherHasUnderline_returnsTwoCheckboxLabelsAndTextInput() {
         List<MesProBatchRecordParsedCell> cells =
                 MesProBatchRecordFillablePatternSupport.splitTrailingUnderlineFillable(
                         "□报废   □其他：______________",
@@ -20,12 +20,14 @@ class MesProBatchRecordFillablePatternSupportTest {
                         32,
                         MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT);
 
-        assertEquals(2, cells.size());
-        assertEquals("□报废   □其他：", cells.get(0).getText());
+        assertEquals(3, cells.size());
+        assertEquals("□报废", cells.get(0).getText());
         assertFalse(cells.get(0).isFillable());
-        assertEquals("", cells.get(1).getText());
-        assertTrue(cells.get(1).isFillable());
-        assertEquals(MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT, cells.get(1).getInputType());
+        assertEquals("□其他：", cells.get(1).getText());
+        assertFalse(cells.get(1).isFillable());
+        assertEquals("", cells.get(2).getText());
+        assertTrue(cells.get(2).isFillable());
+        assertEquals(MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT, cells.get(2).getInputType());
     }
 
     @Test

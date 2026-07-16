@@ -3819,8 +3819,8 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
         BatchRecordReportCellRulesRespVO cellRules = reportService.getCellRules("legacy-loss-report-1");
 
-        assertEquals(55, cellRules.getSuggestions().size());
-        assertEquals(8, cellRules.getSuggestions().stream()
+        assertEquals(63, cellRules.getSuggestions().size());
+        assertEquals(16, cellRules.getSuggestions().stream()
                 .filter(rule -> "checkbox".equals(rule.getComponentFlag())
                         && Boolean.TRUE.equals(rule.getReviewed()))
                 .count());
@@ -3830,39 +3830,46 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 .count());
         assertEquals("损耗描述：", layout.getJSONObject("rows")
                 .getJSONObject("1").getJSONObject("cells").getJSONObject("0").getString("text"));
-        assertEquals(List.of(0, 7), layout.getJSONObject("rows")
+        assertEquals(List.of(0, 8), layout.getJSONObject("rows")
                 .getJSONObject("1").getJSONObject("cells").getJSONObject("0").getJSONArray("merge"));
         assertEquals("不合格日期", layout.getJSONObject("rows")
                 .getJSONObject("2").getJSONObject("cells").getJSONObject("0").getString("text"));
         assertEquals("处置方式", layout.getJSONObject("rows")
                 .getJSONObject("2").getJSONObject("cells").getJSONObject("4").getString("text"));
-        assertEquals(List.of(0, 1), layout.getJSONObject("rows")
+        assertEquals(List.of(0, 2), layout.getJSONObject("rows")
                 .getJSONObject("2").getJSONObject("cells").getJSONObject("4").getJSONArray("merge"));
         assertEquals("生产人员/日期", layout.getJSONObject("rows")
-                .getJSONObject("2").getJSONObject("cells").getJSONObject("6").getString("text"));
+                .getJSONObject("2").getJSONObject("cells").getJSONObject("7").getString("text"));
         assertTrue(layout.getJSONObject("rows")
-                .getJSONObject("2").getJSONObject("cells").getJSONObject("7").getString("text").contains("检验人员"));
+                .getJSONObject("2").getJSONObject("cells").getJSONObject("8").getString("text").contains("检验人员"));
         assertTrue(layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("0").containsKey("fillForm"));
-        assertEquals("□报废   □其他：", layout.getJSONObject("rows")
+        assertEquals("□报废", layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("4").getString("text"));
         assertTrue(layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("4").containsKey("fillForm"));
         assertEquals("checkbox", layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("4")
                 .getJSONObject("fillForm").getString("componentFlag"));
+        assertEquals("□其他：", layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("5").getString("text"));
         assertTrue(layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("5").containsKey("fillForm"));
-        assertEquals(List.of(7, 0), layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("6").getJSONArray("merge"));
+        assertEquals("checkbox", layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("5")
+                .getJSONObject("fillForm").getString("componentFlag"));
+        assertTrue(layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("6").containsKey("fillForm"));
         assertEquals(List.of(7, 0), layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("7").getJSONArray("merge"));
-        assertFalse(layout.getJSONObject("rows")
-                .getJSONObject("4").getJSONObject("cells").containsKey("6"));
+        assertEquals(List.of(7, 0), layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("8").getJSONArray("merge"));
         assertFalse(layout.getJSONObject("rows")
                 .getJSONObject("4").getJSONObject("cells").containsKey("7"));
+        assertFalse(layout.getJSONObject("rows")
+                .getJSONObject("4").getJSONObject("cells").containsKey("8"));
         assertTrue(layout.getJSONObject("rows")
-                .getJSONObject("10").getJSONObject("cells").getJSONObject("5").containsKey("fillForm"));
+                .getJSONObject("10").getJSONObject("cells").getJSONObject("6").containsKey("fillForm"));
         assertTrue(layout.getJSONObject("rows")
                 .getJSONObject("11").getJSONObject("cells").getJSONObject("2").containsKey("fillForm"));
         verify(jimuReportGateway).saveOrUpdateReport(any());
@@ -3887,43 +3894,50 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
         BatchRecordReportCellRulesRespVO cellRules = reportService.getCellRules("legacy-loss-report-vertical-1");
 
-        assertEquals(55, cellRules.getSuggestions().size());
-        assertEquals(8, cellRules.getSuggestions().stream()
+        assertEquals(63, cellRules.getSuggestions().size());
+        assertEquals(16, cellRules.getSuggestions().stream()
                 .filter(rule -> "checkbox".equals(rule.getComponentFlag())
                         && Boolean.TRUE.equals(rule.getReviewed()))
                 .count());
         JSONObject layout = JSONObject.parseObject(cellRules.getSheetLayoutJson());
         assertEquals("损耗描述：", layout.getJSONObject("rows")
                 .getJSONObject("1").getJSONObject("cells").getJSONObject("0").getString("text"));
-        assertEquals(List.of(0, 7), layout.getJSONObject("rows")
+        assertEquals(List.of(0, 8), layout.getJSONObject("rows")
                 .getJSONObject("1").getJSONObject("cells").getJSONObject("0").getJSONArray("merge"));
         assertEquals("不合格日期", layout.getJSONObject("rows")
                 .getJSONObject("2").getJSONObject("cells").getJSONObject("0").getString("text"));
         assertEquals("处置方式", layout.getJSONObject("rows")
                 .getJSONObject("2").getJSONObject("cells").getJSONObject("4").getString("text"));
-        assertEquals(List.of(0, 1), layout.getJSONObject("rows")
+        assertEquals(List.of(0, 2), layout.getJSONObject("rows")
                 .getJSONObject("2").getJSONObject("cells").getJSONObject("4").getJSONArray("merge"));
         assertEquals("生产人员/日期", layout.getJSONObject("rows")
-                .getJSONObject("2").getJSONObject("cells").getJSONObject("6").getString("text"));
+                .getJSONObject("2").getJSONObject("cells").getJSONObject("7").getString("text"));
         assertTrue(layout.getJSONObject("rows")
-                .getJSONObject("2").getJSONObject("cells").getJSONObject("7").getString("text").contains("检验人员"));
-        assertEquals("□报废   □其他：", layout.getJSONObject("rows")
+                .getJSONObject("2").getJSONObject("cells").getJSONObject("8").getString("text").contains("检验人员"));
+        assertEquals("□报废", layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("4").getString("text"));
         assertTrue(layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("4").containsKey("fillForm"));
         assertEquals("checkbox", layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("4")
                 .getJSONObject("fillForm").getString("componentFlag"));
+        assertEquals("□其他：", layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("5").getString("text"));
         assertTrue(layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("5").containsKey("fillForm"));
-        assertEquals(List.of(7, 0), layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("6").getJSONArray("merge"));
+        assertEquals("checkbox", layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("5")
+                .getJSONObject("fillForm").getString("componentFlag"));
+        assertTrue(layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("6").containsKey("fillForm"));
         assertEquals(List.of(7, 0), layout.getJSONObject("rows")
                 .getJSONObject("3").getJSONObject("cells").getJSONObject("7").getJSONArray("merge"));
-        assertFalse(layout.getJSONObject("rows")
-                .getJSONObject("4").getJSONObject("cells").containsKey("6"));
+        assertEquals(List.of(7, 0), layout.getJSONObject("rows")
+                .getJSONObject("3").getJSONObject("cells").getJSONObject("8").getJSONArray("merge"));
         assertFalse(layout.getJSONObject("rows")
                 .getJSONObject("4").getJSONObject("cells").containsKey("7"));
+        assertFalse(layout.getJSONObject("rows")
+                .getJSONObject("4").getJSONObject("cells").containsKey("8"));
         verify(jimuReportGateway).saveOrUpdateReport(any());
     }
 
