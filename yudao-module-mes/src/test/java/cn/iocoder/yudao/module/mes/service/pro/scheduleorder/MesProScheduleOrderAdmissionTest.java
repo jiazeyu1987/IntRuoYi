@@ -2,6 +2,9 @@ package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
@@ -36,11 +39,13 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRouteStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleDefaultCompatibilityPolicy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
@@ -51,6 +56,7 @@ import java.util.Map;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_RESOURCE_CAPACITY_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -66,6 +72,9 @@ class MesProScheduleOrderAdmissionTest {
 
     @InjectMocks
     private MesProScheduleOrderServiceImpl scheduleOrderService;
+
+    @Spy
+    private ScheduleDefaultCompatibilityPolicy scheduleDefaultCompatibilityPolicy = new ScheduleDefaultCompatibilityPolicy();
 
     @Mock
     private MesProScheduleOrderMapper scheduleOrderMapper;
@@ -109,6 +118,14 @@ class MesProScheduleOrderAdmissionTest {
         org.mockito.Mockito.lenient().when(routeProcessService.getProcessIdentityMap(
                         org.mockito.ArgumentMatchers.anyCollection()))
                 .thenAnswer(invocation -> identityMap(invocation.getArgument(0)));
+        org.mockito.Mockito.lenient().when(routeProcessService.resolveFrozenRouteProcess(
+                        org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> MesProRouteProcessDO.builder()
+                        .id(invocation.getArgument(0))
+                        .routeId(invocation.getArgument(1))
+                        .build());
     }
 
     private Map<Long, Long> identityMap(java.util.Collection<Long> processIds) {
@@ -321,6 +338,119 @@ class MesProScheduleOrderAdmissionTest {
 
         assertEquals(PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED.getCode(), ex.getCode());
         verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
+    }
+
+    @Test
+    void createFromWorkOrder_shouldRejectResourceCalculatedWhenResourceCapacityMissing() {
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(106L)
+                .code("ERP-MO-007")
+                .productId(26L)
+                .quantity(BigDecimal.ONE)
+                .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus())
+                .temporaryFrozen(Boolean.FALSE)
+                .build();
+        MesProRouteProductDO routeProduct = MesProRouteProductDO.builder().routeId(36L).itemId(26L).build();
+        MesProRouteDO route = MesProRouteDO.builder().id(36L).code("ROUTE-G").status(CommonStatusEnum.ENABLE.getStatus()).build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder().id(306L).routeId(36L).processId(46L).sort(1).build();
+        MesProRouteVersionDO routeVersion = MesProRouteVersionDO.builder().id(706L).routeId(36L).versionNo("V1").active(Boolean.TRUE).build();
+        MesProScheduleOrderCreateFromWorkOrderReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrderReqVO();
+        reqVO.setWorkOrderId(106L);
+        reqVO.setPromiseDate(LocalDate.of(2026, 7, 6));
+
+        when(workOrderMapper.selectById(106L)).thenReturn(workOrder);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(106L))).thenReturn(List.of());
+        when(routeProductMapper.selectByItemId(26L)).thenReturn(routeProduct);
+        when(routeMapper.selectById(36L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(36L)).thenReturn(List.of(routeProcess));
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(
+                36L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder()
+                        .id(36L)
+                        .routeId(36L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                        .enabled(Boolean.TRUE)
+                        .build());
+        when(routeVersionMapper.selectActiveByRouteId(36L)).thenReturn(routeVersion);
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(36L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder()
+                        .routeFlowConfigId(36L)
+                        .routeId(36L)
+                        .routeProcessId(306L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                        .enabled(Boolean.TRUE)
+                        .build()));
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(706L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(806L)
+                        .routeVersionId(706L)
+                        .routeProcessId(306L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode())
+                        .build()));
+        when(workstationMapper.selectListByProcessIds(List.of(46L))).thenReturn(Collections.emptyList());
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.createFromWorkOrder(reqVO));
+
+        assertEquals(PRO_SCHEDULE_ORDER_RESOURCE_CAPACITY_REQUIRED.getCode(), ex.getCode());
+        verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
+    }
+
+    @Test
+    void getAdmissionDiff_shouldExposeResourceCalculatedCapacityBlocker() {
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(107L)
+                .code("ERP-MO-008")
+                .productId(27L)
+                .quantity(BigDecimal.ONE)
+                .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus())
+                .temporaryFrozen(Boolean.FALSE)
+                .build();
+        MesProRouteProductDO routeProduct = MesProRouteProductDO.builder().routeId(37L).itemId(27L).build();
+        MesProRouteDO route = MesProRouteDO.builder().id(37L).code("ROUTE-H").status(CommonStatusEnum.ENABLE.getStatus()).build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder().id(307L).routeId(37L).processId(47L).sort(1).build();
+        MesProRouteVersionDO routeVersion = MesProRouteVersionDO.builder().id(707L).routeId(37L).versionNo("V1").active(Boolean.TRUE).build();
+        MesProScheduleOrderAdmissionDiffPageReqVO reqVO = new MesProScheduleOrderAdmissionDiffPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+
+        when(workOrderMapper.selectPage(any())).thenReturn(new PageResult<>(List.of(workOrder), 1L));
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(107L))).thenReturn(List.of());
+        when(routeProductMapper.selectListByItemId(27L)).thenReturn(List.of(routeProduct));
+        when(routeMapper.selectById(37L)).thenReturn(route);
+        when(routeVersionMapper.selectActiveByRouteId(37L)).thenReturn(routeVersion);
+        when(routeProcessMapper.selectListByRouteId(37L)).thenReturn(List.of(routeProcess));
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(
+                37L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder()
+                        .id(37L)
+                        .routeId(37L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                        .enabled(Boolean.TRUE)
+                        .build());
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(37L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder()
+                        .routeFlowConfigId(37L)
+                        .routeId(37L)
+                        .routeProcessId(307L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                        .enabled(Boolean.TRUE)
+                        .build()));
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(707L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(807L)
+                        .routeVersionId(707L)
+                        .routeProcessId(307L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode())
+                        .build()));
+        when(workstationMapper.selectListByProcessIds(List.of(47L))).thenReturn(Collections.emptyList());
+
+        MesProScheduleOrderAdmissionDiffPageRespVO result = scheduleOrderService.getAdmissionDiff(reqVO);
+
+        assertEquals(1, result.getList().size());
+        assertEquals("BLOCKED_RESOURCE_CAPACITY_MISSING", result.getList().get(0).getReasonCode());
+        assertEquals("BLOCKED", result.getList().get(0).getAdmissionStatus());
+        assertEquals(Boolean.FALSE, result.getList().get(0).getSelectable());
     }
 
     @Test

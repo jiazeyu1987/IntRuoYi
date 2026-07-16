@@ -38,7 +38,7 @@ public class MesProScheduleOrderProcessRespVO {
     @Schema(description = "产能来源", example = "MACHINE")
     private String capacitySource;
 
-    @Schema(description = "产能模式", example = "FINITE_HOURLY")
+    @Schema(description = "产能模式", example = "RESOURCE_CALCULATED")
     private String capacityMode;
 
     @Schema(description = "快照小时总产能", example = "42.00")

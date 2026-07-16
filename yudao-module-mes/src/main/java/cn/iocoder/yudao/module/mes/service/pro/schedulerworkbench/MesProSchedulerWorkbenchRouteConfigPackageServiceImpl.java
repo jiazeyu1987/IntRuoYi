@@ -59,6 +59,7 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         implements MesProSchedulerWorkbenchRouteConfigPackageService {
 
     private static final String PACKAGE_VERSION = "scheduler-route-config.v1";
+    private static final String LEGACY_FINITE_HOURLY_IMPORT_MARK = "LEGACY_FINITE_HOURLY_IMPORTED_AS_MANUAL_OVERRIDE";
     private static final String SCHEDULE_USE_TYPE = "SCHEDULE";
     private static final int EXPORT_PAGE_SIZE = 200;
 
@@ -264,6 +265,8 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         reqVO.setRouteVersionId(resolvedContext.routeVersionId());
         reqVO.setRouteProcessId(resolvedContext.resolveRouteProcessId(scheduleConfig.getRouteProcessId(),
                 null, null));
+        boolean legacyFiniteHourly = MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode()
+                .equals(scheduleConfig.getCapacityMode());
         reqVO.setCapacityMode(normalizeImportedCapacityMode(scheduleConfig.getCapacityMode()));
         reqVO.setHourlyCapacity(scheduleConfig.getHourlyCapacity());
         reqVO.setInfiniteDurationQuantityFactor(scheduleConfig.getInfiniteDurationQuantityFactor());
@@ -271,7 +274,9 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         reqVO.setNightShiftEnabled(scheduleConfig.getNightShiftEnabled());
         reqVO.setCalendarRuleId(scheduleConfig.getCalendarRuleId());
         reqVO.setConfigVersion(scheduleConfig.getConfigVersion());
-        reqVO.setRemark(scheduleConfig.getRemark());
+        reqVO.setRemark(legacyFiniteHourly
+                ? appendLegacyFiniteHourlyImportMark(scheduleConfig.getRemark())
+                : scheduleConfig.getRemark());
         return reqVO;
     }
 
@@ -279,6 +284,16 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         return MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(capacityMode)
                 ? MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode()
                 : capacityMode;
+    }
+
+    private String appendLegacyFiniteHourlyImportMark(String remark) {
+        if (StrUtil.contains(remark, LEGACY_FINITE_HOURLY_IMPORT_MARK)) {
+            return remark;
+        }
+        if (StrUtil.isBlank(remark)) {
+            return LEGACY_FINITE_HOURLY_IMPORT_MARK;
+        }
+        return remark + "; " + LEGACY_FINITE_HOURLY_IMPORT_MARK;
     }
 
     private MesProRouteResourceSaveReqVO buildResourceSaveReq(MesProRouteResourceRespVO resource,

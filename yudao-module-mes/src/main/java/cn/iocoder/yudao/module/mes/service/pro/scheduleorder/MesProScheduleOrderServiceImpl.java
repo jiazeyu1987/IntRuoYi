@@ -137,6 +137,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_DISABLED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_RESOURCE_CAPACITY_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN;
@@ -264,6 +265,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         ResourceSnapshotContext resourceContext = buildResourceSnapshotContext(routeProcesses);
         Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap =
                 buildScheduleConfigMap(activeRouteVersion);
+        validateResourceCalculatedSnapshots(routeProcesses, scheduleConfigMap, resourceContext);
         Map<Long, MesProRouteFlowProcessConfigDO> scheduleRouteFlowConfigMap = resolveScheduleRouteFlowConfigMap(route.getId());
         String routeVersion = activeRouteVersion.getVersionNo();
         MesProScheduleOrderDO scheduleOrder = buildScheduleOrder(reqVO, workOrder, route, routeProcesses,
@@ -924,7 +926,12 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             }
         }
         try {
-            buildResourceSnapshotContext(routeProcesses);
+            ResourceSnapshotContext resourceContext = buildResourceSnapshotContext(routeProcesses);
+            AdmissionRouteCheck resourceCheck = checkResourceCalculatedCapacity(route, routeProcesses,
+                    scheduleConfigMap, resourceContext);
+            if (resourceCheck != null) {
+                return resourceCheck;
+            }
         } catch (cn.iocoder.yudao.framework.common.exception.ServiceException ex) {
             if (ObjUtil.equal(ex.getCode(), PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED.getCode())) {
                 return AdmissionRouteCheck.blocked("BLOCKED_WORKER_QUANTITY_REQUIRED",
@@ -934,6 +941,25 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             throw ex;
         }
         return AdmissionRouteCheck.ready();
+    }
+
+    private AdmissionRouteCheck checkResourceCalculatedCapacity(MesProRouteDO route,
+                                                               List<MesProRouteProcessDO> routeProcesses,
+                                                               Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap,
+                                                               ResourceSnapshotContext resourceContext) {
+        for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            MesProRouteScheduleConfigDO scheduleConfig = scheduleConfigMap.get(routeProcess.getId());
+            if (!isResourceCalculated(scheduleConfig)) {
+                continue;
+            }
+            ResourceSnapshot snapshot = resourceContext.snapshotByRouteProcessId.get(routeProcess.getId());
+            if (!hasPositiveResourceCapacity(snapshot)) {
+                return AdmissionRouteCheck.blocked("BLOCKED_RESOURCE_CAPACITY_MISSING",
+                        "资源计算工序缺少工作站资源产能，不能加入排产工单池", "工艺维护",
+                        routeConfigAction(route.getId(), routeProcess.getId(), "维护资源产能"));
+            }
+        }
+        return null;
     }
 
     private void applyAdmissionIssue(MesProScheduleOrderAdmissionDiffRespVO row, String admissionStatus,
@@ -2608,6 +2634,33 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             }
         }
         return activeRouteVersion;
+    }
+
+    private void validateResourceCalculatedSnapshots(List<MesProRouteProcessDO> routeProcesses,
+                                                    Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap,
+                                                    ResourceSnapshotContext resourceContext) {
+        for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            MesProRouteScheduleConfigDO scheduleConfig = scheduleConfigMap.get(routeProcess.getId());
+            if (!isResourceCalculated(scheduleConfig)) {
+                continue;
+            }
+            ResourceSnapshot snapshot = resourceContext.snapshotByRouteProcessId.get(routeProcess.getId());
+            if (!hasPositiveResourceCapacity(snapshot)) {
+                throw exception(PRO_SCHEDULE_ORDER_RESOURCE_CAPACITY_REQUIRED, routeProcess.getId());
+            }
+        }
+    }
+
+    private boolean isResourceCalculated(MesProRouteScheduleConfigDO scheduleConfig) {
+        return scheduleConfig != null
+                && MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode().equals(scheduleConfig.getCapacityMode());
+    }
+
+    private boolean hasPositiveResourceCapacity(ResourceSnapshot snapshot) {
+        return snapshot != null
+                && !CAPACITY_SOURCE_UNCONFIGURED.equals(snapshot.capacitySource)
+                && snapshot.hourlyCapacityTotal != null
+                && snapshot.hourlyCapacityTotal.compareTo(BigDecimal.ZERO) > 0;
     }
 
     private Integer requireWorkerQuantity(MesMdWorkstationWorkerDO worker, MesMdWorkstationDO workstation,

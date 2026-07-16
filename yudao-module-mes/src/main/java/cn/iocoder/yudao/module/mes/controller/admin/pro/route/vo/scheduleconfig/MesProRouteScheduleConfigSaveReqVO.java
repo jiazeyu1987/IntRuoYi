@@ -24,7 +24,7 @@ public class MesProRouteScheduleConfigSaveReqVO {
     @NotNull(message = "路线工序编号不能为空")
     private Long routeProcessId;
 
-    @Schema(description = "产能模式", requiredMode = Schema.RequiredMode.REQUIRED, example = "FINITE_HOURLY")
+    @Schema(description = "产能模式", requiredMode = Schema.RequiredMode.REQUIRED, example = "RESOURCE_CALCULATED")
     @NotNull(message = "产能模式不能为空")
     private String capacityMode;
 

@@ -62,6 +62,8 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Resource
     private MesProRouteScheduleConfigService routeScheduleConfigService;
+    @Value("${mes.schedule.default-route-capacity-mode:RESOURCE_CALCULATED}")
+    private String defaultRouteCapacityMode = MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode();
     @Value("${mes.schedule.capacity-audit-enabled:true}")
     private boolean capacityAuditEnabled = true;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -301,22 +303,7 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
     }
 
     private MesProSchedulerWorkbenchPolicySettingsRespVO defaultPolicySettings() {
-        MesProSchedulerWorkbenchPolicySettingsRespVO respVO = new MesProSchedulerWorkbenchPolicySettingsRespVO();
-        respVO.setErpWorkOrderSyncTime("02:00");
-        respVO.setNightlyReplanTime("02:00");
-        respVO.setPriorityRule("PROMISE_DATE");
-        respVO.setProtectReportedTasks(true);
-        respVO.setProtectCompletedTasks(true);
-        respVO.setProtectLockedTasks(true);
-        respVO.setDefaultScheduleUseEnabled(true);
-        respVO.setDefaultScheduleCapacityMode(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode());
-        respVO.setDefaultFiniteHourlyCapacity(new BigDecimal("30"));
-        respVO.setDefaultInfiniteDurationQuantityFactorHours(null);
-        respVO.setDefaultInfiniteDurationBaseHours(null);
-        respVO.setDefaultNightShiftEnabled(false);
-        respVO.setDefaultWorkerQuantity(5);
-        respVO.setDefaultWorkerSingleHourlyCapacity(new BigDecimal("30"));
-        return normalizePolicySettings(respVO);
+        return normalizePolicySettings(null);
     }
 
     private MesProSchedulerWorkbenchPolicySettingsRespVO parsePolicySettings(String value) {
@@ -426,12 +413,22 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         respVO.setProtectCompletedTasks(true);
         respVO.setProtectLockedTasks(true);
         respVO.setDefaultScheduleUseEnabled(true);
-        respVO.setDefaultScheduleCapacityMode(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode());
+        respVO.setDefaultScheduleCapacityMode(resolveConfiguredDefaultRouteCapacityMode());
         respVO.setDefaultFiniteHourlyCapacity(new BigDecimal("30"));
         respVO.setDefaultNightShiftEnabled(false);
         respVO.setDefaultWorkerQuantity(5);
         respVO.setDefaultWorkerSingleHourlyCapacity(new BigDecimal("30"));
         return respVO;
+    }
+
+    private String resolveConfiguredDefaultRouteCapacityMode() {
+        if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(defaultRouteCapacityMode)) {
+            return MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode();
+        }
+        if (!DEFAULT_SCHEDULE_CAPACITY_MODES.contains(defaultRouteCapacityMode)) {
+            throw exception(PRO_SCHEDULER_WORKBENCH_POLICY_SETTINGS_INVALID);
+        }
+        return defaultRouteCapacityMode;
     }
 
     private MesProScheduleCalendarRuleDO resolveCurrentTenantCalendarRule() {

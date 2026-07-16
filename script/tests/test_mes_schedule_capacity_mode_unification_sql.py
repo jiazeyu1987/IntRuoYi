@@ -21,6 +21,11 @@ def test_capacity_mode_unification_migration_is_release_managed_and_idempotent()
     assert "WHERE `capacity_mode` = 'FINITE_HOURLY'" in sql
     assert "`capacity_mode` NOT IN ('RESOURCE_CALCULATED', 'MANUAL_OVERRIDE', 'INFINITE_FORMULA')" in sql
     assert "SIGNAL SQLSTATE '45000'" in sql
+    assert "@mes_capacity_unification_migrated_rows := ROW_COUNT()" in sql
+    assert "legacy_finite_hourly_before_count" in sql
+    assert "migrated_finite_hourly_rows" in sql
+    assert "machinery_process_backfill_rows" in sql
+    assert "manual_review_rows" in sql
 
 
 def test_capacity_mode_unification_backfills_machinery_process_from_master_only_when_unique():

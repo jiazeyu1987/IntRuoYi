@@ -44,7 +44,7 @@ public class MesProSchedulerWorkbenchPolicySettingsRespVO {
     @NotNull(message = "默认智能排产用途不能为空")
     private Boolean defaultScheduleUseEnabled;
 
-    @Schema(description = "默认产能模式", requiredMode = Schema.RequiredMode.REQUIRED, example = "MANUAL_OVERRIDE")
+    @Schema(description = "默认产能模式", requiredMode = Schema.RequiredMode.REQUIRED, example = "RESOURCE_CALCULATED")
     @NotBlank(message = "默认产能模式不能为空")
     private String defaultScheduleCapacityMode;
 

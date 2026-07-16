@@ -197,10 +197,16 @@ class MesProSchedulerWorkbenchRouteConfigPackageServiceTest {
 
         ArgumentCaptor<MesProRouteFlowConfigSaveReqVO> useConfigCaptor =
                 ArgumentCaptor.forClass(MesProRouteFlowConfigSaveReqVO.class);
+        ArgumentCaptor<MesProRouteScheduleConfigSaveReqVO> scheduleCaptor =
+                ArgumentCaptor.forClass(MesProRouteScheduleConfigSaveReqVO.class);
         verify(routeFlowConfigService).saveRouteFlowConfigForConfigPackageImport(useConfigCaptor.capture());
-        verify(routeScheduleConfigService).saveConfig(any());
+        verify(routeScheduleConfigService).saveConfig(scheduleCaptor.capture());
         verify(routeResourceService).saveResource(any());
         assertEquals(10L, useConfigCaptor.getValue().getRouteId());
+        assertEquals("MANUAL_OVERRIDE", scheduleCaptor.getValue().getCapacityMode());
+        assertEquals(new BigDecimal("25"), scheduleCaptor.getValue().getHourlyCapacity());
+        assertEquals("LEGACY_FINITE_HOURLY_IMPORTED_AS_MANUAL_OVERRIDE",
+                scheduleCaptor.getValue().getRemark());
         assertEquals(1, respVO.getRouteCount());
         assertEquals(1, respVO.getFlowConfigProcessCount());
         assertEquals(1, respVO.getScheduleConfigCount());

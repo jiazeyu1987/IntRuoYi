@@ -226,8 +226,8 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals(true, settings.getProtectCompletedTasks());
         assertEquals(true, settings.getProtectLockedTasks());
         assertEquals(true, settings.getDefaultScheduleUseEnabled());
-        assertEquals("MANUAL_OVERRIDE", settings.getDefaultScheduleCapacityMode());
-        assertEquals(new BigDecimal("30"), settings.getDefaultFiniteHourlyCapacity());
+        assertEquals("RESOURCE_CALCULATED", settings.getDefaultScheduleCapacityMode());
+        assertEquals(null, settings.getDefaultFiniteHourlyCapacity());
         assertEquals(false, settings.getDefaultNightShiftEnabled());
         assertEquals(5, settings.getDefaultWorkerQuantity());
         assertEquals(new BigDecimal("30"), settings.getDefaultWorkerSingleHourlyCapacity());
@@ -295,8 +295,8 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals("02:00", settings.getErpWorkOrderSyncTime());
         assertEquals("03:00", settings.getNightlyReplanTime());
         assertEquals(true, settings.getDefaultScheduleUseEnabled());
-        assertEquals("MANUAL_OVERRIDE", settings.getDefaultScheduleCapacityMode());
-        assertEquals(new BigDecimal("30"), settings.getDefaultFiniteHourlyCapacity());
+        assertEquals("RESOURCE_CALCULATED", settings.getDefaultScheduleCapacityMode());
+        assertEquals(null, settings.getDefaultFiniteHourlyCapacity());
         assertEquals(false, settings.getDefaultNightShiftEnabled());
         assertEquals(5, settings.getDefaultWorkerQuantity());
         assertEquals(new BigDecimal("30"), settings.getDefaultWorkerSingleHourlyCapacity());
