@@ -54,6 +54,8 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_TASK_TARGET_INVALID = new ErrorCode(1_080_000_069, "Controlled file task target stage is invalid");
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED = new ErrorCode(1_080_000_070, "Current user cannot acknowledge this electronic distribution receipt");
     ErrorCode CONTROLLED_FILE_PROCESS_TYPE_INVALID = new ErrorCode(1_080_000_071, "Controlled file process type is invalid");
+    ErrorCode CONTROLLED_FILE_DISTRIBUTION_DEPARTMENT_REQUIRED = new ErrorCode(1_080_000_176, "Doc control approval requires at least one distribution department");
+    ErrorCode CONTROLLED_FILE_WORKFLOW_IN_PROGRESS = new ErrorCode(1_080_000_177, "Controlled file number already has an unfinished workflow");
     ErrorCode DCC_NAS_PRINCIPAL_SID_REQUIRED = new ErrorCode(1_080_000_072, "DCC NAS principal SID is required");
     ErrorCode DCC_NAS_PRINCIPAL_TARGET_TYPE_INVALID = new ErrorCode(1_080_000_073, "DCC NAS mapping targetSubjectType is invalid: {}");
     ErrorCode DCC_NAS_PRINCIPAL_TARGET_ID_REQUIRED = new ErrorCode(1_080_000_074, "DCC NAS mapping targetSubjectId is required");

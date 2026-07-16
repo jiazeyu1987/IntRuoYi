@@ -105,6 +105,7 @@ import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CATEGORY_DISABLED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DRAWING_PDF_FILE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DRAWING_PDF_REQUIRED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DISTRIBUTION_DEPARTMENT_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_CODE_INVALID;
@@ -128,6 +129,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VERSION_NOT_GREATER;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_WITHDRAW_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_WITHDRAWN_ACTION_NOT_ALLOWED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_WORKFLOW_IN_PROGRESS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.EXTERNAL_FILE_REVIEW_ENDPOINT_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
@@ -228,6 +230,11 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (chainFiles == null) {
             chainFiles = List.of(activeFile);
         }
+        Long originalFileId = resolveOriginalFileId(activeFile);
+        FileTrace originalFileTrace = resolveFileTrace(originalFileId);
+        FileTrace sourceFileTrace = resolveFileTrace(activeFile.getSourceFileId());
+        FileTrace publishedFileTrace = resolveFileTrace(activeFile.getPublishedFileId());
+        FileTrace stampedFileTrace = resolveFileTrace(activeFile.getStampedFileId());
         return DccControlledFileCurrentVersionRespVO.builder()
                 .fileNumber(activeFile.getFileNumber())
                 .matched(Boolean.TRUE)
@@ -238,10 +245,18 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .status(activeFile.getStatus())
                 .categoryId(activeFile.getCategoryId())
                 .directoryId(activeFile.getDirectoryId())
-                .originalFileId(resolveOriginalFileId(activeFile))
+                .originalFileId(originalFileId)
+                .originalFileName(originalFileTrace.name())
+                .originalFilePath(originalFileTrace.path())
                 .sourceFileId(activeFile.getSourceFileId())
+                .sourceFileName(sourceFileTrace.name())
+                .sourceFilePath(sourceFileTrace.path())
                 .publishedFileId(activeFile.getPublishedFileId())
+                .publishedFileName(publishedFileTrace.name())
+                .publishedFilePath(publishedFileTrace.path())
                 .stampedFileId(activeFile.getStampedFileId())
+                .stampedFileName(stampedFileTrace.name())
+                .stampedFilePath(stampedFileTrace.path())
                 .productMasterId(activeFile.getProductMasterId())
                 .productCode(activeFile.getProductCode())
                 .productName(activeFile.getProductName())
@@ -677,7 +692,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
 
     private Map<Long, List<Long>> resolveElectronicDistributionRecipientsByDept(List<Long> departmentIds) {
         if (departmentIds == null || departmentIds.isEmpty()) {
-            return Map.of();
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_DEPARTMENT_REQUIRED);
         }
         List<Long> normalizedDepartmentIds = departmentIds.stream()
                 .filter(Objects::nonNull)
@@ -1146,6 +1161,17 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 : currentActiveFile.getOriginalFileId();
     }
 
+    private FileTrace resolveFileTrace(Long fileId) {
+        if (fileId == null) {
+            return FileTrace.empty();
+        }
+        FileDO file = fileMapper.selectById(fileId);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        return new FileTrace(file.getName(), file.getPath());
+    }
+
     private ResolvedDccProduct resolveDccProduct(Long productMasterId) {
         if (productMasterId == null) {
             return new ResolvedDccProduct(null, null, null);
@@ -1237,10 +1263,19 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
 
     private void validateVersionChain(Long masterId, DccControlledFileVersion requestedVersion, Long ignoredControlledFileId,
                                       DccControlledFileChangeTypeEnum changeType) {
+        List<DccControlledFileDO> chainFiles = controlledFileMapper.selectList(DccControlledFileDO::getMasterId, masterId);
+        if (chainFiles == null) {
+            chainFiles = List.of();
+        }
+        boolean hasUnfinishedWorkflow = chainFiles.stream()
+                .filter(file -> ignoredControlledFileId == null || !Objects.equals(file.getId(), ignoredControlledFileId))
+                .anyMatch(this::isUnfinishedWorkflowVersion);
+        if (hasUnfinishedWorkflow) {
+            throw exception(CONTROLLED_FILE_WORKFLOW_IN_PROGRESS);
+        }
         if (changeType == DccControlledFileChangeTypeEnum.OBSOLETE) {
             return;
         }
-        List<DccControlledFileDO> chainFiles = controlledFileMapper.selectList(DccControlledFileDO::getMasterId, masterId);
         DccControlledFileVersion maxVersion = chainFiles.stream()
                 .filter(file -> ignoredControlledFileId == null || !Objects.equals(file.getId(), ignoredControlledFileId))
                 .map(DccControlledFileDO::getVersionNo)
@@ -1300,6 +1335,13 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     }
 
     private record SubmitTicketBinding(String uploadTicket, String purpose) {
+    }
+
+    private record FileTrace(String name, String path) {
+
+        private static FileTrace empty() {
+            return new FileTrace(null, null);
+        }
     }
 
     private DccFileCategoryDO validateCategory(Long categoryId) {

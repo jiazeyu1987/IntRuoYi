@@ -39,14 +39,38 @@ public class DccControlledFileCurrentVersionRespVO {
     @Schema(description = "Original editable file id from the current version")
     private Long originalFileId;
 
+    @Schema(description = "Original editable file name from the current version")
+    private String originalFileName;
+
+    @Schema(description = "Original editable file storage path from the current version")
+    private String originalFilePath;
+
     @Schema(description = "Current source file id")
     private Long sourceFileId;
+
+    @Schema(description = "Current source file name")
+    private String sourceFileName;
+
+    @Schema(description = "Current source file storage path")
+    private String sourceFilePath;
 
     @Schema(description = "Published PDF file id")
     private Long publishedFileId;
 
+    @Schema(description = "Published PDF file name")
+    private String publishedFileName;
+
+    @Schema(description = "Published PDF file storage path")
+    private String publishedFilePath;
+
     @Schema(description = "Stamped PDF file id")
     private Long stampedFileId;
+
+    @Schema(description = "Stamped PDF file name")
+    private String stampedFileName;
+
+    @Schema(description = "Stamped PDF file storage path")
+    private String stampedFilePath;
 
     @Schema(description = "Product master id")
     private Long productMasterId;
