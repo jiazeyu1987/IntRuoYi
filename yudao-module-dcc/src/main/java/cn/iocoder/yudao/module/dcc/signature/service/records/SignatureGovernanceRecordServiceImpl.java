@@ -21,6 +21,7 @@ import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.springframework.stereotype.Service;
 
+import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -97,9 +98,13 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
             document.addPage(page);
             try (PDPageContentStream contentStream = new PDPageContentStream(document, page)) {
                 float y = PDRectangle.A4.getHeight() - PDF_MARGIN;
-                y = writeLine(contentStream, font, PDF_TITLE_FONT_SIZE, PDF_MARGIN, y, "电子签名记录");
-                y = writeLine(contentStream, font, 11.5F, PDF_MARGIN, y - 4F, "Electronic Signature Record");
-                y = writeSignatureImageBlock(document, contentStream, font, y - 8F, signatureImage);
+                y = writeColoredLine(contentStream, font, 26F, PDF_MARGIN, y, "Signature",
+                        new Color(84, 86, 91));
+                y = writeColoredLine(contentStream, font, 11.5F, PDF_MARGIN, y - 2F,
+                        "Electronic Signature Record / 电子签名记录", new Color(74, 78, 84));
+                y = writeReferenceSignatureBlock(document, contentStream, font, y - 8F, record, signatureImage);
+                y = writeColoredLine(contentStream, font, 12F, PDF_MARGIN, y - 2F,
+                        "Signature Metadata / 签名审计信息", new Color(74, 78, 84));
                 for (PdfField field : buildPdfFields(record, signatureImage)) {
                     y = writeWrappedLine(contentStream, font, PDF_BODY_FONT_SIZE, PDF_MARGIN, y,
                             field.label() + "：" + field.value());
@@ -141,6 +146,8 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
                 field("签名含义", value(record.getMeaningLabel()) + " / " + value(record.getMeaningCode())),
                 field("签名意见", record.getComment()),
                 field("签名时间", formatTime(record.getSignedAt())),
+                field("Signature Adoption", "Uploaded Image"),
+                field("Signature ID", record.getGlobalId()),
                 field("签名图片文件 ID", signatureImage.getFileId()),
                 field("签名图片版本", signatureImage.getVersionNo()),
                 field("签名图片 Hash", signatureImage.getSha256()),
@@ -152,8 +159,9 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
         );
     }
 
-    private float writeSignatureImageBlock(PDDocument document, PDPageContentStream contentStream, PDFont font,
-                                           float y, DccElectronicSignatureImageSnapshot signatureImage)
+    private float writeReferenceSignatureBlock(PDDocument document, PDPageContentStream contentStream, PDFont font,
+                                               float y, SignatureGovernanceRecordRespVO record,
+                                               DccElectronicSignatureImageSnapshot signatureImage)
             throws IOException {
         byte[] imageContent = signatureImage == null ? null : signatureImage.getContent();
         if (imageContent == null || imageContent.length == 0) {
@@ -161,24 +169,105 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
         }
         PDImageXObject image = PDImageXObject.createFromByteArray(document, imageContent,
                 "signature-image-" + value(signatureImage.getFileId()));
-        float maxWidth = 190F;
-        float maxHeight = 82F;
+        float blockX = PDF_MARGIN;
+        float blockWidth = PDRectangle.A4.getWidth() - PDF_MARGIN * 2;
+        float blockHeight = 202F;
+        float blockBottom = y - blockHeight;
+        contentStream.setNonStrokingColor(new Color(238, 246, 241));
+        contentStream.addRect(blockX, blockBottom, blockWidth, blockHeight);
+        contentStream.fill();
+        contentStream.setNonStrokingColor(new Color(229, 214, 229));
+        contentStream.addRect(blockX, y - 46F, blockWidth, 46F);
+        contentStream.fill();
+        contentStream.setStrokingColor(new Color(211, 221, 216));
+        contentStream.setLineWidth(0.8F);
+        contentStream.addRect(blockX, blockBottom, blockWidth, blockHeight);
+        contentStream.stroke();
+
+        drawReferenceBracket(contentStream, blockX + 26F, y - 58F, blockBottom + 26F);
+        drawReferenceShield(contentStream, blockX + 22F, y - 104F);
+
+        float contentX = blockX + 112F;
+        writeColoredLine(contentStream, font, 13F, contentX, y - 58F, "Signed by:",
+                new Color(39, 42, 45));
+        drawSignatureImage(contentStream, image, contentX, y - 106F, 160F, 42F);
+
+        float detailX = contentX + 8F;
+        writeColoredLine(contentStream, font, 16F, blockX + 58F, y - 28F, "Signature",
+                new Color(102, 97, 104));
+        writeColoredLine(contentStream, font, 13.5F, detailX, y - 118F,
+                "Signer Name: " + value(record.getSignerName()), Color.BLACK);
+        writeColoredLine(contentStream, font, 12.8F, detailX, y - 138F,
+                "Signing Reason: " + value(record.getComment()), Color.BLACK);
+        writeColoredLine(contentStream, font, 12.8F, detailX, y - 158F,
+                "Signing Time: " + formatTime(record.getSignedAt()), Color.BLACK);
+        writeColoredLine(contentStream, font, 10.5F, contentX, blockBottom + 19F,
+                "Signature Image Hash: " + value(signatureImage.getSha256()), Color.BLACK);
+
+        float metaY = blockBottom - 18F;
+        metaY = writeLine(contentStream, font, PDF_BODY_FONT_SIZE, PDF_MARGIN, metaY,
+                "Signature Adoption: Uploaded Image");
+        metaY = writeLine(contentStream, font, PDF_BODY_FONT_SIZE, PDF_MARGIN, metaY,
+                "Signature ID: " + value(record.getGlobalId()));
+        return metaY - 10F;
+    }
+
+    private void drawSignatureImage(PDPageContentStream contentStream, PDImageXObject image,
+                                    float x, float y, float maxWidth, float maxHeight) throws IOException {
         float width = Math.max(1F, image.getWidth());
         float height = Math.max(1F, image.getHeight());
         float scale = Math.min(maxWidth / width, maxHeight / height);
         float drawWidth = Math.max(1F, width * scale);
         float drawHeight = Math.max(1F, height * scale);
-        float labelY = writeLine(contentStream, font, PDF_BODY_FONT_SIZE, PDF_MARGIN, y,
-                "上传签名图片 / Electronic Signature Image");
-        float imageY = labelY - drawHeight - 4F;
-        contentStream.addRect(PDF_MARGIN, imageY - 6F, drawWidth + 12F, drawHeight + 12F);
+        contentStream.setNonStrokingColor(Color.WHITE);
+        contentStream.addRect(x - 4F, y - 4F, maxWidth + 8F, maxHeight + 8F);
+        contentStream.fill();
+        contentStream.drawImage(image, x, y + (maxHeight - drawHeight) / 2F, drawWidth, drawHeight);
+    }
+
+    private void drawReferenceBracket(PDPageContentStream contentStream, float x, float topY, float bottomY)
+            throws IOException {
+        contentStream.setStrokingColor(new Color(33, 82, 145));
+        contentStream.setLineWidth(1.8F);
+        contentStream.moveTo(x + 32F, topY);
+        contentStream.lineTo(x + 10F, topY);
+        contentStream.curveTo(x + 2F, topY, x, topY - 10F, x, topY - 22F);
+        contentStream.lineTo(x, bottomY + 22F);
+        contentStream.curveTo(x, bottomY + 10F, x + 2F, bottomY, x + 10F, bottomY);
+        contentStream.lineTo(x + 32F, bottomY);
         contentStream.stroke();
-        contentStream.drawImage(image, PDF_MARGIN + 6F, imageY, drawWidth, drawHeight);
-        return imageY - 18F;
+    }
+
+    private void drawReferenceShield(PDPageContentStream contentStream, float x, float y) throws IOException {
+        contentStream.setStrokingColor(new Color(30, 59, 168));
+        contentStream.setNonStrokingColor(new Color(30, 59, 168));
+        contentStream.setLineWidth(2F);
+        contentStream.moveTo(x, y + 36F);
+        contentStream.lineTo(x + 30F, y + 36F);
+        contentStream.lineTo(x + 30F, y + 10F);
+        contentStream.lineTo(x + 16F, y);
+        contentStream.lineTo(x, y + 10F);
+        contentStream.closePath();
+        contentStream.fill();
+        contentStream.setNonStrokingColor(new Color(238, 246, 241));
+        contentStream.addRect(x + 8F, y + 12F, 14F, 16F);
+        contentStream.fill();
     }
 
     private float writeLine(PDPageContentStream contentStream, PDFont font, float fontSize,
                             float x, float y, String text) throws IOException {
+        contentStream.setNonStrokingColor(Color.BLACK);
+        contentStream.beginText();
+        contentStream.setFont(font, fontSize);
+        contentStream.newLineAtOffset(x, y);
+        contentStream.showText(text);
+        contentStream.endText();
+        return y - fontSize - PDF_LINE_GAP;
+    }
+
+    private float writeColoredLine(PDPageContentStream contentStream, PDFont font, float fontSize,
+                                   float x, float y, String text, Color color) throws IOException {
+        contentStream.setNonStrokingColor(color);
         contentStream.beginText();
         contentStream.setFont(font, fontSize);
         contentStream.newLineAtOffset(x, y);

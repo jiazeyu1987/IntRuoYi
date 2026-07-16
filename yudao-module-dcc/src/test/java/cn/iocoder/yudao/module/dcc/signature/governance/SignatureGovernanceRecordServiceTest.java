@@ -16,6 +16,7 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.graphics.PDXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -208,6 +209,55 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         verify(signatureImageService).requireActiveSnapshot(101L);
     }
 
+    @Test
+    void exportRecordPdfRendersReferenceStyleSignatureBlock() throws Exception {
+        SignatureGovernanceRecordRespVO row = new SignatureGovernanceRecordRespVO();
+        row.setGlobalId("BPM-3");
+        row.setSourceCode("BPM");
+        row.setSourceLabel("BPM审批");
+        row.setSourceTable("bpm_approval_signature_record");
+        row.setSourceRecordId(3L);
+        row.setBusinessRecordCode("e102a571-804d-11f1-be22");
+        row.setBusinessRecordName("BPM审批 e102a571-804d-11f1-be22");
+        row.setSignerUserId(101L);
+        row.setSignerName("玻璃管理员");
+        row.setActorDeptNameSnapshot("质量部");
+        row.setActorPostNamesSnapshot("管理员");
+        row.setActionCode("APPROVE");
+        row.setActionLabel("审批通过");
+        row.setMeaningCode("APPROVE");
+        row.setMeaningLabel("电子签名密码已验证");
+        row.setComment("I approve this document");
+        row.setSignedAt(LocalDateTime.of(2026, 7, 15, 17, 30, 14));
+        row.setEvidenceStatus("PASSWORD_VERIFIED");
+        when(recordMapper.selectSignatureRecordByGlobalId("BPM-3")).thenReturn(row);
+        when(signatureImageService.requireActiveSnapshot(101L)).thenReturn(DccElectronicSignatureImageSnapshot.builder()
+                .imageId(9101L)
+                .versionNo(2)
+                .fileId(8101L)
+                .contentType("image/png")
+                .sha256("image-sha256")
+                .imageStatus("ACTIVE")
+                .verifiedStatus("VALID")
+                .content(tinyPng())
+                .build());
+
+        SignatureGovernanceRecordPdfArtifact artifact = newService().exportRecordPdf("BPM-3");
+        writeSamplePdfIfRequested(artifact.content());
+
+        String text = extractPdfText(artifact.content());
+        assertTrue(text.contains("Signature"));
+        assertTrue(text.contains("Signed by:"));
+        assertTrue(text.contains("Signer Name: 玻璃管理员"));
+        assertTrue(text.contains("Signing Reason: I approve this document"));
+        assertTrue(text.contains("Signing Time: 2026-07-15 17:30:14"));
+        assertTrue(text.contains("Signature Adoption: Uploaded Image"));
+        assertTrue(text.contains("Signature ID: BPM-3"));
+        assertTrue(text.contains("Signature Image Hash:"));
+        assertTrue(text.contains("image-sha256"));
+        assertPdfContainsImage(artifact.content());
+    }
+
     private SignatureGovernanceRecordServiceImpl newService() {
         return new SignatureGovernanceRecordServiceImpl(recordMapper, signatureImageService, dccSignatureMapper);
     }
@@ -225,6 +275,22 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
             }
         }
         throw new AssertionError("PDF should contain uploaded signature image XObject");
+    }
+
+    private static String extractPdfText(byte[] pdf) throws Exception {
+        try (PDDocument document = PDDocument.load(new ByteArrayInputStream(pdf))) {
+            return new PDFTextStripper().getText(document);
+        }
+    }
+
+    private static void writeSamplePdfIfRequested(byte[] pdf) throws Exception {
+        String samplePath = System.getProperty("signature.pdf.sample");
+        if (samplePath == null || samplePath.isBlank()) {
+            return;
+        }
+        Path path = Path.of(samplePath);
+        Files.createDirectories(path.getParent());
+        Files.write(path, pdf);
     }
 
     private static byte[] tinyPng() throws Exception {
