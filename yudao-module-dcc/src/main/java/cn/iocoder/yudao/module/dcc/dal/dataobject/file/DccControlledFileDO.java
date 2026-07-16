@@ -55,6 +55,7 @@ public class DccControlledFileDO extends BaseDO {
     private String fileTypeLevel5;
     private Boolean needTraining;
     private String processType;
+    private String changeType;
     private String versionNo;
     private LocalDate effectiveDate;
     private String remark;

@@ -185,7 +185,7 @@
                     ELSE NULL
                 END USING utf8mb4) AS detail_route_name,
                 CONVERT(CASE
-                    WHEN sig.module_code = 'BPM' THEN CONCAT('/bpm/process-instance/detail?id=', sig.process_instance_id, '&taskId=', sig.source_task_id)
+                    WHEN sig.module_code = 'BPM' THEN CONCAT('/bpm/process-instance/detail?id=', sig.process_instance_id, '&amp;taskId=', sig.source_task_id)
                     WHEN sig.module_code = 'MES_FEEDBACK' THEN CONCAT('/mes/pro/feedback?feedbackId=', sig.source_task_id)
                     ELSE NULL
                 END USING utf8mb4) AS detail_path

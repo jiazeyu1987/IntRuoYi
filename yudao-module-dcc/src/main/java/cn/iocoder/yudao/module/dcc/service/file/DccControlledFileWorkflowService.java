@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCre
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileReturnTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCurrentVersionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
@@ -19,6 +20,8 @@ import java.util.List;
 public interface DccControlledFileWorkflowService {
 
     List<DccControlledFileRoutePreviewRespVO> previewRoute(Long userId, Long categoryId);
+
+    DccControlledFileCurrentVersionRespVO getCurrentVersionByFileNumber(String fileNumber);
 
     Long submitControlledFile(Long userId, DccControlledFileSubmitReqVO reqVO);
 

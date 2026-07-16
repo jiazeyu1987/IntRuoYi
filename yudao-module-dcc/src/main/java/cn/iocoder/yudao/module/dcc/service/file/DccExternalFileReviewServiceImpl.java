@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccExternalFileReviewDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccExternalFileReviewMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileChangeTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileProcessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketBoundFile;
@@ -157,6 +158,7 @@ public class DccExternalFileReviewServiceImpl implements DccExternalFileReviewSe
         submitReqVO.setProductCode(reqVO.getProductCode());
         submitReqVO.setNeedTraining(Boolean.FALSE);
         submitReqVO.setProcessType(DccControlledFileProcessTypeEnum.EXTERNAL_REVIEW.getCode());
+        submitReqVO.setChangeType(DccControlledFileChangeTypeEnum.NEW.getCode());
         submitReqVO.setSelectedSignoffUserIds(reqVO.getParticipantUserIds());
         submitReqVO.setFileName(reqVO.getFileName());
         submitReqVO.setFileNumber(reqVO.getFileNumber());

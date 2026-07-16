@@ -36,6 +36,9 @@ public class DccControlledFileApproveTaskReqVO {
     @Schema(hidden = true)
     private Long trainingRecordFileId;
 
+    @Schema(description = "第四节点选择的文件下发部门编号")
+    private List<Long> selectedDistributionDepartmentIds;
+
     @Schema(description = "第四节点选择的电子发放接收人用户编号")
     private List<Long> electronicDistributionRecipientUserIds;
 

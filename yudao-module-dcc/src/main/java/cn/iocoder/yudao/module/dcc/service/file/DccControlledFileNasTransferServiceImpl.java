@@ -38,6 +38,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileNasTransferTa
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileNasTransferTaskMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileChangeTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
 import cn.iocoder.yudao.module.dcc.service.permission.DccNasPermissionSnapshotCaptureService;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
@@ -1229,6 +1230,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                 submitReqVO.setDirectoryId(latestParent.getResolvedDirectoryId());
                 submitReqVO.setProductMasterId(task.getProductMasterId());
                 submitReqVO.setOriginalFileId(originalFileId);
+                submitReqVO.setChangeType(DccControlledFileChangeTypeEnum.NEW.getCode());
                 submitReqVO.setFileName(sourceFile.name());
                 submitReqVO.setFileNumber(fileNumberOf(sourceFile.name(), item.getNasPath()));
                 submitReqVO.setVersionNo("V1.0");
@@ -1303,6 +1305,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                 submitReqVO.setDirectoryId(latestParent.getResolvedDirectoryId());
                 submitReqVO.setProductMasterId(task.getProductMasterId());
                 submitReqVO.setOriginalFileId(current.getSourceFileId());
+                submitReqVO.setChangeType(DccControlledFileChangeTypeEnum.NEW.getCode());
                 submitReqVO.setFileName(fileName);
                 submitReqVO.setFileNumber(fileNumberOf(fileName, item.getNasPath()));
                 submitReqVO.setVersionNo("V1.0");

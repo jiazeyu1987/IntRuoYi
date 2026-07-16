@@ -74,6 +74,7 @@ public class MesMdWorkstationServiceImpl implements MesMdWorkstationService {
     @Resource
     private MesWmBarcodeService barcodeService;
     @Resource
+    @Lazy
     private MesProProcessService processService;
     @Resource
     private MesProRouteProcessService routeProcessService;

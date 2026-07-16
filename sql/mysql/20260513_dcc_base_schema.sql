@@ -263,6 +263,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   `file_type_level5` varchar(128) DEFAULT NULL,
   `need_training` bit(1) NOT NULL DEFAULT b'0',
   `process_type` varchar(32) NOT NULL DEFAULT 'CONTROLLED_FILE',
+  `change_type` varchar(32) NOT NULL DEFAULT 'NEW',
   `version_no` varchar(64) NOT NULL,
   `effective_date` date DEFAULT NULL,
   `remark` varchar(1024) DEFAULT NULL,
