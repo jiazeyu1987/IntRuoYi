@@ -2,7 +2,10 @@ package cn.iocoder.yudao.module.mes;
 
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
@@ -16,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesProRouteVersionLifecycleSchemaTest {
 
+    private static final String SCHEDULE_BASE_SCHEMA_FILE = "sql/mysql/20260610_mes_schedule_order_p1.sql";
     private static final String ROUTE_BASE_SCHEMA_FILE = "sql/mysql/20260613_mes_smart_scheduling_t1_schema.sql";
     private static final String EDHR_BASE_SCHEMA_FILE = "sql/mysql/20260608_edhr_batch_execution_schema.sql";
     private static final String LIFECYCLE_MIGRATION_FILE = "sql/mysql/20260715_mes_route_version_lifecycle.sql";
@@ -62,6 +66,28 @@ class MesProRouteVersionLifecycleSchemaTest {
                 "routeVersionId", "routeVersionNo", "routeSnapshotJson");
         assertHasFields(EdhrBatchExecutionRespVO.class,
                 "routeVersionId", "routeVersionNo");
+    }
+
+    @Test
+    void scheduleSchemaFreezesRouteVersionAndRouteScheduleConfigContract() throws Exception {
+        Path projectDir = findProjectDir();
+        String runtimeSchema = read(projectDir, SCHEDULE_BASE_SCHEMA_FILE)
+                + "\n" + read(projectDir, ROUTE_BASE_SCHEMA_FILE);
+        String testSchema = read(projectDir, TEST_SCHEMA_FILE);
+
+        for (String schema : new String[] { runtimeSchema, testSchema }) {
+            assertSchemaContainsColumns(schema, "mes_pro_schedule_order", "route_version_id");
+            assertSchemaContainsColumns(schema, "mes_pro_schedule_order_process", "route_version_id");
+            assertSchemaContainsColumns(schema, "mes_pro_route_schedule_config",
+                    "route_version_id", "route_process_id");
+            assertTrue(schemaContainsToken(schema, "uk_mes_pro_route_schedule_config_process")
+                            || schemaContainsToken(schema, "uk_mes_pro_route_schedule_config_active_process"),
+                    "schema must keep active route schedule config unique by route version and route process");
+        }
+
+        assertHasFields(MesProScheduleOrderDO.class, "routeVersionId");
+        assertHasFields(MesProScheduleOrderProcessDO.class, "routeVersionId");
+        assertHasFields(MesProRouteScheduleConfigDO.class, "routeVersionId", "routeProcessId");
     }
 
     private static void assertSchemaContainsColumns(String schema, String tableName, String... columns) {
