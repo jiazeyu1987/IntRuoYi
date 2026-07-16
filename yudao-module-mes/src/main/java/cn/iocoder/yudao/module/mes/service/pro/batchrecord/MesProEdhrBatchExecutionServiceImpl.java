@@ -340,8 +340,11 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public EdhrBatchExecutionRespVO get(Long id) {
         MesProEdhrBatchExecutionDO batch = validateBatchExists(id);
+        syncIfActive(batch);
+        batch = batchExecutionMapper.selectById(batch.getId());
         EdhrBatchExecutionRespVO result = toResp(batch);
         recordOperationAudit("BATCH_EXECUTION", String.valueOf(batch.getId()), "VIEW",
                 "查看 eDHR 批次详情", batch.getId(), null, null, batch.getRouteId(), null,
@@ -2269,8 +2272,31 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 && !Objects.equals(batch.getStatus(), BATCH_STATUS_ARCHIVED)
                 && !Objects.equals(batch.getStatus(), BATCH_STATUS_REJECTED)
                 && !Objects.equals(batch.getStatus(), BATCH_STATUS_VOIDED)) {
+            ensureRouteFormTasksPresent(batch);
             syncBatchStatus(batch);
         }
+    }
+
+    private void ensureRouteFormTasksPresent(MesProEdhrBatchExecutionDO batch) {
+        List<MesProEdhrBatchExecutionTaskDO> existingTasks =
+                batchTaskMapper.selectListByBatchExecutionId(batch.getId());
+        if (existingTasks.stream().anyMatch(this::isRouteForm)) {
+            return;
+        }
+        if (batch.getRouteId() == null) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
+        }
+        MesProRouteDO route = routeMapper.selectById(batch.getRouteId());
+        if (route == null) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
+        }
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(route.getId());
+        List<BatchTaskConfig> routeConfigs = resolveBatchTaskConfigs(route, routeProcesses);
+        for (BatchTaskConfig routeConfig : routeConfigs) {
+            batchTaskMapper.insert(toTaskDO(batch.getId(), routeConfig));
+        }
+        MesProEdhrBatchExecutionDO latest = batchExecutionMapper.selectById(batch.getId());
+        workTaskService.createInitialFillTask(latest);
     }
 
     private EdhrBatchExecutionTaskRespVO toTaskResp(MesProEdhrBatchExecutionTaskDO task, TaskGate taskGate,

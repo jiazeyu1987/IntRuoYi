@@ -274,6 +274,93 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openExistingBatch_shouldRecoverMissingRouteProcessTasks() {
+        Fixture fixture = insertRouteFixture(true, true);
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        MesProRouteDO route = routeMapper.selectById(fixture.routeId());
+        MesProEdhrBatchExecutionDO legacyBatch = MesProEdhrBatchExecutionDO.builder()
+                .batchExecutionCode("EDHRB-LEGACY-MISSING-PROCESS")
+                .workOrderId(workOrder.getId())
+                .workOrderCode(workOrder.getCode())
+                .batchCode("BATCH-LEGACY-MISSING-PROCESS")
+                .activeContextKey(workOrder.getId() + "|" + route.getId() + "|BATCH-LEGACY-MISSING-PROCESS")
+                .productId(workOrder.getProductId())
+                .productCode(String.valueOf(workOrder.getProductId()))
+                .productName(workOrder.getName())
+                .routeId(route.getId())
+                .routeVersionId(fixture.routeVersionId())
+                .routeVersionNo(fixture.routeVersionNo())
+                .routeSnapshotJson("{\"code\":\"" + route.getCode() + "\",\"name\":\"" + route.getName() + "\"}")
+                .routeCode(route.getCode())
+                .routeName(route.getName())
+                .status(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CREATED)
+                .taskTotal(4)
+                .taskApprovedCount(0)
+                .blockedCount(0)
+                .build();
+        batchExecutionMapper.insert(legacyBatch);
+        insertLegacySpecialOnlyTasks(legacyBatch.getId());
+
+        EdhrBatchExecutionRespVO reopened = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(workOrder.getId())
+                .setBatchCode("BATCH-LEGACY-MISSING-PROCESS")
+                .setRouteId(route.getId()));
+
+        assertEquals(legacyBatch.getId(), reopened.getId());
+        assertEquals(6, reopened.getTaskTotal());
+        assertEquals(2, routeTasks(reopened).size());
+        assertEquals("第一工序", routeTask(reopened, 0).getProcessName());
+        assertEquals("第二工序", routeTask(reopened, 1).getProcessName());
+        List<MesProEdhrBatchExecutionTaskDO> persistedTasks =
+                batchTaskMapper.selectListByBatchExecutionId(legacyBatch.getId());
+        assertEquals(6, persistedTasks.size());
+        assertEquals(2, persistedTasks.stream()
+                .filter(task -> MesProEdhrBatchExecutionServiceImpl.NODE_TYPE_ROUTE_FORM.equals(task.getNodeType()))
+                .count());
+        verify(workTaskService).createInitialFillTask(argThat(batch -> Objects.equals(batch.getId(), legacyBatch.getId())));
+    }
+
+    @Test
+    void getDetail_shouldRecoverMissingRouteProcessTasksBeforeRendering() {
+        Fixture fixture = insertRouteFixture(true, true);
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        MesProRouteDO route = routeMapper.selectById(fixture.routeId());
+        MesProEdhrBatchExecutionDO legacyBatch = MesProEdhrBatchExecutionDO.builder()
+                .batchExecutionCode("EDHRB-DETAIL-MISSING-PROCESS")
+                .workOrderId(workOrder.getId())
+                .workOrderCode(workOrder.getCode())
+                .batchCode("BATCH-DETAIL-MISSING-PROCESS")
+                .activeContextKey(workOrder.getId() + "|" + route.getId() + "|BATCH-DETAIL-MISSING-PROCESS")
+                .productId(workOrder.getProductId())
+                .productCode(String.valueOf(workOrder.getProductId()))
+                .productName(workOrder.getName())
+                .routeId(route.getId())
+                .routeVersionId(fixture.routeVersionId())
+                .routeVersionNo(fixture.routeVersionNo())
+                .routeSnapshotJson("{\"code\":\"" + route.getCode() + "\",\"name\":\"" + route.getName() + "\"}")
+                .routeCode(route.getCode())
+                .routeName(route.getName())
+                .status(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CREATED)
+                .taskTotal(4)
+                .taskApprovedCount(0)
+                .blockedCount(0)
+                .build();
+        batchExecutionMapper.insert(legacyBatch);
+        insertLegacySpecialOnlyTasks(legacyBatch.getId());
+
+        EdhrBatchExecutionRespVO detail = batchExecutionService.get(legacyBatch.getId());
+
+        assertEquals(6, detail.getTaskTotal());
+        assertEquals(2, routeTasks(detail).size());
+        assertEquals("第一工序", routeTask(detail, 0).getProcessName());
+        assertEquals("第二工序", routeTask(detail, 1).getProcessName());
+        List<MesProEdhrBatchExecutionTaskDO> persistedTasks =
+                batchTaskMapper.selectListByBatchExecutionId(legacyBatch.getId());
+        assertEquals(6, persistedTasks.size());
+        verify(workTaskService).createInitialFillTask(argThat(batch -> Objects.equals(batch.getId(), legacyBatch.getId())));
+    }
+
+    @Test
     void openOrCreate_freezesActiveRouteVersionOnBatchExecution() {
         Fixture fixture = insertRouteFixture(true, true);
 
@@ -2816,6 +2903,33 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                     .forEach(task -> batchExecutionService.skipSpecialNode(
                             task.getId(), "批次演练跳过无模板特殊节点", "secret", List.of()));
         }
+    }
+
+    private void insertLegacySpecialOnlyTasks(Long batchExecutionId) {
+        insertLegacySpecialTask(batchExecutionId, MesProEdhrBatchExecutionServiceImpl.NODE_TYPE_INCOMING_INSPECTION_REPORT,
+                "来料检报告", 0);
+        insertLegacySpecialTask(batchExecutionId, MesProEdhrBatchExecutionServiceImpl.NODE_TYPE_STERILIZATION_REPORT,
+                "灭菌报告", 9000);
+        insertLegacySpecialTask(batchExecutionId,
+                MesProEdhrBatchExecutionServiceImpl.NODE_TYPE_FINISHED_PRODUCT_INSPECTION_REPORT,
+                "成品检报告", 9010);
+        insertLegacySpecialTask(batchExecutionId,
+                MesProEdhrBatchExecutionServiceImpl.NODE_TYPE_FINISHED_PRODUCT_INSPECTION_RECORD,
+                "成品检记录", 9020);
+    }
+
+    private void insertLegacySpecialTask(Long batchExecutionId, String nodeType, String nodeName, Integer sort) {
+        batchTaskMapper.insert(MesProEdhrBatchExecutionTaskDO.builder()
+                .batchExecutionId(batchExecutionId)
+                .nodeType(nodeType)
+                .routeProcessSort(sort)
+                .processCode(nodeType)
+                .processName(nodeName)
+                .batchRecordSort(0)
+                .executionMode("SEQUENTIAL")
+                .status(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING)
+                .requiredFlag(Boolean.TRUE)
+                .build());
     }
 
     private Fixture insertRouteFixture(boolean firstReport, boolean secondReport) {
