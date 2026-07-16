@@ -611,6 +611,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             targetConfig.setRouteProcessId(targetRouteProcessId);
             targetConfig.setItemId(null);
             targetConfig.setCopiedFromConfigId(sourceConfig.getId());
+            normalizeCopiedScheduleConfig(targetConfig);
             routeScheduleConfigMapper.insert(targetConfig);
         }
     }
@@ -645,7 +646,24 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             targetConfig.setRouteProcessId(entry.getKey());
             targetConfig.setItemId(null);
             targetConfig.setCopiedFromConfigId(sourceConfig.getId());
+            normalizeCopiedScheduleConfig(targetConfig);
             routeScheduleConfigMapper.insert(targetConfig);
+        }
+    }
+
+    private void normalizeCopiedScheduleConfig(MesProRouteScheduleConfigDO targetConfig) {
+        if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(targetConfig.getCapacityMode())) {
+            targetConfig.setCapacityMode(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode());
+        }
+        if (MesProScheduleCapacityModeEnum.isManualOverrideLike(targetConfig.getCapacityMode())) {
+            targetConfig.setInfiniteDurationQuantityFactor(null);
+            targetConfig.setInfiniteDurationBaseMinutes(null);
+            return;
+        }
+        targetConfig.setHourlyCapacity(null);
+        if (MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode().equals(targetConfig.getCapacityMode())) {
+            targetConfig.setInfiniteDurationQuantityFactor(null);
+            targetConfig.setInfiniteDurationBaseMinutes(null);
         }
     }
 
@@ -675,7 +693,10 @@ public class MesProRouteServiceImpl implements MesProRouteService {
 
     private String buildRouteSnapshotJson(MesProRouteDO route) {
         return "{"
-                + "\"id\":" + route.getId()
+                + "\"routeId\":" + route.getId()
+                + ",\"routeCode\":\"" + escapeJson(route.getCode()) + "\""
+                + ",\"routeName\":\"" + escapeJson(route.getName()) + "\""
+                + ",\"id\":" + route.getId()
                 + ",\"code\":\"" + escapeJson(route.getCode()) + "\""
                 + ",\"name\":\"" + escapeJson(route.getName()) + "\""
                 + ",\"description\":\"" + escapeJson(route.getDescription()) + "\""

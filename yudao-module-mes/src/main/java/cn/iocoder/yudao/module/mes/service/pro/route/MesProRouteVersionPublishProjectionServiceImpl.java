@@ -33,12 +33,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Projects a publishable route-version snapshot back into the live route tables.
@@ -51,7 +50,9 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
     private static final String PRODUCTS_KEY = "products";
     private static final String SCHEDULE_CONFIGS_KEY = "scheduleConfigs";
     private static final String BATCH_USE_CONFIGS_KEY = "batchUseConfigs";
+    private static final String SCHEDULE_USE_CONFIGS_KEY = "scheduleUseConfigs";
     private static final String BATCH_USE_TYPE = "BATCH";
+    private static final String SCHEDULE_USE_TYPE = "SCHEDULE";
 
     @Resource
     private MesProRouteMapper routeMapper;
@@ -84,15 +85,17 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
         Long routeId = requireRouteId(candidate);
         JSONObject configSnapshots = requireObject(snapshot, SNAPSHOT_CONFIGS_KEY);
         JSONObject flowGraph = requireObject(configSnapshots, FLOW_GRAPH_KEY);
+        JSONArray nodes = requireFrozenFlowNodes(flowGraph);
 
         updateRoute(routeId, snapshot);
-        RouteProcessProjection routeProcesses = projectProcesses(routeId, flowGraph);
+        RouteProcessProjection routeProcesses = projectProcesses(routeId, nodes);
         projectFlowEdges(routeId, flowGraph, routeProcesses);
         projectBoundaryEdges(routeId, flowGraph, routeProcesses);
         projectLayouts(routeId, flowGraph, routeProcesses);
         projectProducts(routeId, configSnapshots.get(PRODUCTS_KEY));
         projectScheduleConfigs(candidate.getId(), configSnapshots.get(SCHEDULE_CONFIGS_KEY), routeProcesses);
-        projectBatchUseConfigs(routeId, configSnapshots.getJSONArray(BATCH_USE_CONFIGS_KEY), routeProcesses);
+        projectUseConfigs(routeId, BATCH_USE_TYPE, configSnapshots.getJSONArray(BATCH_USE_CONFIGS_KEY), routeProcesses);
+        projectUseConfigs(routeId, SCHEDULE_USE_TYPE, configSnapshots.getJSONArray(SCHEDULE_USE_CONFIGS_KEY), routeProcesses);
     }
 
     private JSONObject parseSnapshot(MesProRouteVersionDO candidate) {
@@ -117,6 +120,14 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
         return value;
     }
 
+    private JSONArray requireFrozenFlowNodes(JSONObject flowGraph) {
+        JSONArray nodes = flowGraph.getJSONArray("nodes");
+        if (nodes == null || nodes.isEmpty()) {
+            throw new IllegalArgumentException("flowGraph nodes are required");
+        }
+        return nodes;
+    }
+
     private void updateRoute(Long routeId, JSONObject snapshot) {
         routeMapper.updateById(MesProRouteDO.builder()
                 .id(routeId)
@@ -126,12 +137,9 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
                 .build());
     }
 
-    private RouteProcessProjection projectProcesses(Long routeId, JSONObject flowGraph) {
+    private RouteProcessProjection projectProcesses(Long routeId, JSONArray nodes) {
         routeProcessMapper.deleteByRouteId(routeId);
-        JSONArray nodes = flowGraph.getJSONArray("nodes");
-        List<JSONObject> processSnapshots = nodes == null || nodes.isEmpty()
-                ? buildProcessSnapshotsFromCurrentRoute(routeId, flowGraph)
-                : nodes.stream().map(JSONObject.class::cast).toList();
+        List<JSONObject> processSnapshots = nodes.stream().map(JSONObject.class::cast).toList();
         Map<Integer, MesProRouteProcessDO> routeProcessBySort = new LinkedHashMap<>();
         Map<Long, MesProRouteProcessDO> routeProcessByOriginalId = new LinkedHashMap<>();
         processSnapshots.stream()
@@ -156,52 +164,6 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
                     }
                 });
         return new RouteProcessProjection(routeProcessBySort, routeProcessByOriginalId);
-    }
-
-    private List<JSONObject> buildProcessSnapshotsFromCurrentRoute(Long routeId, JSONObject flowGraph) {
-        List<MesProRouteProcessDO> currentProcesses = routeProcessMapper.selectListByRouteId(routeId);
-        Set<Long> deletedRouteProcessIds = new HashSet<>();
-        JSONArray deletes = flowGraph.getJSONArray("routeProcessDeletes");
-        if (deletes != null) {
-            for (Object value : deletes) {
-                if (value != null) {
-                    deletedRouteProcessIds.add(Long.valueOf(String.valueOf(value)));
-                }
-            }
-        }
-        Map<Long, JSONObject> snapshots = new LinkedHashMap<>();
-        for (MesProRouteProcessDO process : currentProcesses) {
-            if (process.getId() == null || deletedRouteProcessIds.contains(process.getId())) {
-                continue;
-            }
-            JSONObject snapshot = new JSONObject(true);
-            snapshot.put("routeProcessId", process.getId());
-            snapshot.put("processId", process.getProcessId());
-            snapshot.put("sort", process.getSort());
-            snapshot.put("linkType", process.getLinkType());
-            snapshot.put("prepareTime", process.getPrepareTime());
-            snapshot.put("waitTime", process.getWaitTime());
-            snapshot.put("colorCode", process.getColorCode());
-            snapshot.put("keyFlag", process.getKeyFlag());
-            snapshot.put("checkFlag", process.getCheckFlag());
-            snapshot.put("remark", process.getRemark());
-            snapshots.put(process.getId(), snapshot);
-        }
-        JSONArray creates = flowGraph.getJSONArray("routeProcessCreates");
-        if (creates != null) {
-            creates.stream().map(JSONObject.class::cast).forEach(create -> {
-                JSONObject snapshot = new JSONObject(true);
-                snapshot.putAll(create);
-                snapshot.put("clientRouteProcessId", create.getLong("clientRouteProcessId"));
-                snapshots.put(create.getLong("clientRouteProcessId"), snapshot);
-            });
-        }
-        if (snapshots.isEmpty()) {
-            throw new IllegalArgumentException("flowGraph nodes are required");
-        }
-        return snapshots.values().stream()
-                .sorted(Comparator.comparing(snapshot -> snapshot.getInteger("sort")))
-                .toList();
     }
 
     private MesProProcessDO requireProcess(JSONObject node) {
@@ -352,50 +314,102 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
                 .build());
     }
 
-    private void projectBatchUseConfigs(Long routeId, JSONArray configs,
-                                        RouteProcessProjection routeProcesses) {
-        routeFlowConfigMapper.deleteByRouteIdAndUseType(routeId, BATCH_USE_TYPE);
-        routeFlowProcessConfigMapper.deleteByRouteIdAndUseType(routeId, BATCH_USE_TYPE);
-        routeFlowProcessBatchRecordMapper.deleteByRouteIdAndUseType(routeId, BATCH_USE_TYPE);
+    private void projectUseConfigs(Long routeId, String useType, JSONArray configs,
+                                   RouteProcessProjection routeProcesses) {
+        routeFlowConfigMapper.deleteByRouteIdAndUseType(routeId, useType);
+        routeFlowProcessConfigMapper.deleteByRouteIdAndUseType(routeId, useType);
+        routeFlowProcessBatchRecordMapper.deleteByRouteIdAndUseType(routeId, useType);
         if (configs == null || configs.isEmpty()) {
             return;
         }
         MesProRouteFlowConfigDO flowConfig = MesProRouteFlowConfigDO.builder()
                 .routeId(routeId)
-                .useType(BATCH_USE_TYPE)
+                .useType(useType)
                 .enabled(Boolean.TRUE)
                 .build();
         routeFlowConfigMapper.insert(flowConfig);
         configs.stream()
                 .map(JSONObject.class::cast)
-                .forEach(config -> projectBatchUseConfig(routeId, flowConfig, config, routeProcesses));
+                .forEach(config -> projectUseConfig(routeId, flowConfig, useType, config, routeProcesses));
     }
 
-    private void projectBatchUseConfig(Long routeId, MesProRouteFlowConfigDO flowConfig, JSONObject config,
-                                       RouteProcessProjection routeProcesses) {
+    private void projectUseConfig(Long routeId, MesProRouteFlowConfigDO flowConfig, String useType, JSONObject config,
+                                  RouteProcessProjection routeProcesses) {
         MesProRouteProcessDO routeProcess = requireConfigRouteProcess(config, routeProcesses);
         MesProRouteFlowProcessConfigDO processConfig = MesProRouteFlowProcessConfigDO.builder()
                 .routeFlowConfigId(flowConfig.getId())
                 .routeId(routeId)
                 .routeProcessId(routeProcess.getId())
-                .useType(BATCH_USE_TYPE)
+                .useType(useType)
                 .enabled(config.getBoolean("enabled"))
                 .executionMode(requireText(config, "executionMode"))
                 .productionQuantityFactor(config.getBigDecimal("productionQuantityFactor"))
-                .batchRecordReportId(config.getString("reportId"))
+                .batchRecordReportId(resolveProjectedPrimaryReportId(config))
+                .remark(config.getString("remark"))
                 .build();
         routeFlowProcessConfigMapper.insert(processConfig);
-        routeFlowProcessBatchRecordMapper.insert(MesProRouteFlowProcessBatchRecordDO.builder()
-                .routeFlowProcessConfigId(processConfig.getId())
-                .routeId(routeId)
-                .routeProcessId(routeProcess.getId())
-                .useType(BATCH_USE_TYPE)
-                .batchRecordReportId(config.getString("reportId"))
-                .batchRecordDefinitionId(config.getLong("batchRecordDefinitionId"))
-                .batchRecordVersionId(config.getLong("batchRecordVersionId"))
-                .formSlotType(config.getString("formSlotType"))
-                .reportSort(config.getInteger("reportSort"))
-                .build());
+        if (!BATCH_USE_TYPE.equals(useType)) {
+            return;
+        }
+        for (JSONObject report : resolveProjectedBatchRecordReports(config)) {
+            routeFlowProcessBatchRecordMapper.insert(MesProRouteFlowProcessBatchRecordDO.builder()
+                    .routeFlowProcessConfigId(processConfig.getId())
+                    .routeId(routeId)
+                    .routeProcessId(routeProcess.getId())
+                    .useType(useType)
+                    .batchRecordReportId(resolveProjectedReportId(report))
+                    .batchRecordDefinitionId(report.getLong("batchRecordDefinitionId"))
+                    .batchRecordVersionId(report.getLong("batchRecordVersionId"))
+                    .formSlotType(report.getString("formSlotType"))
+                    .recordCategory(report.getString("recordCategory"))
+                    .validationProfile(report.getString("validationProfile"))
+                    .permissionScopeId(report.getLong("permissionScopeId"))
+                    .recordCategorySnapshotHash(report.getString("recordCategorySnapshotHash"))
+                    .requiredPolicy(report.getString("requiredPolicy"))
+                    .requiredConditionJson(report.getString("requiredConditionJson"))
+                    .ownerRoleKey(report.getString("ownerRoleKey"))
+                    .archiveVisibility(report.getString("archiveVisibility"))
+                    .slotConfigSnapshotHash(report.getString("slotConfigSnapshotHash"))
+                    .reportSort(report.getInteger("reportSort"))
+                    .remark(report.getString("remark"))
+                    .build());
+        }
+    }
+
+    private List<JSONObject> resolveProjectedBatchRecordReports(JSONObject config) {
+        JSONArray reports = config.getJSONArray("batchRecordReports");
+        if (reports == null) {
+            return List.of(config);
+        }
+        List<JSONObject> result = new ArrayList<>();
+        for (Object value : reports) {
+            if (!(value instanceof JSONObject report)) {
+                throw new IllegalArgumentException("batchRecordReports must contain objects");
+            }
+            result.add(report);
+        }
+        return result;
+    }
+
+    private String resolveProjectedPrimaryReportId(JSONObject config) {
+        String directReportId = StrUtil.blankToDefault(config.getString("batchRecordReportId"),
+                config.getString("reportId"));
+        if (StrUtil.isNotBlank(directReportId)) {
+            return directReportId;
+        }
+        JSONArray reports = config.getJSONArray("batchRecordReports");
+        if (reports == null || reports.isEmpty() || !(reports.get(0) instanceof JSONObject report)) {
+            return null;
+        }
+        return StrUtil.blankToDefault(report.getString("batchRecordReportId"), report.getString("reportId"));
+    }
+
+    private String resolveProjectedReportId(JSONObject report) {
+        String reportId = StrUtil.blankToDefault(report.getString("batchRecordReportId"), report.getString("reportId"));
+        if (StrUtil.isBlank(reportId)) {
+            throw new IllegalArgumentException("batch record report id is required");
+        }
+        return reportId;
     }
 
     private MesProRouteProcessDO requireConfigRouteProcess(JSONObject config,

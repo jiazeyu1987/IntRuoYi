@@ -164,7 +164,9 @@ class MesProRouteProcessFlowServiceImplTest {
         assertTrue(result.getValid());
         assertEquals(4L, result.getGraphVersion());
         verify(routeCandidateConfigService).saveConfigSnapshot(eq(candidateRouteVersionId), eq("flowGraph"),
-                argThat(snapshot -> snapshot.toString().contains("graphVersion=4")));
+                argThat(snapshot -> snapshot.toString().contains("graphVersion=4")
+                        && snapshot.toString().contains("nodes")
+                        && snapshot.toString().contains("routeProcessId=21")));
         verify(flowEdgeMapper, never()).deleteByRouteId(routeId);
         verify(boundaryEdgeMapper, never()).deleteByRouteId(routeId);
         verify(flowLayoutMapper, never()).deleteByRouteId(routeId);

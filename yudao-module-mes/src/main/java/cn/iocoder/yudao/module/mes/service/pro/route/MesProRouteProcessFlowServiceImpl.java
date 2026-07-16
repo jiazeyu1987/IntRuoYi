@@ -160,8 +160,9 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                 reqVO.getRouteVersionId(), reqVO.getRouteId());
         if (candidateVersion != null) {
             Long nextVersion = currentVersion + 1;
+            DraftRouteProcessValidation routeProcessDraftValidation = validateRouteProcessDraftChanges(reqVO);
             routeCandidateConfigService.saveConfigSnapshot(candidateVersion.getId(), "flowGraph",
-                    buildCandidateFlowGraphSnapshot(reqVO, nextVersion));
+                    buildCandidateFlowGraphSnapshot(reqVO, nextVersion, routeProcessDraftValidation.routeProcesses()));
             return mark(new MesProRouteProcessFlowValidationRespVO(), true, STATUS_VALID, nextVersion, List.of());
         }
         Map<Long, Long> persistedRouteProcessIdMap = persistRouteProcessDraftChanges(reqVO);
@@ -233,16 +234,32 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
     }
 
     private Map<String, Object> buildCandidateFlowGraphSnapshot(MesProRouteProcessFlowSaveReqVO reqVO,
-                                                                Long nextVersion) {
+                                                                Long nextVersion,
+                                                                List<MesProRouteProcessDO> routeProcesses) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("routeId", reqVO.getRouteId());
         snapshot.put("graphVersion", nextVersion);
+        snapshot.put("nodes", routeProcesses.stream()
+                .sorted(Comparator.comparing(
+                        MesProRouteProcessDO::getSort, Comparator.nullsLast(Integer::compareTo)))
+                .map(this::buildCandidateFlowNodeSnapshot)
+                .toList());
         snapshot.put("edges", safeList(reqVO.getEdges()));
         snapshot.put("boundaryEdges", safeList(reqVO.getBoundaryEdges()));
         snapshot.put("layouts", safeList(reqVO.getLayouts()));
         snapshot.put("routeProcessCreates", safeList(reqVO.getRouteProcessCreates()));
         snapshot.put("routeProcessDeletes", safeList(reqVO.getRouteProcessDeletes()));
         return snapshot;
+    }
+
+    private Map<String, Object> buildCandidateFlowNodeSnapshot(MesProRouteProcessDO routeProcess) {
+        Map<String, Object> node = new LinkedHashMap<>();
+        node.put("routeProcessId", routeProcess.getId());
+        node.put("processId", routeProcess.getProcessId());
+        node.put("sort", routeProcess.getSort());
+        node.put("keyFlag", Boolean.TRUE.equals(routeProcess.getKeyFlag()));
+        node.put("checkFlag", Boolean.TRUE.equals(routeProcess.getCheckFlag()));
+        return node;
     }
 
     @Override

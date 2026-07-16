@@ -620,6 +620,18 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals("V1", result.routeVersionNo());
         assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route_version WHERE route_id = ? AND version_no = ? AND active = TRUE",
                 result.routeId(), "V1"));
+        MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectById(result.routeVersionId());
+        JSONObject activeSnapshot = JSONObject.parseObject(activeRouteVersion.getRouteSnapshotJson());
+        JSONObject activeConfigSnapshots = activeSnapshot.getJSONObject("configSnapshots");
+        assertNotNull(activeConfigSnapshots.getJSONArray("scheduleUseConfigs"));
+        assertEquals(2, activeConfigSnapshots.getJSONObject("flowGraph").getJSONArray("nodes").size());
+        assertEquals(2, activeConfigSnapshots.getJSONArray("batchUseConfigs").size());
+        JSONObject firstActiveBatchUseConfig = activeConfigSnapshots.getJSONArray("batchUseConfigs").getJSONObject(0);
+        assertEquals("BATCH_RECORD", firstActiveBatchUseConfig.getString("recordCategory"));
+        assertEquals("CONTROLLED_BATCH", firstActiveBatchUseConfig.getString("validationProfile"));
+        assertNotNull(firstActiveBatchUseConfig.getLong("permissionScopeId"));
+        assertNotNull(firstActiveBatchUseConfig.getString("recordCategorySnapshotHash"));
+        assertNotNull(firstActiveBatchUseConfig.getString("slotConfigSnapshotHash"));
         assertEquals(2, rawCount("SELECT COUNT(*) FROM mes_pro_route_process WHERE route_id = ?", result.routeId()));
         assertEquals(0, rawCount("""
                 SELECT COUNT(*) FROM mes_pro_route_process
@@ -646,6 +658,12 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                   AND required_policy = ? AND owner_role_key = ? AND archive_visibility = ? AND report_sort = 1
                 """, result.routeId(), useType, "BATCH_RECORD", "CONTROLLED_BATCH",
                 "REQUIRED", "PRODUCTION", "FINAL_DHR"));
+        assertEquals(2, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_route_flow_process_batch_record
+                WHERE route_id = ? AND permission_scope_id IS NOT NULL
+                  AND record_category_snapshot_hash IS NOT NULL
+                  AND slot_config_snapshot_hash IS NOT NULL
+                """, result.routeId()));
     }
 
     @Test
@@ -740,10 +758,15 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "球囊扩张压力泵"));
         assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_flow_process_batch_record WHERE route_id = ?",
                 route.getId()));
-        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route_version WHERE route_id = ? AND version_no = ? AND active = TRUE",
-                route.getId(), "V2"));
-        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route_version WHERE id = ? AND active = FALSE",
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route_version WHERE route_id = ? AND version_no = ? AND active = FALSE AND lifecycle_status = ?",
+                route.getId(), "V2", "DRAFT"));
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route_version WHERE id = ? AND active = TRUE",
                 routeVersion.getId()));
+        MesProRouteVersionDO candidateRouteVersion = routeVersionMapper.selectById(result.routeVersionId());
+        assertEquals(routeVersion.getId(), candidateRouteVersion.getSourceRouteVersionId());
+        JSONObject candidateSnapshot = JSONObject.parseObject(candidateRouteVersion.getRouteSnapshotJson());
+        JSONObject candidateConfigSnapshots = candidateSnapshot.getJSONObject("configSnapshots");
+        assertNotNull(candidateConfigSnapshots.getJSONArray("scheduleUseConfigs"));
         verifyNoInteractions(jimuReportGateway);
     }
 
@@ -820,6 +843,17 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals(2, result.routeProcessCount());
         assertEquals(2, result.batchRecordRouteBindingCount());
         assertEquals(currentRoute.getId(), versionMapper.selectById(currentVersion.getId()).getRouteId());
+        MesProRouteVersionDO candidateRouteVersion = routeVersionMapper.selectById(result.routeVersionId());
+        JSONObject candidateSnapshot = JSONObject.parseObject(candidateRouteVersion.getRouteSnapshotJson());
+        JSONObject candidateConfigSnapshots = candidateSnapshot.getJSONObject("configSnapshots");
+        assertNotNull(candidateConfigSnapshots.getJSONArray("scheduleUseConfigs"));
+        assertEquals(2, candidateConfigSnapshots.getJSONArray("batchUseConfigs").size());
+        JSONObject firstBatchUseConfig = candidateConfigSnapshots.getJSONArray("batchUseConfigs").getJSONObject(0);
+        assertEquals("BATCH_RECORD", firstBatchUseConfig.getString("recordCategory"));
+        assertEquals("CONTROLLED_BATCH", firstBatchUseConfig.getString("validationProfile"));
+        assertNotNull(firstBatchUseConfig.getLong("permissionScopeId"));
+        assertNotNull(firstBatchUseConfig.getString("recordCategorySnapshotHash"));
+        assertNotNull(firstBatchUseConfig.getString("slotConfigSnapshotHash"));
     }
 
     @Test

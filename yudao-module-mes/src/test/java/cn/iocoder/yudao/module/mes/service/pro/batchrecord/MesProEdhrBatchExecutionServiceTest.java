@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import com.alibaba.fastjson.JSON;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -103,6 +104,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -139,6 +143,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -290,7 +295,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .routeId(route.getId())
                 .routeVersionId(fixture.routeVersionId())
                 .routeVersionNo(fixture.routeVersionNo())
-                .routeSnapshotJson("{\"code\":\"" + route.getCode() + "\",\"name\":\"" + route.getName() + "\"}")
+                .routeSnapshotJson(frozenRouteSnapshotJson(route, routeProcessMapper.selectListByRouteId(route.getId())))
                 .routeCode(route.getCode())
                 .routeName(route.getName())
                 .status(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CREATED)
@@ -337,7 +342,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .routeId(route.getId())
                 .routeVersionId(fixture.routeVersionId())
                 .routeVersionNo(fixture.routeVersionNo())
-                .routeSnapshotJson("{\"code\":\"" + route.getCode() + "\",\"name\":\"" + route.getName() + "\"}")
+                .routeSnapshotJson(frozenRouteSnapshotJson(route, routeProcessMapper.selectListByRouteId(route.getId())))
                 .routeCode(route.getCode())
                 .routeName(route.getName())
                 .status(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CREATED)
@@ -347,6 +352,103 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .build();
         batchExecutionMapper.insert(legacyBatch);
         insertLegacySpecialOnlyTasks(legacyBatch.getId());
+
+        EdhrBatchExecutionRespVO detail = batchExecutionService.get(legacyBatch.getId());
+
+        assertEquals(6, detail.getTaskTotal());
+        assertEquals(2, routeTasks(detail).size());
+        assertEquals("第一工序", routeTask(detail, 0).getProcessName());
+        assertEquals("第二工序", routeTask(detail, 1).getProcessName());
+        List<MesProEdhrBatchExecutionTaskDO> persistedTasks =
+                batchTaskMapper.selectListByBatchExecutionId(legacyBatch.getId());
+        assertEquals(6, persistedTasks.size());
+        verify(workTaskService).createInitialFillTask(argThat(batch -> Objects.equals(batch.getId(), legacyBatch.getId())));
+    }
+
+    @Test
+    void getDetail_shouldRecoverMissingRouteProcessTasksFromFrozenRouteSnapshotAfterRouteConfigChanges() {
+        Fixture fixture = insertRouteFixture(true, true);
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        MesProRouteDO route = routeMapper.selectById(fixture.routeId());
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(route.getId()).stream()
+                .sorted(Comparator.comparing(MesProRouteProcessDO::getSort))
+                .toList();
+        String frozenRouteSnapshotJson = frozenRouteSnapshotJson(route, routeProcesses);
+        String changedReportId = insertReport("RPT-20-CHANGED", "表2已升版");
+        MesProRouteFlowProcessBatchRecordDO secondRouteBinding = routeFlowProcessBatchRecordMapper
+                .selectListByRouteProcessIdsAndUseType(List.of(routeProcesses.get(1).getId()), "BATCH")
+                .get(0);
+        secondRouteBinding.setBatchRecordReportId(changedReportId);
+        routeFlowProcessBatchRecordMapper.updateById(secondRouteBinding);
+        MesProEdhrBatchExecutionDO legacyBatch = MesProEdhrBatchExecutionDO.builder()
+                .batchExecutionCode("EDHRB-DETAIL-FROZEN-ROUTE-SNAPSHOT")
+                .workOrderId(workOrder.getId())
+                .workOrderCode(workOrder.getCode())
+                .batchCode("BATCH-DETAIL-FROZEN-ROUTE-SNAPSHOT")
+                .activeContextKey(workOrder.getId() + "|" + route.getId() + "|BATCH-DETAIL-FROZEN-ROUTE-SNAPSHOT")
+                .productId(workOrder.getProductId())
+                .productCode(String.valueOf(workOrder.getProductId()))
+                .productName(workOrder.getName())
+                .routeId(route.getId())
+                .routeVersionId(fixture.routeVersionId())
+                .routeVersionNo(fixture.routeVersionNo())
+                .routeSnapshotJson(frozenRouteSnapshotJson)
+                .routeCode(route.getCode())
+                .routeName(route.getName())
+                .status(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CREATED)
+                .taskTotal(4)
+                .taskApprovedCount(0)
+                .blockedCount(0)
+                .build();
+        batchExecutionMapper.insert(legacyBatch);
+        insertLegacySpecialOnlyTasks(legacyBatch.getId());
+
+        EdhrBatchExecutionRespVO detail = batchExecutionService.get(legacyBatch.getId());
+
+        assertEquals(6, detail.getTaskTotal());
+        assertEquals(fixture.reportId1(), routeTask(detail, 0).getBatchRecordReportId());
+        assertEquals(fixture.reportId2(), routeTask(detail, 1).getBatchRecordReportId());
+        assertNotEquals(changedReportId, routeTask(detail, 1).getBatchRecordReportId());
+        List<MesProEdhrBatchExecutionTaskDO> persistedRouteTasks =
+                batchTaskMapper.selectListByBatchExecutionId(legacyBatch.getId()).stream()
+                        .filter(task -> MesProEdhrBatchExecutionServiceImpl.NODE_TYPE_ROUTE_FORM.equals(task.getNodeType()))
+                        .sorted(Comparator.comparing(MesProEdhrBatchExecutionTaskDO::getRouteProcessSort))
+                        .toList();
+        assertEquals(List.of(fixture.reportId1(), fixture.reportId2()), persistedRouteTasks.stream()
+                .map(MesProEdhrBatchExecutionTaskDO::getBatchRecordReportId)
+                .toList());
+        verify(workTaskService).createInitialFillTask(argThat(batch -> Objects.equals(batch.getId(), legacyBatch.getId())));
+    }
+
+    @Test
+    void getDetail_shouldRecoverMissingRouteProcessTasksFromHistoricalDeletedRoute() {
+        Fixture fixture = insertRouteFixture(true, true);
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        MesProRouteDO route = routeMapper.selectById(fixture.routeId());
+        MesProEdhrBatchExecutionDO legacyBatch = MesProEdhrBatchExecutionDO.builder()
+                .batchExecutionCode("EDHRB-DETAIL-DELETED-ROUTE")
+                .workOrderId(workOrder.getId())
+                .workOrderCode(workOrder.getCode())
+                .batchCode("BATCH-DETAIL-DELETED-ROUTE")
+                .activeContextKey(workOrder.getId() + "|" + route.getId() + "|BATCH-DETAIL-DELETED-ROUTE")
+                .productId(workOrder.getProductId())
+                .productCode(String.valueOf(workOrder.getProductId()))
+                .productName(workOrder.getName())
+                .routeId(route.getId())
+                .routeVersionId(fixture.routeVersionId())
+                .routeVersionNo(fixture.routeVersionNo())
+                .routeSnapshotJson(frozenRouteSnapshotJson(route, routeProcessMapper.selectListByRouteId(route.getId())))
+                .routeCode(route.getCode())
+                .routeName(route.getName())
+                .status(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CREATED)
+                .taskTotal(4)
+                .taskApprovedCount(0)
+                .blockedCount(0)
+                .build();
+        batchExecutionMapper.insert(legacyBatch);
+        insertLegacySpecialOnlyTasks(legacyBatch.getId());
+        routeProcessMapper.deleteByRouteId(route.getId());
+        routeMapper.deleteById(route.getId());
 
         EdhrBatchExecutionRespVO detail = batchExecutionService.get(legacyBatch.getId());
 
@@ -446,17 +548,20 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void openOrCreate_rejectsProductBoundRouteWhenBatchFlowConfigDisabled() {
+    void openOrCreate_allowsProductBoundRouteWhenBatchFlowConfigDisabled() {
         Fixture fixture = insertRouteFixture(true, true);
         MesProRouteFlowConfigDO disabledFlowConfig =
                 routeFlowConfigMapper.selectByRouteIdAndUseType(fixture.routeId(), "BATCH");
         disabledFlowConfig.setEnabled(Boolean.FALSE);
         routeFlowConfigMapper.updateById(disabledFlowConfig);
 
-        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
                 .setWorkOrderId(fixture.workOrderId())
-                .setBatchCode("BATCH-FLOW-ROUTE-001")),
-                PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+                .setBatchCode("BATCH-FLOW-ROUTE-001"));
+
+        assertEquals(fixture.routeId(), created.getRouteId());
+        assertEquals(6, created.getTaskTotal());
+        assertEquals(2, routeTasks(created).size());
     }
 
     @Test
@@ -476,18 +581,21 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void openOrCreate_rejectsExplicitRouteWhenBatchFlowConfigDisabled() {
+    void openOrCreate_allowsExplicitRouteWhenBatchFlowConfigDisabled() {
         Fixture fixture = insertRouteFixture(true, true);
         MesProRouteFlowConfigDO disabledFlowConfig =
                 routeFlowConfigMapper.selectByRouteIdAndUseType(fixture.routeId(), "BATCH");
         disabledFlowConfig.setEnabled(Boolean.FALSE);
         routeFlowConfigMapper.updateById(disabledFlowConfig);
 
-        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
                 .setWorkOrderId(fixture.workOrderId())
                 .setRouteId(fixture.routeId())
-                .setBatchCode("BATCH-EXPLICIT-DISABLED-FLOW")),
-                PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+                .setBatchCode("BATCH-EXPLICIT-DISABLED-FLOW"));
+
+        assertEquals(fixture.routeId(), created.getRouteId());
+        assertEquals(6, created.getTaskTotal());
+        assertEquals(2, routeTasks(created).size());
     }
 
     @Test
@@ -1176,6 +1284,48 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openTask_allowsRouteBindingWithoutPermissionScope() {
+        Fixture fixture = insertRouteFixture(false, false);
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(fixture.routeId());
+        String reportId = insertReport("RPT-OPEN-LEGACY-BINDING", "旧绑定打开表单");
+        MesProRouteFlowProcessBatchRecordDO binding = insertBatchUseConfig(
+                fixture.routeId(), routeProcesses.get(0).getId(), "SEQUENTIAL", reportId,
+                "BATCH_RECORD", "CONTROLLED_BATCH", null,
+                null);
+        binding.setSlotConfigSnapshotHash(null);
+        routeFlowProcessBatchRecordMapper.updateById(binding);
+        String secondReportId = insertReport("RPT-OPEN-LEGACY-BINDING-2", "旧绑定打开表单2");
+        MesProRouteFlowProcessBatchRecordDO secondBinding = insertBatchUseConfig(
+                fixture.routeId(), routeProcesses.get(1).getId(), "SEQUENTIAL", secondReportId,
+                "BATCH_RECORD", "CONTROLLED_BATCH", null,
+                null);
+        secondBinding.setSlotConfigSnapshotHash(null);
+        routeFlowProcessBatchRecordMapper.updateById(secondBinding);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-OPEN-LEGACY-BINDING")
+                .setRouteId(fixture.routeId()));
+        skipAllSpecialNodes(batch);
+        EdhrBatchExecutionTaskRespVO batchTask = routeTask(batch, 0);
+        insertProductionTask(fixture.workOrderId(), fixture.routeId(), batchTask.getProcessId(), 80031L);
+        MesProEdhrWorkTaskDO workTask = insertFillWorkTask(batch, batchTask, fixture);
+        when(singleExecutionService.openOrCreateByContext(any()))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO()
+                        .setId(9031L)
+                        .setCreated(true)
+                        .setStatus(0));
+
+        EdhrBatchExecutionTaskOpenRespVO opened = batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                .setBatchExecutionId(batch.getId())
+                .setTaskId(batchTask.getId()));
+
+        assertEquals(9031L, opened.getExecutionId());
+        assertEquals(workTask.getId(), opened.getExecutionPageQuery().get("workTaskId"));
+        assertNull(opened.getPermissionScopeId());
+        verify(permissionGateService, never()).requireAbility(any());
+    }
+
+    @Test
     void openTask_routeFormFillTaskDoesNotRequirePreviousSpecialNodeCompletion() {
         Fixture fixture = insertRouteFixture(true, true);
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
@@ -1497,6 +1647,39 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                         .setBatchCode("BATCH-RECORD-SCOPE")
                         .setRouteId(fixture.routeId())),
                 PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+    }
+
+    @Test
+    void openOrCreate_allowsRouteBindingWithoutPermissionScopeAndSlotHash() {
+        Fixture fixture = insertRouteFixture(false, false);
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(fixture.routeId());
+        String reportId = insertReport("RPT-LEGACY-BINDING", "旧绑定表单");
+        MesProRouteFlowProcessBatchRecordDO binding = insertBatchUseConfig(
+                fixture.routeId(), routeProcesses.get(0).getId(), "SEQUENTIAL", reportId,
+                "BATCH_RECORD", "CONTROLLED_BATCH", null,
+                null);
+        binding.setSlotConfigSnapshotHash(null);
+        routeFlowProcessBatchRecordMapper.updateById(binding);
+        String secondReportId = insertReport("RPT-LEGACY-BINDING-2", "旧绑定表单2");
+        MesProRouteFlowProcessBatchRecordDO secondBinding = insertBatchUseConfig(
+                fixture.routeId(), routeProcesses.get(1).getId(), "SEQUENTIAL", secondReportId,
+                "BATCH_RECORD", "CONTROLLED_BATCH", null,
+                null);
+        secondBinding.setSlotConfigSnapshotHash(null);
+        routeFlowProcessBatchRecordMapper.updateById(secondBinding);
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-LEGACY-BINDING")
+                .setRouteId(fixture.routeId()));
+
+        EdhrBatchExecutionTaskRespVO routeTask = routeTasks(created).get(0);
+        assertEquals(reportId, routeTask.getBatchRecordReportId());
+        assertNull(routeTask.getPermissionScopeId());
+        assertNotNull(routeTask.getSlotConfigSnapshotHash());
+        assertEquals(64, routeTask.getSlotConfigSnapshotHash().length());
+        assertEquals(binding.getId(), routeTask.getRouteBindingId());
+        assertEquals(2, routeTasks(created).size());
     }
 
     @Test
@@ -2890,6 +3073,106 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
 
     private EdhrBatchExecutionTaskRespVO routeTask(EdhrBatchExecutionRespVO batch, int index) {
         return routeTasks(batch).get(index);
+    }
+
+    private String frozenRouteSnapshotJson(MesProRouteDO route, List<MesProRouteProcessDO> routeProcesses) {
+        List<MesProRouteProcessDO> orderedRouteProcesses = routeProcesses.stream()
+                .sorted(Comparator.comparing(MesProRouteProcessDO::getSort))
+                .toList();
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("routeId", route.getId());
+        snapshot.put("routeCode", route.getCode());
+        snapshot.put("routeName", route.getName());
+        snapshot.put("status", route.getStatus());
+
+        Map<String, Object> configSnapshots = new LinkedHashMap<>();
+        Map<String, Object> flowGraph = new LinkedHashMap<>();
+        flowGraph.put("graphVersion", 1L);
+        flowGraph.put("nodes", orderedRouteProcesses.stream()
+                .map(routeProcess -> {
+                    Map<String, Object> node = new LinkedHashMap<>();
+                    node.put("routeProcessId", routeProcess.getId());
+                    node.put("processId", routeProcess.getProcessId());
+                    node.put("sort", routeProcess.getSort());
+                    node.put("keyFlag", routeProcess.getKeyFlag());
+                    node.put("checkFlag", routeProcess.getCheckFlag());
+                    return node;
+                })
+                .toList());
+        flowGraph.put("edges", routeProcessFlowEdgeMapper.selectListByRouteId(route.getId()).stream()
+                .map(edge -> {
+                    Map<String, Object> edgeSnapshot = new LinkedHashMap<>();
+                    edgeSnapshot.put("sourceRouteProcessId", edge.getSourceRouteProcessId());
+                    edgeSnapshot.put("targetRouteProcessId", edge.getTargetRouteProcessId());
+                    edgeSnapshot.put("relationType", edge.getRelationType());
+                    edgeSnapshot.put("sort", edge.getSort());
+                    return edgeSnapshot;
+                })
+                .toList());
+        configSnapshots.put("flowGraph", flowGraph);
+        configSnapshots.put("products", List.of());
+        configSnapshots.put("scheduleConfigs", List.of());
+        configSnapshots.put("scheduleUseConfigs", List.of());
+        configSnapshots.put("batchUseConfigs", frozenBatchUseConfigs(route, orderedRouteProcesses));
+        snapshot.put("configSnapshots", configSnapshots);
+        return JSON.toJSONString(snapshot);
+    }
+
+    private List<Map<String, Object>> frozenBatchUseConfigs(MesProRouteDO route,
+                                                            List<MesProRouteProcessDO> orderedRouteProcesses) {
+        Map<Long, MesProRouteFlowProcessConfigDO> processConfigMap = routeFlowProcessConfigMapper
+                .selectListByRouteIdAndUseType(route.getId(), "BATCH").stream()
+                .collect(java.util.stream.Collectors.toMap(MesProRouteFlowProcessConfigDO::getRouteProcessId,
+                        item -> item, (left, right) -> left, LinkedHashMap::new));
+        Map<Long, List<MesProRouteFlowProcessBatchRecordDO>> recordMap = routeFlowProcessBatchRecordMapper
+                .selectListByRouteProcessIdsAndUseType(orderedRouteProcesses.stream()
+                        .map(MesProRouteProcessDO::getId)
+                        .toList(), "BATCH").stream()
+                .collect(java.util.stream.Collectors.groupingBy(MesProRouteFlowProcessBatchRecordDO::getRouteProcessId,
+                        LinkedHashMap::new, java.util.stream.Collectors.toList()));
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (MesProRouteProcessDO routeProcess : orderedRouteProcesses) {
+            MesProRouteFlowProcessConfigDO processConfig = processConfigMap.get(routeProcess.getId());
+            if (processConfig == null) {
+                continue;
+            }
+            Map<String, Object> config = new LinkedHashMap<>();
+            config.put("routeProcessId", routeProcess.getId());
+            config.put("processId", routeProcess.getProcessId());
+            config.put("sort", routeProcess.getSort());
+            config.put("useType", "BATCH");
+            config.put("enabled", processConfig.getEnabled());
+            config.put("executionMode", processConfig.getExecutionMode());
+            config.put("productionQuantityFactor", processConfig.getProductionQuantityFactor());
+            config.put("remark", processConfig.getRemark());
+            config.put("batchRecordReports", recordMap.getOrDefault(routeProcess.getId(), List.of()).stream()
+                    .sorted(Comparator.comparing(MesProRouteFlowProcessBatchRecordDO::getReportSort))
+                    .map(this::frozenBatchRecordReport)
+                    .toList());
+            result.add(config);
+        }
+        return result;
+    }
+
+    private Map<String, Object> frozenBatchRecordReport(MesProRouteFlowProcessBatchRecordDO record) {
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("routeBindingId", record.getId());
+        report.put("batchRecordReportId", record.getBatchRecordReportId());
+        report.put("batchRecordDefinitionId", record.getBatchRecordDefinitionId());
+        report.put("batchRecordVersionId", record.getBatchRecordVersionId());
+        report.put("formSlotType", record.getFormSlotType());
+        report.put("recordCategory", record.getRecordCategory());
+        report.put("validationProfile", record.getValidationProfile());
+        report.put("permissionScopeId", record.getPermissionScopeId());
+        report.put("recordCategorySnapshotHash", record.getRecordCategorySnapshotHash());
+        report.put("requiredPolicy", record.getRequiredPolicy());
+        report.put("requiredConditionJson", record.getRequiredConditionJson());
+        report.put("ownerRoleKey", record.getOwnerRoleKey());
+        report.put("archiveVisibility", record.getArchiveVisibility());
+        report.put("slotConfigSnapshotHash", record.getSlotConfigSnapshotHash());
+        report.put("reportSort", record.getReportSort());
+        report.put("remark", record.getRemark());
+        return report;
     }
 
     private void skipAllSpecialNodes(EdhrBatchExecutionRespVO batch) {

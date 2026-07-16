@@ -276,11 +276,14 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                         .formSlotType(MesProBatchRecordFormSlotType.MAIN.getType())
                         .recordCategory(RECORD_CATEGORY_BATCH_RECORD)
                         .validationProfile(VALIDATION_PROFILE_CONTROLLED_BATCH)
+                        .permissionScopeId(routeProcess.getId())
                         .recordCategorySnapshotHash(buildSnapshotHash(route.getId(), routeProcess.getId(),
                                 binding.report().reportId()))
                         .requiredPolicy(REQUIRED_POLICY_REQUIRED)
                         .ownerRoleKey(OWNER_ROLE_PRODUCTION)
                         .archiveVisibility(ARCHIVE_VISIBILITY_FINAL_DHR)
+                        .slotConfigSnapshotHash(buildSnapshotHash(route.getId(), routeProcess.getId(),
+                                binding.report().reportId()))
                         .reportSort(1)
                         .remark("eDHR Word导入自动绑定批记录报表")
                         .build());
@@ -290,6 +293,8 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
         preserveRouteProcessConnections(preservedData, preservedRouteProcessIdMap);
         insertRouteProcessFlowEdges(route.getId(), generatedRouteProcesses, preservedData, preservedRouteProcessIdMap);
         RouteProductBindingResult productBindingResult = bindRouteProducts(route.getId(), normalizedProductNames);
+        updateRouteVersionSnapshot(routeVersion, buildGeneratedRouteSnapshot(
+                route, generatedRouteProcesses, bindings, normalizedProductNames, bindBatchRecordReports));
 
         return MesProBatchRecordRouteGenerationResult.builder()
                 .routeId(route.getId())
@@ -519,12 +524,23 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                 batchUseConfig.put("useType", USE_TYPE_BATCH);
                 batchUseConfig.put("enabled", true);
                 batchUseConfig.put("executionMode", EXECUTION_MODE_SEQUENTIAL);
+                batchUseConfig.put("batchRecordReportId", binding.report().reportId());
                 batchUseConfig.put("reportId", binding.report().reportId());
                 batchUseConfig.put("reportCode", binding.report().reportCode());
                 batchUseConfig.put("reportName", binding.report().reportName());
                 batchUseConfig.put("batchRecordDefinitionId", binding.report().batchRecordDefinitionId());
                 batchUseConfig.put("batchRecordVersionId", binding.report().batchRecordVersionId());
                 batchUseConfig.put("formSlotType", binding.report().formSlotType());
+                batchUseConfig.put("recordCategory", RECORD_CATEGORY_BATCH_RECORD);
+                batchUseConfig.put("validationProfile", VALIDATION_PROFILE_CONTROLLED_BATCH);
+                batchUseConfig.put("permissionScopeId", (long) index + 1);
+                batchUseConfig.put("recordCategorySnapshotHash", buildSnapshotHash(route.getId(),
+                        (long) index + 1, binding.report().reportId()));
+                batchUseConfig.put("requiredPolicy", REQUIRED_POLICY_REQUIRED);
+                batchUseConfig.put("ownerRoleKey", OWNER_ROLE_PRODUCTION);
+                batchUseConfig.put("archiveVisibility", ARCHIVE_VISIBILITY_FINAL_DHR);
+                batchUseConfig.put("slotConfigSnapshotHash", buildSnapshotHash(route.getId(),
+                        (long) index + 1, binding.report().reportId()));
                 batchUseConfigSnapshots.add(batchUseConfig);
             }
             processSnapshots.add(process);
@@ -534,6 +550,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
         configSnapshots.put("flowGraph", buildCandidateFlowGraphSnapshot(processSnapshots));
         configSnapshots.put("products", productNames);
         configSnapshots.put("scheduleConfigs", List.of());
+        configSnapshots.put("scheduleUseConfigs", List.of());
         configSnapshots.put("batchUseConfigs", batchUseConfigSnapshots);
         snapshot.put("configSnapshots", configSnapshots);
 
@@ -561,6 +578,98 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
             edge.put("sort", index);
             edges.add(edge);
         }
+        Map<String, Object> flowGraph = new LinkedHashMap<>();
+        flowGraph.put("graphVersion", 1L);
+        flowGraph.put("nodes", processSnapshots);
+        flowGraph.put("edges", edges);
+        return flowGraph;
+    }
+
+    private void updateRouteVersionSnapshot(MesProRouteVersionDO routeVersion, JSONObject snapshot) {
+        MesProRouteVersionDO update = new MesProRouteVersionDO();
+        update.setId(routeVersion.getId());
+        update.setRouteSnapshotJson(snapshot.toJSONString());
+        routeVersionMapper.updateById(update);
+        routeVersion.setRouteSnapshotJson(update.getRouteSnapshotJson());
+    }
+
+    private JSONObject buildGeneratedRouteSnapshot(MesProRouteDO route,
+                                                   List<MesProRouteProcessDO> routeProcesses,
+                                                   List<RouteProcessReportBinding> bindings,
+                                                   List<String> productNames,
+                                                   boolean bindBatchRecordReports) {
+        JSONObject snapshot = new JSONObject(true);
+        snapshot.put("routeId", route.getId());
+        snapshot.put("routeCode", route.getCode());
+        snapshot.put("routeName", route.getName());
+        snapshot.put("status", route.getStatus());
+
+        List<Map<String, Object>> processSnapshots = new ArrayList<>();
+        List<Map<String, Object>> batchUseConfigSnapshots = new ArrayList<>();
+        for (int index = 0; index < routeProcesses.size(); index++) {
+            MesProRouteProcessDO routeProcess = routeProcesses.get(index);
+            RouteProcessReportBinding binding = bindings.get(index);
+            Map<String, Object> process = new LinkedHashMap<>();
+            process.put("routeProcessId", routeProcess.getId());
+            process.put("processId", routeProcess.getProcessId());
+            process.put("sort", routeProcess.getSort());
+            process.put("processName", binding.processName());
+            processSnapshots.add(process);
+            if (!bindBatchRecordReports || binding.report() == null) {
+                continue;
+            }
+            Map<String, Object> batchUseConfig = new LinkedHashMap<>();
+            batchUseConfig.put("routeProcessId", routeProcess.getId());
+            batchUseConfig.put("processId", routeProcess.getProcessId());
+            batchUseConfig.put("sort", routeProcess.getSort());
+            batchUseConfig.put("processName", binding.processName());
+            batchUseConfig.put("useType", USE_TYPE_BATCH);
+            batchUseConfig.put("enabled", true);
+            batchUseConfig.put("executionMode", EXECUTION_MODE_SEQUENTIAL);
+            batchUseConfig.put("batchRecordReportId", binding.report().reportId());
+            batchUseConfig.put("reportId", binding.report().reportId());
+            batchUseConfig.put("reportCode", binding.report().reportCode());
+            batchUseConfig.put("reportName", binding.report().reportName());
+            batchUseConfig.put("batchRecordDefinitionId", binding.report().batchRecordDefinitionId());
+            batchUseConfig.put("batchRecordVersionId", binding.report().batchRecordVersionId());
+            batchUseConfig.put("formSlotType", binding.report().formSlotType());
+            batchUseConfig.put("recordCategory", RECORD_CATEGORY_BATCH_RECORD);
+            batchUseConfig.put("validationProfile", VALIDATION_PROFILE_CONTROLLED_BATCH);
+            batchUseConfig.put("permissionScopeId", routeProcess.getId());
+            batchUseConfig.put("recordCategorySnapshotHash", buildSnapshotHash(route.getId(),
+                    routeProcess.getId(), binding.report().reportId()));
+            batchUseConfig.put("requiredPolicy", REQUIRED_POLICY_REQUIRED);
+            batchUseConfig.put("ownerRoleKey", OWNER_ROLE_PRODUCTION);
+            batchUseConfig.put("archiveVisibility", ARCHIVE_VISIBILITY_FINAL_DHR);
+            batchUseConfig.put("slotConfigSnapshotHash", buildSnapshotHash(route.getId(),
+                    routeProcess.getId(), binding.report().reportId()));
+            batchUseConfig.put("reportSort", 1);
+            batchUseConfig.put("remark", "eDHR Word导入自动绑定批记录报表");
+            batchUseConfigSnapshots.add(batchUseConfig);
+        }
+
+        JSONObject configSnapshots = new JSONObject(true);
+        configSnapshots.put("flowGraph", buildGeneratedFlowGraphSnapshot(route.getId(), processSnapshots));
+        configSnapshots.put("products", productNames);
+        configSnapshots.put("scheduleConfigs", List.of());
+        configSnapshots.put("scheduleUseConfigs", List.of());
+        configSnapshots.put("batchUseConfigs", batchUseConfigSnapshots);
+        snapshot.put("configSnapshots", configSnapshots);
+        return snapshot;
+    }
+
+    private Map<String, Object> buildGeneratedFlowGraphSnapshot(Long routeId, List<Map<String, Object>> processSnapshots) {
+        List<Map<String, Object>> edges = routeProcessFlowEdgeMapper.selectListByRouteId(routeId).stream()
+                .sorted(Comparator.comparing(MesProRouteProcessFlowEdgeDO::getSort, Comparator.nullsLast(Integer::compareTo)))
+                .map(edge -> {
+                    Map<String, Object> edgeSnapshot = new LinkedHashMap<>();
+                    edgeSnapshot.put("sourceRouteProcessId", edge.getSourceRouteProcessId());
+                    edgeSnapshot.put("targetRouteProcessId", edge.getTargetRouteProcessId());
+                    edgeSnapshot.put("relationType", edge.getRelationType());
+                    edgeSnapshot.put("sort", edge.getSort());
+                    return edgeSnapshot;
+                })
+                .toList();
         Map<String, Object> flowGraph = new LinkedHashMap<>();
         flowGraph.put("graphVersion", 1L);
         flowGraph.put("nodes", processSnapshots);

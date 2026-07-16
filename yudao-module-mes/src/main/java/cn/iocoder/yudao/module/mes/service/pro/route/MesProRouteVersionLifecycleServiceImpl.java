@@ -1,10 +1,9 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
-import com.alibaba.fastjson.JSON;
-import com.alibaba.fastjson.JSONObject;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,14 +23,14 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VER
 public class MesProRouteVersionLifecycleServiceImpl implements MesProRouteVersionLifecycleService {
 
     public static final String STATUS_DRAFT = "DRAFT";
+    public static final String STATUS_PENDING_APPROVAL = "PENDING_APPROVAL";
     public static final String STATUS_READY_TO_PUBLISH = "READY_TO_PUBLISH";
     public static final String STATUS_ACTIVE = "ACTIVE";
     public static final String STATUS_SUPERSEDED = "SUPERSEDED";
+    public static final String STATUS_REJECTED = "REJECTED";
+    public static final String STATUS_CANCELLED = "CANCELLED";
 
-    private static final Set<String> PUBLISHABLE_STATUSES = Set.of(STATUS_DRAFT, STATUS_READY_TO_PUBLISH);
-    private static final Set<String> REQUIRED_CONFIG_SNAPSHOT_KEYS =
-            Set.of("flowGraph", "products", "scheduleConfigs", "batchUseConfigs");
-    private static final String SNAPSHOT_CONFIGS_KEY = "configSnapshots";
+    private static final Set<String> PUBLISHABLE_STATUSES = Set.of(STATUS_READY_TO_PUBLISH);
 
     @Resource
     private MesProRouteVersionMapper routeVersionMapper;
@@ -50,7 +49,8 @@ public class MesProRouteVersionLifecycleServiceImpl implements MesProRouteVersio
             throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
                     candidate.getId(), candidate.getLifecycleStatus());
         }
-        if (StrUtil.isBlank(candidate.getRouteSnapshotJson()) || !hasCompleteConfigSnapshot(candidate.getRouteSnapshotJson())) {
+        if (StrUtil.isBlank(candidate.getRouteSnapshotJson())
+                || !MesProRouteVersionSnapshotValidator.hasCompleteConfigSnapshot(candidate.getRouteSnapshotJson())) {
             throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidate.getId());
         }
         MesProRouteVersionDO active = routeVersionMapper.selectActiveByRouteId(candidate.getRouteId());
@@ -63,6 +63,7 @@ public class MesProRouteVersionLifecycleServiceImpl implements MesProRouteVersio
         }
 
         publishProjectionService.projectCandidate(candidate);
+        Long publisherId = requireLoginUserId();
 
         MesProRouteVersionDO superseded = new MesProRouteVersionDO();
         superseded.setId(active.getId());
@@ -75,24 +76,23 @@ public class MesProRouteVersionLifecycleServiceImpl implements MesProRouteVersio
         published.setId(candidate.getId());
         published.setActive(Boolean.TRUE);
         published.setLifecycleStatus(STATUS_ACTIVE);
+        published.setPublishedBy(publisherId);
         published.setPublishedTime(publishedTime);
         routeVersionMapper.updateById(published);
 
         candidate.setActive(Boolean.TRUE);
         candidate.setLifecycleStatus(STATUS_ACTIVE);
+        candidate.setPublishedBy(publisherId);
         candidate.setPublishedTime(publishedTime);
         return candidate;
     }
 
-    private boolean hasCompleteConfigSnapshot(String routeSnapshotJson) {
-        JSONObject snapshot = JSON.parseObject(routeSnapshotJson);
-        if (snapshot == null || snapshot.isEmpty()) {
-            return false;
+    private Long requireLoginUserId() {
+        Long loginUserId = SecurityFrameworkUtils.getLoginUserId();
+        if (loginUserId == null) {
+            throw new IllegalStateException("route version publisher is required");
         }
-        JSONObject configSnapshots = snapshot.getJSONObject(SNAPSHOT_CONFIGS_KEY);
-        if (configSnapshots == null || configSnapshots.isEmpty()) {
-            return false;
-        }
-        return configSnapshots.keySet().containsAll(REQUIRED_CONFIG_SNAPSHOT_KEYS);
+        return loginUserId;
     }
+
 }

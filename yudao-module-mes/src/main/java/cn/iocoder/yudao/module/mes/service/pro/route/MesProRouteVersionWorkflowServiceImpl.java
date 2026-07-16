@@ -1,11 +1,14 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
+import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.version.MesProRouteVersionBlockerRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.version.MesProRouteVersionCreateReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
-import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -13,13 +16,16 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_ACTIVE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_APPROVAL_PROCESS_INSTANCE_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_APPROVAL_PROCESS_NOT_STARTED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_CONFLICT;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_NOT_EXISTS;
@@ -32,12 +38,13 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VER
 @Validated
 public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersionWorkflowService {
 
-    private static final String SNAPSHOT_CONFIGS_KEY = "configSnapshots";
-    private static final Set<String> REQUIRED_CONFIG_SNAPSHOT_KEYS =
-            Set.of("flowGraph", "products", "scheduleConfigs", "batchUseConfigs");
+    private static final String ROUTE_VERSION_APPROVAL_PROCESS_DEFINITION_KEY = "mes-route-version-approval-v1";
+    private static final String ROUTE_VERSION_APPROVAL_BUSINESS_TYPE = "MES_ROUTE_VERSION_APPROVAL";
 
     @Resource
     private MesProRouteVersionMapper routeVersionMapper;
+    @Resource
+    private BpmProcessInstanceApi bpmProcessInstanceApi;
 
     @Override
     public List<MesProRouteVersionDO> listByRouteId(Long routeId) {
@@ -95,13 +102,32 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
         if (!Boolean.TRUE.equals(blockers.getPublishable())) {
             throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidate.getId());
         }
+        Long submitterUserId = requireLoginUserId();
+        LocalDateTime submittedTime = LocalDateTime.now();
+        String processInstanceId = bpmProcessInstanceApi.createProcessInstance(submitterUserId,
+                buildRouteVersionApprovalProcessCreateReq(candidate, submitterUserId, submittedTime));
+        if (StrUtil.isBlank(processInstanceId)) {
+            throw exception(PRO_ROUTE_VERSION_APPROVAL_PROCESS_NOT_STARTED,
+                    ROUTE_VERSION_APPROVAL_PROCESS_DEFINITION_KEY);
+        }
+        Long approvalProcessInstanceId = parseApprovalProcessInstanceId(submitterUserId, processInstanceId,
+                candidate.getId());
         MesProRouteVersionDO update = new MesProRouteVersionDO();
         update.setId(candidate.getId());
-        update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH);
-        update.setSubmittedTime(LocalDateTime.now());
-        routeVersionMapper.updateById(update);
-        candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH);
+        update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL);
+        update.setSubmittedBy(submitterUserId);
+        update.setSubmittedTime(submittedTime);
+        update.setApprovalProcessInstanceId(approvalProcessInstanceId);
+        try {
+            routeVersionMapper.updateById(update);
+        } catch (RuntimeException ex) {
+            cancelCreatedRouteVersionApprovalProcess(submitterUserId, processInstanceId, candidate.getId(), ex);
+            throw ex;
+        }
+        candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL);
+        candidate.setSubmittedBy(update.getSubmittedBy());
         candidate.setSubmittedTime(update.getSubmittedTime());
+        candidate.setApprovalProcessInstanceId(update.getApprovalProcessInstanceId());
         return candidate;
     }
 
@@ -140,7 +166,7 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
         } else if (!Objects.equals(candidate.getSourceRouteVersionId(), active.getId())) {
             blockers.add("source active version drifted");
         }
-        if (!hasCompleteConfigSnapshot(candidate.getRouteSnapshotJson())) {
+        if (!MesProRouteVersionSnapshotValidator.hasCompleteConfigSnapshot(candidate.getRouteSnapshotJson())) {
             blockers.add("route version snapshot is incomplete");
         }
         MesProRouteVersionBlockerRespVO respVO = new MesProRouteVersionBlockerRespVO();
@@ -162,22 +188,60 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
         return "V" + (Integer.parseInt(normalized.substring(1)) + 1);
     }
 
+    private BpmProcessInstanceCreateReqDTO buildRouteVersionApprovalProcessCreateReq(MesProRouteVersionDO candidate,
+                                                                                     Long submitterUserId,
+                                                                                     LocalDateTime submittedTime) {
+        Map<String, Object> variables = new HashMap<>();
+        variables.put("businessType", ROUTE_VERSION_APPROVAL_BUSINESS_TYPE);
+        variables.put("routeId", candidate.getRouteId());
+        variables.put("routeVersionId", candidate.getId());
+        variables.put("versionNo", candidate.getVersionNo());
+        variables.put("sourceRouteVersionId", candidate.getSourceRouteVersionId());
+        variables.put("submittedBy", submitterUserId);
+        variables.put("submittedAt", submittedTime.toString());
+        variables.put("tenantId", TenantContextHolder.getTenantId());
+        variables.put("allowSubmitterApproval", true);
+        return new BpmProcessInstanceCreateReqDTO()
+                .setProcessDefinitionKey(ROUTE_VERSION_APPROVAL_PROCESS_DEFINITION_KEY)
+                .setBusinessKey(String.valueOf(candidate.getId()))
+                .setVariables(variables);
+    }
+
+    private Long parseApprovalProcessInstanceId(Long submitterUserId, String processInstanceId, Long routeVersionId) {
+        try {
+            return Long.valueOf(StrUtil.trim(processInstanceId));
+        } catch (RuntimeException ex) {
+            RuntimeException businessException = exception(PRO_ROUTE_VERSION_APPROVAL_PROCESS_INSTANCE_INVALID,
+                    processInstanceId);
+            cancelCreatedRouteVersionApprovalProcess(submitterUserId, processInstanceId, routeVersionId,
+                    businessException);
+            throw businessException;
+        }
+    }
+
+    private void cancelCreatedRouteVersionApprovalProcess(Long userId, String processInstanceId, Long routeVersionId,
+                                                         RuntimeException submitFailure) {
+        try {
+            bpmProcessInstanceApi.cancelProcessInstance(userId, processInstanceId,
+                    "route version approval submit compensation: routeVersionId=" + routeVersionId);
+        } catch (RuntimeException compensationFailure) {
+            compensationFailure.addSuppressed(submitFailure);
+            throw compensationFailure;
+        }
+    }
+
     private String buildChangeSummary(String changeReason) {
         JSONObject summary = new JSONObject(true);
         summary.put("changeReason", StrUtil.blankToDefault(changeReason, "工艺路线候选版本"));
         return summary.toJSONString();
     }
 
-    private boolean hasCompleteConfigSnapshot(String routeSnapshotJson) {
-        if (StrUtil.isBlank(routeSnapshotJson)) {
-            return false;
+    private Long requireLoginUserId() {
+        Long loginUserId = SecurityFrameworkUtils.getLoginUserId();
+        if (loginUserId == null) {
+            throw new IllegalStateException("route version submitter is required");
         }
-        JSONObject snapshot = JSON.parseObject(routeSnapshotJson);
-        if (snapshot == null || snapshot.isEmpty()) {
-            return false;
-        }
-        JSONObject configSnapshots = snapshot.getJSONObject(SNAPSHOT_CONFIGS_KEY);
-        return configSnapshots != null && configSnapshots.keySet().containsAll(REQUIRED_CONFIG_SNAPSHOT_KEYS);
+        return loginUserId;
     }
 
 }

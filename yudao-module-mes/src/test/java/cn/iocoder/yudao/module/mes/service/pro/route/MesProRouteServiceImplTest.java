@@ -27,6 +27,8 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchService;
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -176,8 +178,6 @@ class MesProRouteServiceImplTest {
         when(routeMapper.selectByName(reqVO.getName())).thenReturn(null);
         when(routeVersionMapper.selectActiveByRouteId(reqVO.getId())).thenReturn(activeVersion);
         when(routeVersionMapper.selectMaxVersionNoByRouteId(reqVO.getId())).thenReturn("V1");
-        when(routeProcessMapper.selectListByRouteId(reqVO.getId())).thenReturn(emptyList());
-        when(routeScheduleConfigMapper.selectListByRouteVersionId(activeVersion.getId())).thenReturn(emptyList());
 
         routeService.updateRoute(reqVO);
 
@@ -191,6 +191,10 @@ class MesProRouteServiceImplTest {
         assertEquals(Boolean.FALSE, candidate.getActive());
         assertEquals("DRAFT", candidate.getLifecycleStatus());
         assertEquals(activeVersion.getId(), candidate.getSourceRouteVersionId());
+        JSONObject snapshot = JSON.parseObject(candidate.getRouteSnapshotJson());
+        assertEquals(reqVO.getId(), snapshot.getLong("routeId"));
+        assertEquals(reqVO.getCode(), snapshot.getString("routeCode"));
+        assertEquals(reqVO.getName(), snapshot.getString("routeName"));
     }
 
     @Test

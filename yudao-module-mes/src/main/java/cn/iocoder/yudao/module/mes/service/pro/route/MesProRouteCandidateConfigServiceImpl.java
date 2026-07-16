@@ -12,6 +12,7 @@ import org.springframework.validation.annotation.Validated;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_CONFLICT;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE;
 
@@ -39,6 +40,7 @@ public class MesProRouteCandidateConfigServiceImpl implements MesProRouteCandida
             throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
                     candidate.getId(), candidate.getLifecycleStatus());
         }
+        validateSourceActiveVersionStillCurrent(candidate);
         if (StrUtil.isBlank(configKey) || configSnapshot == null
                 || StrUtil.isBlank(candidate.getRouteSnapshotJson())) {
             throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidate.getId());
@@ -65,5 +67,17 @@ public class MesProRouteCandidateConfigServiceImpl implements MesProRouteCandida
         update.setLifecycleStatus(candidate.getLifecycleStatus());
         update.setRouteSnapshotJson(snapshot.toJSONString());
         routeVersionMapper.updateById(update);
+    }
+
+    private void validateSourceActiveVersionStillCurrent(MesProRouteVersionDO candidate) {
+        if (candidate.getSourceRouteVersionId() == null) {
+            return;
+        }
+        MesProRouteVersionDO activeVersion = routeVersionMapper.selectActiveByRouteId(candidate.getRouteId());
+        Long activeVersionId = activeVersion == null ? null : activeVersion.getId();
+        if (!candidate.getSourceRouteVersionId().equals(activeVersionId)) {
+            throw exception(PRO_ROUTE_VERSION_CONFLICT,
+                    candidate.getRouteId(), candidate.getSourceRouteVersionId(), activeVersionId);
+        }
     }
 }

@@ -145,6 +145,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLO
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_ACTIVE_NOT_EXISTS;
 
 /**
  * MES 排产工单 Service 实现类
@@ -257,15 +258,14 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             throw exception(PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED);
         }
 
-        validateScheduleAdmissionRequirements(route, routeProcesses);
+        MesProRouteVersionDO activeRouteVersion = validateScheduleAdmissionRequirements(route, routeProcesses);
         Map<Long, Long> predecessorMap = buildRouteProcessPredecessorMap(route.getId(), routeProcesses);
         Map<Long, MesProProcessDO> processMap = toProcessMap(routeProcesses);
         ResourceSnapshotContext resourceContext = buildResourceSnapshotContext(routeProcesses);
-        MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
         Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap =
                 buildScheduleConfigMap(activeRouteVersion);
         Map<Long, MesProRouteFlowProcessConfigDO> scheduleRouteFlowConfigMap = resolveScheduleRouteFlowConfigMap(route.getId());
-        String routeVersion = activeRouteVersion == null ? nextRouteVersion(route.getCode()) : activeRouteVersion.getVersionNo();
+        String routeVersion = activeRouteVersion.getVersionNo();
         MesProScheduleOrderDO scheduleOrder = buildScheduleOrder(reqVO, workOrder, route, routeProcesses,
                 activeRouteVersion, routeVersion, resourceContext, predecessorMap);
         scheduleOrderMapper.insert(scheduleOrder);
@@ -1056,12 +1056,20 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                         "无限产能公式缺少合法的数量系数或基础分钟",
                         "工艺维护", routeConfigAction(scheduleOrder, process, "维护产能公式")));
             }
-        } else if (process.getHourlyCapacityTotal() == null
-                || process.getHourlyCapacityTotal().compareTo(BigDecimal.ZERO) <= 0) {
+        } else if (MesProScheduleCapacityModeEnum.isManualOverrideLike(process.getCapacityMode())
+                && (process.getHourlyCapacityTotal() == null
+                || process.getHourlyCapacityTotal().compareTo(BigDecimal.ZERO) <= 0)) {
             issues.add(buildPreflightIssue(scheduleOrder, process, "BLOCKED_INVALID_FINITE_CAPACITY",
                     PREFLIGHT_BLOCKED, "ROUTE_SCHEDULE_CONFIG", process.getRouteScheduleConfigId(),
                     "有限产能工序缺少大于 0 的小时产能",
                     "工艺维护", routeConfigAction(scheduleOrder, process, "维护产能")));
+        } else if (MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode().equals(process.getCapacityMode())
+                && (process.getHourlyCapacityTotal() == null
+                || process.getHourlyCapacityTotal().compareTo(BigDecimal.ZERO) <= 0)) {
+            issues.add(buildPreflightIssue(scheduleOrder, process, "BLOCKED_RESOURCE_CAPACITY_MISSING",
+                    PREFLIGHT_BLOCKED, "ROUTE_SCHEDULE_CONFIG", process.getRouteScheduleConfigId(),
+                    "资源计算工序缺少工作站资源产能",
+                    "工艺维护", routeConfigAction(scheduleOrder, process, "维护资源产能")));
         }
         if (isDefaultScheduleProcess(process)) {
             issues.add(buildPreflightIssue(scheduleOrder, process, WARN_DEFAULT_ROUTE_SCHEDULE_CONFIG,
@@ -1456,12 +1464,20 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             updateObj.setProcessId(process.getProcessId());
             updateObj.setRouteScheduleConfigId(routeConfig.getId());
             updateObj.setCapacityMode(routeConfig.getCapacityMode());
-            updateObj.setHourlyCapacityTotal(routeConfig.getHourlyCapacity());
             updateObj.setInfiniteDurationQuantityFactor(routeConfig.getInfiniteDurationQuantityFactor());
             updateObj.setInfiniteDurationBaseMinutes(routeConfig.getInfiniteDurationBaseMinutes());
-            if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(routeConfig.getCapacityMode())
-                    && routeConfig.getHourlyCapacity() != null && process.getShiftHours() != null) {
-                updateObj.setShiftCapacityTotal(routeConfig.getHourlyCapacity().multiply(process.getShiftHours()));
+            if (MesProScheduleCapacityModeEnum.isManualOverrideLike(routeConfig.getCapacityMode())) {
+                updateObj.setHourlyCapacityTotal(routeConfig.getHourlyCapacity());
+                if (routeConfig.getHourlyCapacity() != null && process.getShiftHours() != null) {
+                    updateObj.setShiftCapacityTotal(routeConfig.getHourlyCapacity().multiply(process.getShiftHours()));
+                }
+            } else {
+                updateObj.setCapacitySource(process.getCapacitySource());
+                updateObj.setHourlyCapacityTotal(process.getHourlyCapacityTotal());
+                updateObj.setShiftCapacityTotal(process.getShiftCapacityTotal());
+                if (StrUtil.isNotBlank(process.getResourceSnapshotJson())) {
+                    updateObj.setResourceSnapshotJson(process.getResourceSnapshotJson());
+                }
             }
             updateObj.setNightShiftEnabled(reqVO.getNightShiftEnabled() == null
                     ? Boolean.TRUE.equals(routeConfig.getNightShiftEnabled())
@@ -1485,13 +1501,13 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 || process.getRouteProcessId() == null) {
             return false;
         }
-        MesProRouteProcessDO currentRouteProcess = routeProcessService.resolveCurrentRouteProcess(
+        MesProRouteProcessDO frozenRouteProcess = routeProcessService.resolveFrozenRouteProcess(
                 process.getRouteProcessId(), scheduleOrder.getRouteId(), process.getProcessId());
-        if (!Objects.equals(currentRouteProcess.getId(), requestedRouteProcessId)) {
+        if (!Objects.equals(frozenRouteProcess.getId(), requestedRouteProcessId)) {
             return false;
         }
-        process.setRouteProcessId(currentRouteProcess.getId());
-        process.setProcessId(currentRouteProcess.getProcessId());
+        process.setRouteProcessId(frozenRouteProcess.getId());
+        process.setProcessId(frozenRouteProcess.getProcessId());
         return true;
     }
 
@@ -1502,7 +1518,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 || process == null || process.getRouteProcessId() == null) {
             throw exception(PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED);
         }
-        Long currentRouteProcessId = routeProcessService.resolveCurrentRouteProcess(
+        Long currentRouteProcessId = routeProcessService.resolveFrozenRouteProcess(
                 process.getRouteProcessId(), scheduleOrder.getRouteId(), process.getProcessId()).getId();
         return RouteProcessIdentity.of(scheduleOrder.getRouteId(), routeVersionId, currentRouteProcessId);
     }
@@ -1524,7 +1540,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 routeConfig = routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId).stream()
                         .filter(config -> config.getRouteProcessId() != null)
                         .filter(config -> Objects.equals(routeProcessId,
-                                routeProcessService.resolveCurrentRouteProcess(
+                                routeProcessService.resolveFrozenRouteProcess(
                                         config.getRouteProcessId(), routeVersion.getRouteId(), null).getId()))
                         .findFirst()
                         .orElse(null);
@@ -1577,7 +1593,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         process.setRouteScheduleConfigId(currentConfig.getId());
         process.setCapacityMode(currentConfig.getCapacityMode());
-        process.setHourlyCapacityTotal(currentConfig.getHourlyCapacity());
+        if (MesProScheduleCapacityModeEnum.isManualOverrideLike(currentConfig.getCapacityMode())) {
+            process.setHourlyCapacityTotal(currentConfig.getHourlyCapacity());
+        }
         process.setInfiniteDurationQuantityFactor(currentConfig.getInfiniteDurationQuantityFactor());
         process.setInfiniteDurationBaseMinutes(currentConfig.getInfiniteDurationBaseMinutes());
         process.setNightShiftEnabled(Boolean.TRUE.equals(currentConfig.getNightShiftEnabled()));
@@ -2253,13 +2271,19 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .filter(config -> MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
                         flowConfig, config, routeId, useType))
                 .filter(config -> config.getRouteProcessId() != null)
-                .collect(Collectors.toMap(config -> routeProcessService.resolveCurrentRouteProcess(
+                .collect(Collectors.toMap(config -> routeProcessService.resolveFrozenRouteProcess(
                                 config.getRouteProcessId(), routeId, null).getId(),
                         config -> config, (left, right) -> left, LinkedHashMap::new));
     }
 
     private Boolean resolveScheduleProcessEnabled(MesProRouteProcessDO routeProcess,
                                                   MesProRouteFlowProcessConfigDO scheduleRouteFlowConfig) {
+        if (scheduleRouteFlowConfig == null) {
+            throw exception(PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_REQUIRED, routeProcess.getProcessId());
+        }
+        if (!Boolean.TRUE.equals(scheduleRouteFlowConfig.getEnabled())) {
+            throw exception(PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_DISABLED, routeProcess.getProcessId());
+        }
         return Boolean.TRUE;
     }
 
@@ -2386,7 +2410,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         return routeScheduleConfigMapper.selectListByRouteVersionId(activeRouteVersion.getId()).stream()
                 .filter(item -> item.getRouteProcessId() != null)
-                .collect(Collectors.toMap(item -> routeProcessService.resolveCurrentRouteProcess(
+                .collect(Collectors.toMap(item -> routeProcessService.resolveFrozenRouteProcess(
                                 item.getRouteProcessId(), activeRouteVersion.getRouteId(), null).getId(),
                         item -> item,
                         (left, right) -> left, LinkedHashMap::new));
@@ -2405,7 +2429,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         payload.put("configVersion", scheduleConfig.getConfigVersion());
         payload.put("nightShiftEnabled", Boolean.TRUE.equals(scheduleConfig.getNightShiftEnabled()));
         payload.put("calendarRuleId", scheduleConfig.getCalendarRuleId());
-        if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(scheduleConfig.getCapacityMode())) {
+        if (MesProScheduleCapacityModeEnum.isManualOverrideLike(scheduleConfig.getCapacityMode())) {
             BigDecimal hourlyCapacity = nullToZero(scheduleConfig.getHourlyCapacity());
             BigDecimal shiftCapacity = hourlyCapacity.multiply(resourceSnapshot.shiftHours);
             payload.put("hourlyCapacityTotal", hourlyCapacity);
@@ -2416,6 +2440,12 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         if (MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(scheduleConfig.getCapacityMode())) {
             payload.put("infiniteDurationQuantityFactor", scheduleConfig.getInfiniteDurationQuantityFactor());
             payload.put("infiniteDurationBaseMinutes", scheduleConfig.getInfiniteDurationBaseMinutes());
+            return new ResourceSnapshot(resourceSnapshot.capacitySource, resourceSnapshot.hourlyCapacityTotal,
+                    resourceSnapshot.shiftHours, resourceSnapshot.shiftCapacityTotal, payload);
+        }
+        if (MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode().equals(scheduleConfig.getCapacityMode())) {
+            payload.put("hourlyCapacityTotal", resourceSnapshot.hourlyCapacityTotal);
+            payload.put("shiftCapacityTotal", resourceSnapshot.shiftCapacityTotal);
             return new ResourceSnapshot(resourceSnapshot.capacitySource, resourceSnapshot.hourlyCapacityTotal,
                     resourceSnapshot.shiftHours, resourceSnapshot.shiftCapacityTotal, payload);
         }
@@ -2562,18 +2592,22 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return shiftHours;
     }
 
-    private void validateScheduleAdmissionRequirements(MesProRouteDO route, List<MesProRouteProcessDO> routeProcesses) {
+    private MesProRouteVersionDO validateScheduleAdmissionRequirements(MesProRouteDO route, List<MesProRouteProcessDO> routeProcesses) {
         Map<Long, MesProRouteFlowProcessConfigDO> scheduleRouteFlowConfigMap = resolveScheduleRouteFlowConfigMap(route.getId());
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             resolveScheduleProcessEnabled(routeProcess, scheduleRouteFlowConfigMap.get(routeProcess.getId()));
         }
         MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
+        if (activeRouteVersion == null) {
+            throw exception(PRO_ROUTE_VERSION_ACTIVE_NOT_EXISTS, route.getId());
+        }
         Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap = buildScheduleConfigMap(activeRouteVersion);
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             if (!scheduleConfigMap.containsKey(routeProcess.getId())) {
                 throw exception(PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED, routeProcess.getProcessId());
             }
         }
+        return activeRouteVersion;
     }
 
     private Integer requireWorkerQuantity(MesMdWorkstationWorkerDO worker, MesMdWorkstationDO workstation,

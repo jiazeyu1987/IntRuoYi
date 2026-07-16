@@ -50,6 +50,13 @@ class MesProRouteCandidateConfigServiceTest {
                 "edges", List.of(Map.of("sourceRouteProcessId", 11L, "targetRouteProcessId", 12L))
         );
         when(routeVersionMapper.selectById(candidate.getId())).thenReturn(candidate);
+        when(routeVersionMapper.selectActiveByRouteId(9001L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(2001L)
+                .routeId(9001L)
+                .versionNo("V1")
+                .active(Boolean.TRUE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE)
+                .build());
 
         service.saveConfigSnapshot(candidate.getId(), "flowGraph", flowGraphSnapshot);
 
@@ -82,6 +89,34 @@ class MesProRouteCandidateConfigServiceTest {
                 () -> service.saveConfigSnapshot(active.getId(), "flowGraph", Map.of("graphVersion", 4L)));
 
         assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE.getCode(), ex.getCode());
+        verify(routeVersionMapper, never()).updateById(any(MesProRouteVersionDO.class));
+    }
+
+    @Test
+    void saveConfigSnapshot_shouldRejectWhenSourceActiveVersionDrifted() {
+        MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
+                .id(2002L)
+                .routeId(9001L)
+                .versionNo("V2")
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .sourceRouteVersionId(2001L)
+                .routeSnapshotJson("{\"routeId\":9001,\"routeCode\":\"R-001\"}")
+                .build();
+        MesProRouteVersionDO currentActive = MesProRouteVersionDO.builder()
+                .id(2003L)
+                .routeId(9001L)
+                .versionNo("V3")
+                .active(Boolean.TRUE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE)
+                .build();
+        when(routeVersionMapper.selectById(candidate.getId())).thenReturn(candidate);
+        when(routeVersionMapper.selectActiveByRouteId(9001L)).thenReturn(currentActive);
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> service.saveConfigSnapshot(candidate.getId(), "flowGraph", Map.of("graphVersion", 5L)));
+
+        assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_CONFLICT.getCode(), ex.getCode());
         verify(routeVersionMapper, never()).updateById(any(MesProRouteVersionDO.class));
     }
 }

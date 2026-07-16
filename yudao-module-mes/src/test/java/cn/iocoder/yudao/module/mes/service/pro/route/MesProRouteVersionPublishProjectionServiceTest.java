@@ -37,8 +37,10 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -76,7 +78,7 @@ class MesProRouteVersionPublishProjectionServiceTest {
     @BeforeEach
     void setUpIds() {
         AtomicLong routeProcessIds = new AtomicLong(3000L);
-        when(routeProcessMapper.insert(any(MesProRouteProcessDO.class))).thenAnswer(invocation -> {
+        lenient().when(routeProcessMapper.insert(any(MesProRouteProcessDO.class))).thenAnswer(invocation -> {
             MesProRouteProcessDO row = invocation.getArgument(0);
             row.setId(routeProcessIds.incrementAndGet());
             return 1;
@@ -91,6 +93,45 @@ class MesProRouteVersionPublishProjectionServiceTest {
             row.setId(5001L);
             return 1;
         });
+    }
+
+    @Test
+    void projectCandidate_shouldRejectSnapshotWithoutFrozenFlowNodes() {
+        MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
+                .id(2302L)
+                .routeId(9301L)
+                .versionNo("V2")
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 9301,
+                          "routeCode": "RT-9301-V2",
+                          "routeName": "缺少冻结工序节点的候选",
+                          "status": 0,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "graphVersion": 11,
+                              "edges": []
+                            },
+                            "products": [],
+                            "scheduleConfigs": [],
+                            "scheduleUseConfigs": [],
+                            "batchUseConfigs": []
+                          }
+                        }
+                        """)
+                .build();
+        lenient().when(routeProcessMapper.selectListByRouteId(9301L)).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(1001L).processId(401L).sort(1).build()));
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+                () -> service.projectCandidate(candidate));
+
+        assertEquals("flowGraph nodes are required", thrown.getMessage());
+        verify(routeMapper, never()).updateById(any(MesProRouteDO.class));
+        verify(routeProcessMapper, never()).deleteByRouteId(9301L);
+        verify(routeProcessMapper, never()).selectListByRouteId(9301L);
     }
 
     @Test
@@ -125,15 +166,28 @@ class MesProRouteVersionPublishProjectionServiceTest {
                                 "sort": 1,
                                 "processName": "称量",
                                 "useType": "BATCH",
-                                "enabled": true,
-                                "executionMode": "SEQUENTIAL",
-                                "productionQuantityFactor": 1.25,
-                                "reportId": "RPT-001",
-                                "batchRecordDefinitionId": 7001,
-                                "batchRecordVersionId": 7002,
-                                "formSlotType": "MAIN",
-                                "reportSort": 1
-                              }
+                                 "enabled": true,
+                                 "executionMode": "SEQUENTIAL",
+                                 "productionQuantityFactor": 1.25,
+                                 "batchRecordReports": [
+                                   {
+                                     "batchRecordReportId": "RPT-001",
+                                     "batchRecordDefinitionId": 7001,
+                                     "batchRecordVersionId": 7002,
+                                     "formSlotType": "MAIN",
+                                     "recordCategory": "BATCH_RECORD",
+                                     "validationProfile": "CONTROLLED_BATCH",
+                                     "permissionScopeId": 5001,
+                                     "recordCategorySnapshotHash": "2222222222222222222222222222222222222222222222222222222222222222",
+                                     "requiredPolicy": "REQUIRED",
+                                     "requiredConditionJson": null,
+                                     "ownerRoleKey": "PRODUCTION",
+                                     "archiveVisibility": "FINAL_DHR",
+                                     "slotConfigSnapshotHash": "1111111111111111111111111111111111111111111111111111111111111111",
+                                     "reportSort": 1
+                                   }
+                                 ]
+                               }
                             ]
                           }
                         }
@@ -181,6 +235,16 @@ class MesProRouteVersionPublishProjectionServiceTest {
         verify(routeFlowProcessBatchRecordMapper).insert(batchRecordCaptor.capture());
         assertEquals("RPT-001", batchRecordCaptor.getValue().getBatchRecordReportId());
         assertEquals(7002L, batchRecordCaptor.getValue().getBatchRecordVersionId());
+        assertEquals("BATCH_RECORD", batchRecordCaptor.getValue().getRecordCategory());
+        assertEquals("CONTROLLED_BATCH", batchRecordCaptor.getValue().getValidationProfile());
+        assertEquals(5001L, batchRecordCaptor.getValue().getPermissionScopeId());
+        assertEquals("2222222222222222222222222222222222222222222222222222222222222222",
+                batchRecordCaptor.getValue().getRecordCategorySnapshotHash());
+        assertEquals("REQUIRED", batchRecordCaptor.getValue().getRequiredPolicy());
+        assertEquals("PRODUCTION", batchRecordCaptor.getValue().getOwnerRoleKey());
+        assertEquals("FINAL_DHR", batchRecordCaptor.getValue().getArchiveVisibility());
+        assertEquals("1111111111111111111111111111111111111111111111111111111111111111",
+                batchRecordCaptor.getValue().getSlotConfigSnapshotHash());
     }
 
     @Test
@@ -262,5 +326,77 @@ class MesProRouteVersionPublishProjectionServiceTest {
         assertEquals(3001L, layoutCaptor.getAllValues().get(0).getRouteProcessId());
         assertEquals(380, layoutCaptor.getAllValues().get(1).getX());
         assertEquals(3002L, layoutCaptor.getAllValues().get(1).getRouteProcessId());
+    }
+
+    @Test
+    void projectCandidate_shouldProjectScheduleUseConfigs() {
+        MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
+                .id(2202L)
+                .routeId(9201L)
+                .versionNo("V2")
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 9201,
+                          "routeCode": "RT-9201-V2",
+                          "routeName": "V2 路线",
+                          "status": 0,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "graphVersion": 9,
+                              "nodes": [
+                                {"sort": 1, "processName": "灭菌"}
+                              ],
+                              "edges": []
+                            },
+                            "products": [],
+                            "scheduleConfigs": [],
+                            "scheduleUseConfigs": [
+                              {
+                                "sort": 1,
+                                "processName": "灭菌",
+                                "useType": "SCHEDULE",
+                                "enabled": false,
+                                "executionMode": "PARALLEL",
+                                "productionQuantityFactor": 2.50,
+                                "remark": "候选智能排产用途"
+                              }
+                            ],
+                            "batchUseConfigs": []
+                          }
+                        }
+                        """)
+                .build();
+        when(processMapper.selectByName("灭菌")).thenReturn(MesProProcessDO.builder().id(301L).name("灭菌").build());
+
+        service.projectCandidate(candidate);
+
+        verify(routeFlowConfigMapper).deleteByRouteIdAndUseType(9201L, "SCHEDULE");
+        verify(routeFlowProcessConfigMapper).deleteByRouteIdAndUseType(9201L, "SCHEDULE");
+        verify(routeFlowProcessBatchRecordMapper).deleteByRouteIdAndUseType(9201L, "SCHEDULE");
+
+        ArgumentCaptor<MesProRouteFlowConfigDO> flowConfigCaptor =
+                ArgumentCaptor.forClass(MesProRouteFlowConfigDO.class);
+        verify(routeFlowConfigMapper, org.mockito.Mockito.atLeastOnce()).insert(flowConfigCaptor.capture());
+        MesProRouteFlowConfigDO scheduleFlow = flowConfigCaptor.getAllValues().stream()
+                .filter(config -> "SCHEDULE".equals(config.getUseType()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(9201L, scheduleFlow.getRouteId());
+        assertEquals(Boolean.TRUE, scheduleFlow.getEnabled());
+
+        ArgumentCaptor<MesProRouteFlowProcessConfigDO> processConfigCaptor =
+                ArgumentCaptor.forClass(MesProRouteFlowProcessConfigDO.class);
+        verify(routeFlowProcessConfigMapper, org.mockito.Mockito.atLeastOnce()).insert(processConfigCaptor.capture());
+        MesProRouteFlowProcessConfigDO scheduleProcessConfig = processConfigCaptor.getAllValues().stream()
+                .filter(config -> "SCHEDULE".equals(config.getUseType()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(3001L, scheduleProcessConfig.getRouteProcessId());
+        assertEquals(Boolean.FALSE, scheduleProcessConfig.getEnabled());
+        assertEquals("PARALLEL", scheduleProcessConfig.getExecutionMode());
+        assertEquals(0, scheduleProcessConfig.getProductionQuantityFactor().compareTo(new java.math.BigDecimal("2.50")));
+        assertEquals("候选智能排产用途", scheduleProcessConfig.getRemark());
     }
 }

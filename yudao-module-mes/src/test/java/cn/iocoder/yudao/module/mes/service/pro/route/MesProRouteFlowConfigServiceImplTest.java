@@ -1047,7 +1047,8 @@ class MesProRouteFlowConfigServiceImplTest {
         service.saveRouteFlowConfig(reqVO);
 
         verify(routeCandidateConfigService).saveConfigSnapshot(eq(1002L), eq("batchUseConfigs"),
-                argThat(snapshot -> snapshot.toString().contains("REPORT-1")));
+                argThat(snapshot -> snapshot instanceof List<?>
+                        && snapshot.toString().contains("REPORT-1")));
         verify(routeFlowConfigMapper, never()).insert(any(MesProRouteFlowConfigDO.class));
         verify(routeFlowConfigMapper, never()).updateById(any(MesProRouteFlowConfigDO.class));
         verify(routeFlowProcessConfigMapper, never()).insert(any(MesProRouteFlowProcessConfigDO.class));

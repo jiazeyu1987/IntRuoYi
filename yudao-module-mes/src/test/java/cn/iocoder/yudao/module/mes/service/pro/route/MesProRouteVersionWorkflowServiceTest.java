@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
+import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.version.MesProRouteVersionBlockerRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.version.MesProRouteVersionCreateReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
@@ -10,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
+import org.mockito.MockedStatic;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -21,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -31,6 +36,8 @@ class MesProRouteVersionWorkflowServiceTest {
 
     @Mock
     private MesProRouteVersionMapper routeVersionMapper;
+    @Mock
+    private BpmProcessInstanceApi bpmProcessInstanceApi;
 
     @Test
     void createCandidate_shouldCopyCurrentActiveSnapshotAsDraft() {
@@ -68,20 +75,88 @@ class MesProRouteVersionWorkflowServiceTest {
     }
 
     @Test
-    void submitCandidate_shouldRequireCompleteSnapshotAndMarkReadyToPublish() {
+    void submitCandidate_shouldRequireCompleteSnapshotAndEnterPendingApproval() {
         MesProRouteVersionDO active = activeVersion();
         MesProRouteVersionDO candidate = draftCandidate(active);
         when(routeVersionMapper.selectById(candidate.getId())).thenReturn(candidate);
         when(routeVersionMapper.selectActiveByRouteId(candidate.getRouteId())).thenReturn(active);
+        when(bpmProcessInstanceApi.createProcessInstance(org.mockito.ArgumentMatchers.eq(500L),
+                org.mockito.ArgumentMatchers.any(BpmProcessInstanceCreateReqDTO.class))).thenReturn("87001");
 
-        MesProRouteVersionDO submitted = service.submitCandidate(candidate.getId());
+        MesProRouteVersionDO submitted;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(500L);
+            submitted = service.submitCandidate(candidate.getId());
+        }
 
         ArgumentCaptor<MesProRouteVersionDO> captor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
         verify(routeVersionMapper).updateById(captor.capture());
         assertEquals(candidate.getId(), captor.getValue().getId());
-        assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH, captor.getValue().getLifecycleStatus());
+        assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL, captor.getValue().getLifecycleStatus());
+        assertEquals(500L, captor.getValue().getSubmittedBy());
         assertNotNull(captor.getValue().getSubmittedTime());
-        assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH, submitted.getLifecycleStatus());
+        assertEquals(87001L, captor.getValue().getApprovalProcessInstanceId());
+        assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL, submitted.getLifecycleStatus());
+        assertEquals(87001L, submitted.getApprovalProcessInstanceId());
+    }
+
+    @Test
+    void submitCandidate_shouldRecordSubmitterAuditFields() {
+        MesProRouteVersionDO active = activeVersion();
+        MesProRouteVersionDO candidate = draftCandidate(active);
+        when(routeVersionMapper.selectById(candidate.getId())).thenReturn(candidate);
+        when(routeVersionMapper.selectActiveByRouteId(candidate.getRouteId())).thenReturn(active);
+        when(bpmProcessInstanceApi.createProcessInstance(org.mockito.ArgumentMatchers.eq(501L),
+                org.mockito.ArgumentMatchers.any(BpmProcessInstanceCreateReqDTO.class))).thenReturn("87002");
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(501L);
+
+            MesProRouteVersionDO submitted = service.submitCandidate(candidate.getId());
+
+            ArgumentCaptor<MesProRouteVersionDO> captor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+            verify(routeVersionMapper).updateById(captor.capture());
+            assertEquals(501L, captor.getValue().getSubmittedBy());
+            assertNotNull(captor.getValue().getSubmittedTime());
+            assertEquals(501L, submitted.getSubmittedBy());
+            assertNotNull(submitted.getSubmittedTime());
+        }
+    }
+
+    @Test
+    void submitCandidate_shouldEnterPendingApprovalAndSaveApprovalInstanceWhenBpmRequired() {
+        MesProRouteVersionDO active = activeVersion();
+        MesProRouteVersionDO candidate = draftCandidate(active);
+        when(routeVersionMapper.selectById(candidate.getId())).thenReturn(candidate);
+        when(routeVersionMapper.selectActiveByRouteId(candidate.getRouteId())).thenReturn(active);
+        when(bpmProcessInstanceApi.createProcessInstance(org.mockito.ArgumentMatchers.eq(502L),
+                org.mockito.ArgumentMatchers.any(BpmProcessInstanceCreateReqDTO.class))).thenReturn("88001");
+
+        MesProRouteVersionDO submitted;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(502L);
+            submitted = service.submitCandidate(candidate.getId());
+        }
+
+        ArgumentCaptor<MesProRouteVersionDO> versionCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(routeVersionMapper).updateById(versionCaptor.capture());
+        assertEquals(candidate.getId(), versionCaptor.getValue().getId());
+        assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL,
+                versionCaptor.getValue().getLifecycleStatus());
+        assertEquals(502L, versionCaptor.getValue().getSubmittedBy());
+        assertNotNull(versionCaptor.getValue().getSubmittedTime());
+        assertEquals(88001L, versionCaptor.getValue().getApprovalProcessInstanceId());
+        assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL, submitted.getLifecycleStatus());
+        assertEquals(88001L, submitted.getApprovalProcessInstanceId());
+
+        ArgumentCaptor<BpmProcessInstanceCreateReqDTO> processCaptor =
+                ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
+        verify(bpmProcessInstanceApi).createProcessInstance(org.mockito.ArgumentMatchers.eq(502L),
+                processCaptor.capture());
+        assertEquals("mes-route-version-approval-v1", processCaptor.getValue().getProcessDefinitionKey());
+        assertEquals(String.valueOf(candidate.getId()), processCaptor.getValue().getBusinessKey());
+        assertEquals(candidate.getRouteId(), processCaptor.getValue().getVariables().get("routeId"));
+        assertEquals(candidate.getId(), processCaptor.getValue().getVariables().get("routeVersionId"));
     }
 
     @Test
@@ -96,6 +171,21 @@ class MesProRouteVersionWorkflowServiceTest {
 
         assertFalse(blockers.getPublishable());
         assertTrue(blockers.getBlockers().contains("source active version drifted"));
+        assertTrue(blockers.getBlockers().contains("route version snapshot is incomplete"));
+    }
+
+    @Test
+    void getPublishBlockers_shouldRejectShallowSnapshotWithoutFrozenRouteIdentityAndFlowNodes() {
+        MesProRouteVersionDO active = activeVersion();
+        MesProRouteVersionDO candidate = draftCandidate(active);
+        candidate.setRouteSnapshotJson(
+                "{\"routeId\":9001,\"configSnapshots\":{\"flowGraph\":{},\"products\":[],\"scheduleConfigs\":[],\"batchUseConfigs\":[]}}");
+        when(routeVersionMapper.selectById(candidate.getId())).thenReturn(candidate);
+        when(routeVersionMapper.selectActiveByRouteId(candidate.getRouteId())).thenReturn(active);
+
+        MesProRouteVersionBlockerRespVO blockers = service.getPublishBlockers(candidate.getId());
+
+        assertFalse(blockers.getPublishable());
         assertTrue(blockers.getBlockers().contains("route version snapshot is incomplete"));
     }
 
@@ -123,7 +213,7 @@ class MesProRouteVersionWorkflowServiceTest {
                 .versionNo("V1")
                 .active(Boolean.TRUE)
                 .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE)
-                .routeSnapshotJson("{\"routeId\":9001,\"configSnapshots\":{\"flowGraph\":{},\"products\":[],\"scheduleConfigs\":[],\"batchUseConfigs\":[]}}")
+                .routeSnapshotJson(validSnapshotJson(9001L, "RT-9001", "工艺路线 V1"))
                 .build();
     }
 
@@ -137,5 +227,27 @@ class MesProRouteVersionWorkflowServiceTest {
                 .sourceRouteVersionId(active.getId())
                 .routeSnapshotJson(active.getRouteSnapshotJson())
                 .build();
+    }
+
+    private String validSnapshotJson(Long routeId, String routeCode, String routeName) {
+        return """
+                {
+                  "routeId": %d,
+                  "routeCode": "%s",
+                  "routeName": "%s",
+                  "configSnapshots": {
+                    "flowGraph": {
+                      "nodes": [
+                        {"routeProcessId": 10, "processId": 20, "sort": 1}
+                      ],
+                      "edges": []
+                    },
+                    "products": [],
+                    "scheduleConfigs": [],
+                    "batchUseConfigs": [],
+                    "scheduleUseConfigs": []
+                  }
+                }
+                """.formatted(routeId, routeCode, routeName);
     }
 }
