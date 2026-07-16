@@ -98,13 +98,13 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
             document.addPage(page);
             try (PDPageContentStream contentStream = new PDPageContentStream(document, page)) {
                 float y = PDRectangle.A4.getHeight() - PDF_MARGIN;
-                y = writeColoredLine(contentStream, font, 26F, PDF_MARGIN, y, "Signature",
+                y = writeColoredLine(contentStream, font, 26F, PDF_MARGIN, y, "电子签名",
                         new Color(84, 86, 91));
                 y = writeColoredLine(contentStream, font, 11.5F, PDF_MARGIN, y - 2F,
-                        "Electronic Signature Record / 电子签名记录", new Color(74, 78, 84));
+                        "电子签名记录", new Color(74, 78, 84));
                 y = writeReferenceSignatureBlock(document, contentStream, font, y - 8F, record, signatureImage);
                 y = writeColoredLine(contentStream, font, 12F, PDF_MARGIN, y - 2F,
-                        "Signature Metadata / 签名审计信息", new Color(74, 78, 84));
+                        "签名审计信息", new Color(74, 78, 84));
                 for (PdfField field : buildPdfFields(record, signatureImage)) {
                     y = writeWrappedLine(contentStream, font, PDF_BODY_FONT_SIZE, PDF_MARGIN, y,
                             field.label() + "：" + field.value());
@@ -121,7 +121,7 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
 
     private DccElectronicSignatureImageSnapshot resolveSignatureImage(SignatureGovernanceRecordRespVO record) {
         if (record.getSignerUserId() == null) {
-            throw exception(SIGNATURE_GOVERNANCE_RECORD_PDF_EXPORT_FAILED, "签名人用户ID缺失，无法读取上传签名图片");
+            throw exception(SIGNATURE_GOVERNANCE_RECORD_PDF_EXPORT_FAILED, "签名人用户编号缺失，无法读取上传签名图片");
         }
         if (DCC_SIGNATURE_SOURCE_TABLE.equals(record.getSourceTable()) && record.getSourceRecordId() != null) {
             DccControlledFileSignatureDO signature = dccSignatureMapper.selectById(record.getSourceRecordId());
@@ -133,29 +133,29 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
     private List<PdfField> buildPdfFields(SignatureGovernanceRecordRespVO record,
                                           DccElectronicSignatureImageSnapshot signatureImage) {
         return List.of(
-                field("全局记录 ID", record.getGlobalId()),
-                field("来源", value(record.getSourceLabel()) + " / " + value(record.getSourceCode())),
-                field("来源表", record.getSourceTable()),
-                field("来源记录 ID", record.getSourceRecordId()),
+                field("全局记录编号", record.getGlobalId()),
+                field("来源", displaySource(record)),
+                field("来源表", displaySourceTable(record.getSourceTable())),
+                field("来源记录编号", record.getSourceRecordId()),
                 field("业务记录", value(record.getBusinessRecordCode()) + " / " + value(record.getBusinessRecordId())),
-                field("业务名称", record.getBusinessRecordName()),
-                field("签名人", value(record.getSignerName()) + " / 用户ID " + value(record.getSignerUserId())),
+                field("业务名称", displayBusinessRecordName(record.getBusinessRecordName())),
+                field("签名人", value(record.getSignerName()) + " / 用户编号 " + value(record.getSignerUserId())),
                 field("部门/岗位", value(record.getActorDeptNameSnapshot()) + " / " + value(record.getActorPostNamesSnapshot())),
                 field("角色", record.getActorRoleNamesSnapshot()),
-                field("签名动作", value(record.getActionLabel()) + " / " + value(record.getActionCode())),
-                field("签名含义", value(record.getMeaningLabel()) + " / " + value(record.getMeaningCode())),
-                field("签名意见", record.getComment()),
+                field("签名动作", displayChinesePreferred(record.getActionLabel(), record.getActionCode())),
+                field("签名含义", displayChinesePreferred(record.getMeaningLabel(), record.getMeaningCode())),
+                field("签名意见", displaySignatureReason(record)),
                 field("签名时间", formatTime(record.getSignedAt())),
-                field("Signature Adoption", "Uploaded Image"),
-                field("Signature ID", record.getGlobalId()),
-                field("签名图片文件 ID", signatureImage.getFileId()),
+                field("签名采用方式", "上传签名图片"),
+                field("签名编号", record.getGlobalId()),
+                field("签名图片文件编号", signatureImage.getFileId()),
                 field("签名图片版本", signatureImage.getVersionNo()),
-                field("签名图片 Hash", signatureImage.getSha256()),
-                field("签名图片校验", signatureImage.getVerifiedStatus()),
-                field("证据状态", record.getEvidenceStatus()),
-                field("证据 Hash", record.getEvidenceHash()),
-                field("详情路径", record.getDetailPath()),
-                field("PDF 生成时间", LocalDateTime.now().format(DISPLAY_TIME_FORMATTER))
+                field("签名图片哈希", signatureImage.getSha256()),
+                field("签名图片校验", displayKnownValue(signatureImage.getVerifiedStatus())),
+                field("证据状态", displayKnownValue(record.getEvidenceStatus())),
+                field("证据哈希", record.getEvidenceHash()),
+                field("详情路径", displayDetailPath(record.getDetailPath())),
+                field("文件生成时间", LocalDateTime.now().format(DISPLAY_TIME_FORMATTER))
         );
     }
 
@@ -171,7 +171,7 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
                 "signature-image-" + value(signatureImage.getFileId()));
         float blockX = PDF_MARGIN;
         float blockWidth = PDRectangle.A4.getWidth() - PDF_MARGIN * 2;
-        float blockHeight = 202F;
+        float blockHeight = 238F;
         float blockBottom = y - blockHeight;
         contentStream.setNonStrokingColor(new Color(238, 246, 241));
         contentStream.addRect(blockX, blockBottom, blockWidth, blockHeight);
@@ -188,27 +188,29 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
         drawReferenceShield(contentStream, blockX + 22F, y - 104F);
 
         float contentX = blockX + 112F;
-        writeColoredLine(contentStream, font, 13F, contentX, y - 58F, "Signed by:",
+        writeColoredLine(contentStream, font, 13F, contentX, y - 58F, "签署人：",
                 new Color(39, 42, 45));
         drawSignatureImage(contentStream, image, contentX, y - 106F, 160F, 42F);
 
         float detailX = contentX + 8F;
-        writeColoredLine(contentStream, font, 16F, blockX + 58F, y - 28F, "Signature",
+        writeColoredLine(contentStream, font, 16F, blockX + 58F, y - 28F, "签名",
                 new Color(102, 97, 104));
         writeColoredLine(contentStream, font, 13.5F, detailX, y - 118F,
-                "Signer Name: " + value(record.getSignerName()), Color.BLACK);
+                "签名人：" + value(record.getSignerName()), Color.BLACK);
         writeColoredLine(contentStream, font, 12.8F, detailX, y - 138F,
-                "Signing Reason: " + value(record.getComment()), Color.BLACK);
+                "签名原因：" + displaySignatureReason(record), Color.BLACK);
         writeColoredLine(contentStream, font, 12.8F, detailX, y - 158F,
-                "Signing Time: " + formatTime(record.getSignedAt()), Color.BLACK);
-        writeColoredLine(contentStream, font, 10.5F, contentX, blockBottom + 19F,
-                "Signature Image Hash: " + value(signatureImage.getSha256()), Color.BLACK);
+                "签名时间：" + formatTime(record.getSignedAt()), Color.BLACK);
+        float hashY = writeColoredLine(contentStream, font, 10.5F, contentX, y - 178F,
+                "签名图片哈希：", Color.BLACK);
+        writeWrappedColoredLines(contentStream, font, 10.5F, contentX, hashY,
+                value(signatureImage.getSha256()), blockX + blockWidth - contentX - 18F, Color.BLACK);
 
         float metaY = blockBottom - 18F;
         metaY = writeLine(contentStream, font, PDF_BODY_FONT_SIZE, PDF_MARGIN, metaY,
-                "Signature Adoption: Uploaded Image");
+                "签名采用方式：上传签名图片");
         metaY = writeLine(contentStream, font, PDF_BODY_FONT_SIZE, PDF_MARGIN, metaY,
-                "Signature ID: " + value(record.getGlobalId()));
+                "签名编号：" + value(record.getGlobalId()));
         return metaY - 10F;
     }
 
@@ -287,6 +289,17 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
         return cursorY - 2F;
     }
 
+    private float writeWrappedColoredLines(PDPageContentStream contentStream, PDFont font, float fontSize,
+                                           float x, float y, String text, float maxWidth, Color color)
+            throws IOException {
+        List<String> lines = wrapText(text, font, fontSize, maxWidth);
+        float cursorY = y;
+        for (String line : lines) {
+            cursorY = writeColoredLine(contentStream, font, fontSize, x, cursorY, line, color);
+        }
+        return cursorY - 2F;
+    }
+
     private List<String> wrapText(String text, PDFont font, float fontSize, float maxWidth) throws IOException {
         List<String> lines = new ArrayList<>();
         String normalizedText = value(text);
@@ -325,6 +338,84 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
 
     private static String formatTime(LocalDateTime value) {
         return value == null ? "-" : value.format(DISPLAY_TIME_FORMATTER);
+    }
+
+    private static String displaySource(SignatureGovernanceRecordRespVO record) {
+        return displayChinesePreferred(record.getSourceLabel(), record.getSourceCode());
+    }
+
+    private static String displaySourceTable(String sourceTable) {
+        return switch (value(sourceTable)) {
+            case DCC_SIGNATURE_SOURCE_TABLE -> "受控文件签名记录";
+            case "mes_pro_batch_record_execution_signature" -> "批记录执行签名记录";
+            case "showroom_change_request_signature" -> "展厅变更签名记录";
+            case "bpm_approval_signature_record" -> "审批签名记录";
+            default -> "未识别来源表";
+        };
+    }
+
+    private static String displayBusinessRecordName(String businessRecordName) {
+        String text = value(businessRecordName);
+        if ("-".equals(text)) {
+            return text;
+        }
+        return text.replace("BPM审批", "审批")
+                .replace("MES_FEEDBACK 审批", "报工审批")
+                .replace("SHOWROOM", "展厅");
+    }
+
+    private static String displaySignatureReason(SignatureGovernanceRecordRespVO record) {
+        String comment = displayKnownValue(record.getComment());
+        String action = displayChinesePreferred(record.getActionLabel(), record.getActionCode());
+        if ("-".equals(comment)) {
+            return action;
+        }
+        if (!containsChinese(comment) && containsChinese(action)) {
+            return action;
+        }
+        return comment;
+    }
+
+    private static String displayChinesePreferred(String label, String code) {
+        String displayLabel = displayKnownValue(label);
+        if (!"-".equals(displayLabel) && containsChinese(displayLabel)) {
+            return displayLabel;
+        }
+        return displayKnownValue(code);
+    }
+
+    private static String displayDetailPath(String detailPath) {
+        return "-".equals(value(detailPath)) ? "-" : "可在系统详情页查看";
+    }
+
+    private static String displayKnownValue(Object value) {
+        String text = value(value);
+        return switch (text) {
+            case "FILE" -> "文件";
+            case "BATCH_RECORD" -> "批记录";
+            case "SHOWROOM" -> "展厅";
+            case "BPM" -> "审批";
+            case "BPM审批" -> "审批";
+            case "MES_FEEDBACK" -> "报工审批";
+            case "APPROVE", "APPROVED" -> "审批通过";
+            case "REJECT", "REJECTED" -> "审批驳回";
+            case "RETURN" -> "退回";
+            case "TRANSFER" -> "转办";
+            case "ADD_SIGN" -> "加签";
+            case "PASSWORD_VERIFIED" -> "签名密码已验证";
+            case "PASSWORD_NOT_VERIFIED" -> "签名密码未验证";
+            case "VALID" -> "有效";
+            case "INVALID" -> "无效";
+            case "ACTIVE" -> "已启用";
+            case "DISABLED" -> "已停用";
+            case "UPLOADED" -> "已上传";
+            default -> text;
+        };
+    }
+
+    private static boolean containsChinese(String text) {
+        return value(text).chars().anyMatch(character ->
+                Character.UnicodeScript.of(character) == Character.UnicodeScript.HAN);
     }
 
     private static String value(Object value) {

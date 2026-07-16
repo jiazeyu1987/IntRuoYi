@@ -210,7 +210,7 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void exportRecordPdfRendersReferenceStyleSignatureBlock() throws Exception {
+    void exportRecordPdfRendersChineseSignatureBlockAndWrapsLongHash() throws Exception {
         SignatureGovernanceRecordRespVO row = new SignatureGovernanceRecordRespVO();
         row.setGlobalId("BPM-3");
         row.setSourceCode("BPM");
@@ -230,13 +230,15 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         row.setComment("I approve this document");
         row.setSignedAt(LocalDateTime.of(2026, 7, 15, 17, 30, 14));
         row.setEvidenceStatus("PASSWORD_VERIFIED");
+        String longHash = "87b335f7e9429e37ff0df4c0c966681a86932139eade14bf1957d1fda2a19430"
+                + "bc5d1e8c90433ef7b113a8360fa8da9ab3174dd260bf92c146fca7af550aab20";
         when(recordMapper.selectSignatureRecordByGlobalId("BPM-3")).thenReturn(row);
         when(signatureImageService.requireActiveSnapshot(101L)).thenReturn(DccElectronicSignatureImageSnapshot.builder()
                 .imageId(9101L)
                 .versionNo(2)
                 .fileId(8101L)
                 .contentType("image/png")
-                .sha256("image-sha256")
+                .sha256(longHash)
                 .imageStatus("ACTIVE")
                 .verifiedStatus("VALID")
                 .content(tinyPng())
@@ -246,15 +248,42 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         writeSamplePdfIfRequested(artifact.content());
 
         String text = extractPdfText(artifact.content());
-        assertTrue(text.contains("Signature"));
-        assertTrue(text.contains("Signed by:"));
-        assertTrue(text.contains("Signer Name: 玻璃管理员"));
-        assertTrue(text.contains("Signing Reason: I approve this document"));
-        assertTrue(text.contains("Signing Time: 2026-07-15 17:30:14"));
-        assertTrue(text.contains("Signature Adoption: Uploaded Image"));
-        assertTrue(text.contains("Signature ID: BPM-3"));
-        assertTrue(text.contains("Signature Image Hash:"));
-        assertTrue(text.contains("image-sha256"));
+        String normalizedText = text.replace("\r\n", "\n");
+        assertTrue(text.contains("电子签名"));
+        assertTrue(text.contains("签署人："));
+        assertTrue(text.contains("签名人：玻璃管理员"));
+        assertTrue(text.contains("签名原因：审批通过"));
+        assertTrue(text.contains("签名时间：2026-07-15 17:30:14"));
+        assertTrue(text.contains("签名采用方式：上传签名图片"));
+        assertTrue(text.contains("签名编号：BPM-3"));
+        assertTrue(text.contains("来源：审批"));
+        assertTrue(text.contains("来源表：审批签名记录"));
+        assertTrue(text.contains("业务名称：审批 e102a571-804d-11f1-be22"));
+        assertTrue(text.contains("签名动作：审批通过"));
+        assertTrue(text.contains("签名含义：电子签名密码已验证"));
+        assertTrue(text.contains("签名图片校验：有效"));
+        assertTrue(text.contains("证据状态：签名密码已验证"));
+        assertTrue(text.contains("签名图片哈希："));
+        assertTrue(normalizedText.contains("签名图片哈希：\n"), "长 Hash 应在标签后换行显示");
+        String renderedHashBlock = signatureBlockHashText(normalizedText);
+        assertEquals(longHash, renderedHashBlock.replace("\n", ""));
+        assertTrue(renderedHashBlock.contains("\n"), "过长 Hash 应按可用宽度拆成多行");
+        assertFalse(text.contains("Signed by:"));
+        assertFalse(text.contains("Signer Name:"));
+        assertFalse(text.contains("Signing Reason:"));
+        assertFalse(text.contains("Signing Time:"));
+        assertFalse(text.contains("Signature Adoption:"));
+        assertFalse(text.contains("Signature ID:"));
+        assertFalse(text.contains("Signature Image Hash:"));
+        assertFalse(text.contains("签名图片 Hash"));
+        assertFalse(text.contains("证据 Hash"));
+        assertFalse(text.contains("Hash"));
+        assertFalse(text.contains("用户ID"));
+        assertFalse(text.contains("APPROVE"));
+        assertFalse(text.contains("PASSWORD_VERIFIED"));
+        assertFalse(text.contains("VALID"));
+        assertFalse(text.contains("bpm_approval_signature_record"));
+        assertFalse(text.contains("BPM审批"));
         assertPdfContainsImage(artifact.content());
     }
 
@@ -281,6 +310,16 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         try (PDDocument document = PDDocument.load(new ByteArrayInputStream(pdf))) {
             return new PDFTextStripper().getText(document);
         }
+    }
+
+    private static String signatureBlockHashText(String normalizedPdfText) {
+        String hashLabel = "签名图片哈希：\n";
+        int hashStart = normalizedPdfText.indexOf(hashLabel);
+        assertTrue(hashStart >= 0, "签名块应包含签名图片哈希标签");
+        String afterHashLabel = normalizedPdfText.substring(hashStart + hashLabel.length());
+        int hashEnd = afterHashLabel.indexOf("\n签名采用方式");
+        assertTrue(hashEnd > 0, "签名块 Hash 后应继续展示签名采用方式");
+        return afterHashLabel.substring(0, hashEnd);
     }
 
     private static void writeSamplePdfIfRequested(byte[] pdf) throws Exception {
