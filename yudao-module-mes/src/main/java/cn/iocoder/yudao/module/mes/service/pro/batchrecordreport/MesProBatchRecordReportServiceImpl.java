@@ -1185,7 +1185,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         return saveGeneratedReports(parsedTables, sourceFileName, sha256,
                 scopeSampleKeyByTenant(buildExtraFormSlotSampleKey(normalizedBatchRecordName, normalizedFormSlotType)),
                 normalizedFormSlotType, normalizedBatchRecordName, GeneratedReportSource.UPLOADED_DOC, false,
-                normalizedFormSlotType, null, null, true);
+                normalizedFormSlotType, null, null, true, normalizedBatchRecordName);
     }
 
     @Override
@@ -1541,7 +1541,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             String reportCode = buildReportCode(source, reportCodeHash, normalizedRouteKey, parsedTable.getSourceTableIndex(),
                     batchRecordVersionId);
             String reportName = buildReportName(source, normalizedRouteKey, sourceFileName, parsedTable,
-                    batchRecordName);
+                    batchRecordName, normalizedFormSlotType);
             logT06SourceSnapshot(reportCode, parsedTable);
             MesProBatchRecordReportDO existing = forceCreateSnapshot ? null : findExistingGeneratedReport(
                     matchByBatchRecordName, sampleKey, normalizedRouteKey, batchRecordName,
@@ -2500,11 +2500,15 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     }
 
     private String buildReportName(GeneratedReportSource source, String routeKey, String sourceFileName,
-                                   MesProBatchRecordParsedTable parsedTable, String batchRecordName) {
+                                   MesProBatchRecordParsedTable parsedTable, String batchRecordName,
+                                   String formSlotType) {
         if (source == GeneratedReportSource.IMAGE) {
             return buildImageReportName(routeKey, sourceFileName, parsedTable);
         }
         if (source == GeneratedReportSource.UPLOADED_DOC) {
+            if (MesProBatchRecordFormSlotType.isExtraSlot(formSlotType)) {
+                return MesProBatchRecordFormSlotType.displayName(formSlotType);
+            }
             return buildUploadedDocReportName(parsedTable);
         }
         return buildImportedDocReportName(routeKey, parsedTable);

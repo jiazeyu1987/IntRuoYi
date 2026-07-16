@@ -344,11 +344,13 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals("损耗描述：", parsedTable.getRows().get(1).get(0).getText());
         assertEquals(List.of("不合格日期", "工序名称", "不合格数量", "不合格原因", "处置方式", "生产人员/日期", "检验人员\n确认/日期"),
                 parsedTable.getRows().get(2).stream().map(MesProBatchRecordParsedCell::getText).toList());
-        assertEquals(8, parsedTable.getRows().get(3).size());
-        assertEquals("□报废   □其他：", parsedTable.getRows().get(3).get(4).getText());
+        assertEquals(9, parsedTable.getRows().get(3).size());
+        assertEquals("□报废", parsedTable.getRows().get(3).get(4).getText());
         assertFalse(parsedTable.getRows().get(3).get(4).isFillable());
-        assertTrue(parsedTable.getRows().get(3).get(5).isFillable());
-        assertEquals(8, parsedTable.getRows().get(3).get(6).getRowSpan());
+        assertEquals("□其他：", parsedTable.getRows().get(3).get(5).getText());
+        assertFalse(parsedTable.getRows().get(3).get(5).isFillable());
+        assertTrue(parsedTable.getRows().get(3).get(6).isFillable());
+        assertEquals(8, parsedTable.getRows().get(3).get(7).getRowSpan());
         long fillableCount = parsedTable.getRows().stream()
                 .flatMap(List::stream)
                 .filter(MesProBatchRecordParsedCell::isFillable)
@@ -359,6 +361,44 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertNotNull(saved);
         assertEquals("ADMIN-LOSS-BODY-REGRESSION", saved.getBatchRecordName());
         assertEquals(MesProBatchRecordFormSlotType.LOSS_REPORT.getType(), saved.getFormSlotType());
+    }
+
+    @Test
+    void uploadExtraFormSlot_usesSelectedProductNameAndSlotDisplayNameInListMetadata() throws Exception {
+        TenantContextHolder.setTenantId(1L);
+        when(parser.parse(any())).thenReturn(List.of(TestBatchRecordFixtures.parsedTable(1, "产品名称")));
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        AtomicReference<MesProBatchRecordJimuReportSaveReq> saveReqRef = new AtomicReference<>();
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            saveReqRef.set(saveReq);
+            return TestBatchRecordFixtures.generatedReport(
+                    "loss-slot-list-report", saveReq.reportCode(), saveReq.reportName());
+        });
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "8.3-09（E 1）生产过程损耗报告单--2025.09.30生效(1).doc",
+                "application/msword", "loss-report-list-metadata".getBytes(StandardCharsets.UTF_8));
+
+        MesProBatchRecordImportResult importResult = reportService.uploadExtraFormSlot(
+                file, "球囊扩张压力泵", MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
+
+        assertEquals("损耗单", saveReqRef.get().reportName());
+        assertEquals("球囊扩张压力泵", importResult.reports().get(0).productName());
+        assertEquals("损耗单", importResult.reports().get(0).reportName());
+        when(jimuReportGateway.getReportInfo("loss-slot-list-report"))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "loss-slot-list-report", saveReqRef.get().reportCode(), "损耗单", LocalDateTime.now()));
+        BatchRecordReportPageReqVO pageReqVO = new BatchRecordReportPageReqVO();
+        pageReqVO.setPageNo(1);
+        pageReqVO.setPageSize(20);
+        pageReqVO.setProductName("球囊扩张压力泵");
+        pageReqVO.setFormSlotType(MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
+
+        PageResult<MesProBatchRecordReportView> pageResult = reportService.getGeneratedReportPage(pageReqVO);
+
+        assertEquals(1L, pageResult.getTotal());
+        assertEquals("球囊扩张压力泵", pageResult.getList().get(0).productName());
+        assertEquals("损耗单", pageResult.getList().get(0).reportName());
     }
 
     @Test
