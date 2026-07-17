@@ -4,14 +4,18 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.MesMdWorkstationPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.MesMdWorkstationRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityMetrics;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
+import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,6 +46,10 @@ class MesMdWorkstationControllerCapacityViewTest {
     private MesProProcessService processService;
     @Mock
     private MesMdWorkstationCapacityService workstationCapacityService;
+    @Mock
+    private MesMdWorkstationMachineService workstationMachineService;
+    @Mock
+    private MesDvMachineryService machineryService;
     @InjectMocks
     private MesMdWorkstationController controller;
 
@@ -90,6 +98,19 @@ class MesMdWorkstationControllerCapacityViewTest {
                         .machineryStandardHourlyCapacity(new BigDecimal("100"))
                         .todayCapacity(new BigDecimal("750"))
                         .build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any()))
+                .thenReturn(List.of(MesMdWorkstationMachineDO.builder()
+                        .id(301L)
+                        .workstationId(2L)
+                        .machineryId(401L)
+                        .quantity(2)
+                        .build()));
+        when(machineryService.getMachineryMap(any()))
+                .thenReturn(Map.of(401L, MesDvMachineryDO.builder()
+                        .id(401L)
+                        .code("EQ-01")
+                        .name("裁切机")
+                        .build()));
 
         CommonResult<PageResult<MesMdWorkstationRespVO>> response = controller.getWorkstationPage(reqVO);
 
@@ -99,6 +120,7 @@ class MesMdWorkstationControllerCapacityViewTest {
         assertEquals("工序A", vo.getProcessName());
         assertEquals(3, vo.getConfiguredWorkerCount());
         assertEquals(2, vo.getCurrentWorkerCount());
+        assertEquals("EQ-01 / 裁切机 ×2", vo.getMachinerySummary());
         assertEquals(0, vo.getMachineryStandardHourlyCapacity().compareTo(new BigDecimal("100")));
         assertEquals(0, vo.getTodayCapacity().compareTo(new BigDecimal("750")));
         verify(workstationCapacityService).getCapacityMetricsUsingShiftHours(any());

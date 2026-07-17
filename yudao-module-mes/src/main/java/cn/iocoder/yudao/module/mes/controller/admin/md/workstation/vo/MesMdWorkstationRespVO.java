@@ -43,6 +43,10 @@ public class MesMdWorkstationRespVO {
     @ExcelProperty("工序名称")
     private String processName;
 
+    @Schema(description = "绑定设备摘要", example = "EQ-01 / 裁切机 ×2")
+    @ExcelProperty("绑定设备")
+    private String machinerySummary;
+
     @Schema(description = "产线编号", example = "1")
     private Long productionLineId;
 

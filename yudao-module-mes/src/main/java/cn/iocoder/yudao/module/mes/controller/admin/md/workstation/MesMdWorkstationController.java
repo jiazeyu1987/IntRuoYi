@@ -12,16 +12,20 @@ import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.BalloonPro
 import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.MesMdWorkstationPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.MesMdWorkstationRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.MesMdWorkstationSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProductionLineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityMetrics;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.importer.BalloonProcessDeviceMappingImportService;
+import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -43,12 +47,15 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.apilog.core.enums.OperateTypeEnum.EXPORT;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
+import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMultiMap;
 
 @Tag(name = "管理后台 - MES 工作站")
 @RestController
@@ -66,6 +73,10 @@ public class MesMdWorkstationController {
     private MesProProcessService processService;
     @Resource
     private MesMdWorkstationCapacityService workstationCapacityService;
+    @Resource
+    private MesMdWorkstationMachineService workstationMachineService;
+    @Resource
+    private MesDvMachineryService machineryService;
     @Resource
     private BalloonProcessDeviceMappingImportService balloonProcessDeviceMappingImportService;
 
@@ -145,6 +156,13 @@ public class MesMdWorkstationController {
                 convertSet(list, MesMdWorkstationDO::getProcessId));
         Map<Long, MesMdWorkstationCapacityMetrics> capacityMetricsMap =
                 workstationCapacityService.getCapacityMetricsUsingShiftHours(list);
+        List<MesMdWorkstationMachineDO> workstationMachines =
+                workstationMachineService.getWorkstationMachineListByWorkstationIds(
+                        convertSet(list, MesMdWorkstationDO::getId));
+        Map<Long, List<MesMdWorkstationMachineDO>> machineMap =
+                convertMultiMap(workstationMachines, MesMdWorkstationMachineDO::getWorkstationId);
+        Map<Long, MesDvMachineryDO> machineryMap =
+                machineryService.getMachineryMap(convertSet(workstationMachines, MesMdWorkstationMachineDO::getMachineryId));
         return BeanUtils.toBean(list, MesMdWorkstationRespVO.class, vo -> {
             MapUtils.findAndThen(workshopMap, vo.getWorkshopId(),
                     workshop -> vo.setWorkshopName(workshop.getName()));
@@ -152,11 +170,38 @@ public class MesMdWorkstationController {
                     line -> vo.setProductionLineName(line.getName()));
             MapUtils.findAndThen(processMap, vo.getProcessId(),
                     process -> vo.setProcessName(process.getName()));
+            vo.setMachinerySummary(buildMachinerySummary(vo.getId(), machineMap, machineryMap));
             MapUtils.findAndThen(capacityMetricsMap, vo.getId(), metrics -> vo
                     .setConfiguredWorkerCount(metrics.getConfiguredWorkerCount())
                     .setCurrentWorkerCount(metrics.getCurrentWorkerCount())
                     .setMachineryStandardHourlyCapacity(metrics.getMachineryStandardHourlyCapacity())
                     .setTodayCapacity(metrics.getTodayCapacity()));
         });
+    }
+
+    private String buildMachinerySummary(Long workstationId,
+                                         Map<Long, List<MesMdWorkstationMachineDO>> machineMap,
+                                         Map<Long, MesDvMachineryDO> machineryMap) {
+        List<MesMdWorkstationMachineDO> machines = machineMap.getOrDefault(workstationId, Collections.emptyList());
+        if (CollUtil.isEmpty(machines)) {
+            return "未绑定";
+        }
+        return machines.stream()
+                .sorted(Comparator.comparing(MesMdWorkstationMachineDO::getId,
+                        Comparator.nullsLast(Long::compareTo)))
+                .map(machine -> buildMachinerySummaryItem(machine, machineryMap))
+                .collect(Collectors.joining("；"));
+    }
+
+    private String buildMachinerySummaryItem(MesMdWorkstationMachineDO machine,
+                                             Map<Long, MesDvMachineryDO> machineryMap) {
+        MesDvMachineryDO machinery = machineryMap.get(machine.getMachineryId());
+        if (machinery == null) {
+            throw new IllegalStateException(String.format(
+                    "工作站设备绑定缺少设备主数据: workstationMachineId=%s, machineryId=%s",
+                    machine.getId(), machine.getMachineryId()));
+        }
+        String summary = machinery.getCode() + " / " + machinery.getName();
+        return machine.getQuantity() == null ? summary : summary + " ×" + machine.getQuantity();
     }
 }
