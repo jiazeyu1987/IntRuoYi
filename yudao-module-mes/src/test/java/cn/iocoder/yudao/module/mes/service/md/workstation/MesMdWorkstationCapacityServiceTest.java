@@ -98,7 +98,7 @@ class MesMdWorkstationCapacityServiceTest {
     }
 
     @Test
-    void getCapacityMetrics_withMachineryBindingsButNoCapacity_doesNotFallbackToWorkerFormula() {
+    void getCapacityMetrics_withMachineryBindingsButNoCapacity_usesManualWorkstationCapacity() {
         MesMdWorkstationDO workstation = MesMdWorkstationDO.builder()
                 .id(3L).singleStandardHourlyCapacity(new BigDecimal("15")).build();
         when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(any()))
@@ -115,11 +115,11 @@ class MesMdWorkstationCapacityServiceTest {
 
         assertEquals(1, metrics.getCurrentWorkerCount());
         assertEquals(0, metrics.getMachineryStandardHourlyCapacity().compareTo(BigDecimal.ZERO));
-        assertEquals(0, metrics.getTodayCapacity().compareTo(BigDecimal.ZERO));
+        assertEquals(0, metrics.getTodayCapacity().compareTo(new BigDecimal("120")));
     }
 
     @Test
-    void getCapacityMetrics_withMachineryBindingsButNoProcessCapacity_doesNotFallbackToMachineryMasterCapacity() {
+    void getCapacityMetrics_withMachineryBindingsButNoProcessCapacity_usesManualWorkstationCapacity() {
         MesMdWorkstationDO workstation = MesMdWorkstationDO.builder()
                 .id(6L).processId(106L).singleStandardHourlyCapacity(new BigDecimal("15")).build();
         when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(any()))
@@ -137,7 +137,7 @@ class MesMdWorkstationCapacityServiceTest {
                 .getCapacityMetrics(List.of(workstation), new BigDecimal("8")).get(6L);
 
         assertEquals(0, metrics.getMachineryStandardHourlyCapacity().compareTo(BigDecimal.ZERO));
-        assertEquals(0, metrics.getTodayCapacity().compareTo(BigDecimal.ZERO));
+        assertEquals(0, metrics.getTodayCapacity().compareTo(new BigDecimal("120")));
     }
 
     @Test
@@ -239,7 +239,7 @@ class MesMdWorkstationCapacityServiceTest {
                 .getCapacityMetricsUsingShiftHours(List.of(workstation)).get(10L);
 
         assertEquals(0, metrics.getMachineryStandardHourlyCapacity().compareTo(BigDecimal.ZERO));
-        assertEquals(0, metrics.getTodayCapacity().compareTo(BigDecimal.ZERO));
+        assertEquals(0, metrics.getTodayCapacity().compareTo(new BigDecimal("71.25")));
         verifyNoInteractions(machineryProcessService);
     }
 

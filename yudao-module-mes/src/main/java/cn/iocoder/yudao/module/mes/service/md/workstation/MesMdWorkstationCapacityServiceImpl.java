@@ -113,14 +113,12 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
 
             BigDecimal effectiveHours = effectiveHoursResolver.apply(workstation);
-            BigDecimal todayCapacity;
-            if (CollUtil.isNotEmpty(machines)) {
-                todayCapacity = machineryStandardHourlyCapacity.multiply(effectiveHours);
-            } else if (workstation.getSingleStandardHourlyCapacity() != null) {
-                todayCapacity = workstation.getSingleStandardHourlyCapacity().multiply(effectiveHours);
-            } else {
-                todayCapacity = BigDecimal.ZERO;
-            }
+            BigDecimal effectiveHourlyCapacity = machineryStandardHourlyCapacity.compareTo(BigDecimal.ZERO) > 0
+                    ? machineryStandardHourlyCapacity
+                    : workstation.getSingleStandardHourlyCapacity();
+            BigDecimal todayCapacity = effectiveHourlyCapacity == null
+                    ? BigDecimal.ZERO
+                    : effectiveHourlyCapacity.multiply(effectiveHours);
 
             return MesMdWorkstationCapacityMetrics.builder()
                     .configuredWorkerCount(configuredWorkerCount)
