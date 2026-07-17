@@ -289,6 +289,101 @@ class MesProProcessServiceImplTest {
     }
 
     @Test
+    void getProcessPageWithCapacity_shouldOnlyShowCurrentRouteProcessWorkstationWhenRouteBindingExists() {
+        MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
+        reqVO.setRouteId(101L);
+        MesProProcessDO process = MesProProcessDO.builder()
+                .id(10L)
+                .code("PROC-ONLY-CURRENT-WS")
+                .name("只显示当前工序工作站")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        when(processMapper.selectPage(reqVO))
+                .thenReturn(new PageResult<>(List.of(process), 1L));
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesProRouteProcessDO.builder()
+                        .id(9001L)
+                        .routeId(101L)
+                        .processId(10L)
+                        .workstationId(302L)
+                        .sort(1)
+                        .build()
+        ));
+        when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                MesProRouteDO.builder().id(101L).code("ROUTE-CURRENT").name("当前路线").build()
+        ));
+        when(workstationService.getWorkstationListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesMdWorkstationDO.builder()
+                        .id(301L)
+                        .processId(10L)
+                        .code("WS-OTHER")
+                        .name("同工序其它工作站")
+                        .build()
+        ));
+        when(workstationService.getWorkstationList(argThat(ids -> ids.contains(302L)))).thenReturn(List.of(
+                MesMdWorkstationDO.builder()
+                        .id(302L)
+                        .processId(10L)
+                        .code("WS-CURRENT")
+                        .name("当前工序工作站")
+                        .build()
+        ));
+
+        PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
+
+        MesProProcessRespVO row = result.getList().get(0);
+        assertEquals("WS-CURRENT 当前工序工作站", row.getWorkstationNames());
+        assertEquals(1, row.getWorkstations().size());
+        assertEquals(302L, row.getWorkstations().get(0).getId());
+        assertEquals("WS-CURRENT", row.getWorkstations().get(0).getCode());
+        assertEquals("当前工序工作站", row.getWorkstations().get(0).getName());
+    }
+
+    @Test
+    void getProcessPageWithCapacity_shouldNotAttachHistoricalWorkstationsWithoutCurrentBinding() {
+        MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
+        MesProProcessDO currentProcess = MesProProcessDO.builder()
+                .id(922936L)
+                .code("Z2774")
+                .name("棘突远端锥度焊接")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        when(processMapper.selectPage(reqVO)).thenReturn(new PageResult<>(List.of(currentProcess), 1L));
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesProRouteProcessDO.builder()
+                        .id(922502L)
+                        .routeId(101L)
+                        .processId(922936L)
+                        .sort(1)
+                        .build()
+        ));
+        when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                MesProRouteDO.builder().id(101L).code("ROUTE-SPINE").name("棘突球囊扩张方案").build()
+        ));
+        when(workstationService.getWorkstationListByProcessIds(anyCollection())).thenAnswer(invocation -> {
+            java.util.Collection<Long> processIds = invocation.getArgument(0);
+            if (processIds.contains(900385L)) {
+                return List.of(MesMdWorkstationDO.builder()
+                        .id(900119L)
+                        .processId(900385L)
+                        .code("WS-PROC-XLSX-00016")
+                        .name("棘突远端锥度焊接-工位")
+                        .build());
+            }
+            return List.of();
+        });
+
+        PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
+
+        MesProProcessRespVO row = result.getList().get(0);
+        assertEquals("", row.getWorkstationNames());
+        assertEquals(0, row.getWorkstations().size());
+        verify(processMapper, never()).selectListByCodesIgnoreDeleted(anyCollection());
+    }
+
+    @Test
     void getProcessPageWithCapacity_shouldPassRouteIdToMapperForRouteFilter() {
         MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
         reqVO.setRouteId(101L);

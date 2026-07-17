@@ -366,15 +366,15 @@ public class MesProProcessServiceImpl implements MesProProcessService {
             return Collections.emptyMap();
         }
         Map<Long, MutableWorkstationSummary> result = new LinkedHashMap<>();
-        addWorkstationsToSummary(result, workstationService.getWorkstationListByProcessIds(processIds));
-
         List<MesProRouteProcessDO> routeProcesses = routeProcessService.getRouteProcessListByProcessIds(processIds);
         if (routeId != null && CollUtil.isNotEmpty(routeProcesses)) {
             routeProcesses = routeProcesses.stream()
                     .filter(routeProcess -> routeId.equals(routeProcess.getRouteId()))
                     .toList();
         }
-        addRouteProcessWorkstationsToSummary(result, routeProcesses);
+        Set<Long> routeProcessBoundProcessIds = addRouteProcessWorkstationsToSummary(result, routeProcesses);
+        addWorkstationsToSummary(result, workstationService.getWorkstationListByProcessIds(processIds),
+                routeProcessBoundProcessIds);
 
         if (result.isEmpty()) {
             return Collections.emptyMap();
@@ -385,36 +385,39 @@ public class MesProProcessServiceImpl implements MesProProcessService {
     }
 
     private void addWorkstationsToSummary(Map<Long, MutableWorkstationSummary> result,
-                                          List<MesMdWorkstationDO> workstations) {
+                                          List<MesMdWorkstationDO> workstations,
+                                          Set<Long> excludedProcessIds) {
         if (CollUtil.isEmpty(workstations)) {
             return;
         }
+        Set<Long> excludedIds = excludedProcessIds == null ? Collections.emptySet() : excludedProcessIds;
         for (MesMdWorkstationDO workstation : workstations) {
             Long processId = workstation.getProcessId();
-            if (processId == null) {
+            if (processId == null || excludedIds.contains(processId)) {
                 continue;
             }
             result.computeIfAbsent(processId, key -> new MutableWorkstationSummary()).add(workstation);
         }
     }
 
-    private void addRouteProcessWorkstationsToSummary(Map<Long, MutableWorkstationSummary> result,
-                                                      List<MesProRouteProcessDO> routeProcesses) {
+    private Set<Long> addRouteProcessWorkstationsToSummary(Map<Long, MutableWorkstationSummary> result,
+                                                           List<MesProRouteProcessDO> routeProcesses) {
         if (CollUtil.isEmpty(routeProcesses)) {
-            return;
+            return Collections.emptySet();
         }
         Set<Long> workstationIds = routeProcesses.stream()
                 .map(MesProRouteProcessDO::getWorkstationId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         if (CollUtil.isEmpty(workstationIds)) {
-            return;
+            return Collections.emptySet();
         }
         List<MesMdWorkstationDO> routeWorkstations = workstationService.getWorkstationList(workstationIds);
         Map<Long, MesMdWorkstationDO> workstationMap = CollUtil.isEmpty(routeWorkstations)
                 ? Collections.emptyMap() : routeWorkstations.stream()
                 .filter(workstation -> workstation.getId() != null)
                 .collect(Collectors.toMap(MesMdWorkstationDO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
+        Set<Long> boundProcessIds = new LinkedHashSet<>();
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             Long workstationId = routeProcess.getWorkstationId();
             if (workstationId == null) {
@@ -432,7 +435,9 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                         + ", workstationProcessId=" + workstation.getProcessId());
             }
             result.computeIfAbsent(routeProcess.getProcessId(), key -> new MutableWorkstationSummary()).add(workstation);
+            boundProcessIds.add(routeProcess.getProcessId());
         }
+        return boundProcessIds;
     }
 
     private Map<Long, ScheduleConfigSummary> buildScheduleConfigSummaryMap(Collection<Long> processIds, Long routeId) {
