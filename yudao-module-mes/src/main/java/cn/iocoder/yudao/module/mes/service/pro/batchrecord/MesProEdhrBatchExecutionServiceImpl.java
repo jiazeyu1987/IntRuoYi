@@ -1224,6 +1224,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
 
     private void requireTaskFillAbility(MesProEdhrBatchExecutionDO batch, MesProEdhrBatchExecutionTaskDO task,
                                         MesProEdhrWorkTaskDO workTask, Long permissionScopeId) {
+        if (isFillOrReworkWorkTask(workTask) && !isAssignedOrCandidate(workTask, currentUserId())) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_NOT_VISIBLE);
+        }
         if (permissionScopeId == null) {
             return;
         }
@@ -1240,6 +1243,12 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setRecordCategory(task.getRecordCategory())
                 .setPermissionCode("mes:pro-edhr-batch-execution:update")
                 .setActionName("打开 eDHR 工序任务"));
+    }
+
+    private boolean isFillOrReworkWorkTask(MesProEdhrWorkTaskDO workTask) {
+        return workTask != null
+                && (WORK_TASK_TYPE_FILL.equals(workTask.getTaskType())
+                || WORK_TASK_TYPE_REWORK.equals(workTask.getTaskType()));
     }
 
     @Override

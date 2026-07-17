@@ -128,6 +128,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatc
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_BLOCKED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_NOT_VISIBLE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID;
 import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.USER_PASSWORD_FAILED;
@@ -1256,9 +1257,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                         .setCreated(true)
                         .setStatus(0));
 
-        EdhrBatchExecutionTaskOpenRespVO response = batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
-                .setBatchExecutionId(batch.getId())
-                .setTaskId(taskId));
+        EdhrBatchExecutionTaskOpenRespVO response = openTaskAsFiller(batch.getId(), taskId);
 
         assertEquals(9001L, response.getExecutionId());
         assertEquals(taskId, response.getTaskId());
@@ -1316,9 +1315,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                         .setCreated(true)
                         .setStatus(0));
 
-        EdhrBatchExecutionTaskOpenRespVO opened = batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
-                .setBatchExecutionId(batch.getId())
-                .setTaskId(batchTask.getId()));
+        EdhrBatchExecutionTaskOpenRespVO opened = openTaskAsFiller(batch.getId(), batchTask.getId());
 
         assertEquals(9031L, opened.getExecutionId());
         assertEquals(workTask.getId(), opened.getExecutionPageQuery().get("workTaskId"));
@@ -1356,11 +1353,61 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertTrue(fillerTask.getAllowedActions().contains("OPEN_FORM"));
         assertNull(fillerTask.getDisabledReason());
 
-        EdhrBatchExecutionTaskOpenRespVO opened = batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
-                .setBatchExecutionId(batch.getId())
-                .setTaskId(batchTask.getId()));
+        EdhrBatchExecutionTaskOpenRespVO opened = openTaskAsFiller(batch.getId(), batchTask.getId());
 
         assertEquals(9021L, opened.getExecutionId());
+        assertEquals(workTask.getId(), opened.getExecutionPageQuery().get("workTaskId"));
+    }
+
+    @Test
+    void openTask_rejectsUnrelatedUserWhenActiveFillWorkTaskExists() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-OPEN-FILLER-ONLY")
+                .setRouteId(fixture.routeId()));
+        skipAllSpecialNodes(batch);
+        EdhrBatchExecutionTaskRespVO batchTask = routeTask(batch, 0);
+        insertProductionTask(fixture.workOrderId(), fixture.routeId(), batchTask.getProcessId(), 80041L);
+        insertFillWorkTask(batch, batchTask, fixture);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(910245L);
+            assertServiceException(() -> batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                            .setBatchExecutionId(batch.getId())
+                            .setTaskId(batchTask.getId())),
+                    PRO_EDHR_BATCH_EXECUTION_TASK_NOT_VISIBLE);
+        }
+    }
+
+    @Test
+    void openTask_allowsCandidateUserWhenActiveFillWorkTaskExists() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-OPEN-FILL-CANDIDATE")
+                .setRouteId(fixture.routeId()));
+        skipAllSpecialNodes(batch);
+        EdhrBatchExecutionTaskRespVO batchTask = routeTask(batch, 0);
+        insertProductionTask(fixture.workOrderId(), fixture.routeId(), batchTask.getProcessId(), 80042L);
+        MesProEdhrWorkTaskDO workTask = insertFillWorkTask(batch, batchTask, fixture)
+                .setCandidateUserSnapshot("10001,910245");
+        workTaskMapper.updateById(workTask);
+        when(singleExecutionService.openOrCreateByContext(any()))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO()
+                        .setId(9042L)
+                        .setCreated(true)
+                        .setStatus(0));
+
+        EdhrBatchExecutionTaskOpenRespVO opened;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(910245L);
+            opened = batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                    .setBatchExecutionId(batch.getId())
+                    .setTaskId(batchTask.getId()));
+        }
+
+        assertEquals(9042L, opened.getExecutionId());
         assertEquals(workTask.getId(), opened.getExecutionPageQuery().get("workTaskId"));
     }
 
@@ -1384,9 +1431,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setExecutionId(9011L)
                 .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_DRAFT));
 
-        EdhrBatchExecutionTaskOpenRespVO response = batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
-                .setBatchExecutionId(batch.getId())
-                .setTaskId(taskId));
+        EdhrBatchExecutionTaskOpenRespVO response = openTaskAsFiller(batch.getId(), taskId);
 
         assertEquals(9011L, response.getExecutionId());
         assertEquals(workTask.getId(), response.getExecutionPageQuery().get("workTaskId"));
@@ -1903,6 +1948,19 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(MesProEdhrWorkTaskService.TASK_TYPE_APPROVE, approverTask.getActiveWorkTaskType());
         assertEquals(List.of("APPROVE", "REJECT"), approverTask.getAllowedActions());
         assertNull(approverTask.getDisabledReason());
+
+        EdhrBatchExecutionRespVO unrelatedView;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10003L);
+            unrelatedView = batchExecutionService.get(batch.getId());
+        }
+
+        EdhrBatchExecutionTaskRespVO unrelatedFillTask = routeTask(unrelatedView, 0);
+        assertEquals("UNRELATED", unrelatedFillTask.getCurrentUserRole());
+        assertEquals(fillTask.getId(), unrelatedFillTask.getActiveWorkTaskId());
+        assertEquals(MesProEdhrWorkTaskService.TASK_TYPE_FILL, unrelatedFillTask.getActiveWorkTaskType());
+        assertEquals(List.of(), unrelatedFillTask.getAllowedActions());
+        assertEquals("当前用户不是该节点的填写人", unrelatedFillTask.getDisabledReason());
     }
 
     @Test
@@ -3555,6 +3613,19 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .candidateSourceId(10001L)
                 .enabled(Boolean.TRUE)
                 .build());
+    }
+
+    private EdhrBatchExecutionTaskOpenRespVO openTaskAsFiller(Long batchExecutionId, Long taskId) {
+        return openTaskAs(10001L, batchExecutionId, taskId);
+    }
+
+    private EdhrBatchExecutionTaskOpenRespVO openTaskAs(Long userId, Long batchExecutionId, Long taskId) {
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(userId);
+            return batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                    .setBatchExecutionId(batchExecutionId)
+                    .setTaskId(taskId));
+        }
     }
 
     private void insertCloseAssignmentRule(Long routeId, Long assigneeUserId) {
