@@ -269,7 +269,7 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                 .collect(Collectors.toMap(MesProProcessRespVO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
         Map<Long, List<MesProProcessMachineryRespVO>> machineryMap = buildMachineryRespMap(respMap.keySet());
         Map<Long, List<MesProProcessRespVO.RouteSimpleRespVO>> routeMap = buildRouteRespMap(respMap.keySet());
-        Map<Long, WorkstationSummary> workstationSummaryMap = buildWorkstationSummaryMap(respMap.keySet());
+        Map<Long, WorkstationSummary> workstationSummaryMap = buildWorkstationSummaryMap(respMap.keySet(), routeId);
         Map<Long, BatchRecordSummary> batchRecordSummaryMap =
                 buildBatchRecordSummaryMap(respMap.keySet(), routeId);
         Map<Long, ScheduleConfigSummary> scheduleConfigSummaryMap =
@@ -361,15 +361,34 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         return result;
     }
 
-    private Map<Long, WorkstationSummary> buildWorkstationSummaryMap(Collection<Long> processIds) {
+    private Map<Long, WorkstationSummary> buildWorkstationSummaryMap(Collection<Long> processIds, Long routeId) {
         if (CollUtil.isEmpty(processIds)) {
             return Collections.emptyMap();
         }
-        List<MesMdWorkstationDO> workstations = workstationService.getWorkstationListByProcessIds(processIds);
-        if (CollUtil.isEmpty(workstations)) {
+        Map<Long, MutableWorkstationSummary> result = new LinkedHashMap<>();
+        addWorkstationsToSummary(result, workstationService.getWorkstationListByProcessIds(processIds));
+
+        List<MesProRouteProcessDO> routeProcesses = routeProcessService.getRouteProcessListByProcessIds(processIds);
+        if (routeId != null && CollUtil.isNotEmpty(routeProcesses)) {
+            routeProcesses = routeProcesses.stream()
+                    .filter(routeProcess -> routeId.equals(routeProcess.getRouteId()))
+                    .toList();
+        }
+        addRouteProcessWorkstationsToSummary(result, routeProcesses);
+
+        if (result.isEmpty()) {
             return Collections.emptyMap();
         }
-        Map<Long, MutableWorkstationSummary> result = new LinkedHashMap<>();
+        return result.entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, item -> item.getValue().toSummary(),
+                        (a, b) -> a, LinkedHashMap::new));
+    }
+
+    private void addWorkstationsToSummary(Map<Long, MutableWorkstationSummary> result,
+                                          List<MesMdWorkstationDO> workstations) {
+        if (CollUtil.isEmpty(workstations)) {
+            return;
+        }
         for (MesMdWorkstationDO workstation : workstations) {
             Long processId = workstation.getProcessId();
             if (processId == null) {
@@ -377,9 +396,43 @@ public class MesProProcessServiceImpl implements MesProProcessService {
             }
             result.computeIfAbsent(processId, key -> new MutableWorkstationSummary()).add(workstation);
         }
-        return result.entrySet().stream()
-                .collect(Collectors.toMap(Map.Entry::getKey, item -> item.getValue().toSummary(),
-                        (a, b) -> a, LinkedHashMap::new));
+    }
+
+    private void addRouteProcessWorkstationsToSummary(Map<Long, MutableWorkstationSummary> result,
+                                                      List<MesProRouteProcessDO> routeProcesses) {
+        if (CollUtil.isEmpty(routeProcesses)) {
+            return;
+        }
+        Set<Long> workstationIds = routeProcesses.stream()
+                .map(MesProRouteProcessDO::getWorkstationId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (CollUtil.isEmpty(workstationIds)) {
+            return;
+        }
+        List<MesMdWorkstationDO> routeWorkstations = workstationService.getWorkstationList(workstationIds);
+        Map<Long, MesMdWorkstationDO> workstationMap = CollUtil.isEmpty(routeWorkstations)
+                ? Collections.emptyMap() : routeWorkstations.stream()
+                .filter(workstation -> workstation.getId() != null)
+                .collect(Collectors.toMap(MesMdWorkstationDO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
+        for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            Long workstationId = routeProcess.getWorkstationId();
+            if (workstationId == null) {
+                continue;
+            }
+            MesMdWorkstationDO workstation = workstationMap.get(workstationId);
+            if (workstation == null) {
+                throw new IllegalStateException("路线工序绑定的工作站不存在: routeProcessId="
+                        + routeProcess.getId() + ", workstationId=" + workstationId);
+            }
+            if (!Objects.equals(workstation.getProcessId(), routeProcess.getProcessId())) {
+                throw new IllegalStateException("路线工序绑定的工作站工序不一致: routeProcessId="
+                        + routeProcess.getId() + ", processId=" + routeProcess.getProcessId()
+                        + ", workstationId=" + workstation.getId()
+                        + ", workstationProcessId=" + workstation.getProcessId());
+            }
+            result.computeIfAbsent(routeProcess.getProcessId(), key -> new MutableWorkstationSummary()).add(workstation);
+        }
     }
 
     private Map<Long, ScheduleConfigSummary> buildScheduleConfigSummaryMap(Collection<Long> processIds, Long routeId) {
@@ -746,12 +799,17 @@ public class MesProProcessServiceImpl implements MesProProcessService {
     private static class MutableWorkstationSummary {
 
         private final Set<String> workstationNames = new LinkedHashSet<>();
+        private final Set<Long> workstationIds = new LinkedHashSet<>();
         private final List<MesProProcessRespVO.WorkstationSimpleRespVO> workstations = new ArrayList<>();
 
         private void add(MesMdWorkstationDO workstation) {
+            Long workstationId = workstation.getId();
+            if (workstationId != null && !workstationIds.add(workstationId)) {
+                return;
+            }
             MesProProcessRespVO.WorkstationSimpleRespVO respVO =
                     new MesProProcessRespVO.WorkstationSimpleRespVO();
-            respVO.setId(workstation.getId());
+            respVO.setId(workstationId);
             respVO.setCode(workstation.getCode());
             respVO.setName(workstation.getName());
             workstations.add(respVO);

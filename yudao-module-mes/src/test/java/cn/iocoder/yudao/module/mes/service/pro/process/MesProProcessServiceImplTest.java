@@ -244,6 +244,51 @@ class MesProProcessServiceImplTest {
     }
 
     @Test
+    void getProcessPageWithCapacity_shouldAttachRouteProcessBoundWorkstationsForDisplayColumn() {
+        MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
+        MesProProcessDO processWithRouteBoundWorkstation = MesProProcessDO.builder()
+                .id(10L)
+                .code("PROC-ROUTE-WS-001")
+                .name("路线工序绑定工作站工序")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        when(processMapper.selectPage(reqVO))
+                .thenReturn(new PageResult<>(List.of(processWithRouteBoundWorkstation), 1L));
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesProRouteProcessDO.builder()
+                        .id(9001L)
+                        .routeId(101L)
+                        .processId(10L)
+                        .workstationId(301L)
+                        .sort(1)
+                        .build()
+        ));
+        when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                MesProRouteDO.builder().id(101L).code("ROUTE-WS").name("工作站绑定路线").build()
+        ));
+        when(workstationService.getWorkstationListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(workstationService.getWorkstationList(argThat(ids -> ids.contains(301L)))).thenReturn(List.of(
+                MesMdWorkstationDO.builder()
+                        .id(301L)
+                        .processId(10L)
+                        .code("WS-ROUTE")
+                        .name("路线绑定工作站")
+                        .build()
+        ));
+
+        PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
+
+        MesProProcessRespVO row = result.getList().get(0);
+        assertEquals("WS-ROUTE 路线绑定工作站", row.getWorkstationNames());
+        assertEquals(1, row.getWorkstations().size());
+        assertEquals(301L, row.getWorkstations().get(0).getId());
+        assertEquals("WS-ROUTE", row.getWorkstations().get(0).getCode());
+        assertEquals("路线绑定工作站", row.getWorkstations().get(0).getName());
+        verify(workstationService).getWorkstationList(argThat(ids -> ids.contains(301L)));
+    }
+
+    @Test
     void getProcessPageWithCapacity_shouldPassRouteIdToMapperForRouteFilter() {
         MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
         reqVO.setRouteId(101L);
