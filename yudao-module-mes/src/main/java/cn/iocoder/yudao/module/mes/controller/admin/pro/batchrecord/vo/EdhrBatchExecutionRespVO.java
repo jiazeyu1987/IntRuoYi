@@ -36,6 +36,8 @@ public class EdhrBatchExecutionRespVO {
 
     private String routeName;
 
+    private Long currentProcessRouteProcessId;
+
     private String currentProcessCode;
 
     private String currentProcessName;

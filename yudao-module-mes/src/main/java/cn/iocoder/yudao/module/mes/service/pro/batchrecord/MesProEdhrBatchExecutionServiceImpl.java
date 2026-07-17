@@ -2419,6 +2419,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setRouteVersionNo(latest.getRouteVersionNo())
                 .setRouteCode(latest.getRouteCode())
                 .setRouteName(latest.getRouteName())
+                .setCurrentProcessRouteProcessId(currentProcessTask == null ? null : currentProcessTask.getRouteProcessId())
                 .setCurrentProcessCode(currentProcessTask == null ? null : currentProcessTask.getProcessCode())
                 .setCurrentProcessName(currentProcessTask == null ? null : currentProcessTask.getProcessName())
                 .setCurrentProcessProductionFillers(

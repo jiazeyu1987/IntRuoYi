@@ -823,6 +823,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .filter(item -> item.getId().equals(batch.getId()))
                 .findFirst()
                 .orElseThrow();
+        assertEquals(currentRouteProcessId, row.getCurrentProcessRouteProcessId());
         assertEquals(routeTasks.get(1).getProcessName(), row.getCurrentProcessName());
         assertEquals(List.of("生产填写人"), row.getCurrentProcessProductionFillers().stream()
                 .map(EdhrBatchExecutionRespVO.CurrentProcessFiller::getDisplayName)
