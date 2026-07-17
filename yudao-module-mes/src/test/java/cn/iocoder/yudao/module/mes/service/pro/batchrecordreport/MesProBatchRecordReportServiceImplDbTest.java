@@ -2300,7 +2300,8 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals("APPROVED", approved.versionStatus());
         assertEquals(pendingVersion.getId(), definitionMapper.selectById(definition.getId()).getCurrentVersionId());
         assertEquals("APPROVED", versionMapper.selectById(pendingVersion.getId()).getStatus());
-        assertEquals("APPROVED", versionMapper.selectById(currentVersion.getId()).getStatus());
+        assertEquals("OBSOLETE", versionMapper.selectById(currentVersion.getId()).getStatus());
+        assertEquals(1L, versionMapper.countByDefinitionIdAndStatus(definition.getId(), "APPROVED"));
         assertEquals(2, rawCount("""
                 SELECT COUNT(*) FROM mes_pro_batch_record_report
                 WHERE batch_record_definition_id = ? AND batch_record_version_id = ?
