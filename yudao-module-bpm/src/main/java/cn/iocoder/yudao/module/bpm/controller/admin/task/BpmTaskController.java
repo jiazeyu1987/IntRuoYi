@@ -180,6 +180,7 @@ public class BpmTaskController {
     @Operation(summary = "退回任务", description = "用于【流程详情】的【退回】按钮")
     @PreAuthorize("@ss.hasPermission('bpm:task:update')")
     public CommonResult<Boolean> returnTask(@Valid @RequestBody BpmTaskReturnReqVO reqVO) {
+        taskExternalSignatureGuard.assertGenericTaskMutationAllowed(taskService.getTask(reqVO.getId()));
         taskService.returnTask(getLoginUserId(), reqVO);
         return success(true);
     }
@@ -188,6 +189,7 @@ public class BpmTaskController {
     @Operation(summary = "委派任务", description = "用于【流程详情】的【委派】按钮")
     @PreAuthorize("@ss.hasPermission('bpm:task:update')")
     public CommonResult<Boolean> delegateTask(@Valid @RequestBody BpmTaskDelegateReqVO reqVO) {
+        taskExternalSignatureGuard.assertGenericTaskMutationAllowed(taskService.getTask(reqVO.getId()));
         taskService.delegateTask(getLoginUserId(), reqVO);
         return success(true);
     }
@@ -196,6 +198,7 @@ public class BpmTaskController {
     @Operation(summary = "转派任务", description = "用于【流程详情】的【转派】按钮")
     @PreAuthorize("@ss.hasPermission('bpm:task:update')")
     public CommonResult<Boolean> transferTask(@Valid @RequestBody BpmTaskTransferReqVO reqVO) {
+        taskExternalSignatureGuard.assertGenericTaskMutationAllowed(taskService.getTask(reqVO.getId()));
         taskService.transferTask(getLoginUserId(), reqVO);
         return success(true);
     }
@@ -204,6 +207,7 @@ public class BpmTaskController {
     @Operation(summary = "加签", description = "before 前加签，after 后加签")
     @PreAuthorize("@ss.hasPermission('bpm:task:update')")
     public CommonResult<Boolean> createSignTask(@Valid @RequestBody BpmTaskSignCreateReqVO reqVO) {
+        taskExternalSignatureGuard.assertGenericTaskMutationAllowed(taskService.getTask(reqVO.getId()));
         taskService.createSignTask(getLoginUserId(), reqVO);
         return success(true);
     }
@@ -212,6 +216,7 @@ public class BpmTaskController {
     @Operation(summary = "减签")
     @PreAuthorize("@ss.hasPermission('bpm:task:update')")
     public CommonResult<Boolean> deleteSignTask(@Valid @RequestBody BpmTaskSignDeleteReqVO reqVO) {
+        taskExternalSignatureGuard.assertGenericTaskMutationAllowed(taskService.getTask(reqVO.getId()));
         taskService.deleteSignTask(getLoginUserId(), reqVO);
         return success(true);
     }
@@ -220,6 +225,7 @@ public class BpmTaskController {
     @Operation(summary = "抄送任务")
     @PreAuthorize("@ss.hasPermission('bpm:task:update')")
     public CommonResult<Boolean> copyTask(@Valid @RequestBody BpmTaskCopyReqVO reqVO) {
+        taskExternalSignatureGuard.assertGenericTaskMutationAllowed(taskService.getTask(reqVO.getId()));
         taskService.copyTask(getLoginUserId(), reqVO);
         return success(true);
     }
@@ -228,6 +234,7 @@ public class BpmTaskController {
     @Operation(summary = "撤回任务")
     @PreAuthorize("@ss.hasPermission('bpm:task:update')")
     public CommonResult<Boolean> withdrawTask(@RequestParam("taskId") String taskId) {
+        taskExternalSignatureGuard.assertGenericTaskMutationAllowed(taskService.getTask(taskId));
         taskService.withdrawTask(getLoginUserId(), taskId);
         return success(true);
     }

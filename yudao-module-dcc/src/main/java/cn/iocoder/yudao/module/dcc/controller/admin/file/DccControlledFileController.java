@@ -560,7 +560,7 @@ public class DccControlledFileController {
 
     @PostMapping("/{id:\\d+}/approve-task")
     @Operation(summary = "Approve one DCC workflow task with password signature")
-    @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:review','dcc:controlled-file:approve')")
+    @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:submit','dcc:controlled-file:review','dcc:controlled-file:approve')")
     public CommonResult<DccSignatureActionRespVO> approveTask(@PathVariable("id") Long id,
                                                               @Valid @RequestBody DccControlledFileApproveTaskReqVO reqVO) {
         return success(workflowService.approveTask(getLoginUserId(), id, reqVO));
@@ -579,6 +579,7 @@ public class DccControlledFileController {
     @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:query','dcc:controlled-file:download')")
     public CommonResult<DccControlledFileSignatureExportSummaryRespVO> getSignatureExportSummary(
             @PathVariable("id") Long id) {
+        queryService.getControlledFile(getLoginUserId(), id);
         return success(signatureManagementService.getSignatureExportSummary(id));
     }
 
@@ -586,6 +587,7 @@ public class DccControlledFileController {
     @Operation(summary = "Download controlled file signature evidence artifact")
     @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:query','dcc:controlled-file:download')")
     public ResponseEntity<byte[]> downloadSignatureEvidenceExport(@PathVariable("id") Long id) {
+        queryService.getControlledFile(getLoginUserId(), id);
         DccSignatureEvidenceExportArtifact artifact = signatureManagementService.exportSignatureEvidence(id);
         return ResponseEntity.ok()
                 .contentType(org.springframework.http.MediaType.parseMediaType(artifact.contentType()))

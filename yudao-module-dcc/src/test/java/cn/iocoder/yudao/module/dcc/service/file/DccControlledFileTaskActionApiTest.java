@@ -9,13 +9,17 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCre
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMessageJobReplayReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileReturnTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSignatureExportSummaryRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTransferTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccSignatureActionRespVO;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
+import org.springframework.security.access.prepost.PreAuthorize;
 
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Set;
 
@@ -32,12 +36,28 @@ class DccControlledFileTaskActionApiTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileFinalizationService finalizationService;
     @Mock
+    private DccElectronicSignatureManagementService signatureManagementService;
+    @Mock
+    private DccControlledFileQueryService queryService;
+    @Mock
     private DccControlledFileUploadService uploadService;
     @Mock
     private DccControlledFileMessageReplayService messageReplayService;
 
     @InjectMocks
     private DccControlledFileController controller;
+
+    @Test
+    void approveTask_preAuthorizeAllowsSubmitForApplicantReworkButKeepsReviewApprove() throws Exception {
+        Method method = DccControlledFileController.class.getMethod("approveTask",
+                Long.class, DccControlledFileApproveTaskReqVO.class);
+
+        String expression = method.getAnnotation(PreAuthorize.class).value();
+
+        Assertions.assertTrue(expression.contains("dcc:controlled-file:submit"));
+        Assertions.assertTrue(expression.contains("dcc:controlled-file:review"));
+        Assertions.assertTrue(expression.contains("dcc:controlled-file:approve"));
+    }
 
     @Test
     void approveTask_delegatesToWorkflowService() {
@@ -67,6 +87,24 @@ class DccControlledFileTaskActionApiTest extends BaseMockitoUnitTest {
             assertEquals(1001L, result.getData().getSignatureId());
             assertEquals("VALID", result.getData().getEvidenceStatus());
             verify(workflowService).approveTask(99L, 900L, reqVO);
+        }
+    }
+
+    @Test
+    void getSignatureExportSummary_checksFileVisibilityBeforeSignatureSummary() {
+        DccControlledFileSignatureExportSummaryRespVO summary = new DccControlledFileSignatureExportSummaryRespVO();
+        summary.setControlledFileId(900L);
+        when(signatureManagementService.getSignatureExportSummary(900L)).thenReturn(summary);
+
+        try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
+            securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+
+            CommonResult<DccControlledFileSignatureExportSummaryRespVO> result =
+                    controller.getSignatureExportSummary(900L);
+
+            assertEquals(900L, result.getData().getControlledFileId());
+            verify(queryService).getControlledFile(99L, 900L);
+            verify(signatureManagementService).getSignatureExportSummary(900L);
         }
     }
 

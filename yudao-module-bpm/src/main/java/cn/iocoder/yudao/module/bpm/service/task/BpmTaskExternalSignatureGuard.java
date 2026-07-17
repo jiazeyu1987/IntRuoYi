@@ -21,6 +21,10 @@ public class BpmTaskExternalSignatureGuard {
     private BpmProcessDefinitionService processDefinitionService;
 
     public void assertGenericApproveOrRejectAllowed(Task task) {
+        assertGenericTaskMutationAllowed(task);
+    }
+
+    public void assertGenericTaskMutationAllowed(Task task) {
         if (task == null || StrUtil.isBlank(task.getProcessDefinitionId())) {
             return;
         }

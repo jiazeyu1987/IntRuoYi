@@ -655,6 +655,41 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void readPreviewFile_pendingRevisionFutureStageParticipantDenied() throws Exception {
+        when(controlledFileMapper.selectById(906L)).thenReturn(DccControlledFileDO.builder()
+                .id(906L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .originalFileId(602L)
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus())
+                .build());
+        when(routeSnapshotMapper.selectListByControlledFileId(906L)).thenReturn(List.of(
+                DccControlledFileRouteSnapshotDO.builder()
+                        .id(1002L)
+                        .controlledFileId(906L)
+                        .stageNo(2)
+                        .stageCode("MATRIX_REVIEW")
+                        .resolvedUserIds("100")
+                        .build(),
+                DccControlledFileRouteSnapshotDO.builder()
+                        .id(1003L)
+                        .controlledFileId(906L)
+                        .stageNo(3)
+                        .stageCode("MATRIX_APPROVAL")
+                        .resolvedUserIds("99")
+                        .build()));
+
+        assertServiceException(() -> queryService.readPreviewFile(99L, 906L,
+                        VIEWER_TOKEN, ACCESS_EVENT_CODE, WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE,
+                        auditContext(PREVIEW_REQUEST_ID)),
+                CONTROLLED_FILE_ACCESS_DENIED);
+
+        verify(fileMapper, never()).selectById(602L);
+    }
+
+    @Test
     void readDownloadFile_supersededRevisionDenied() {
         when(controlledFileMapper.selectById(901L)).thenReturn(DccControlledFileDO.builder()
                 .id(901L)
@@ -1462,6 +1497,44 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
 
         assertTrue(Boolean.TRUE.equals(respVO.getCanPreview()));
         assertFalse(Boolean.TRUE.equals(respVO.getCanDownload()));
+    }
+
+    @Test
+    void getControlledFile_pendingFileDeniesFutureStageParticipant() {
+        when(controlledFileMapper.selectById(956L)).thenReturn(DccControlledFileDO.builder()
+                .id(956L)
+                .masterId(741L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .originalFileId(516L)
+                .title("Pending snapshot future")
+                .fileNumber("SOP-956")
+                .versionNo("2.0")
+                .status(DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus())
+                .effectiveDate(LocalDate.of(2026, 6, 22))
+                .build());
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
+        when(viewMatrixAccessService.canAccessCurrentViewMatrix(eq(99L), any(DccControlledFileDO.class)))
+                .thenReturn(false);
+        when(routeSnapshotMapper.selectListByControlledFileId(956L)).thenReturn(List.of(
+                DccControlledFileRouteSnapshotDO.builder()
+                        .id(1201L)
+                        .controlledFileId(956L)
+                        .stageNo(2)
+                        .stageCode("MATRIX_REVIEW")
+                        .resolvedUserIds("100")
+                        .build(),
+                DccControlledFileRouteSnapshotDO.builder()
+                        .id(1202L)
+                        .controlledFileId(956L)
+                        .stageNo(3)
+                        .stageCode("MATRIX_APPROVAL")
+                        .resolvedUserIds("99")
+                        .build()));
+
+        assertServiceException(() -> queryService.getControlledFile(99L, 956L),
+                CONTROLLED_FILE_ACCESS_DENIED);
     }
 
     @Test

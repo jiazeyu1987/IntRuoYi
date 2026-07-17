@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUpl
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkOverlayRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccExternalFileReviewApproveTaskReqVO;
+import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.audit.DccAccessBoundaryLogCreateCommand;
 import cn.iocoder.yudao.module.dcc.service.audit.DccControlledFileAccessAuditService;
 import cn.iocoder.yudao.module.dcc.service.upload.DccUploadSizePolicyMatch;
@@ -25,6 +26,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import io.swagger.v3.oas.annotations.media.Schema;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -43,6 +45,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DRAWING_PDF_FILE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_PURPOSE_INVALID;
@@ -60,6 +63,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -80,9 +84,17 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
     private DccUploadTicketService uploadTicketService;
     @Mock
     private DccControlledFileAccessAuditService accessAuditService;
+    @Mock
+    private DccControlledFileCategoryPermissionSupport permissionSupport;
 
     @InjectMocks
     private DccControlledFileUploadServiceImpl uploadService;
+
+    @BeforeEach
+    void setUpCategoryUploadPermission() {
+        lenient().when(permissionSupport.hasCategoryPermission(anyLong(), anyLong(),
+                any(DccFileCategoryPermissionActionEnum.class))).thenReturn(true);
+    }
 
     @Test
     void uploadResponseContract_exposesUploadTicketOnlyAsBindingCredential() throws Exception {
@@ -254,6 +266,24 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
         assertEquals("10.0.0.9", auditCaptor.getValue().sourceIp());
         assertEquals("REQ-UPLOAD-SUCCESS", auditCaptor.getValue().requestId());
         assertEquals("JUnit", auditCaptor.getValue().userAgent());
+    }
+
+    @Test
+    void uploadPreviewFile_withoutCategoryUploadPermission_deniesBeforePolicyOrStorage() {
+        DccControlledFileUploadPreviewReqVO reqVO = uploadReq("SOURCE",
+                new MockMultipartFile("files", "SOP-001.docx",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "doc".getBytes()));
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.UPLOAD))
+                .thenReturn(false);
+
+        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO,
+                        auditContext("REQ-UPLOAD-NO-CATEGORY-PERMISSION")),
+                CONTROLLED_FILE_ACCESS_DENIED);
+
+        verify(uploadSizePolicyService, never()).validateUploadSize(any(), any(), anyLong(), any());
+        verify(fileService, never()).createFile(any(), any(), any(), any());
+        verify(uploadTicketService, never()).createTicket(any());
     }
 
     @Test

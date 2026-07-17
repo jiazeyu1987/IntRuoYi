@@ -56,6 +56,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAssignmen
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessResultEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStageCodeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
@@ -912,7 +913,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     return true;
                 }
                 allowed = hasDirectoryManagementPermission
-                        || isRouteSnapshotParticipant(userId, file.getId());
+                        || isCurrentRouteSnapshotParticipant(userId, file);
                 return allowed;
             }
             return false;
@@ -933,7 +934,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             return true;
         }
         if (isPendingPreviewStatus(file.getStatus())) {
-            return isRouteSnapshotParticipant(userId, file.getId());
+            return isCurrentRouteSnapshotParticipant(userId, file);
         }
         return canAccessCurrentViewMatrix(userId, file, currentViewMatrixAccessByCategory);
     }
@@ -1029,12 +1030,33 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 || DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus().equals(status);
     }
 
-    private boolean isRouteSnapshotParticipant(Long userId, Long controlledFileId) {
-        if (userId == null || controlledFileId == null) {
+    private boolean isCurrentRouteSnapshotParticipant(Long userId, DccControlledFileDO file) {
+        if (userId == null || file == null || file.getId() == null) {
             return false;
         }
-        return routeSnapshotMapper.selectListByControlledFileId(controlledFileId).stream()
+        String stageCode = resolvePendingStageCode(file.getStatus());
+        if (StrUtil.isBlank(stageCode)) {
+            return false;
+        }
+        return routeSnapshotMapper.selectListByControlledFileId(file.getId()).stream()
+                .filter(snapshot -> StrUtil.equals(snapshot.getStageCode(), stageCode))
                 .anyMatch(snapshot -> parseResolvedUserIds(snapshot).contains(userId));
+    }
+
+    private String resolvePendingStageCode(String status) {
+        if (DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus().equals(status)) {
+            return DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode();
+        }
+        if (DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus().equals(status)) {
+            return DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode();
+        }
+        if (DccControlledFileStatusEnum.PENDING_MATRIX_APPROVAL.getStatus().equals(status)) {
+            return DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode();
+        }
+        if (DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus().equals(status)) {
+            return DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode();
+        }
+        return null;
     }
 
     private Set<Long> parseResolvedUserIds(DccControlledFileRouteSnapshotDO snapshot) {
@@ -1486,9 +1508,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             return new AccessReason(true, "DIRECTORY_ADMIN", "目录管理员");
         }
         if (isPendingPreviewStatus(file.getStatus())) {
-            boolean participant = isRouteSnapshotParticipant(userId, file.getId());
-            return new AccessReason(participant, participant ? "ROUTE_SNAPSHOT" : "DENIED",
-                    participant ? "route snapshot 参与人" : "不在当前文件 route snapshot 参与人内");
+            boolean participant = isCurrentRouteSnapshotParticipant(userId, file);
+            return new AccessReason(participant, participant ? "CURRENT_ROUTE_STAGE" : "DENIED",
+                    participant ? "当前阶段 route snapshot 参与人" : "不在当前文件当前阶段 route snapshot 参与人内");
         }
         boolean matrixParticipant = canAccessCurrentViewMatrix(userId, file, currentViewMatrixAccessByCategory);
         return new AccessReason(matrixParticipant, matrixParticipant ? "CURRENT_VIEW_MATRIX" : "DENIED",
@@ -1522,9 +1544,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         if (hasDirectoryManagementPermission) {
             return new AccessReason(true, "DIRECTORY_ADMIN", "目录管理员");
         }
-        boolean participant = isRouteSnapshotParticipant(userId, file.getId());
-        return new AccessReason(participant, participant ? "ROUTE_SNAPSHOT" : "DENIED",
-                participant ? "route snapshot 参与人" : "不在当前文件 route snapshot 参与人内");
+        boolean participant = isCurrentRouteSnapshotParticipant(userId, file);
+        return new AccessReason(participant, participant ? "CURRENT_ROUTE_STAGE" : "DENIED",
+                participant ? "当前阶段 route snapshot 参与人" : "不在当前文件当前阶段 route snapshot 参与人内");
     }
 
     private String resolveCurrentActiveVersionNo(DccControlledFileDO file, List<DccControlledFileDO> chainFiles) {

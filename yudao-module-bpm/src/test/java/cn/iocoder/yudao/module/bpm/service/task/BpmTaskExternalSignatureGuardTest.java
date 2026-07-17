@@ -34,6 +34,18 @@ class BpmTaskExternalSignatureGuardTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void assertGenericTaskMutationAllowed_blocksDccControlledFileProcess() {
+        Task task = mock(Task.class);
+        ProcessDefinition definition = mock(ProcessDefinition.class);
+        when(task.getProcessDefinitionId()).thenReturn("definition-1");
+        when(processDefinitionService.getProcessDefinition("definition-1")).thenReturn(definition);
+        when(definition.getKey()).thenReturn("dcc-controlled-file-approval");
+
+        assertServiceException(() -> guard.assertGenericTaskMutationAllowed(task),
+                TASK_APPROVAL_REQUIRES_DCC_SIGNATURE);
+    }
+
+    @Test
     void assertGenericApproveOrRejectAllowed_blocksEdhrBatchRecordProcess() {
         Task task = mock(Task.class);
         ProcessDefinition definition = mock(ProcessDefinition.class);

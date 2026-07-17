@@ -108,6 +108,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DRAWING_PDF_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DISTRIBUTION_DEPARTMENT_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DISTRIBUTION_MEDIUM_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_CODE_INVALID;
@@ -143,6 +144,9 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
 
     public static final String BPM_PROCESS_DEFINITION_KEY = "dcc-controlled-file-approval";
     static final String APPLICANT_REWORK_TASK_DEFINITION_KEY = "APPLICANT_REWORK";
+    private static final String SUBMIT_PERMISSION = "dcc:controlled-file:submit";
+    private static final String REVIEW_PERMISSION = "dcc:controlled-file:review";
+    private static final String APPROVE_PERMISSION = "dcc:controlled-file:approve";
 
     private static final Set<String> WITHDRAW_ALLOWED_STATUSES = Set.of(
             DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus(),
@@ -200,11 +204,16 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private DccUploadTicketService uploadTicketService;
     @Resource
     private MdmProductApi productApi;
+    @Resource
+    private PermissionApi permissionApi;
+    @Resource
+    private DccControlledFileCategoryPermissionSupport permissionSupport;
 
     @Override
     public List<DccControlledFileRoutePreviewRespVO> previewRoute(Long userId, Long categoryId) {
-        validateCategory(categoryId);
-        return convertList(resolveRoute(categoryId, userId).nodes(), this::toRoutePreviewRespVO);
+        DccFileCategoryDO category = validateCategory(categoryId);
+        validateCategoryUploadPermission(category.getId(), userId);
+        return convertList(resolveRoute(category.getId(), userId).nodes(), this::toRoutePreviewRespVO);
     }
 
     @Override
@@ -1012,6 +1021,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         validateSubmitRequest(reqVO, requireUploadTickets);
         DccControlledFileVersion requestedVersion = parseVersion(reqVO.getVersionNo());
         DccFileCategoryDO category = validateCategory(reqVO.getCategoryId());
+        validateCategoryUploadPermission(category.getId(), userId);
         validateProductBindingPolicy(category, reqVO.getProductMasterId());
         ResolvedDccProduct dccProduct = resolveDccProduct(reqVO.getProductMasterId());
         if (requireScreenshotMetadata) {
@@ -1426,6 +1436,12 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         return category;
     }
 
+    private void validateCategoryUploadPermission(Long categoryId, Long userId) {
+        if (!permissionSupport.hasCategoryPermission(categoryId, userId, DccFileCategoryPermissionActionEnum.UPLOAD)) {
+            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+        }
+    }
+
     private Set<Long> resolveRequestedDirectoryIds(DccControlledFilePageReqVO reqVO) {
         if (!Boolean.TRUE.equals(reqVO.getIncludeDescendantDirectories()) || reqVO.getDirectoryId() == null) {
             return null;
@@ -1611,6 +1627,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             if (!Objects.equals(file.getRequesterId(), userId)) {
                 throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
             }
+            validateStagePermission(userId, stageCode);
             return new ValidatedTaskActionContext(file, stageCode, task.getTaskDefinitionKey(), null);
         }
         DccControlledFileRouteSnapshotDO stageSnapshot = routeSnapshotMapper.selectListByControlledFileId(controlledFileId).stream()
@@ -1620,7 +1637,19 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (!parseResolvedUserIds(stageSnapshot).contains(userId)) {
             throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
         }
+        validateStagePermission(userId, stageCode);
         return new ValidatedTaskActionContext(file, stageCode, task.getTaskDefinitionKey(), stageSnapshot);
+    }
+
+    private void validateStagePermission(Long userId, DccControlledFileStageCodeEnum stageCode) {
+        String requiredPermission = switch (stageCode) {
+            case APPLICANT_REWORK -> SUBMIT_PERMISSION;
+            case DOC_CONTROL_REVIEW, MATRIX_REVIEW -> REVIEW_PERMISSION;
+            case MATRIX_APPROVAL, DOC_CONTROL_APPROVAL -> APPROVE_PERMISSION;
+        };
+        if (!permissionApi.hasAnyPermissions(userId, requiredPermission)) {
+            throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
+        }
     }
 
     private String syncStatusAfterApprove(DccControlledFileDO file, DccControlledFileStageCodeEnum currentStageCode,
