@@ -51,9 +51,11 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRec
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordDefinitionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
@@ -67,7 +69,9 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordTe
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordDefinitionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
@@ -118,6 +122,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_CELL_VALUE_FORBIDDEN;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_LATEST_PUBLISHED_VERSION_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_NOT_UNIQUE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_REQUIRED;
@@ -156,6 +161,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private static final String RECORD_CATEGORY_INTERNAL = "INTERNAL_RECORD";
     private static final String VALIDATION_PROFILE_BATCH = "CONTROLLED_BATCH";
     private static final String VALIDATION_PROFILE_INTERNAL = "INTERNAL_TRACE";
+    private static final String BATCH_RECORD_VERSION_STATUS_APPROVED = "APPROVED";
 
     @Resource
     private MesProBatchRecordExecutionMapper executionMapper;
@@ -163,6 +169,10 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private MesProBatchRecordTemplateMapper templateMapper;
     @Resource
     private MesProBatchRecordReportMapper reportMapper;
+    @Resource
+    private MesProBatchRecordDefinitionMapper definitionMapper;
+    @Resource
+    private MesProBatchRecordVersionMapper versionMapper;
     @Resource
     private MesProRouteMapper routeMapper;
     @Resource
@@ -362,6 +372,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         if (existing != null) {
             return buildOpenOrCreateResp(existing, false);
         }
+        validateLatestPublishedBatchRecordReport(report);
         RuntimeSnapshot runtimeSnapshot = buildRuntimeSnapshotFromReport(report);
         String activeContextKey = buildActiveContextKey(workOrder.getId(), null, routeProcess.getId(),
                 null, batchRecordReportId, batchCode);
@@ -2252,6 +2263,20 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             throw exception(PRO_BATCH_RECORD_EXECUTION_DEFAULT_REPORT_REQUIRED);
         }
         return report;
+    }
+
+    private void validateLatestPublishedBatchRecordReport(MesProBatchRecordReportDO report) {
+        if (report.getBatchRecordDefinitionId() == null || report.getBatchRecordVersionId() == null) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_LATEST_PUBLISHED_VERSION_REQUIRED);
+        }
+        MesProBatchRecordDefinitionDO definition = definitionMapper.selectById(report.getBatchRecordDefinitionId());
+        MesProBatchRecordVersionDO version = versionMapper.selectById(report.getBatchRecordVersionId());
+        if (definition == null || version == null
+                || !Objects.equals(definition.getId(), version.getDefinitionId())
+                || !Objects.equals(definition.getCurrentVersionId(), version.getId())
+                || !Objects.equals(BATCH_RECORD_VERSION_STATUS_APPROVED, version.getStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_LATEST_PUBLISHED_VERSION_REQUIRED);
+        }
     }
 
     private String resolveBatchCode(String batchCode, MesProWorkOrderDO workOrder) {

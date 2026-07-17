@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.Collection;
 import java.util.Collections;
@@ -68,6 +69,12 @@ public interface MesProBatchRecordVersionMapper extends BaseMapperX<MesProBatchR
 
     @Select("SELECT * FROM mes_pro_batch_record_version WHERE id = #{id} FOR UPDATE")
     MesProBatchRecordVersionDO selectByIdForUpdate(@Param("id") Long id);
+
+    @Update("UPDATE mes_pro_batch_record_version "
+            + "SET status = 'OBSOLETE', update_time = CURRENT_TIMESTAMP "
+            + "WHERE definition_id = #{definitionId} AND status = 'APPROVED' AND id <> #{currentVersionId}")
+    int obsoleteApprovedVersionsExcept(@Param("definitionId") Long definitionId,
+                                       @Param("currentVersionId") Long currentVersionId);
 
     @Delete("DELETE FROM mes_pro_batch_record_version WHERE definition_id = #{definitionId}")
     int deleteHardByDefinitionId(@Param("definitionId") Long definitionId);

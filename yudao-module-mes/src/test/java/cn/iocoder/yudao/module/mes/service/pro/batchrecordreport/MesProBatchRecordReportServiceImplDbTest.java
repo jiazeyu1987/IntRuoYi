@@ -2505,6 +2505,29 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void batchRecordVersionApproval_obsoletesPreviousPublishedVersionWhenNewVersionApproved() {
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("审批自动作废旧版批记录");
+        MesProBatchRecordVersionDO currentVersion = insertVersion(definition.getId(), "V1.0", "APPROVED", null,
+                "old.doc", "old-obsolete-sha256", 10001L, null);
+        definition.setCurrentVersionId(currentVersion.getId());
+        definitionMapper.updateById(definition);
+        MesProBatchRecordVersionDO pendingVersion = insertVersion(definition.getId(), "V2.0", "PRECHECK_PASSED",
+                currentVersion.getId(), "new.doc", "new-obsolete-sha256", 20001L, 10001L);
+
+        MesProBatchRecordVersionApprovalResult submitted =
+                reportService.submitBatchRecordVersionApproval(pendingVersion.getId(), 101L);
+        MesProBatchRecordVersionApprovalResult approved =
+                reportService.handleBatchRecordVersionApprovalCallback(
+                        submitted.approvalInstanceId(), "event-obsolete-old", "APPROVED", 102L);
+
+        assertEquals("APPROVED", approved.versionStatus());
+        assertEquals(pendingVersion.getId(), definitionMapper.selectById(definition.getId()).getCurrentVersionId());
+        assertEquals("APPROVED", versionMapper.selectById(pendingVersion.getId()).getStatus());
+        assertEquals("OBSOLETE", versionMapper.selectById(currentVersion.getId()).getStatus());
+        assertEquals(1L, versionMapper.countByDefinitionIdAndStatus(definition.getId(), "APPROVED"));
+    }
+
+    @Test
     void batchRecordVersionApproval_rejectedCallbackDoesNotSwitchCurrentVersion() {
         MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("审批拒绝批记录");
         MesProBatchRecordVersionDO currentVersion = insertVersion(definition.getId(), "V1.0", "APPROVED", null,

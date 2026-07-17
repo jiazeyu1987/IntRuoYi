@@ -1127,6 +1127,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_CURRENT_CHANGED,
                     version.getDefinitionId());
         }
+        versionMapper.obsoleteApprovedVersionsExcept(version.getDefinitionId(), version.getId());
         version.setStatus("APPROVED");
         version.setApprovedBy(actorUserId);
         version.setApprovedAt(LocalDateTime.now());

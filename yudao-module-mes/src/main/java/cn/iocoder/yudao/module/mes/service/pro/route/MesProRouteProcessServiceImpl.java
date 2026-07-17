@@ -237,6 +237,33 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
                 candidates.stream().map(MesProRouteProcessDO::getId).toList());
     }
 
+    @Override
+    public MesProRouteProcessDO resolveFrozenRouteProcess(Long routeProcessId, Long routeId, Long sourceProcessId) {
+        if (routeProcessId == null) {
+            throw routeProcessIdentityNotFound(null, routeId, sourceProcessId, null);
+        }
+        MesProRouteProcessDO frozenRouteProcess = routeProcessMapper.selectById(routeProcessId);
+        if (frozenRouteProcess == null) {
+            frozenRouteProcess = routeProcessMapper.selectByIdIgnoreDeleted(routeProcessId);
+        }
+        if (frozenRouteProcess == null
+                || (routeId != null && !Objects.equals(routeId, frozenRouteProcess.getRouteId()))) {
+            throw routeProcessIdentityNotFound(routeProcessId, routeId, sourceProcessId, null);
+        }
+        if (sourceProcessId == null || Objects.equals(sourceProcessId, frozenRouteProcess.getProcessId())) {
+            return frozenRouteProcess;
+        }
+        MesProProcessDO sourceProcess = processMapper.selectByIdIgnoreDeleted(sourceProcessId);
+        String processCode = sourceProcess == null ? null : StrUtil.trim(sourceProcess.getCode());
+        if (StrUtil.isNotBlank(processCode)) {
+            MesProProcessDO routeProcess = processMapper.selectByIdIgnoreDeleted(frozenRouteProcess.getProcessId());
+            if (routeProcess != null && StrUtil.equalsIgnoreCase(processCode, StrUtil.trim(routeProcess.getCode()))) {
+                return frozenRouteProcess;
+            }
+        }
+        throw routeProcessIdentityNotFound(routeProcessId, routeId, sourceProcessId, processCode);
+    }
+
     private RuntimeException routeProcessIdentityNotFound(Long routeProcessId, Long routeId,
                                                           Long sourceProcessId, String processCode) {
         return exception(PRO_ROUTE_PROCESS_IDENTITY_NOT_FOUND,

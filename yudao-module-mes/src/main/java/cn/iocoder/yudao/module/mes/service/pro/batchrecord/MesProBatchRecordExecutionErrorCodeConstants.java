@@ -24,6 +24,8 @@ public interface MesProBatchRecordExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_208, "执行签名记录保存失败");
     ErrorCode PRO_BATCH_RECORD_EXECUTION_SNAPSHOT_SOURCE_UNAVAILABLE =
             new ErrorCode(1_040_750_209, "默认批记录报表缺少可用的运行态快照来源");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_LATEST_PUBLISHED_VERSION_REQUIRED =
+            new ErrorCode(1_040_750_210, "新业务只能使用最新已发布的批记录表单");
     ErrorCode PRO_BATCH_RECORD_EXECUTION_APPROVAL_PROCESS_DEFINITION_NOT_EXISTS =
             new ErrorCode(1_040_750_220, "eDHR 审批流程定义不存在或未启用");
     ErrorCode PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_MISSING =

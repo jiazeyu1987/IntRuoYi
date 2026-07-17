@@ -47,6 +47,22 @@ public interface MesProEdhrProcessFormPermissionRuleMapper
                 .orderByDesc(MesProEdhrProcessFormPermissionRuleDO::getId));
     }
 
+    default List<MesProEdhrProcessFormPermissionRuleDO> selectEnabledFillRules(Long routeProcessId,
+                                                                               String batchRecordReportId,
+                                                                               Long batchRecordVersionId) {
+        if (batchRecordVersionId == null) {
+            return selectEnabledFillRules(routeProcessId, batchRecordReportId);
+        }
+        return selectList(new LambdaQueryWrapperX<MesProEdhrProcessFormPermissionRuleDO>()
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getRouteProcessId, routeProcessId)
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordReportId, batchRecordReportId)
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordVersionId, batchRecordVersionId)
+                .in(MesProEdhrProcessFormPermissionRuleDO::getRuleType, PROCESS_FORM_FILL_RULE_TYPES)
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getEnabled, true)
+                .orderByAsc(MesProEdhrProcessFormPermissionRuleDO::getRuleType)
+                .orderByDesc(MesProEdhrProcessFormPermissionRuleDO::getId));
+    }
+
     default MesProEdhrProcessFormPermissionRuleDO selectEnabledFillRuleForRouteOrReport(
             Long routeProcessId, String batchRecordReportId) {
         MesProEdhrProcessFormPermissionRuleDO routeRule =
@@ -62,6 +78,15 @@ public interface MesProEdhrProcessFormPermissionRuleMapper
                 selectEnabledFillRules(routeProcessId, batchRecordReportId);
         return routeRules.isEmpty()
                 ? selectEnabledFillRules(FORM_LEVEL_ROUTE_PROCESS_ID, batchRecordReportId)
+                : routeRules;
+    }
+
+    default List<MesProEdhrProcessFormPermissionRuleDO> selectEnabledFillRulesForRouteOrReport(
+            Long routeProcessId, String batchRecordReportId, Long batchRecordVersionId) {
+        List<MesProEdhrProcessFormPermissionRuleDO> routeRules =
+                selectEnabledFillRules(routeProcessId, batchRecordReportId, batchRecordVersionId);
+        return routeRules.isEmpty()
+                ? selectEnabledFillRules(FORM_LEVEL_ROUTE_PROCESS_ID, batchRecordReportId, batchRecordVersionId)
                 : routeRules;
     }
 

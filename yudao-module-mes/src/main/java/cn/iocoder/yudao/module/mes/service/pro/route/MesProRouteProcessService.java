@@ -79,6 +79,20 @@ public interface MesProRouteProcessService {
     MesProRouteProcessDO resolveCurrentRouteProcess(Long routeProcessId, Long routeId, Long sourceProcessId);
 
     /**
+     * 将历史生产对象保存的路线工序编号解析为创建时冻结的路线工序。
+     *
+     * <p>以持久化的 routeProcessId 及其逻辑删除快照为稳定身份，不按当前有效路线或工序名称重新映射。
+     * 当来源 processId 与路线工序 processId 不一致时，仅允许通过同一工序编码证明这是旧工序 ID；
+     * 缺失或身份不匹配时明确失败。</p>
+     *
+     * @param routeProcessId 冻结路线工序编号，不能为空
+     * @param routeId 工艺路线编号
+     * @param sourceProcessId 来源工序编号
+     * @return 冻结路线工序
+     */
+    MesProRouteProcessDO resolveFrozenRouteProcess(Long routeProcessId, Long routeId, Long sourceProcessId);
+
+    /**
      * 按工序编码建立历史/当前工序编号到指定目标工序编号的身份映射。
      *
      * @param targetProcessIds 业务上下文中使用的目标工序编号

@@ -45,7 +45,9 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRec
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordTemplateDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordDefinitionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
@@ -58,7 +60,9 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordEx
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordTemplateMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordDefinitionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
@@ -150,6 +154,10 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     private MesProBatchRecordTemplateMapper templateMapper;
     @Resource
     private MesProBatchRecordReportMapper reportMapper;
+    @Resource
+    private MesProBatchRecordDefinitionMapper definitionMapper;
+    @Resource
+    private MesProBatchRecordVersionMapper versionMapper;
     @Resource
     private MesProProcessMapper processMapper;
     @Resource
@@ -2787,6 +2795,131 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openOrCreateByContext_rejectsObsoleteVersionForNewBusiness() {
+        MesProWorkOrderDO workOrder = insertWorkOrder();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .routeId(1001L)
+                .processId(2002L)
+                .sort(1)
+                .batchRecordReportId("report-obsolete-version")
+                .remark("obsolete version binding")
+                .build();
+        routeProcessMapper.insert(routeProcess);
+        MesProBatchRecordDefinitionDO definition = batchRecordDefinition("受控表单");
+        definitionMapper.insert(definition);
+        MesProBatchRecordVersionDO obsoleteVersion = batchRecordVersion(definition.getId(), "V1.0", "OBSOLETE", null);
+        versionMapper.insert(obsoleteVersion);
+        MesProBatchRecordVersionDO currentVersion = batchRecordVersion(definition.getId(), "V2.0", "APPROVED",
+                obsoleteVersion.getId());
+        versionMapper.insert(currentVersion);
+        definition.setCurrentVersionId(currentVersion.getId());
+        definitionMapper.updateById(definition);
+        MesProBatchRecordReportDO report = report("report-obsolete-version");
+        report.setBatchRecordDefinitionId(definition.getId());
+        report.setBatchRecordVersionId(obsoleteVersion.getId());
+        reportMapper.insert(report);
+        when(jimuReportGateway.getReportJson("report-obsolete-version")).thenReturn(sampleEditableReportJson());
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> executionService.openOrCreateByContext(new MesProBatchRecordExecutionOpenOrCreateByContextReqVO()
+                        .setWorkOrderId(workOrder.getId())
+                        .setRouteProcessId(routeProcess.getId())
+                        .setBatchRecordReportId("report-obsolete-version")
+                        .setBatchCode("BATCH-OBSOLETE-NEW")));
+
+        assertTrue(exception.getMessage().contains("最新已发布"));
+        assertEquals(0L, executionMapper.selectCount());
+    }
+
+    @Test
+    void openOrCreateByContext_rejectsPendingApprovalVersionForNewBusiness() {
+        MesProWorkOrderDO workOrder = insertWorkOrder();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .routeId(1001L)
+                .processId(2002L)
+                .sort(1)
+                .batchRecordReportId("report-pending-version")
+                .remark("pending version binding")
+                .build();
+        routeProcessMapper.insert(routeProcess);
+        MesProBatchRecordDefinitionDO definition = batchRecordDefinition("审批中表单");
+        definitionMapper.insert(definition);
+        MesProBatchRecordVersionDO pendingVersion = batchRecordVersion(definition.getId(), "V2.0", "PENDING_APPROVAL", null);
+        versionMapper.insert(pendingVersion);
+        MesProBatchRecordReportDO report = report("report-pending-version");
+        report.setBatchRecordDefinitionId(definition.getId());
+        report.setBatchRecordVersionId(pendingVersion.getId());
+        reportMapper.insert(report);
+        when(jimuReportGateway.getReportJson("report-pending-version")).thenReturn(sampleEditableReportJson());
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> executionService.openOrCreateByContext(new MesProBatchRecordExecutionOpenOrCreateByContextReqVO()
+                        .setWorkOrderId(workOrder.getId())
+                        .setRouteProcessId(routeProcess.getId())
+                        .setBatchRecordReportId("report-pending-version")
+                        .setBatchCode("BATCH-PENDING-NEW")));
+
+        assertTrue(exception.getMessage().contains("最新已发布"));
+        assertEquals(0L, executionMapper.selectCount());
+    }
+
+    @Test
+    void openOrCreateByContext_allowsExistingHistoricalExecutionOnObsoleteVersion() {
+        MesProWorkOrderDO workOrder = insertWorkOrder();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .routeId(1001L)
+                .processId(2002L)
+                .sort(1)
+                .batchRecordReportId("report-obsolete-history")
+                .remark("historical obsolete version binding")
+                .build();
+        routeProcessMapper.insert(routeProcess);
+        MesProBatchRecordDefinitionDO definition = batchRecordDefinition("历史追溯表单");
+        definitionMapper.insert(definition);
+        MesProBatchRecordVersionDO obsoleteVersion = batchRecordVersion(definition.getId(), "V1.0", "OBSOLETE", null);
+        versionMapper.insert(obsoleteVersion);
+        MesProBatchRecordVersionDO currentVersion = batchRecordVersion(definition.getId(), "V2.0", "APPROVED",
+                obsoleteVersion.getId());
+        versionMapper.insert(currentVersion);
+        definition.setCurrentVersionId(currentVersion.getId());
+        definitionMapper.updateById(definition);
+        MesProBatchRecordReportDO report = report("report-obsolete-history");
+        report.setBatchRecordDefinitionId(definition.getId());
+        report.setBatchRecordVersionId(obsoleteVersion.getId());
+        reportMapper.insert(report);
+        MesProBatchRecordExecutionDO existing = MesProBatchRecordExecutionDO.builder()
+                .executionCode("BRE-HISTORY-OBSOLETE")
+                .workOrderId(workOrder.getId())
+                .workOrderCode(workOrder.getCode())
+                .routeProcessId(routeProcess.getId())
+                .batchRecordReportId("report-obsolete-history")
+                .batchRecordDefinitionId(definition.getId())
+                .batchRecordVersionId(obsoleteVersion.getId())
+                .batchCode("BATCH-OBSOLETE-HISTORY")
+                .status(0)
+                .sheetLayoutJson("{}")
+                .metaJson("{}")
+                .executionSnapshotJson("{\"from\":\"historical\"}")
+                .cellValuesJson("[]")
+                .activeContextKey(existingContextKey(workOrder.getId(), null, routeProcess.getId(),
+                        null, "report-obsolete-history", "BATCH-OBSOLETE-HISTORY"))
+                .remark(null)
+                .build();
+        executionMapper.insert(existing);
+
+        MesProBatchRecordExecutionOpenOrCreateByContextRespVO resp = executionService.openOrCreateByContext(
+                new MesProBatchRecordExecutionOpenOrCreateByContextReqVO()
+                        .setWorkOrderId(workOrder.getId())
+                        .setRouteProcessId(routeProcess.getId())
+                        .setBatchRecordReportId("report-obsolete-history")
+                        .setBatchCode("BATCH-OBSOLETE-HISTORY"));
+
+        assertEquals(existing.getId(), resp.getId());
+        assertEquals(Boolean.FALSE, resp.getCreated());
+        assertEquals(obsoleteVersion.getId(), resp.getBatchRecordVersionId());
+    }
+
+    @Test
     void openOrCreateByContext_freezesReviewedNumberAndDateCellRulesIntoExecutionSnapshot() throws Exception {
         MesProWorkOrderDO workOrder = insertWorkOrder();
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
@@ -3694,6 +3827,25 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         report.setReportCategoryId("cat-1");
         report.setLastImportTime(LocalDateTime.now());
         return report;
+    }
+
+    private MesProBatchRecordDefinitionDO batchRecordDefinition(String batchRecordName) {
+        return MesProBatchRecordDefinitionDO.builder()
+                .batchRecordName(batchRecordName)
+                .routeKey("route-key")
+                .build();
+    }
+
+    private MesProBatchRecordVersionDO batchRecordVersion(Long definitionId, String versionNo, String status,
+                                                          Long sourceVersionId) {
+        return MesProBatchRecordVersionDO.builder()
+                .definitionId(definitionId)
+                .versionNo(versionNo)
+                .status(status)
+                .sourceVersionId(sourceVersionId)
+                .sourceFileName(versionNo + ".doc")
+                .sourceFileSha256("sha-" + definitionId + "-" + versionNo)
+                .build();
     }
 
     private void assertReuseForActiveStatus(int status) throws Exception {
