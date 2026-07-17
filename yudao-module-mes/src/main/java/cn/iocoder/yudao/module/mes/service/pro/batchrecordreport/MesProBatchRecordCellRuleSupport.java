@@ -65,21 +65,6 @@ public final class MesProBatchRecordCellRuleSupport {
         return isFillableCell(cell) || isStaticCheckboxChoiceCell(cell);
     }
 
-    public static void ensureStaticCheckboxFillableCells(JSONObject root, String reportCode) {
-        if (root == null) {
-            return;
-        }
-        forEachCell(root, (rowIndex, columnIndex, cell) -> {
-            if (!isStaticCheckboxChoiceCell(cell)) {
-                return;
-            }
-            BatchRecordReportCellRuleVO rule = baseSuggestion(rowIndex, columnIndex, "BOOLEAN", "checkbox",
-                    normalizeCheckboxChoiceLabel(cellText(cell)), null, 0.92, true);
-            ensureManualFillForm(rule, cell, reportCode);
-            cell.put(CELL_RULE_KEY, toRuleJson(rule));
-        });
-    }
-
     public static boolean isCheckboxChoiceText(String text) {
         String normalized = StrUtil.blankToDefault(text, "").trim();
         if (normalized.isBlank() || !containsAny(normalized, "□", "☐")) {
@@ -183,14 +168,23 @@ public final class MesProBatchRecordCellRuleSupport {
 
     private static boolean startsWithUncheckedCheckboxMarker(String text) {
         String trimmed = StrUtil.blankToDefault(text, "").trim();
-        return trimmed.startsWith("□") || trimmed.startsWith("☐");
+        return !trimmed.isEmpty() && isUncheckedCheckboxMarker(trimmed.codePointAt(0));
     }
 
     private static int countUncheckedCheckboxMarkers(String text) {
+        return countCheckboxMarkers(text, false);
+    }
+
+    static boolean containsAtLeastTwoCheckboxMarkers(String text) {
+        return countCheckboxMarkers(text, true) >= 2;
+    }
+
+    private static int countCheckboxMarkers(String text, boolean includeChecked) {
         int count = 0;
-        for (int offset = 0; offset < text.length(); ) {
-            int codePoint = text.codePointAt(offset);
-            if (codePoint == '□' || codePoint == '☐') {
+        String normalized = StrUtil.blankToDefault(text, "");
+        for (int offset = 0; offset < normalized.length(); ) {
+            int codePoint = normalized.codePointAt(offset);
+            if (isCheckboxMarker(codePoint, includeChecked)) {
                 count++;
             }
             offset += Character.charCount(codePoint);
@@ -199,15 +193,26 @@ public final class MesProBatchRecordCellRuleSupport {
     }
 
     private static int firstCheckboxMarkerIndex(String text) {
-        int squareIndex = text.indexOf('□');
-        int ballotIndex = text.indexOf('☐');
-        if (squareIndex < 0) {
-            return ballotIndex;
+        String normalized = StrUtil.blankToDefault(text, "");
+        for (int offset = 0; offset < normalized.length(); ) {
+            int codePoint = normalized.codePointAt(offset);
+            if (isUncheckedCheckboxMarker(codePoint)) {
+                return offset;
+            }
+            offset += Character.charCount(codePoint);
         }
-        if (ballotIndex < 0) {
-            return squareIndex;
+        return -1;
+    }
+
+    private static boolean isUncheckedCheckboxMarker(int codePoint) {
+        return codePoint == '□' || codePoint == '☐';
+    }
+
+    private static boolean isCheckboxMarker(int codePoint, boolean includeChecked) {
+        if (isUncheckedCheckboxMarker(codePoint)) {
+            return true;
         }
-        return Math.min(squareIndex, ballotIndex);
+        return includeChecked && (codePoint == '☑' || codePoint == '☒');
     }
 
     public static String normalizeCheckboxChoiceLabel(String text) {
@@ -250,11 +255,20 @@ public final class MesProBatchRecordCellRuleSupport {
         return splitUncheckedCheckboxChoiceLabels(text).size() > 1;
     }
 
+    static BatchRecordReportCellRuleVO buildAutoCheckboxRule(Integer rowIndex, Integer columnIndex, String text) {
+        return baseSuggestion(rowIndex, columnIndex, "BOOLEAN", "checkbox",
+                normalizeCheckboxChoiceLabel(text), null, 0.92, false);
+    }
+
+    static Object defaultFillValue(String valueType) {
+        return "BOOLEAN".equals(normalizeValueType(valueType)) ? Boolean.FALSE : "";
+    }
+
     private static List<Integer> uncheckedCheckboxMarkerIndexes(String text) {
         List<Integer> indexes = new ArrayList<>();
         for (int offset = 0; offset < text.length(); ) {
             int codePoint = text.codePointAt(offset);
-            if (codePoint == '□' || codePoint == '☐') {
+            if (isUncheckedCheckboxMarker(codePoint)) {
                 indexes.add(offset);
             }
             offset += Character.charCount(codePoint);
@@ -270,6 +284,7 @@ public final class MesProBatchRecordCellRuleSupport {
     public static boolean isReviewedRule(JSONObject cellRule) {
         return cellRule != null
                 && Boolean.TRUE.equals(cellRule.getBoolean("reviewed"))
+                && !"AUTO".equalsIgnoreCase(StrUtil.trim(cellRule.getString("source")))
                 && isSupportedValueType(cellRule.getString("valueType"));
     }
 
@@ -332,15 +347,23 @@ public final class MesProBatchRecordCellRuleSupport {
     public static int countUnreviewedFillableCells(JSONObject root) {
         Counter counter = new Counter();
         forEachCell(root, (rowIndex, columnIndex, cell) -> {
-            if (!isFillableCandidateCell(cell)) {
-                return;
-            }
-            if (hasValidSignatureMarker(cell)) {
-                return;
-            }
-            if (!isReviewedRule(cell.getJSONObject(CELL_RULE_KEY))) {
+            if (isUnreviewedFillableCandidate(cell)) {
                 counter.value++;
             }
+        });
+        return counter.value;
+    }
+
+    public static int normalizeAutomaticRulesAsUnreviewed(JSONObject root) {
+        Counter counter = new Counter();
+        forEachCell(root, (rowIndex, columnIndex, cell) -> {
+            JSONObject rule = cell.getJSONObject(CELL_RULE_KEY);
+            if (rule == null || !"AUTO".equalsIgnoreCase(StrUtil.trim(rule.getString("source")))
+                    || !Boolean.TRUE.equals(rule.getBoolean("reviewed"))) {
+                return;
+            }
+            rule.put("reviewed", false);
+            counter.value++;
         });
         return counter.value;
     }
@@ -433,7 +456,7 @@ public final class MesProBatchRecordCellRuleSupport {
             fillForm = new JSONObject(true);
             fillForm.put("component", "Input");
             fillForm.put("field", buildManualFieldName(reportCode, rule.getRowIndex(), rule.getColumnIndex()));
-            Object defaultValue = "BOOLEAN".equals(valueType) ? Boolean.FALSE : "";
+            Object defaultValue = defaultFillValue(valueType);
             fillForm.put("value", defaultValue);
             fillForm.put("defaultValue", defaultValue);
             fillForm.put("placeholder", "");
@@ -504,14 +527,17 @@ public final class MesProBatchRecordCellRuleSupport {
     public static List<String> unreviewedFillableCoordinates(JSONObject root) {
         List<String> coordinates = new ArrayList<>();
         forEachCell(root, (rowIndex, columnIndex, cell) -> {
-            if (!isFillableCandidateCell(cell) || hasValidSignatureMarker(cell)) {
-                return;
-            }
-            if (!isReviewedRule(cell.getJSONObject(CELL_RULE_KEY))) {
+            if (isUnreviewedFillableCandidate(cell)) {
                 coordinates.add("第 " + (rowIndex + 1) + " 行第 " + (columnIndex + 1) + " 列");
             }
         });
         return coordinates;
+    }
+
+    private static boolean isUnreviewedFillableCandidate(JSONObject cell) {
+        return isFillableCandidateCell(cell)
+                && !hasValidSignatureMarker(cell)
+                && !isReviewedRule(cell.getJSONObject(CELL_RULE_KEY));
     }
 
     public static void forEachCell(JSONObject root, CellConsumer consumer) {
@@ -543,10 +569,10 @@ public final class MesProBatchRecordCellRuleSupport {
                 ? normalizeCheckboxChoiceLabel(ownText)
                 : resolveNeighborLabel(rows, rowIndex, columnIndex);
         if (hasValidSignatureMarker(cell)) {
-            return baseSuggestion(rowIndex, columnIndex, "SIGNATURE", "signature", label, null, 0.99, true);
+            return baseSuggestion(rowIndex, columnIndex, "SIGNATURE", "signature", label, null, 0.99, false);
         }
         if (isCheckboxChoiceText(ownText)) {
-            return baseSuggestion(rowIndex, columnIndex, "BOOLEAN", "checkbox", label, null, 0.92, false);
+            return buildAutoCheckboxRule(rowIndex, columnIndex, ownText);
         }
         String compactLabel = compact(label);
         String unit = resolveUnit(label);
@@ -558,20 +584,24 @@ public final class MesProBatchRecordCellRuleSupport {
             return baseSuggestion(rowIndex, columnIndex, "STRING", defaultComponentFlag("STRING", existingComponent),
                     label, null, 0.88, false);
         }
-        if (containsAny(compactLabel, "□", "☑", "☐", "是否", "确认", "合格")) {
-            return baseSuggestion(rowIndex, columnIndex, "BOOLEAN", "checkbox", label, null, 0.86, false);
-        }
         if (containsAny(compactLabel, "日期", "年月日")) {
             return baseSuggestion(rowIndex, columnIndex, "DATE", "date", label, null, 0.9, false);
+        }
+        if (containsIdentifierCue(compactLabel)) {
+            return baseSuggestion(rowIndex, columnIndex, "STRING", defaultComponentFlag("STRING", existingComponent),
+                    label, null, 0.78, false);
+        }
+        if (hasBooleanCue(compactLabel)) {
+            return baseSuggestion(rowIndex, columnIndex, "BOOLEAN", "checkbox", label, null, 0.86, false);
         }
         if (containsAny(compactLabel, "签名", "签字")) {
             return baseSuggestion(rowIndex, columnIndex, "STRING", defaultComponentFlag("STRING", existingComponent),
                     label, null, 0.45, false);
         }
-        if (containsAny(compactLabel, "时间点", "时刻")) {
+        if (isDateTimeLabel(compactLabel, unit)) {
             return baseSuggestion(rowIndex, columnIndex, "DATETIME", "datetime", label, null, 0.82, false);
         }
-        if (unit != null || containsAny(compactLabel, "数量", "重量", "温度", "压力", "体积", "长度", "宽度",
+        if (unit != null || containsAny(compactLabel, "数量", "重量", "温度", "压力", "体积", "时长", "用时", "耗时", "持续", "长度", "宽度",
                 "高度", "厚度", "速度", "电压", "电流", "批量", "含量", "浓度", "转速", "扭矩")) {
             return baseSuggestion(rowIndex, columnIndex, "NUMBER", "input-number", label, unit, 0.84, false);
         }
@@ -678,7 +708,7 @@ public final class MesProBatchRecordCellRuleSupport {
             constraints.put("precision", 12);
             return constraints;
         }
-        if (containsAny(compactLabel, "时间", "时长", "用时") || unitMatches(normalizedUnit, "min", "h", "s")) {
+        if (isDurationLabel(compactLabel, normalizedUnit)) {
             constraints.put("scale", 2);
             constraints.put("precision", 8);
             return constraints;
@@ -714,6 +744,9 @@ public final class MesProBatchRecordCellRuleSupport {
         String leftLabel = resolveLeftLabel(rows, rowIndex, columnIndex);
         String upperLabel = resolveUpperLabel(rows, rowIndex, columnIndex);
         if (isSignatureDateLabel(compact(leftLabel))) {
+            return leftLabel;
+        }
+        if (hasStrongTypeCue(leftLabel)) {
             return leftLabel;
         }
         if (hasStrongTypeCue(upperLabel)) {
@@ -875,11 +908,41 @@ public final class MesProBatchRecordCellRuleSupport {
     private static boolean hasStrongTypeCue(String label) {
         String compactLabel = compact(label);
         return StrUtil.isNotBlank(compactLabel)
-                && (containsAny(compactLabel, "□", "☑", "☐", "是否", "确认", "合格",
-                "日期", "年月日", "时间点", "时刻", "数量", "重量", "温度", "压力", "体积",
+                && (hasBooleanCue(compactLabel) || containsIdentifierCue(compactLabel)
+                || containsAny(compactLabel, "日期", "年月日", "时间", "时长", "用时", "时间点", "时刻", "数量", "重量", "温度", "压力", "体积",
                 "长度", "宽度", "高度", "厚度", "速度", "电压", "电流", "批量", "含量",
                 "浓度", "转速", "扭矩")
                 || resolveUnit(label) != null);
+    }
+
+    private static boolean containsIdentifierCue(String compactLabel) {
+        return containsAny(compactLabel, "编号", "编码", "批号", "型号", "规格", "图号");
+    }
+
+    private static boolean isDateTimeLabel(String compactLabel, String unit) {
+        String normalizedUnit = StrUtil.blankToDefault(unit, "").trim().toLowerCase(Locale.ROOT);
+        if (isDurationLabel(compactLabel, normalizedUnit)) {
+            return false;
+        }
+        return containsAny(compactLabel, "时间点", "时刻", "操作时间", "记录时间", "检验时间", "审核时间",
+                "开始时间", "结束时间", "完成时间", "发生时间", "提交时间", "批准时间")
+                || containsAny(compactLabel, "时间");
+    }
+
+    private static boolean isDurationLabel(String compactLabel, String normalizedUnit) {
+        return containsAny(compactLabel, "时长", "用时", "耗时", "持续", "间隔")
+                || unitMatches(normalizedUnit, "min", "h", "s");
+    }
+
+    private static boolean hasBooleanCue(String compactLabel) {
+        if (containsAny(compactLabel, "□", "☑", "☐", "是否")) {
+            return true;
+        }
+        if (containsAny(compactLabel, "数量", "件数", "个数", "支数", "批量")
+                || containsIdentifierCue(compactLabel)) {
+            return false;
+        }
+        return containsAny(compactLabel, "确认", "合格", "符合", "判定");
     }
 
     private static boolean isSignatureDateLabel(String compactLabel) {

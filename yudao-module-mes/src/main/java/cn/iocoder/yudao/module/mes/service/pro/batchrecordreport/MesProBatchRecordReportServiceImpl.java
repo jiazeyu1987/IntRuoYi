@@ -1344,6 +1344,9 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         MesProBatchRecordReportDO metadata = requireMetadata(reportId);
         JSONObject root = parseReportJson(reportId);
         root = upgradeLegacyFormProfileLayoutIfNeeded(metadata, root);
+        if (MesProBatchRecordCellRuleSupport.normalizeAutomaticRulesAsUnreviewed(root) > 0) {
+            jimuReportGateway.updateReportJson(metadata.getReportId(), root.toJSONString());
+        }
         return toCellRulesRespVO(reportId, root);
     }
 

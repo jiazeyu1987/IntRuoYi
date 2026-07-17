@@ -901,7 +901,7 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals("BOOLEAN", cellRule.getString("valueType"));
         assertEquals("checkbox", cellRule.getString("componentFlag"));
         assertEquals("30atm压力表", cellRule.getString("label"));
-        assertEquals(true, cellRule.getBoolean("reviewed"));
+        assertEquals(false, cellRule.getBoolean("reviewed"));
     }
 
     @Test
@@ -929,9 +929,15 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals("A05075 (A05059", equipmentCodeCell
                 .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY)
                 .getString("label"));
+        assertEquals(false, equipmentCodeCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY)
+                .getBoolean("reviewed"));
         assertEquals("checkbox", effectiveCell
                 .getJSONObject("fillForm")
                 .getString("componentFlag"));
+        assertEquals(false, effectiveCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY)
+                .getBoolean("reviewed"));
     }
 
     @Test

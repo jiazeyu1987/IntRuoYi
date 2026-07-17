@@ -81,6 +81,28 @@ class MesProBatchRecordCellRuleSupportTest {
     }
 
     @Test
+    void buildAutoCheckboxRule_keepsSharedAutoCheckboxDefaults() {
+        BatchRecordReportCellRuleVO rule = MesProBatchRecordCellRuleSupport
+                .buildAutoCheckboxRule(2, 3, "□符合要求");
+
+        assertEquals(2, rule.getRowIndex());
+        assertEquals(3, rule.getColumnIndex());
+        assertEquals("BOOLEAN", rule.getValueType());
+        assertEquals("checkbox", rule.getComponentFlag());
+        assertEquals("符合要求", rule.getLabel());
+        assertEquals("AUTO", rule.getSource());
+        assertEquals(0.92, rule.getConfidence());
+        assertEquals(false, rule.getReviewed());
+    }
+
+    @Test
+    void defaultFillValue_returnsBooleanFalseOnlyForBooleanRules() {
+        assertEquals(Boolean.FALSE, MesProBatchRecordCellRuleSupport.defaultFillValue("BOOLEAN"));
+        assertEquals("", MesProBatchRecordCellRuleSupport.defaultFillValue("STRING"));
+        assertEquals("", MesProBatchRecordCellRuleSupport.defaultFillValue("DATE"));
+    }
+
+    @Test
     void buildSuggestions_includesStructuredHeaderBlankCellsWithEntryCues() {
         JSONObject root = JSON.parseObject("""
                 {
@@ -204,7 +226,8 @@ class MesProBatchRecordCellRuleSupportTest {
         assertEquals("checkbox", resultRule.getComponentFlag());
         assertEquals("符合要求 不符合要求", resultRule.getLabel());
 
-        MesProBatchRecordCellRuleSupport.ensureStaticCheckboxFillableCells(root, "REPORT-CHECK");
+        int appliedCount = MesProBatchRecordCellRuleSupport.applyAutomaticSuggestions(root, "REPORT-CHECK");
+        assertEquals(1, appliedCount);
         JSONObject resultCell = MesProBatchRecordCellRuleSupport.requireCell(root, 1, 1);
         assertEquals("checkbox", resultCell
                 .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
@@ -212,6 +235,9 @@ class MesProBatchRecordCellRuleSupportTest {
         assertEquals(Boolean.FALSE, resultCell
                 .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
                 .get("defaultValue"));
+        assertEquals(false, resultCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY)
+                .getBoolean("reviewed"));
 
         assertTrue(!MesProBatchRecordCellRuleSupport.requireCell(root, 2, 0)
                 .containsKey(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY));
@@ -249,7 +275,8 @@ class MesProBatchRecordCellRuleSupportTest {
         assertEquals("checkbox", equipmentCodeRule.getComponentFlag());
         assertEquals("A05075 (A05059", equipmentCodeRule.getLabel());
 
-        MesProBatchRecordCellRuleSupport.ensureStaticCheckboxFillableCells(root, "REPORT-LIGHT-CURE");
+        int appliedCount = MesProBatchRecordCellRuleSupport.applyAutomaticSuggestions(root, "REPORT-LIGHT-CURE");
+        assertEquals(2, appliedCount);
         JSONObject equipmentCodeCell = MesProBatchRecordCellRuleSupport.requireCell(root, 1, 0);
         assertEquals("checkbox", equipmentCodeCell
                 .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
@@ -260,7 +287,7 @@ class MesProBatchRecordCellRuleSupportTest {
     }
 
     @Test
-    void ensureStaticCheckboxFillableCells_promotesLegacyStaticCheckboxTextForRuntimeSnapshot() {
+    void applyAutomaticSuggestions_promotesStaticCheckboxTextAsUnreviewedAutoRules() {
         JSONObject root = JSON.parseObject("""
                 {
                   "rows":{
@@ -282,7 +309,8 @@ class MesProBatchRecordCellRuleSupportTest {
                 }
                 """);
 
-        MesProBatchRecordCellRuleSupport.ensureStaticCheckboxFillableCells(root, "REPORT-CHECK");
+        int appliedCount = MesProBatchRecordCellRuleSupport.applyAutomaticSuggestions(root, "REPORT-CHECK");
+        assertEquals(2, appliedCount);
 
         JSONObject pressureCell = MesProBatchRecordCellRuleSupport.requireCell(root, 0, 1);
         JSONObject pressureFillForm = pressureCell.getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY);
@@ -294,7 +322,7 @@ class MesProBatchRecordCellRuleSupportTest {
         assertEquals("30atm压力表", pressureFillForm.getString("labelText"));
         assertEquals("BOOLEAN", pressureRule.getString("valueType"));
         assertEquals("checkbox", pressureRule.getString("componentFlag"));
-        assertEquals(true, pressureRule.getBoolean("reviewed"));
+        assertEquals(false, pressureRule.getBoolean("reviewed"));
 
         JSONObject yesNoCell = MesProBatchRecordCellRuleSupport.requireCell(root, 1, 1);
         assertEquals("checkbox", yesNoCell
@@ -303,11 +331,104 @@ class MesProBatchRecordCellRuleSupportTest {
         assertEquals("是 否", yesNoCell
                 .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY)
                 .getString("label"));
+        assertEquals(false, yesNoCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY)
+                .getBoolean("reviewed"));
 
         assertTrue(!MesProBatchRecordCellRuleSupport.requireCell(root, 0, 2)
                 .containsKey(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY));
         assertTrue(!MesProBatchRecordCellRuleSupport.requireCell(root, 0, 3)
                 .containsKey(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY));
+    }
+
+    @Test
+    void applyAutomaticSuggestions_rewritesLegacyAutoReviewedRulesAsUnreviewedSuggestions() {
+        JSONObject root = JSON.parseObject("""
+                {
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"处置方式"},
+                        "1":{"text":"□报废",
+                             "edhrCellRule":{"rowIndex":0,"columnIndex":1,"valueType":"BOOLEAN","componentFlag":"checkbox","required":false,"label":"报废","constraints":{},"source":"AUTO","confidence":0.92,"reviewed":true}},
+                        "2":{"text":"","fillForm":{"field":"ebr_r0_c2","component":"Input","componentFlag":"input-text"},
+                             "edhrCellRule":{"rowIndex":0,"columnIndex":2,"valueType":"STRING","componentFlag":"input-text","required":true,"label":"人工规则","constraints":{"maxLength":20},"source":"MANUAL","confidence":1.0,"reviewed":true}}
+                      }
+                    }
+                  }
+                }
+                """);
+
+        int appliedCount = MesProBatchRecordCellRuleSupport.applyAutomaticSuggestions(root, "REPORT-CHECK");
+
+        assertEquals(1, appliedCount);
+        JSONObject legacyAutoRule = MesProBatchRecordCellRuleSupport.requireCell(root, 0, 1)
+                .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY);
+        assertEquals("AUTO", legacyAutoRule.getString("source"));
+        assertEquals(false, legacyAutoRule.getBoolean("reviewed"));
+        assertEquals("BOOLEAN", legacyAutoRule.getString("valueType"));
+        assertEquals("checkbox", legacyAutoRule.getString("componentFlag"));
+
+        JSONObject manualRule = MesProBatchRecordCellRuleSupport.requireCell(root, 0, 2)
+                .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY);
+        assertEquals("MANUAL", manualRule.getString("source"));
+        assertEquals(true, manualRule.getBoolean("reviewed"));
+        assertEquals(20, manualRule.getJSONObject("constraints").getInteger("maxLength"));
+    }
+
+    @Test
+    void applyAutomaticSuggestions_marksAutoSignatureRulesAsUnreviewedSuggestions() {
+        JSONObject root = JSON.parseObject("""
+                {
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"批准人/日期：",
+                             "fillForm":{"field":"ebr_r0_c0","component":"Input","componentFlag":"signature"},
+                             "edhrSignature":{"enabled":true,"actionType":"APPROVE","label":"批准人/日期：","displayFormat":"ACTOR_SIGNED_AT"}}
+                      }
+                    }
+                  }
+                }
+                """);
+
+        int appliedCount = MesProBatchRecordCellRuleSupport.applyAutomaticSuggestions(root, "REPORT-SIGNATURE");
+
+        assertEquals(1, appliedCount);
+        JSONObject signatureRule = MesProBatchRecordCellRuleSupport.requireCell(root, 0, 0)
+                .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY);
+        assertEquals("AUTO", signatureRule.getString("source"));
+        assertEquals("SIGNATURE", signatureRule.getString("valueType"));
+        assertEquals("signature", signatureRule.getString("componentFlag"));
+        assertEquals(false, signatureRule.getBoolean("reviewed"));
+    }
+
+    @Test
+    void normalizeAutomaticRulesAsUnreviewed_preservesManualReviewedRules() {
+        JSONObject root = JSON.parseObject("""
+                {
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"□报废",
+                             "edhrCellRule":{"rowIndex":0,"columnIndex":0,"valueType":"BOOLEAN","componentFlag":"checkbox","required":false,"label":"报废","constraints":{},"source":"AUTO","confidence":0.92,"reviewed":true}},
+                        "1":{"text":"",
+                             "edhrCellRule":{"rowIndex":0,"columnIndex":1,"valueType":"STRING","componentFlag":"input-text","required":true,"label":"人工规则","constraints":{"maxLength":20},"source":"MANUAL","confidence":1.0,"reviewed":true}}
+                      }
+                    }
+                  }
+                }
+                """);
+
+        int normalizedCount = MesProBatchRecordCellRuleSupport.normalizeAutomaticRulesAsUnreviewed(root);
+
+        assertEquals(1, normalizedCount);
+        assertEquals(false, MesProBatchRecordCellRuleSupport.requireCell(root, 0, 0)
+                .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY)
+                .getBoolean("reviewed"));
+        assertEquals(true, MesProBatchRecordCellRuleSupport.requireCell(root, 0, 1)
+                .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY)
+                .getBoolean("reviewed"));
     }
 
     @Test
@@ -378,6 +499,124 @@ class MesProBatchRecordCellRuleSupportTest {
         assertEquals("STRING", disposalDescription.getValueType());
         assertEquals("input-textarea", disposalDescription.getComponentFlag());
         assertEquals(1000, disposalDescription.getConstraints().get("maxLength"));
+    }
+
+    @Test
+    void buildSuggestions_infersProcessInspectionAndParameterRecordFormats() {
+        JSONObject root = JSON.parseObject("""
+                {
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"检验日期"},
+                        "1":{"text":"","fillForm":{"field":"ebr_r0_c1","component":"Input","componentFlag":"input-text"}},
+                        "2":{"text":"检测数量"},
+                        "3":{"text":"","fillForm":{"field":"ebr_r0_c3","component":"Input","componentFlag":"input-text"}}
+                      }
+                    },
+                    "1":{
+                      "cells":{
+                        "0":{"text":"检测结果"},
+                        "1":{"text":"□符合要求  □不符合要求____"},
+                        "2":{"text":"不合格评审报告编号"},
+                        "3":{"text":"","fillForm":{"field":"ebr_r1_c3","component":"Input","componentFlag":"input-text"}}
+                      }
+                    },
+                    "2":{
+                      "cells":{
+                        "0":{"text":"运行时长"},
+                        "1":{"text":"","fillForm":{"field":"ebr_r2_c1","component":"Input","componentFlag":"input-text"}},
+                        "2":{"text":"设定温度(℃)"},
+                        "3":{"text":"","fillForm":{"field":"ebr_r2_c3","component":"Input","componentFlag":"input-text"}}
+                      }
+                    },
+                    "3":{
+                      "cells":{
+                        "0":{"text":"自检合格数量"},
+                        "1":{"text":"","fillForm":{"field":"ebr_r3_c1","component":"Input","componentFlag":"input-text"}}
+                      }
+                    }
+                  }
+                }
+                """);
+
+        List<BatchRecordReportCellRuleVO> suggestions = MesProBatchRecordCellRuleSupport.buildSuggestions(root);
+
+        BatchRecordReportCellRuleVO inspectionDate = findRule(suggestions, 0, 1);
+        assertEquals("DATE", inspectionDate.getValueType());
+        assertEquals("yyyy-MM-dd", inspectionDate.getConstraints().get("format"));
+
+        BatchRecordReportCellRuleVO inspectionQuantity = findRule(suggestions, 0, 3);
+        assertEquals("NUMBER", inspectionQuantity.getValueType());
+        assertEquals(0, inspectionQuantity.getConstraints().get("min"));
+        assertEquals(0, inspectionQuantity.getConstraints().get("scale"));
+
+        BatchRecordReportCellRuleVO inspectionResult = findRule(suggestions, 1, 1);
+        assertEquals("BOOLEAN", inspectionResult.getValueType());
+        assertEquals("checkbox", inspectionResult.getComponentFlag());
+
+        BatchRecordReportCellRuleVO reviewReportCode = findRule(suggestions, 1, 3);
+        assertEquals("STRING", reviewReportCode.getValueType());
+        assertEquals(128, reviewReportCode.getConstraints().get("maxLength"));
+
+        BatchRecordReportCellRuleVO duration = findRule(suggestions, 2, 1);
+        assertEquals("NUMBER", duration.getValueType());
+        assertEquals(0, duration.getConstraints().get("min"));
+        assertEquals(2, duration.getConstraints().get("scale"));
+        assertEquals(8, duration.getConstraints().get("precision"));
+
+        BatchRecordReportCellRuleVO configuredTemperature = findRule(suggestions, 2, 3);
+        assertEquals("NUMBER", configuredTemperature.getValueType());
+        assertEquals(-50, configuredTemperature.getConstraints().get("min"));
+        assertEquals(200, configuredTemperature.getConstraints().get("max"));
+
+        BatchRecordReportCellRuleVO qualifiedQuantity = findRule(suggestions, 3, 1);
+        assertEquals("NUMBER", qualifiedQuantity.getValueType());
+        assertEquals(0, qualifiedQuantity.getConstraints().get("scale"));
+    }
+
+    @Test
+    void buildSuggestions_distinguishesTimePointFieldsFromDurationFields() {
+        JSONObject root = JSON.parseObject("""
+                {
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"操作时间"},
+                        "1":{"text":"","fillForm":{"field":"ebr_r0_c1","component":"Input","componentFlag":"input-text"}}
+                      }
+                    },
+                    "1":{
+                      "cells":{
+                        "0":{"text":"运行时长"},
+                        "1":{"text":"","fillForm":{"field":"ebr_r1_c1","component":"Input","componentFlag":"input-text"}}
+                      }
+                    },
+                    "2":{
+                      "cells":{
+                        "0":{"text":"保压时间(min)"},
+                        "1":{"text":"","fillForm":{"field":"ebr_r2_c1","component":"Input","componentFlag":"input-text"}}
+                      }
+                    }
+                  }
+                }
+                """);
+
+        List<BatchRecordReportCellRuleVO> suggestions = MesProBatchRecordCellRuleSupport.buildSuggestions(root);
+
+        BatchRecordReportCellRuleVO operationTime = findRule(suggestions, 0, 1);
+        assertEquals("DATETIME", operationTime.getValueType());
+        assertEquals("yyyy-MM-dd HH:mm:ss", operationTime.getConstraints().get("format"));
+
+        BatchRecordReportCellRuleVO duration = findRule(suggestions, 1, 1);
+        assertEquals("NUMBER", duration.getValueType());
+        assertEquals(0, duration.getConstraints().get("min"));
+        assertEquals(2, duration.getConstraints().get("scale"));
+
+        BatchRecordReportCellRuleVO pressureHoldDuration = findRule(suggestions, 2, 1);
+        assertEquals("NUMBER", pressureHoldDuration.getValueType());
+        assertEquals("min", pressureHoldDuration.getUnit());
+        assertEquals(2, pressureHoldDuration.getConstraints().get("scale"));
     }
 
     @Test

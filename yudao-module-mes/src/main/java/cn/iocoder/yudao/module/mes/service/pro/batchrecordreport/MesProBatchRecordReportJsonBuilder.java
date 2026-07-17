@@ -934,17 +934,7 @@ public class MesProBatchRecordReportJsonBuilder {
     private BatchRecordReportCellRuleVO buildCheckboxCellRule(MesProBatchRecordParsedCell cell,
                                                               int rowIndex,
                                                               int columnIndex) {
-        return new BatchRecordReportCellRuleVO()
-                .setRowIndex(rowIndex)
-                .setColumnIndex(columnIndex)
-                .setValueType("BOOLEAN")
-                .setComponentFlag("checkbox")
-                .setRequired(false)
-                .setLabel(MesProBatchRecordCellRuleSupport.normalizeCheckboxChoiceLabel(cell.getText()))
-                .setConstraints(Map.of())
-                .setSource("AUTO")
-                .setConfidence(0.92)
-                .setReviewed(true);
+        return MesProBatchRecordCellRuleSupport.buildAutoCheckboxRule(rowIndex, columnIndex, cell.getText());
     }
 
     private boolean shouldUseVisibleFillFormControl(MesProBatchRecordParsedCell cell,
