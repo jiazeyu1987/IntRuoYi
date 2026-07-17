@@ -310,6 +310,25 @@ public final class MesProBatchRecordCellRuleSupport {
         return suggestions;
     }
 
+    public static int applyAutomaticSuggestions(JSONObject root, String reportCode) {
+        Counter counter = new Counter();
+        JSONObject rows = root == null ? null : root.getJSONObject("rows");
+        forEachCell(root, (rowIndex, columnIndex, cell) -> {
+            if (!isFillableCandidateCell(cell)) {
+                return;
+            }
+            JSONObject existing = cell.getJSONObject(CELL_RULE_KEY);
+            if (isReviewedRule(existing)) {
+                return;
+            }
+            BatchRecordReportCellRuleVO suggestion = suggestRule(rows, rowIndex, columnIndex, cell);
+            ensureManualFillForm(suggestion, cell, reportCode);
+            cell.put(CELL_RULE_KEY, toRuleJson(suggestion));
+            counter.value++;
+        });
+        return counter.value;
+    }
+
     public static int countUnreviewedFillableCells(JSONObject root) {
         Counter counter = new Counter();
         forEachCell(root, (rowIndex, columnIndex, cell) -> {
@@ -405,27 +424,28 @@ public final class MesProBatchRecordCellRuleSupport {
     }
 
     public static void ensureManualFillForm(BatchRecordReportCellRuleVO rule, JSONObject cell, String reportCode) {
-        if (rule == null || cell == null || "SIGNATURE".equals(normalizeValueType(rule.getValueType())) || isFillableCell(cell)) {
+        if (rule == null || cell == null || "SIGNATURE".equals(normalizeValueType(rule.getValueType()))) {
             return;
         }
-        JSONObject fillForm = new JSONObject(true);
         String valueType = normalizeValueType(rule.getValueType());
-        fillForm.put("component", "Input");
-        fillForm.put("field", buildManualFieldName(reportCode, rule.getRowIndex(), rule.getColumnIndex()));
-        fillForm.put("componentFlag", defaultComponentFlag(valueType, rule.getComponentFlag()));
-        Object defaultValue = "BOOLEAN".equals(valueType) ? Boolean.FALSE : "";
-        fillForm.put("value", defaultValue);
-        fillForm.put("defaultValue", defaultValue);
-        fillForm.put("placeholder", "");
-        fillForm.put("required", Boolean.TRUE.equals(rule.getRequired()));
-        fillForm.put("requiredTip", "不能为空~");
-        fillForm.put("label", "");
-        fillForm.put("labelText", StrUtil.blankToDefault(StrUtil.trim(rule.getLabel()), ""));
-        fillForm.put("pattern", "");
-        fillForm.put("patternErrorTip", "");
-        fillForm.put("requiredRelevanceCell", "");
-        fillForm.put(MANUAL_FILL_CELL_KEY, true);
-        cell.put(FILL_FORM_KEY, fillForm);
+        JSONObject fillForm = cell.getJSONObject(FILL_FORM_KEY);
+        if (fillForm == null || StrUtil.isBlank(fillForm.getString("field"))) {
+            fillForm = new JSONObject(true);
+            fillForm.put("component", "Input");
+            fillForm.put("field", buildManualFieldName(reportCode, rule.getRowIndex(), rule.getColumnIndex()));
+            Object defaultValue = "BOOLEAN".equals(valueType) ? Boolean.FALSE : "";
+            fillForm.put("value", defaultValue);
+            fillForm.put("defaultValue", defaultValue);
+            fillForm.put("placeholder", "");
+            fillForm.put("requiredTip", "不能为空~");
+            fillForm.put("label", "");
+            fillForm.put("pattern", "");
+            fillForm.put("patternErrorTip", "");
+            fillForm.put("requiredRelevanceCell", "");
+            fillForm.put(MANUAL_FILL_CELL_KEY, true);
+            cell.put(FILL_FORM_KEY, fillForm);
+        }
+        syncFillFormWithRule(rule, fillForm);
     }
 
     public static void removeManualFillForm(JSONObject cell) {
@@ -560,21 +580,134 @@ public final class MesProBatchRecordCellRuleSupport {
     }
 
     private static BatchRecordReportCellRuleVO baseSuggestion(Integer rowIndex, Integer columnIndex, String valueType,
-                                                              String componentFlag, String label, String unit,
-                                                              double confidence, boolean reviewed) {
+                                                               String componentFlag, String label, String unit,
+                                                               double confidence, boolean reviewed) {
+        String normalizedValueType = normalizeValueType(valueType);
         return new BatchRecordReportCellRuleVO()
                 .setRowIndex(rowIndex)
                 .setColumnIndex(columnIndex)
-                .setValueType(valueType)
-                .setComponentFlag(componentFlag)
+                .setValueType(normalizedValueType)
+                .setComponentFlag(defaultComponentFlag(normalizedValueType, componentFlag))
                 .setRequired(false)
                 .setLabel(StrUtil.blankToDefault(StrUtil.trim(label), "第 " + (rowIndex + 1) + " 行第 "
                         + (columnIndex + 1) + " 列"))
-                .setConstraints(Map.of())
+                .setConstraints(inferConstraints(normalizedValueType, label, unit))
                 .setUnit(unit)
                 .setSource("AUTO")
                 .setConfidence(confidence)
                 .setReviewed(reviewed);
+    }
+
+    private static void syncFillFormWithRule(BatchRecordReportCellRuleVO rule, JSONObject fillForm) {
+        String valueType = normalizeValueType(rule.getValueType());
+        String componentFlag = defaultComponentFlag(valueType, rule.getComponentFlag());
+        fillForm.put("componentFlag", componentFlag);
+        fillForm.put("required", Boolean.TRUE.equals(rule.getRequired()));
+        String label = StrUtil.blankToDefault(StrUtil.trim(rule.getLabel()), "");
+        if (StrUtil.isNotBlank(label)) {
+            fillForm.put("labelText", label);
+        }
+        if ("BOOLEAN".equals(valueType)) {
+            if (fillForm.get("value") == null || "".equals(fillForm.get("value"))) {
+                fillForm.put("value", Boolean.FALSE);
+            }
+            if (fillForm.get("defaultValue") == null || "".equals(fillForm.get("defaultValue"))) {
+                fillForm.put("defaultValue", Boolean.FALSE);
+            }
+            return;
+        }
+        if (fillForm.get("value") == null) {
+            fillForm.put("value", "");
+        }
+        if (fillForm.get("defaultValue") == null) {
+            fillForm.put("defaultValue", "");
+        }
+    }
+
+    private static Map<String, Object> inferConstraints(String valueType, String label, String unit) {
+        return switch (normalizeValueType(valueType)) {
+            case "NUMBER" -> inferNumberConstraints(label, unit);
+            case "STRING" -> inferStringConstraints(label);
+            case "DATE" -> Map.of("format", "yyyy-MM-dd");
+            case "DATETIME" -> Map.of("format", "yyyy-MM-dd HH:mm:ss");
+            default -> Map.of();
+        };
+    }
+
+    private static Map<String, Object> inferNumberConstraints(String label, String unit) {
+        String compactLabel = compact(label);
+        String normalizedUnit = StrUtil.blankToDefault(unit, "").trim().toLowerCase(Locale.ROOT);
+        LinkedHashMap<String, Object> constraints = new LinkedHashMap<>();
+        constraints.put("min", 0);
+        constraints.put("scale", 2);
+        constraints.put("precision", 12);
+        if (containsAny(compactLabel, "温度") || unitMatches(normalizedUnit, "℃", "°c")) {
+            constraints.put("min", -50);
+            constraints.put("max", 200);
+            constraints.put("scale", 1);
+            constraints.put("precision", 6);
+            return constraints;
+        }
+        if (containsAny(compactLabel, "压力") || unitMatches(normalizedUnit, "mpa", "kpa", "pa")) {
+            constraints.put("max", 100);
+            constraints.put("scale", 3);
+            constraints.put("precision", 8);
+            return constraints;
+        }
+        if (containsAny(compactLabel, "ph") || unitMatches(normalizedUnit, "ph")) {
+            constraints.put("max", 14);
+            constraints.put("scale", 2);
+            constraints.put("precision", 4);
+            return constraints;
+        }
+        if (containsAny(compactLabel, "百分比", "比例", "合格率", "不良率", "率")
+                || unitMatches(normalizedUnit, "%")) {
+            constraints.put("max", 100);
+            constraints.put("scale", 2);
+            constraints.put("precision", 5);
+            return constraints;
+        }
+        if (containsAny(compactLabel, "数量", "批量", "件数", "个数", "支数", "次数")
+                || unitMatches(normalizedUnit, "pcs", "支", "个", "件", "只", "次")) {
+            constraints.put("scale", 0);
+            constraints.put("precision", 10);
+            return constraints;
+        }
+        if (containsAny(compactLabel, "重量", "质量", "称重") || unitMatches(normalizedUnit, "kg", "g", "mg", "μg")) {
+            constraints.put("scale", 3);
+            constraints.put("precision", 12);
+            return constraints;
+        }
+        if (containsAny(compactLabel, "时间", "时长", "用时") || unitMatches(normalizedUnit, "min", "h", "s")) {
+            constraints.put("scale", 2);
+            constraints.put("precision", 8);
+            return constraints;
+        }
+        if (containsAny(compactLabel, "长度", "宽度", "高度", "厚度", "直径")
+                || unitMatches(normalizedUnit, "mm", "cm", "m")) {
+            constraints.put("scale", 2);
+            constraints.put("precision", 10);
+        }
+        return constraints;
+    }
+
+    private static Map<String, Object> inferStringConstraints(String label) {
+        String compactLabel = compact(label);
+        if (StrUtil.isBlank(compactLabel)) {
+            return Map.of();
+        }
+        if (containsAny(compactLabel, "描述", "原因", "说明", "备注", "处置", "处理", "纠正",
+                "预防", "异常", "偏差", "措施")) {
+            return Map.of("maxLength", 1000);
+        }
+        if (containsAny(compactLabel, "操作人", "复核人", "记录人", "检验人", "确认人", "审核人",
+                "批准人", "人员", "姓名", "签名", "签字")) {
+            return Map.of("maxLength", 64);
+        }
+        if (containsAny(compactLabel, "批号", "编号", "编码", "规格", "型号", "图号")) {
+            return Map.of("maxLength", 128);
+        }
+        return Map.of();
     }
 
     private static String resolveNeighborLabel(JSONObject rows, Integer rowIndex, Integer columnIndex) {
@@ -727,6 +860,16 @@ public final class MesProBatchRecordCellRuleSupport {
         return java.util.Arrays.stream(patterns)
                 .filter(Objects::nonNull)
                 .anyMatch(pattern -> text.contains(pattern.toLowerCase(Locale.ROOT)));
+    }
+
+    private static boolean unitMatches(String normalizedUnit, String... expectedUnits) {
+        if (StrUtil.isBlank(normalizedUnit)) {
+            return false;
+        }
+        return java.util.Arrays.stream(expectedUnits)
+                .filter(Objects::nonNull)
+                .map(unit -> unit.toLowerCase(Locale.ROOT))
+                .anyMatch(normalizedUnit::equals);
     }
 
     private static boolean hasStrongTypeCue(String label) {

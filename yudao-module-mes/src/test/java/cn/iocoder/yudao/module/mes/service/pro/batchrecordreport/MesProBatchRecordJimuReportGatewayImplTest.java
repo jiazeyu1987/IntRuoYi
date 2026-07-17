@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
 import org.jeecg.modules.jmreport.desreport.dao.JimuReportDao;
 import org.jeecg.modules.jmreport.desreport.entity.JimuReport;
 import org.junit.jupiter.api.AfterEach;
@@ -9,6 +11,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -90,6 +93,60 @@ class MesProBatchRecordJimuReportGatewayImplTest {
         assertEquals(Integer.valueOf(1), persisted.getSubmitForm());
         assertEquals("1", persisted.getTenantId());
         assertEquals(MesProBatchRecordJimuReportGatewayImpl.FILL_FORM_PREVIEW_CSS, persisted.getCssStr());
+    }
+
+    @Test
+    void saveOrUpdateReport_persistsAutomaticCellRulesForGeneratedJson() {
+        JimuReportDao jimuReportDao = mock(JimuReportDao.class);
+        MesProBatchRecordReportJsonBuilder reportJsonBuilder = mock(MesProBatchRecordReportJsonBuilder.class);
+        MesProBatchRecordReportLayoutCalibrator reportLayoutCalibrator =
+                mock(MesProBatchRecordReportLayoutCalibrator.class);
+        MesProBatchRecordReportStyleEnhancer reportStyleEnhancer =
+                mock(MesProBatchRecordReportStyleEnhancer.class);
+        ReflectionTestUtils.setField(gateway, "jimuReportDao", jimuReportDao);
+        ReflectionTestUtils.setField(gateway, "reportJsonBuilder", reportJsonBuilder);
+        ReflectionTestUtils.setField(gateway, "reportLayoutCalibrator", reportLayoutCalibrator);
+        ReflectionTestUtils.setField(gateway, "reportStyleEnhancer", reportStyleEnhancer);
+        when(reportLayoutCalibrator.calibrate(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(reportJsonBuilder.build(any(), anyString())).thenReturn("""
+                {
+                  "rows":{
+                    "0":{"cells":{
+                      "0":{"text":"生产数量（pcs）"},
+                      "1":{"text":"","fillForm":{"field":"ebr_r0_c1","component":"Input","componentFlag":"input-text"}}
+                    }}
+                  },
+                  "cols":{},
+                  "merges":[]
+                }
+                """);
+        when(reportStyleEnhancer.enhance(anyString(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+        TenantContextHolder.setTenantId(1L);
+
+        gateway.saveOrUpdateReport(MesProBatchRecordJimuReportSaveReq.builder()
+                .categoryId("category-ebrr")
+                .reportCode("EBR_AUTO_RULE_T01")
+                .reportName("自动规则表")
+                .parsedTable(parsedTable(1, "自动规则表"))
+                .build());
+
+        ArgumentCaptor<JimuReport> reportCaptor = ArgumentCaptor.forClass(JimuReport.class);
+        verify(jimuReportDao).insert(reportCaptor.capture());
+        JSONObject root = JSON.parseObject(reportCaptor.getValue().getJsonStr());
+        JSONObject quantityCell = root.getJSONObject("rows")
+                .getJSONObject("0")
+                .getJSONObject("cells")
+                .getJSONObject("1");
+        JSONObject rule = quantityCell.getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY);
+        assertNotNull(rule);
+        assertEquals("NUMBER", rule.getString("valueType"));
+        assertEquals("input-number", rule.getString("componentFlag"));
+        assertEquals(false, rule.getBoolean("reviewed"));
+        assertEquals(0, rule.getJSONObject("constraints").getInteger("min"));
+        assertEquals(0, rule.getJSONObject("constraints").getInteger("scale"));
+        assertEquals("input-number", quantityCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
+                .getString("componentFlag"));
     }
 
     @Test

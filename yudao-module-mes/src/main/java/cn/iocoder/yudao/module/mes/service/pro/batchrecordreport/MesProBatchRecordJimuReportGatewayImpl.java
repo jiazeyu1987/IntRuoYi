@@ -4,6 +4,8 @@ import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
 import org.jeecgframework.minidao.pojo.MiniDaoPage;
 import org.jeecg.modules.jmreport.desreport.dao.JimuReportDao;
 import org.jeecg.modules.jmreport.desreport.entity.JimuReport;
@@ -101,6 +103,9 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
     public MesProBatchRecordGeneratedReport saveOrUpdateReport(MesProBatchRecordJimuReportSaveReq saveReq) {
         MesProBatchRecordParsedTable calibratedTable = reportLayoutCalibrator.calibrate(saveReq.parsedTable());
         String jsonStr = reportStyleEnhancer.enhance(reportJsonBuilder.build(calibratedTable, saveReq.reportCode()), calibratedTable);
+        JSONObject root = JSON.parseObject(jsonStr);
+        MesProBatchRecordCellRuleSupport.applyAutomaticSuggestions(root, saveReq.reportCode());
+        jsonStr = root.toJSONString();
         logChecklistSnapshot(saveReq.reportCode(), calibratedTable, jsonStr);
         Date now = new Date();
         if (StrUtil.isBlank(saveReq.existingReportId())) {

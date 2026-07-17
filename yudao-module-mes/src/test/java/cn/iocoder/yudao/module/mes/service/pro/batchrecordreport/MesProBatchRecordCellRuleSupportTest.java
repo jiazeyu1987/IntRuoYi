@@ -310,6 +310,120 @@ class MesProBatchRecordCellRuleSupportTest {
                 .containsKey(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY));
     }
 
+    @Test
+    void buildSuggestions_infersCommonFormatAndRangeConstraintsAcrossBatchAndExtraForms() {
+        JSONObject root = JSON.parseObject("""
+                {
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"生产数量（pcs）"},
+                        "1":{"text":"","fillForm":{"field":"ebr_r0_c1","component":"Input","componentFlag":"input-text"}},
+                        "2":{"text":"操作日期"},
+                        "3":{"text":"","fillForm":{"field":"ebr_r0_c3","component":"Input","componentFlag":"input-text"}}
+                      }
+                    },
+                    "1":{
+                      "cells":{
+                        "0":{"text":"温度(℃)"},
+                        "1":{"text":"","fillForm":{"field":"ebr_r1_c1","component":"Input","componentFlag":"input-text"}},
+                        "2":{"text":"压力(MPa)"},
+                        "3":{"text":"","fillForm":{"field":"ebr_r1_c3","component":"Input","componentFlag":"input-text"}}
+                      }
+                    },
+                    "2":{
+                      "cells":{
+                        "0":{"text":"损耗数量"},
+                        "1":{"text":"","fillForm":{"field":"ebr_r2_c1","component":"Input","componentFlag":"input-text"}},
+                        "2":{"text":"处置描述"},
+                        "3":{"text":"","fillForm":{"field":"ebr_r2_c3","component":"Input","componentFlag":"input-textarea"}}
+                      }
+                    }
+                  }
+                }
+                """);
+
+        List<BatchRecordReportCellRuleVO> suggestions = MesProBatchRecordCellRuleSupport.buildSuggestions(root);
+
+        BatchRecordReportCellRuleVO productionQuantity = findRule(suggestions, 0, 1);
+        assertEquals("NUMBER", productionQuantity.getValueType());
+        assertEquals("pcs", productionQuantity.getUnit());
+        assertEquals(0, productionQuantity.getConstraints().get("min"));
+        assertEquals(0, productionQuantity.getConstraints().get("scale"));
+
+        BatchRecordReportCellRuleVO operationDate = findRule(suggestions, 0, 3);
+        assertEquals("DATE", operationDate.getValueType());
+        assertEquals("yyyy-MM-dd", operationDate.getConstraints().get("format"));
+
+        BatchRecordReportCellRuleVO temperature = findRule(suggestions, 1, 1);
+        assertEquals("NUMBER", temperature.getValueType());
+        assertEquals("℃", temperature.getUnit());
+        assertEquals(-50, temperature.getConstraints().get("min"));
+        assertEquals(200, temperature.getConstraints().get("max"));
+        assertEquals(1, temperature.getConstraints().get("scale"));
+
+        BatchRecordReportCellRuleVO pressure = findRule(suggestions, 1, 3);
+        assertEquals("NUMBER", pressure.getValueType());
+        assertEquals("MPa", pressure.getUnit());
+        assertEquals(0, pressure.getConstraints().get("min"));
+        assertEquals(100, pressure.getConstraints().get("max"));
+        assertEquals(3, pressure.getConstraints().get("scale"));
+
+        BatchRecordReportCellRuleVO lossQuantity = findRule(suggestions, 2, 1);
+        assertEquals("NUMBER", lossQuantity.getValueType());
+        assertEquals(0, lossQuantity.getConstraints().get("min"));
+        assertEquals(0, lossQuantity.getConstraints().get("scale"));
+
+        BatchRecordReportCellRuleVO disposalDescription = findRule(suggestions, 2, 3);
+        assertEquals("STRING", disposalDescription.getValueType());
+        assertEquals("input-textarea", disposalDescription.getComponentFlag());
+        assertEquals(1000, disposalDescription.getConstraints().get("maxLength"));
+    }
+
+    @Test
+    void applyAutomaticSuggestions_setsRulesAfterWordImportWithoutMarkingUserReviewed() {
+        JSONObject root = JSON.parseObject("""
+                {
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"生产数量（pcs）"},
+                        "1":{"text":"","fillForm":{"field":"ebr_r0_c1","component":"Input","componentFlag":"input-text"}},
+                        "2":{"text":"操作日期"},
+                        "3":{"text":"","fillForm":{"field":"ebr_r0_c3","component":"Input","componentFlag":"input-text"}},
+                        "4":{"text":"已人工确认"},
+                        "5":{"text":"","fillForm":{"field":"ebr_r0_c5","component":"Input","componentFlag":"input-text"},
+                             "edhrCellRule":{"rowIndex":0,"columnIndex":5,"valueType":"STRING","componentFlag":"input-text","required":true,"label":"人工规则","constraints":{"maxLength":20},"source":"MANUAL","confidence":1.0,"reviewed":true}}
+                      }
+                    }
+                  }
+                }
+                """);
+
+        int appliedCount = MesProBatchRecordCellRuleSupport.applyAutomaticSuggestions(root, "REPORT-AUTO");
+
+        assertEquals(2, appliedCount);
+        JSONObject quantityCell = MesProBatchRecordCellRuleSupport.requireCell(root, 0, 1);
+        JSONObject quantityRule = quantityCell.getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY);
+        assertEquals("NUMBER", quantityRule.getString("valueType"));
+        assertEquals("input-number", quantityRule.getString("componentFlag"));
+        assertEquals(false, quantityRule.getBoolean("reviewed"));
+        assertEquals(0, quantityRule.getJSONObject("constraints").getInteger("min"));
+        assertEquals("input-number", quantityCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
+                .getString("componentFlag"));
+
+        JSONObject dateCell = MesProBatchRecordCellRuleSupport.requireCell(root, 0, 3);
+        JSONObject dateRule = dateCell.getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY);
+        assertEquals("DATE", dateRule.getString("valueType"));
+        assertEquals("yyyy-MM-dd", dateRule.getJSONObject("constraints").getString("format"));
+
+        JSONObject reviewedRule = MesProBatchRecordCellRuleSupport.requireCell(root, 0, 5)
+                .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY);
+        assertEquals("人工规则", reviewedRule.getString("label"));
+        assertEquals(20, reviewedRule.getJSONObject("constraints").getInteger("maxLength"));
+    }
+
     private BatchRecordReportCellRuleVO findRule(List<BatchRecordReportCellRuleVO> suggestions,
                                                  int rowIndex,
                                                  int columnIndex) {
