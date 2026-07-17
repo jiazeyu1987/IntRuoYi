@@ -562,3 +562,10 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 修复：批记录表单列表 Word 文件行只保留“选择文件”按钮；批记录表单列表和批记录模板页预检成功后不再自动勾选重建产线候选。
 - 验证：新增弹窗 UI 静态契约 PASS；原 Word 导入预检静态契约 PASS；表单导入前置校验静态契约 PASS；未执行真实写入 E2E，未修改芋道源码租户数据。
 - 收尾：`task-closeout-cleanup` preview/apply 均通过，当前为主工作区 `int_main`，无 linked worktree 需融合或删除。
+
+## 2026-07-17 Word 表单格式与取值范围批量识别
+- 用户需求：Word 导入解析完成后先批量识别单元格格式和取值范围，批记录、损耗单等其他表单都要覆盖；不要求 100% 正确，后续用户可手动调整。
+- 执行：创建 `doc/tasks/20260717-word-form-format-rule-recognition/`，读取批记录表单识别经验门禁，按 BDD + 严格 TDD 在 `MesProBatchRecordCellRuleSupportTest` 先复现自动识别缺口。
+- RED：`mvn.cmd -pl yudao-module-mes -Dtest=MesProBatchRecordCellRuleSupportTest test` 因 `applyAutomaticSuggestions(...)` 缺失失败。
+- 修复：在报表 JSON 保存前自动应用通用单元格规则建议；按邻近标签/单位识别文本、数字、日期、日期时间、勾选，并为数量、温度、压力、比例、重量、时长、描述等生成初始约束；保留人工已确认规则。
+- 验证：`MesProBatchRecordCellRuleSupportTest`、`MesProBatchRecordJimuReportGatewayImplTest`、`MesProBatchRecordGenericDetailFormNormalizerTest`、`MesProBatchRecordRouteERecognizerTest` 和 `MesProBatchRecordReportJsonBuilderTest` 3 个相关方法均 PASS；全量 `MesProBatchRecordReportJsonBuilderTest` 因长时间未完成被停止，未作为通过证据。
