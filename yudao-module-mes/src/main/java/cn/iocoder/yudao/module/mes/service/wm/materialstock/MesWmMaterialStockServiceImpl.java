@@ -41,6 +41,7 @@ public class MesWmMaterialStockServiceImpl implements MesWmMaterialStockService 
     private MesWmMaterialStockMapper materialStockMapper;
 
     @Resource
+    @Lazy
     private MesMdItemService itemService;
     @Resource
     private MesMdItemTypeService itemTypeService;

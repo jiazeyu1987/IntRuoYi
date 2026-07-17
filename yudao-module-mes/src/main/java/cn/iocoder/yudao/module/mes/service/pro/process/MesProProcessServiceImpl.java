@@ -606,6 +606,12 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         if (CollUtil.isEmpty(processRows)) {
             return Collections.emptyMap();
         }
+        processRows = processRows.stream()
+                .filter(row -> row.getMachineryId() != null)
+                .toList();
+        if (CollUtil.isEmpty(processRows)) {
+            return Collections.emptyMap();
+        }
         processRows.forEach(row -> {
             Long currentProcessId = identityMap.get(row.getProcessId());
             if (currentProcessId != null) {
