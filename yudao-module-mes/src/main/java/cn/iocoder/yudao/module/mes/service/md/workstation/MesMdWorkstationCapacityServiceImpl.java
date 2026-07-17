@@ -80,19 +80,22 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
         List<Long> machineryIds = machineMap.values().stream()
                 .flatMap(List::stream)
                 .map(MesMdWorkstationMachineDO::getMachineryId)
+                .filter(this::isPositiveId)
                 .distinct()
                 .toList();
         List<Long> processIds = workstations.stream()
                 .map(MesMdWorkstationDO::getProcessId)
-                .filter(java.util.Objects::nonNull)
+                .filter(this::isPositiveId)
                 .distinct()
                 .toList();
         Map<String, MesDvMachineryProcessDO> machineryProcessMap = new java.util.LinkedHashMap<>();
-        for (MesDvMachineryProcessDO machineryProcess
-                : machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(
-                        machineryIds, processIds)) {
-            String key = buildMachineryProcessKey(machineryProcess.getMachineryId(), machineryProcess.getProcessId());
-            machineryProcessMap.merge(key, machineryProcess, this::pickProcessCapacityRow);
+        if (CollUtil.isNotEmpty(machineryIds) && CollUtil.isNotEmpty(processIds)) {
+            for (MesDvMachineryProcessDO machineryProcess
+                    : machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(
+                            machineryIds, processIds)) {
+                String key = buildMachineryProcessKey(machineryProcess.getMachineryId(), machineryProcess.getProcessId());
+                machineryProcessMap.merge(key, machineryProcess, this::pickProcessCapacityRow);
+            }
         }
         Map<Long, MesDvMachineryDO> machineryMap = machineryService.getMachineryMap(machineryIds);
 
@@ -149,6 +152,9 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
         if (machineBinding.getQuantity() == null) {
             return BigDecimal.ZERO;
         }
+        if (!isPositiveId(machineBinding.getMachineryId()) || !isPositiveId(workstation.getProcessId())) {
+            return BigDecimal.ZERO;
+        }
         MesDvMachineryProcessDO machineryProcess = machineryProcessMap.get(
                 buildMachineryProcessKey(machineBinding.getMachineryId(), workstation.getProcessId()));
         if (machineryProcess != null && machineryProcess.getStandardHourlyCapacity() != null) {
@@ -178,5 +184,9 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
 
     private String buildMachineryProcessKey(Long machineryId, Long processId) {
         return machineryId + ":" + processId;
+    }
+
+    private boolean isPositiveId(Long id) {
+        return id != null && id > 0;
     }
 }

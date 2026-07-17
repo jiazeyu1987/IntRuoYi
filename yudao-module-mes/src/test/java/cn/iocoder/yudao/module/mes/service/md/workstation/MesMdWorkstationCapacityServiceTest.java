@@ -20,11 +20,12 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.MD_WORKSTATION_EFFECTIVE_HOURS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.MD_WORKSTATION_SHIFT_HOURS_REQUIRED;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -214,6 +215,32 @@ class MesMdWorkstationCapacityServiceTest {
 
         assertEquals(0, metrics.getMachineryStandardHourlyCapacity().compareTo(new BigDecimal("40")));
         assertEquals(0, metrics.getTodayCapacity().compareTo(new BigDecimal("300.0")));
+    }
+
+    @Test
+    void getCapacityMetricsUsingShiftHours_withZeroProcessIdSkipsRouteProcessIdentityLookup() {
+        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder()
+                .id(10L)
+                .processId(0L)
+                .shiftHours(new BigDecimal("7.5"))
+                .singleStandardHourlyCapacity(new BigDecimal("9.5"))
+                .build();
+        when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(any()))
+                .thenReturn(List.of());
+        when(workRecordService.getClockInWorkRecordListByWorkstationIds(any()))
+                .thenReturn(List.of());
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any()))
+                .thenReturn(List.of(MesMdWorkstationMachineDO.builder()
+                        .workstationId(10L).machineryId(101L).quantity(1).build()));
+        when(machineryService.getMachineryMap(any()))
+                .thenReturn(Map.of(101L, MesDvMachineryDO.builder().id(101L).build()));
+
+        MesMdWorkstationCapacityMetrics metrics = capacityService
+                .getCapacityMetricsUsingShiftHours(List.of(workstation)).get(10L);
+
+        assertEquals(0, metrics.getMachineryStandardHourlyCapacity().compareTo(BigDecimal.ZERO));
+        assertEquals(0, metrics.getTodayCapacity().compareTo(BigDecimal.ZERO));
+        verifyNoInteractions(machineryProcessService);
     }
 
     @Test
