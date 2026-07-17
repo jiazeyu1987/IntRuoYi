@@ -18,14 +18,16 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMultiMap;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.MD_WORKSTATION_EFFECTIVE_HOURS_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.MD_WORKSTATION_SHIFT_HOURS_REQUIRED;
 
 @Service
 public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapacityService {
-
-    private static final BigDecimal DEFAULT_EFFECTIVE_HOURS = BigDecimal.valueOf(8);
 
     @Resource
     private MesMdWorkstationWorkerService workstationWorkerService;
@@ -44,7 +46,23 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
         if (CollUtil.isEmpty(workstations)) {
             return Collections.emptyMap();
         }
-        BigDecimal safeEffectiveHours = effectiveHours != null ? effectiveHours : DEFAULT_EFFECTIVE_HOURS;
+        BigDecimal checkedEffectiveHours = requireEffectiveHours(effectiveHours);
+        return buildCapacityMetrics(workstations, workstation -> checkedEffectiveHours);
+    }
+
+    @Override
+    public Map<Long, MesMdWorkstationCapacityMetrics> getCapacityMetricsUsingShiftHours(
+            Collection<MesMdWorkstationDO> workstations) {
+        if (CollUtil.isEmpty(workstations)) {
+            return Collections.emptyMap();
+        }
+        workstations.forEach(this::requireWorkstationShiftHours);
+        return buildCapacityMetrics(workstations, MesMdWorkstationDO::getShiftHours);
+    }
+
+    private Map<Long, MesMdWorkstationCapacityMetrics> buildCapacityMetrics(
+            Collection<MesMdWorkstationDO> workstations,
+            Function<MesMdWorkstationDO, BigDecimal> effectiveHoursResolver) {
         List<Long> workstationIds = workstations.stream().map(MesMdWorkstationDO::getId).toList();
 
         Map<Long, List<MesMdWorkstationWorkerDO>> workerMap = convertMultiMap(
@@ -91,13 +109,14 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
                     .map(machine -> calculateMachineryCapacity(workstation, machine, machineryMap, machineryProcessMap))
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
 
+            BigDecimal effectiveHours = effectiveHoursResolver.apply(workstation);
             BigDecimal todayCapacity;
             if (CollUtil.isNotEmpty(machines)) {
-                todayCapacity = machineryStandardHourlyCapacity.multiply(safeEffectiveHours);
+                todayCapacity = machineryStandardHourlyCapacity.multiply(effectiveHours);
             } else if (workstation.getSingleStandardHourlyCapacity() != null) {
                 todayCapacity = workstation.getSingleStandardHourlyCapacity()
                         .multiply(BigDecimal.valueOf(budgetWorkerCount))
-                        .multiply(safeEffectiveHours);
+                        .multiply(effectiveHours);
             } else {
                 todayCapacity = BigDecimal.ZERO;
             }
@@ -109,6 +128,20 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
                     .todayCapacity(todayCapacity)
                     .build();
         });
+    }
+
+    private BigDecimal requireEffectiveHours(BigDecimal effectiveHours) {
+        if (effectiveHours == null || effectiveHours.compareTo(BigDecimal.ZERO) <= 0) {
+            throw exception(MD_WORKSTATION_EFFECTIVE_HOURS_REQUIRED);
+        }
+        return effectiveHours;
+    }
+
+    private void requireWorkstationShiftHours(MesMdWorkstationDO workstation) {
+        BigDecimal shiftHours = workstation.getShiftHours();
+        if (shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0) {
+            throw exception(MD_WORKSTATION_SHIFT_HOURS_REQUIRED, workstation.getId());
+        }
     }
 
     private BigDecimal calculateMachineryCapacity(MesMdWorkstationDO workstation,

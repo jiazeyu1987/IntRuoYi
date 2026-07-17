@@ -6,8 +6,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
 
-import java.math.BigDecimal;
-
 @Schema(description = "管理后台 - MES 工作站分页 Request VO")
 @Data
 @EqualsAndHashCode(callSuper = true)
@@ -28,8 +26,5 @@ public class MesMdWorkstationPageReqVO extends PageParam {
 
     @Schema(description = "状态", example = "0")
     private Integer status;
-
-    @Schema(description = "当日有效工时（小时）", example = "8")
-    private BigDecimal effectiveHours;
 
 }

@@ -91,6 +91,8 @@ public interface ErrorCodeConstants {
     ErrorCode MD_WORKSTATION_NAME_DUPLICATE = new ErrorCode(1_040_106_002, "工作站名称已存在");
     ErrorCode MD_WORKSTATION_IS_DISABLE = new ErrorCode(1_040_106_003, "工作站已禁用");
     ErrorCode MD_WORKSTATION_PRODUCTION_LINE_MISMATCH = new ErrorCode(1_040_106_004, "工作站所属车间与产线不一致");
+    ErrorCode MD_WORKSTATION_EFFECTIVE_HOURS_REQUIRED = new ErrorCode(1_040_106_005, "工作站产能计算有效工时必须大于 0");
+    ErrorCode MD_WORKSTATION_SHIFT_HOURS_REQUIRED = new ErrorCode(1_040_106_006, "工作站缺少排产员工作台班次小时配置，workstationId={}");
     // ========== MES 基础数据-设备资源（1-040-106-100） ==========
     ErrorCode MD_WORKSTATION_MACHINE_NOT_EXISTS = new ErrorCode(1_040_106_100, "设备资源记录不存在");
     ErrorCode MD_WORKSTATION_MACHINE_EXISTS = new ErrorCode(1_040_106_101, "该设备已分配至工作站：{}");

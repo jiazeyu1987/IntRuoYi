@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.MesMdWorks
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityMetrics;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityService;
@@ -36,6 +37,8 @@ class MesMdWorkstationControllerCapacityViewTest {
     @Mock
     private MesMdWorkshopService workshopService;
     @Mock
+    private MesMdProductionLineService productionLineService;
+    @Mock
     private MesProProcessService processService;
     @Mock
     private MesMdWorkstationCapacityService workstationCapacityService;
@@ -60,25 +63,27 @@ class MesMdWorkstationControllerCapacityViewTest {
     }
 
     @Test
-    void getWorkstationPage_returnsCapacityMetricsAndForwardsEffectiveHours() {
+    void getWorkstationPage_returnsCapacityMetricsUsingShiftHoursSetting() {
         MesMdWorkstationDO workstation = MesMdWorkstationDO.builder()
                 .id(2L)
                 .code("WS-02")
                 .name("工位2")
                 .workshopId(11L)
                 .processId(22L)
+                .shiftHours(new BigDecimal("7.5"))
                 .singleStandardHourlyCapacity(new BigDecimal("8"))
                 .build();
         MesMdWorkstationPageReqVO reqVO = new MesMdWorkstationPageReqVO();
-        reqVO.setEffectiveHours(new BigDecimal("7.5"));
 
         when(workstationService.getWorkstationPage(reqVO))
                 .thenReturn(new PageResult<>(List.of(workstation), 1L));
         when(workshopService.getWorkshopMap(any()))
                 .thenReturn(Map.of(11L, MesMdWorkshopDO.builder().id(11L).name("车间1").build()));
+        when(productionLineService.getProductionLineMap(any()))
+                .thenReturn(Map.of());
         when(processService.getProcessMap(any()))
                 .thenReturn(Map.of(22L, MesProProcessDO.builder().id(22L).name("工序A").build()));
-        when(workstationCapacityService.getCapacityMetrics(any(), any()))
+        when(workstationCapacityService.getCapacityMetricsUsingShiftHours(any()))
                 .thenReturn(Map.of(2L, MesMdWorkstationCapacityMetrics.builder()
                         .configuredWorkerCount(3)
                         .currentWorkerCount(2)
@@ -96,6 +101,6 @@ class MesMdWorkstationControllerCapacityViewTest {
         assertEquals(2, vo.getCurrentWorkerCount());
         assertEquals(0, vo.getMachineryStandardHourlyCapacity().compareTo(new BigDecimal("100")));
         assertEquals(0, vo.getTodayCapacity().compareTo(new BigDecimal("750")));
-        verify(workstationCapacityService).getCapacityMetrics(any(), any());
+        verify(workstationCapacityService).getCapacityMetricsUsingShiftHours(any());
     }
 }

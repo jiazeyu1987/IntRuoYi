@@ -11,4 +11,7 @@ public interface MesMdWorkstationCapacityService {
     Map<Long, MesMdWorkstationCapacityMetrics> getCapacityMetrics(Collection<MesMdWorkstationDO> workstations,
                                                                   BigDecimal effectiveHours);
 
+    Map<Long, MesMdWorkstationCapacityMetrics> getCapacityMetricsUsingShiftHours(
+            Collection<MesMdWorkstationDO> workstations);
+
 }

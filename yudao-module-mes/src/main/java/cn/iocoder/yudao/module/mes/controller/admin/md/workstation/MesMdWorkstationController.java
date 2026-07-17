@@ -42,7 +42,6 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -109,7 +108,7 @@ public class MesMdWorkstationController {
     public CommonResult<PageResult<MesMdWorkstationRespVO>> getWorkstationPage(@Valid MesMdWorkstationPageReqVO pageReqVO) {
         PageResult<MesMdWorkstationDO> pageResult = workstationService.getWorkstationPage(pageReqVO);
         return success(new PageResult<>(
-                buildWorkstationRespVOList(pageResult.getList(), pageReqVO.getEffectiveHours()),
+                buildWorkstationRespVOList(pageResult.getList()),
                 pageResult.getTotal()));
     }
 
@@ -121,7 +120,7 @@ public class MesMdWorkstationController {
                                        HttpServletResponse response) throws IOException {
         pageReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
         List<MesMdWorkstationDO> list = workstationService.getWorkstationPage(pageReqVO).getList();
-        List<MesMdWorkstationRespVO> voList = buildWorkstationRespVOList(list, pageReqVO.getEffectiveHours());
+        List<MesMdWorkstationRespVO> voList = buildWorkstationRespVOList(list);
         ExcelUtils.write(response, "工作站.xls", "数据", MesMdWorkstationRespVO.class, voList);
     }
 
@@ -134,8 +133,7 @@ public class MesMdWorkstationController {
         return success(balloonProcessDeviceMappingImportService.importMapping(file, workshopId));
     }
 
-    private List<MesMdWorkstationRespVO> buildWorkstationRespVOList(List<MesMdWorkstationDO> list,
-                                                                    BigDecimal effectiveHours) {
+    private List<MesMdWorkstationRespVO> buildWorkstationRespVOList(List<MesMdWorkstationDO> list) {
         if (CollUtil.isEmpty(list)) {
             return Collections.emptyList();
         }
@@ -146,7 +144,7 @@ public class MesMdWorkstationController {
         Map<Long, MesProProcessDO> processMap = processService.getProcessMap(
                 convertSet(list, MesMdWorkstationDO::getProcessId));
         Map<Long, MesMdWorkstationCapacityMetrics> capacityMetricsMap =
-                workstationCapacityService.getCapacityMetrics(list, effectiveHours);
+                workstationCapacityService.getCapacityMetricsUsingShiftHours(list);
         return BeanUtils.toBean(list, MesMdWorkstationRespVO.class, vo -> {
             MapUtils.findAndThen(workshopMap, vo.getWorkshopId(),
                     workshop -> vo.setWorkshopName(workshop.getName()));
