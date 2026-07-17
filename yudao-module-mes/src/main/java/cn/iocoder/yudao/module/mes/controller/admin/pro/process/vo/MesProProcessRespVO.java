@@ -50,6 +50,12 @@ public class MesProProcessRespVO {
     @Schema(description = "所属工艺路线列表")
     private List<RouteSimpleRespVO> routeList;
 
+    @Schema(description = "工作站名称，多个以顿号拼接", example = "WS-A 一号工作站")
+    private String workstationNames;
+
+    @Schema(description = "工作站列表")
+    private List<WorkstationSimpleRespVO> workstations;
+
     @Schema(description = "批记录表单名称，多个以顿号拼接", example = "组装Ⅰ工序生产记录")
     private String batchRecordFormNames;
 
@@ -91,6 +97,21 @@ public class MesProProcessRespVO {
         private String code;
 
         @Schema(description = "工艺路线名称", requiredMode = Schema.RequiredMode.REQUIRED, example = "压力泵")
+        private String name;
+
+    }
+
+    @Schema(description = "管理后台 - MES 生产工序工作站 Response VO")
+    @Data
+    public static class WorkstationSimpleRespVO {
+
+        @Schema(description = "工作站编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "301")
+        private Long id;
+
+        @Schema(description = "工作站编码", requiredMode = Schema.RequiredMode.REQUIRED, example = "WS-A")
+        private String code;
+
+        @Schema(description = "工作站名称", requiredMode = Schema.RequiredMode.REQUIRED, example = "一号工作站")
         private String name;
 
     }

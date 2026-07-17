@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.repair.MesDvRepairDO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
@@ -32,6 +33,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessCon
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.dv.MesDvRepairStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordFormSlotType;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigService;
@@ -82,6 +84,8 @@ public class MesProProcessServiceImpl implements MesProProcessService {
     private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Resource
     private MesProBatchRecordReportMapper batchRecordReportMapper;
+    @Resource
+    private MesMdWorkstationService workstationService;
     @Resource
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
@@ -265,12 +269,21 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                 .collect(Collectors.toMap(MesProProcessRespVO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
         Map<Long, List<MesProProcessMachineryRespVO>> machineryMap = buildMachineryRespMap(respMap.keySet());
         Map<Long, List<MesProProcessRespVO.RouteSimpleRespVO>> routeMap = buildRouteRespMap(respMap.keySet());
+        Map<Long, WorkstationSummary> workstationSummaryMap = buildWorkstationSummaryMap(respMap.keySet());
         Map<Long, BatchRecordSummary> batchRecordSummaryMap =
                 buildBatchRecordSummaryMap(respMap.keySet(), routeId);
         Map<Long, ScheduleConfigSummary> scheduleConfigSummaryMap =
                 buildScheduleConfigSummaryMap(respMap.keySet(), routeId);
         for (MesProProcessRespVO respVO : respList) {
             respVO.setRouteList(routeMap.getOrDefault(respVO.getId(), Collections.emptyList()));
+            WorkstationSummary workstationSummary = workstationSummaryMap.get(respVO.getId());
+            if (workstationSummary != null) {
+                respVO.setWorkstationNames(workstationSummary.workstationNames());
+                respVO.setWorkstations(workstationSummary.workstations());
+            } else {
+                respVO.setWorkstationNames("");
+                respVO.setWorkstations(Collections.emptyList());
+            }
             ScheduleConfigSummary scheduleConfigSummary = scheduleConfigSummaryMap.get(respVO.getId());
             if (scheduleConfigSummary != null) {
                 respVO.setProductionQuantityFactor(scheduleConfigSummary.productionQuantityFactor());
@@ -346,6 +359,27 @@ public class MesProProcessServiceImpl implements MesProProcessService {
             result.computeIfAbsent(processId, key -> new ArrayList<>()).add(routeRespVO);
         }
         return result;
+    }
+
+    private Map<Long, WorkstationSummary> buildWorkstationSummaryMap(Collection<Long> processIds) {
+        if (CollUtil.isEmpty(processIds)) {
+            return Collections.emptyMap();
+        }
+        List<MesMdWorkstationDO> workstations = workstationService.getWorkstationListByProcessIds(processIds);
+        if (CollUtil.isEmpty(workstations)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, MutableWorkstationSummary> result = new LinkedHashMap<>();
+        for (MesMdWorkstationDO workstation : workstations) {
+            Long processId = workstation.getProcessId();
+            if (processId == null) {
+                continue;
+            }
+            result.computeIfAbsent(processId, key -> new MutableWorkstationSummary()).add(workstation);
+        }
+        return result.entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, item -> item.getValue().toSummary(),
+                        (a, b) -> a, LinkedHashMap::new));
     }
 
     private Map<Long, ScheduleConfigSummary> buildScheduleConfigSummaryMap(Collection<Long> processIds, Long routeId) {
@@ -692,6 +726,10 @@ public class MesProProcessServiceImpl implements MesProProcessService {
     private record ScheduleConfigSummary(BigDecimal productionQuantityFactor, BigDecimal shiftCapacity) {
     }
 
+    private record WorkstationSummary(String workstationNames,
+                                      List<MesProProcessRespVO.WorkstationSimpleRespVO> workstations) {
+    }
+
     private record BatchRecordSummary(String batchRecordFormNames,
                                       List<MesProProcessRespVO.BatchRecordFormLinkRespVO> batchRecordForms,
                                       String lossReportFormNames,
@@ -703,6 +741,31 @@ public class MesProProcessServiceImpl implements MesProProcessService {
     }
 
     private record BatchRecordFormLink(String reportId, String reportName) {
+    }
+
+    private static class MutableWorkstationSummary {
+
+        private final Set<String> workstationNames = new LinkedHashSet<>();
+        private final List<MesProProcessRespVO.WorkstationSimpleRespVO> workstations = new ArrayList<>();
+
+        private void add(MesMdWorkstationDO workstation) {
+            MesProProcessRespVO.WorkstationSimpleRespVO respVO =
+                    new MesProProcessRespVO.WorkstationSimpleRespVO();
+            respVO.setId(workstation.getId());
+            respVO.setCode(workstation.getCode());
+            respVO.setName(workstation.getName());
+            workstations.add(respVO);
+
+            String displayName = formatWorkstationDisplayName(workstation);
+            if (StrUtil.isNotBlank(displayName)) {
+                workstationNames.add(displayName);
+            }
+        }
+
+        private WorkstationSummary toSummary() {
+            return new WorkstationSummary(joinNames(workstationNames), List.copyOf(workstations));
+        }
+
     }
 
     private static class MutableBatchRecordSummary {
@@ -751,6 +814,30 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                     .toList();
         }
 
+    }
+
+    private static String formatWorkstationDisplayName(MesMdWorkstationDO workstation) {
+        String code = StrUtil.trim(workstation.getCode());
+        String name = StrUtil.trim(workstation.getName());
+        if (StrUtil.isNotBlank(code) && StrUtil.isNotBlank(name)) {
+            return code + " " + name;
+        }
+        if (StrUtil.isNotBlank(name)) {
+            return name;
+        }
+        if (StrUtil.isNotBlank(code)) {
+            return code;
+        }
+        return workstation.getId() == null ? "" : "工作站#" + workstation.getId();
+    }
+
+    private static String joinNames(Collection<String> names) {
+        return names.stream()
+                .filter(Objects::nonNull)
+                .map(StrUtil::trim)
+                .filter(StrUtil::isNotBlank)
+                .distinct()
+                .collect(Collectors.joining("、"));
     }
 
 }

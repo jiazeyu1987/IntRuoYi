@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcess
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
@@ -26,6 +27,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigService;
 import org.junit.jupiter.api.Test;
@@ -78,6 +80,8 @@ class MesProProcessServiceImplTest {
     @Mock
     private MesProBatchRecordReportMapper batchRecordReportMapper;
     @Mock
+    private MesMdWorkstationService workstationService;
+    @Mock
     private MesProProcessContentService processContentService;
     @Mock
     private MesProRouteProcessService routeProcessService;
@@ -93,6 +97,8 @@ class MesProProcessServiceImplTest {
                     processIds.stream().filter(java.util.Objects::nonNull).forEach(id -> result.put(id, id));
                     return result;
                 });
+        org.mockito.Mockito.lenient().when(workstationService.getWorkstationListByProcessIds(anyCollection()))
+                .thenReturn(List.of());
     }
 
     @Test
@@ -187,6 +193,54 @@ class MesProProcessServiceImplTest {
         assertEquals("压力泵", result.getList().get(0).getRouteList().get(0).getName());
         assertEquals("测试路线", result.getList().get(0).getRouteList().get(1).getName());
         assertEquals(List.of(), result.getList().get(1).getRouteList());
+    }
+
+    @Test
+    void getProcessPageWithCapacity_shouldAttachWorkstationsForDisplayColumn() {
+        MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
+        MesProProcessDO processWithWorkstations = MesProProcessDO.builder()
+                .id(10L)
+                .code("PROC-WS-001")
+                .name("工作站绑定工序")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        MesProProcessDO processWithoutWorkstations = MesProProcessDO.builder()
+                .id(20L)
+                .code("PROC-WS-002")
+                .name("未绑定工作站工序")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        when(processMapper.selectPage(reqVO))
+                .thenReturn(new PageResult<>(List.of(processWithWorkstations, processWithoutWorkstations), 2L));
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(workstationService.getWorkstationListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesMdWorkstationDO.builder()
+                        .id(301L)
+                        .processId(10L)
+                        .code("WS-A")
+                        .name("一号工作站")
+                        .build(),
+                MesMdWorkstationDO.builder()
+                        .id(302L)
+                        .processId(10L)
+                        .code("WS-B")
+                        .name("二号工作站")
+                        .build()
+        ));
+
+        PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
+
+        MesProProcessRespVO row = result.getList().get(0);
+        assertEquals("WS-A 一号工作站、WS-B 二号工作站", row.getWorkstationNames());
+        assertEquals(2, row.getWorkstations().size());
+        assertEquals(301L, row.getWorkstations().get(0).getId());
+        assertEquals("WS-A", row.getWorkstations().get(0).getCode());
+        assertEquals("一号工作站", row.getWorkstations().get(0).getName());
+        assertEquals("", result.getList().get(1).getWorkstationNames());
+        assertEquals(List.of(), result.getList().get(1).getWorkstations());
+        verify(workstationService).getWorkstationListByProcessIds(
+                argThat(ids -> ids.containsAll(List.of(10L, 20L))));
     }
 
     @Test
