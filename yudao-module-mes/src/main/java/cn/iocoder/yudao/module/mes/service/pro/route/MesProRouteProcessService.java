@@ -81,8 +81,9 @@ public interface MesProRouteProcessService {
     /**
      * 将历史生产对象保存的路线工序编号解析为创建时冻结的路线工序。
      *
-     * <p>以持久化的 routeProcessId 及其逻辑删除快照为稳定身份，不按当前有效路线或工序名称重新映射。
-     * 当来源 processId 与路线工序 processId 不一致时，仅允许通过同一工序编码证明这是旧工序 ID；
+     * <p>以持久化的 routeProcessId 及其逻辑删除快照为稳定身份，不按当前 ACTIVE
+     * 路线重新映射。当来源 processId 与路线工序 processId 不一致时，
+     * 通过工序编码，或编码迁移场景下同名且产品名不冲突的工序身份确认；
      * 缺失或身份不匹配时明确失败。</p>
      *
      * @param routeProcessId 冻结路线工序编号，不能为空

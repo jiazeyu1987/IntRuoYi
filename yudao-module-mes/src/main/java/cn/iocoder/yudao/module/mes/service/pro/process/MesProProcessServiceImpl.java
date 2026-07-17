@@ -269,7 +269,7 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                 .collect(Collectors.toMap(MesProProcessRespVO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
         Map<Long, List<MesProProcessMachineryRespVO>> machineryMap = buildMachineryRespMap(respMap.keySet());
         Map<Long, List<MesProProcessRespVO.RouteSimpleRespVO>> routeMap = buildRouteRespMap(respMap.keySet());
-        Map<Long, WorkstationSummary> workstationSummaryMap = buildWorkstationSummaryMap(respMap.keySet(), routeId);
+        Map<Long, WorkstationSummary> workstationSummaryMap = buildWorkstationSummaryMap(respMap, routeId);
         Map<Long, BatchRecordSummary> batchRecordSummaryMap =
                 buildBatchRecordSummaryMap(respMap.keySet(), routeId);
         Map<Long, ScheduleConfigSummary> scheduleConfigSummaryMap =
@@ -361,7 +361,22 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         return result;
     }
 
-    private Map<Long, WorkstationSummary> buildWorkstationSummaryMap(Collection<Long> processIds, Long routeId) {
+    private Map<Long, WorkstationSummary> buildWorkstationSummaryMap(Map<Long, MesProProcessRespVO> respMap, Long routeId) {
+        if (CollUtil.isEmpty(respMap)) {
+            return Collections.emptyMap();
+        }
+        Collection<Long> processIds = respMap.keySet();
+        Map<Long, MutableWorkstationSummary> result = buildDirectWorkstationSummaryMap(processIds, routeId);
+        addSameCodeHistoricalWorkstationsToSummary(result, respMap);
+        if (result.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return result.entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, item -> item.getValue().toSummary(),
+                        (a, b) -> a, LinkedHashMap::new));
+    }
+
+    private Map<Long, MutableWorkstationSummary> buildDirectWorkstationSummaryMap(Collection<Long> processIds, Long routeId) {
         if (CollUtil.isEmpty(processIds)) {
             return Collections.emptyMap();
         }
@@ -376,12 +391,7 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         }
         addRouteProcessWorkstationsToSummary(result, routeProcesses);
 
-        if (result.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        return result.entrySet().stream()
-                .collect(Collectors.toMap(Map.Entry::getKey, item -> item.getValue().toSummary(),
-                        (a, b) -> a, LinkedHashMap::new));
+        return result;
     }
 
     private void addWorkstationsToSummary(Map<Long, MutableWorkstationSummary> result,
@@ -432,6 +442,51 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                         + ", workstationProcessId=" + workstation.getProcessId());
             }
             result.computeIfAbsent(routeProcess.getProcessId(), key -> new MutableWorkstationSummary()).add(workstation);
+        }
+    }
+
+    private void addSameCodeHistoricalWorkstationsToSummary(Map<Long, MutableWorkstationSummary> result,
+                                                            Map<Long, MesProProcessRespVO> respMap) {
+        Map<String, List<MesProProcessRespVO>> missingRowsByCode = respMap.values().stream()
+                .filter(row -> row.getId() != null && !result.containsKey(row.getId()))
+                .filter(row -> StrUtil.isNotBlank(row.getCode()))
+                .collect(Collectors.groupingBy(row -> StrUtil.trim(row.getCode()), LinkedHashMap::new, Collectors.toList()));
+        if (CollUtil.isEmpty(missingRowsByCode)) {
+            return;
+        }
+
+        List<MesProProcessDO> sameCodeProcesses = processMapper.selectListByCodesIgnoreDeleted(missingRowsByCode.keySet());
+        if (CollUtil.isEmpty(sameCodeProcesses)) {
+            return;
+        }
+        Map<Long, String> processCodeByAliasId = sameCodeProcesses.stream()
+                .filter(process -> process.getId() != null && StrUtil.isNotBlank(process.getCode()))
+                .filter(process -> missingRowsByCode.containsKey(StrUtil.trim(process.getCode())))
+                .collect(Collectors.toMap(MesProProcessDO::getId, process -> StrUtil.trim(process.getCode()),
+                        (a, b) -> a, LinkedHashMap::new));
+        if (CollUtil.isEmpty(processCodeByAliasId)) {
+            return;
+        }
+
+        List<MesMdWorkstationDO> aliasWorkstations =
+                workstationService.getWorkstationListByProcessIds(processCodeByAliasId.keySet());
+        if (CollUtil.isEmpty(aliasWorkstations)) {
+            return;
+        }
+        Map<String, List<MesMdWorkstationDO>> workstationsByCode = aliasWorkstations.stream()
+                .filter(workstation -> processCodeByAliasId.containsKey(workstation.getProcessId()))
+                .collect(Collectors.groupingBy(workstation -> processCodeByAliasId.get(workstation.getProcessId()),
+                        LinkedHashMap::new, Collectors.toList()));
+        for (Map.Entry<String, List<MesProProcessRespVO>> entry : missingRowsByCode.entrySet()) {
+            List<MesMdWorkstationDO> workstations = workstationsByCode.get(entry.getKey());
+            if (CollUtil.isEmpty(workstations)) {
+                continue;
+            }
+            for (MesProProcessRespVO row : entry.getValue()) {
+                MutableWorkstationSummary summary =
+                        result.computeIfAbsent(row.getId(), key -> new MutableWorkstationSummary());
+                workstations.forEach(summary::add);
+            }
         }
     }
 

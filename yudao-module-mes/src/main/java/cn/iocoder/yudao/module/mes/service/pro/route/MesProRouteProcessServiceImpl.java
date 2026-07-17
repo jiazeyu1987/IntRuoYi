@@ -4,11 +4,13 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
@@ -53,6 +55,9 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
     @Resource
     @Lazy
     private MesProRouteProcessFlowService routeProcessFlowService;
+    @Resource
+    @Lazy
+    private MesMdWorkstationService workstationService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -61,7 +66,9 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         routeService.validateRouteNotEnable(createReqVO.getRouteId());
         // 1.1 校验工艺路线、工序存在
         validateRouteAndProcessExists(createReqVO.getRouteId(), createReqVO.getProcessId());
-        // 1.2 校验唯一性
+        // 1.2 校验绑定工作站属于当前工序
+        validateBoundWorkstation(createReqVO.getProcessId(), createReqVO.getWorkstationId());
+        // 1.3 校验唯一性
         validateSortUnique(null, createReqVO.getRouteId(), createReqVO.getSort());
         validateProcessUnique(null, createReqVO.getRouteId(), createReqVO.getProcessId());
         validateKeyProcessUnique(null, createReqVO.getRouteId(), createReqVO.getKeyFlag());
@@ -84,7 +91,9 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         validateRouteProcessExists(updateReqVO.getId());
         // 1.2 校验工艺路线、工序存在
         validateRouteAndProcessExists(updateReqVO.getRouteId(), updateReqVO.getProcessId());
-        // 1.3 校验唯一性
+        // 1.3 校验绑定工作站属于当前工序
+        validateBoundWorkstation(updateReqVO.getProcessId(), updateReqVO.getWorkstationId());
+        // 1.4 校验唯一性
         validateSortUnique(updateReqVO.getId(), updateReqVO.getRouteId(), updateReqVO.getSort());
         validateProcessUnique(updateReqVO.getId(), updateReqVO.getRouteId(), updateReqVO.getProcessId());
         validateKeyProcessUnique(updateReqVO.getId(), updateReqVO.getRouteId(), updateReqVO.getKeyFlag());
@@ -125,6 +134,16 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         }
         if (processService.getProcess(processId) == null) {
             throw exception(PRO_ROUTE_PROCESS_NOT_EXISTS);
+        }
+    }
+
+    private void validateBoundWorkstation(Long processId, Long workstationId) {
+        if (workstationId == null) {
+            return;
+        }
+        MesMdWorkstationDO workstation = workstationService.validateWorkstationExistsAndEnable(workstationId);
+        if (!Objects.equals(workstation.getProcessId(), processId)) {
+            throw exception(PRO_WORKSTATION_PROCESS_MISMATCH);
         }
     }
 
@@ -255,13 +274,32 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         }
         MesProProcessDO sourceProcess = processMapper.selectByIdIgnoreDeleted(sourceProcessId);
         String processCode = sourceProcess == null ? null : StrUtil.trim(sourceProcess.getCode());
-        if (StrUtil.isNotBlank(processCode)) {
-            MesProProcessDO routeProcess = processMapper.selectByIdIgnoreDeleted(frozenRouteProcess.getProcessId());
-            if (routeProcess != null && StrUtil.equalsIgnoreCase(processCode, StrUtil.trim(routeProcess.getCode()))) {
-                return frozenRouteProcess;
-            }
+        MesProProcessDO routeProcess = processMapper.selectByIdIgnoreDeleted(frozenRouteProcess.getProcessId());
+        if (isSameProcessIdentity(sourceProcess, routeProcess)) {
+            return frozenRouteProcess;
         }
         throw routeProcessIdentityNotFound(routeProcessId, routeId, sourceProcessId, processCode);
+    }
+
+    private boolean isSameProcessIdentity(MesProProcessDO sourceProcess, MesProProcessDO routeProcess) {
+        if (sourceProcess == null || routeProcess == null) {
+            return false;
+        }
+        String sourceCode = StrUtil.trim(sourceProcess.getCode());
+        String routeCode = StrUtil.trim(routeProcess.getCode());
+        if (StrUtil.isNotBlank(sourceCode) && StrUtil.equalsIgnoreCase(sourceCode, routeCode)) {
+            return true;
+        }
+        String sourceName = StrUtil.trim(sourceProcess.getName());
+        String routeName = StrUtil.trim(routeProcess.getName());
+        if (StrUtil.isBlank(sourceName) || !StrUtil.equals(sourceName, routeName)) {
+            return false;
+        }
+        String sourceProductName = StrUtil.trim(sourceProcess.getProductName());
+        String routeProductName = StrUtil.trim(routeProcess.getProductName());
+        return StrUtil.isBlank(sourceProductName)
+                || StrUtil.isBlank(routeProductName)
+                || StrUtil.equals(sourceProductName, routeProductName);
     }
 
     private RuntimeException routeProcessIdentityNotFound(Long routeProcessId, Long routeId,
@@ -329,6 +367,9 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
                     .toList();
             if (activeTargetIds.size() == 1) {
                 identityMap.put(aliasId, activeTargetIds.get(0));
+                continue;
+            }
+            if (Boolean.TRUE.equals(alias.getDeleted())) {
                 continue;
             }
             throw exception(PRO_ROUTE_PROCESS_IDENTITY_AMBIGUOUS,

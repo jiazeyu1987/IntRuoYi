@@ -22,6 +22,9 @@ public class MesProRouteProcessSaveReqVO {
     @NotNull(message = "工序编号不能为空")
     private Long processId;
 
+    @Schema(description = "绑定工作站编号", example = "1")
+    private Long workstationId;
+
     @Schema(description = "序号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     @NotNull(message = "序号不能为空")
     private Integer sort;
