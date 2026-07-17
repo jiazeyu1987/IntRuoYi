@@ -1,0 +1,25 @@
+package cn.iocoder.yudao.module.bpm.dal.mysql.formcenter;
+
+import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
+import cn.iocoder.yudao.framework.mybatis.core.query.QueryWrapperX;
+import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO;
+import org.apache.ibatis.annotations.Mapper;
+
+import java.util.List;
+
+@Mapper
+public interface FormActionInstanceMapper extends BaseMapperX<FormActionInstanceDO> {
+
+    default List<FormActionInstanceDO> selectSameBusinessAction(Long tenantId, String systemCode, String objectType,
+            String objectId, String objectVersion, String actionCode) {
+        return selectList(new QueryWrapperX<FormActionInstanceDO>()
+                .eq("tenant_id", tenantId)
+                .eq("system_code", systemCode)
+                .eq("object_type", objectType)
+                .eq("object_id", objectId)
+                .eq("object_version", objectVersion)
+                .eq("action_code", actionCode)
+                .orderByDesc("id"));
+    }
+
+}

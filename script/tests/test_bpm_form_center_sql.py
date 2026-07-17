@@ -1,0 +1,147 @@
+import re
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260717_bpm_form_center.sql"
+
+MENU_IDS = [
+    605071200,
+    605071201,
+    605071202,
+    605071203,
+    605071204,
+    605071205,
+    605071206,
+    605071207,
+    605071208,
+    605071209,
+    605071210,
+    605071211,
+    605071212,
+    605071213,
+    605071214,
+    605071215,
+    605071216,
+    605071217,
+]
+
+PERMISSIONS = [
+    "form:template:query",
+    "form:template:create",
+    "form:template:update",
+    "form:template:publish",
+    "form:template:disable",
+    "form:template:obsolete",
+    "form:template-source:download",
+    "form:instance:create",
+    "form:instance:update",
+    "form:instance:submit",
+    "form:instance:abandon",
+    "form:policy:query",
+    "form:policy:create",
+    "form:policy:publish",
+]
+
+
+def read_sql() -> str:
+    assert SQL_PATH.exists(), "missing form-center migration"
+    return SQL_PATH.read_text(encoding="utf-8")
+
+
+def test_form_center_migration_declares_release_metadata_and_guards() -> None:
+    text = read_sql()
+
+    assert text.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260615_system_config_package_menu; type=schema,menu; riskLevel=medium"
+    )
+    assert "SET NAMES utf8mb4;" in text
+    assert "SIGNAL SQLSTATE '45000'" in text
+    assert "Conflicting form center system_menu id or permission exists" in text
+    assert "Invalid system_tenant_package.menu_ids JSON" in text
+    assert "Missing or duplicated form center menu rows" in text
+
+    upper_sql = text.upper()
+    assert "DROP TABLE" not in upper_sql
+    assert "TRUNCATE TABLE" not in upper_sql
+    assert "DELETE FROM" not in upper_sql
+
+
+def test_form_center_migration_creates_tenant_scoped_tables() -> None:
+    text = read_sql()
+
+    for table_name in [
+        "bpm_form_template_version",
+        "bpm_form_action_policy",
+        "bpm_form_action_instance",
+    ]:
+        assert f"CREATE TABLE IF NOT EXISTS `{table_name}`" in text
+
+    assert "`tenant_id` bigint NOT NULL" in text
+    assert (
+        "UNIQUE KEY `uk_bpm_form_template_version` "
+        "(`tenant_id`, `template_id`, `version_no`)"
+    ) in text
+    assert "KEY `idx_bpm_form_action_policy_match`" in text
+    assert "UNIQUE KEY `uk_bpm_form_action_instance_idem`" in text
+
+
+def test_form_center_migration_creates_runtime_menu_and_permissions() -> None:
+    text = read_sql()
+
+    for menu_id in MENU_IDS:
+        assert re.search(rf"\b{menu_id}\b", text), f"missing menu id {menu_id}"
+
+    for permission in PERMISSIONS:
+        assert f"'{permission}'" in text, f"missing permission {permission}"
+
+    assert "'form-center'" in text
+    assert "'form-center/template/index'" in text
+    assert "'FormCenterTemplate'" in text
+    assert "'form-center/business-action/index'" in text
+    assert "'FormCenterBusinessAction'" in text
+    assert "'form-center/policy/index'" in text
+    assert "'FormCenterPolicy'" in text
+    assert "`parent_id` = 1186" in text or ", 1186, 'form-center'," in text
+
+
+def test_form_center_migration_merges_tenant_packages_and_role_menus() -> None:
+    text = read_sql()
+
+    assert "`system_tenant_package`" in text
+    assert "JSON_VALID(`package`.`menu_ids`)" in text
+    assert "JSON_TABLE(" in text
+    assert "JSON_ARRAYAGG" in text
+    assert "JSON_CONTAINS(`package`.`menu_ids`, CAST('1186' AS JSON), '$')" in text
+    assert "tmp_form_center_menu_ids" in text
+
+    assert "INSERT INTO `system_role_menu`" in text
+    assert "CROSS JOIN `tmp_form_center_menu_ids`" in text
+    assert "`role`.`code` = 'super_admin'" in text
+    assert "`role`.`code` = 'tenant_admin'" in text
+    assert "NOT EXISTS (" in text
+
+
+def test_form_center_migration_avoids_mysql_temp_table_reopen_patterns() -> None:
+    text = read_sql()
+
+    assert re.search(
+        r"CREATE TEMPORARY TABLE `tmp_form_center_menu_defs`[\s\S]*?\)\s*"
+        r"DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
+        text,
+    )
+    assert "LEFT JOIN `system_menu` AS `existing`\n    ON `existing`.`id` = `def`.`id`" in text
+    assert (
+        "WHERE NOT EXISTS (\n"
+        "    SELECT 1\n"
+        "    FROM `system_menu` AS `existing`\n"
+        "    WHERE `existing`.`id` = `def`.`id`"
+    ) not in text
+    assert (
+        ") OR EXISTS (\n"
+        "    SELECT 1\n"
+        "    FROM `system_menu` AS `existing`\n"
+        "    JOIN `tmp_form_center_menu_defs` AS `def`"
+    ) not in text
+    assert "AND `existing`.`id` NOT IN (" in text
