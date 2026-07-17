@@ -114,9 +114,7 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
             if (CollUtil.isNotEmpty(machines)) {
                 todayCapacity = machineryStandardHourlyCapacity.multiply(effectiveHours);
             } else if (workstation.getSingleStandardHourlyCapacity() != null) {
-                todayCapacity = workstation.getSingleStandardHourlyCapacity()
-                        .multiply(BigDecimal.valueOf(budgetWorkerCount))
-                        .multiply(effectiveHours);
+                todayCapacity = workstation.getSingleStandardHourlyCapacity().multiply(effectiveHours);
             } else {
                 todayCapacity = BigDecimal.ZERO;
             }

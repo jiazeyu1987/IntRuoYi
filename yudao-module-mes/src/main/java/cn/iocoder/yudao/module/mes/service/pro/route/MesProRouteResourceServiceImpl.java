@@ -286,9 +286,9 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
                 .min(Comparator.comparing(MesMdWorkstationWorkerDO::getId, Comparator.nullsLast(Long::compareTo)))
                 .orElse(null);
         Integer workerQuantity = worker == null ? null : worker.getQuantity();
-        BigDecimal hourlyCapacity = workstation.getSingleStandardHourlyCapacity() == null || workerQuantity == null
+        BigDecimal hourlyCapacity = workstation.getSingleStandardHourlyCapacity() == null
                 ? BigDecimal.ZERO
-                : workstation.getSingleStandardHourlyCapacity().multiply(BigDecimal.valueOf(workerQuantity));
+                : workstation.getSingleStandardHourlyCapacity();
 
         MesProRouteResourceRespVO row = buildBaseRow(routeProduct, route, item, routeProcess, process);
         fillWorkstation(row, workstation);
@@ -297,11 +297,11 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
         row.setResourceType(RESOURCE_TYPE_WORKER);
         row.setWorkstationWorkerId(worker == null ? null : worker.getId());
         row.setPostId(worker == null ? null : worker.getPostId());
-        row.setWorkerQuantity(workerQuantity);
+        row.setWorkerQuantity(workerQuantity == null || workerQuantity <= 0 ? 0 : workerQuantity);
         row.setSingleStandardHourlyCapacity(workstation.getSingleStandardHourlyCapacity());
         row.setBudgetHourlyCapacity(hourlyCapacity);
         row.setBudgetDailyCapacity(hourlyCapacity.multiply(DEFAULT_EFFECTIVE_HOURS));
-        row.setCapacitySource(workerQuantity == null ? "人工人数缺失" : "人工人数");
+        row.setCapacitySource(workstation.getSingleStandardHourlyCapacity() == null ? "人工小时产能缺失" : "人工小时产能");
         return row;
     }
 

@@ -434,11 +434,10 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
                         .reduce(0, Integer::sum);
                 row.setWorkerQuantity(workerQuantity);
                 row.setSingleStandardHourlyCapacity(workstation.getSingleStandardHourlyCapacity());
-                if (workerQuantity <= 0 || !positive(workstation.getSingleStandardHourlyCapacity())) {
+                if (!positive(workstation.getSingleStandardHourlyCapacity())) {
                     addIssue(preview, row, "BLOCKED_NO_WORKER_CAPACITY", "Worker capacity missing", null, null);
                 } else {
-                    BigDecimal workerCapacity = workstation.getSingleStandardHourlyCapacity()
-                            .multiply(BigDecimal.valueOf(workerQuantity));
+                    BigDecimal workerCapacity = workstation.getSingleStandardHourlyCapacity();
                     row.setHourlyCapacity(workerCapacity);
                     resourceCapacityHourly = resourceCapacityHourly.add(workerCapacity);
                 }

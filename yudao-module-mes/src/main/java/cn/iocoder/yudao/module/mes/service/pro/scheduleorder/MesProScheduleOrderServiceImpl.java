@@ -2581,9 +2581,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                     .stream()
                     .min(Comparator.comparing(MesMdWorkstationWorkerDO::getId, Comparator.nullsLast(Long::compareTo)))
                     .orElse(null);
-            Integer workerQuantity = requireWorkerQuantity(worker, workstation, routeProcess);
+            Integer workerQuantity = resolveSnapshotWorkerQuantity(worker);
             BigDecimal singleHourly = nullToZero(workstation.getSingleStandardHourlyCapacity());
-            BigDecimal hourly = singleHourly.multiply(BigDecimal.valueOf(workerQuantity));
+            BigDecimal hourly = singleHourly;
             hourlyTotal = hourlyTotal.add(hourly);
             Map<String, Object> resource = baseResourcePayload("WORKER", workstation);
             resource.put("workstationWorkerId", worker == null ? null : worker.getId());
@@ -2663,10 +2663,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 && snapshot.hourlyCapacityTotal.compareTo(BigDecimal.ZERO) > 0;
     }
 
-    private Integer requireWorkerQuantity(MesMdWorkstationWorkerDO worker, MesMdWorkstationDO workstation,
-                                          MesProRouteProcessDO routeProcess) {
+    private Integer resolveSnapshotWorkerQuantity(MesMdWorkstationWorkerDO worker) {
         if (worker == null || worker.getQuantity() == null || worker.getQuantity() <= 0) {
-            throw exception(PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED, routeProcess.getId(), workstation.getId());
+            return 0;
         }
         return worker.getQuantity();
     }

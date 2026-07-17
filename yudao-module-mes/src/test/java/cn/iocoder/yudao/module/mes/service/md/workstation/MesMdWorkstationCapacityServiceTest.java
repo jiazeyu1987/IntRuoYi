@@ -73,7 +73,7 @@ class MesMdWorkstationCapacityServiceTest {
     }
 
     @Test
-    void getCapacityMetrics_withoutMachineryBindings_usesCurrentWorkerFormula() {
+    void getCapacityMetrics_withoutMachineryBindings_usesManualWorkstationCapacity() {
         MesMdWorkstationDO workstation = MesMdWorkstationDO.builder()
                 .id(2L).singleStandardHourlyCapacity(new BigDecimal("12.5")).build();
         when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(any()))
@@ -93,7 +93,7 @@ class MesMdWorkstationCapacityServiceTest {
         assertEquals(4, metrics.getConfiguredWorkerCount());
         assertEquals(3, metrics.getCurrentWorkerCount());
         assertEquals(0, metrics.getMachineryStandardHourlyCapacity().compareTo(BigDecimal.ZERO));
-        assertEquals(0, metrics.getTodayCapacity().compareTo(new BigDecimal("225.0")));
+        assertEquals(0, metrics.getTodayCapacity().compareTo(new BigDecimal("75.0")));
     }
 
     @Test
@@ -155,7 +155,7 @@ class MesMdWorkstationCapacityServiceTest {
                 .getCapacityMetrics(List.of(workstation), new BigDecimal("8")).get(4L);
 
         assertEquals(2, metrics.getCurrentWorkerCount());
-        assertEquals(0, metrics.getTodayCapacity().compareTo(new BigDecimal("160")));
+        assertEquals(0, metrics.getTodayCapacity().compareTo(new BigDecimal("80")));
     }
 
     @Test
@@ -173,7 +173,7 @@ class MesMdWorkstationCapacityServiceTest {
 
         assertEquals(5, metrics.getConfiguredWorkerCount());
         assertEquals(0, metrics.getCurrentWorkerCount());
-        assertEquals(0, metrics.getTodayCapacity().compareTo(new BigDecimal("400")));
+        assertEquals(0, metrics.getTodayCapacity().compareTo(new BigDecimal("80")));
     }
 
     @Test

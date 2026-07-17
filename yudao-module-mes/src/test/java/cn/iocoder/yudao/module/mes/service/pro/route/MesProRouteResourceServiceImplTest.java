@@ -130,7 +130,7 @@ class MesProRouteResourceServiceImplTest {
         assertEquals("P102", workerRow.getProcessCode());
         assertEquals(5, workerRow.getWorkerQuantity());
         assertEquals(0, workerRow.getSingleStandardHourlyCapacity().compareTo(new BigDecimal("70.48")));
-        assertEquals(0, workerRow.getBudgetHourlyCapacity().compareTo(new BigDecimal("352.40")));
+        assertEquals(0, workerRow.getBudgetHourlyCapacity().compareTo(new BigDecimal("70.48")));
     }
 
     @Test

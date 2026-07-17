@@ -295,11 +295,11 @@ class MesProRouteProcessControllerWorkstationViewTest {
         assertEquals("WORKER", withoutMachines.getCapacitySource());
         assertEquals(402L, withoutMachines.getWorkstationWorkerId());
         assertEquals(5, withoutMachines.getWorkerQuantityTotal());
-        assertEquals(0, withoutMachines.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("15.00")));
+        assertEquals(0, withoutMachines.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("3.00")));
         assertEquals(0, withoutMachines.getShiftHours().compareTo(new BigDecimal("8.00")));
-        assertEquals(0, withoutMachines.getProcessShiftCapacityTotal().compareTo(new BigDecimal("120.0000")));
+        assertEquals(0, withoutMachines.getProcessShiftCapacityTotal().compareTo(new BigDecimal("24.0000")));
         assertEquals(5, withoutMachines.getTodayAvailableResourceQuantityTotal());
-        assertEquals(0, withoutMachines.getTodayShiftCapacityTotal().compareTo(new BigDecimal("120.0000")));
+        assertEquals(0, withoutMachines.getTodayShiftCapacityTotal().compareTo(new BigDecimal("24.0000")));
         assertEquals("NORMAL", withoutMachines.getResourceStatus());
     }
 
@@ -406,8 +406,8 @@ class MesProRouteProcessControllerWorkstationViewTest {
         CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(22L, null);
 
         MesProRouteProcessRespVO vo = response.getData().get(0);
-        assertEquals(0, vo.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("75")));
-        assertEquals(0, vo.getProcessShiftCapacityTotal().compareTo(new BigDecimal("600")));
+        assertEquals(0, vo.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("15")));
+        assertEquals(0, vo.getProcessShiftCapacityTotal().compareTo(new BigDecimal("120")));
     }
 
     @Test

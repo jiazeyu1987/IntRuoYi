@@ -332,7 +332,7 @@ class MesProRouteScheduleConfigServiceTest {
     }
 
     @Test
-    void getResourcePreview_shouldReturnWorkerCapacityWhenNoMachineBindingsExist() {
+    void getResourcePreview_shouldUseManualWorkerCapacityWhenNoMachineBindingsExist() {
         when(routeProcessService.getRouteProcess(200L)).thenReturn(process());
         when(workstationService.getWorkstationListByProcessIds(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(List.of(MesMdWorkstationDO.builder()
@@ -355,7 +355,7 @@ class MesProRouteScheduleConfigServiceTest {
                 .thenReturn(List.of(MesMdWorkstationWorkerDO.builder()
                         .id(910L)
                         .workstationId(800L)
-                        .quantity(3)
+                        .quantity(null)
                         .build()));
         when(machineryService.getMachineryMap(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(Map.of());
@@ -366,9 +366,9 @@ class MesProRouteScheduleConfigServiceTest {
         MesProRouteResourceCapacityPreviewRespVO preview = service.getResourcePreview(200L);
 
         assertEquals("WORKER", preview.getCapacitySource());
-        assertEquals(0, preview.getResourceCapacityHourly().compareTo(new BigDecimal("12")));
+        assertEquals(0, preview.getResourceCapacityHourly().compareTo(new BigDecimal("4")));
         assertEquals(0, preview.getBlockingIssues().size());
-        assertEquals(3, preview.getWorkstationRows().get(0).getWorkerQuantity());
+        assertEquals(0, preview.getWorkstationRows().get(0).getWorkerQuantity());
     }
 
     @Test
@@ -664,11 +664,11 @@ class MesProRouteScheduleConfigServiceTest {
         assertEquals(901L, captor.getValue().getId());
         assertEquals("RESOURCE_CALCULATED", captor.getValue().getCapacityMode());
         assertEquals("WORKER", captor.getValue().getCapacitySource());
-        assertEquals(new BigDecimal("12"), captor.getValue().getHourlyCapacityTotal());
-        assertEquals(new BigDecimal("120"), captor.getValue().getShiftCapacityTotal());
+        assertEquals(new BigDecimal("4"), captor.getValue().getHourlyCapacityTotal());
+        assertEquals(new BigDecimal("40"), captor.getValue().getShiftCapacityTotal());
         assertNotNull(captor.getValue().getResourceSnapshotJson());
         assertTrue(captor.getValue().getResourceSnapshotJson().contains("RESOURCE_CALCULATED"));
-        assertTrue(captor.getValue().getResourceSnapshotJson().contains("\"hourlyCapacityTotal\":12"));
+        assertTrue(captor.getValue().getResourceSnapshotJson().contains("\"hourlyCapacityTotal\":4"));
     }
 
     @Test

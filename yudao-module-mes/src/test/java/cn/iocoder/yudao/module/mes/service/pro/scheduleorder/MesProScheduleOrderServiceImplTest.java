@@ -2554,7 +2554,7 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
-    void createFromWorkOrders_shouldRejectMissingWorkerQuantityAsBusinessError() {
+    void createFromWorkOrders_shouldUseManualWorkerCapacityWhenWorkerQuantityMissing() {
         MesProScheduleOrderCreateFromWorkOrdersReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrdersReqVO();
         reqVO.setWorkOrderIds(List.of(109L));
         reqVO.setPromiseDate(LocalDate.of(2026, 7, 10));
@@ -2599,12 +2599,23 @@ class MesProScheduleOrderServiceImplTest {
         ));
         when(machineryProcessMapper.selectListByMachineryIds(Set.of())).thenReturn(List.of());
 
-        ServiceException exception = assertThrows(ServiceException.class,
-                () -> scheduleOrderService.createFromWorkOrders(reqVO));
+        doAnswer(invocation -> {
+            MesProScheduleOrderDO scheduleOrder = invocation.getArgument(0);
+            scheduleOrder.setId(900109L);
+            return 1;
+        }).when(scheduleOrderMapper).insert(any(MesProScheduleOrderDO.class));
 
-        assertEquals(PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED.getCode(), exception.getCode());
-        verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
-        verify(scheduleOrderProcessMapper, never()).insert(any(MesProScheduleOrderProcessDO.class));
+        List<Long> ids = scheduleOrderService.createFromWorkOrders(reqVO);
+
+        assertEquals(List.of(900109L), ids);
+        ArgumentCaptor<MesProScheduleOrderProcessDO> processCaptor =
+                ArgumentCaptor.forClass(MesProScheduleOrderProcessDO.class);
+        verify(scheduleOrderProcessMapper).insert(processCaptor.capture());
+        MesProScheduleOrderProcessDO snapshot = processCaptor.getValue();
+        assertEquals("WORKER", snapshot.getCapacitySource());
+        assertEquals(0, snapshot.getHourlyCapacityTotal().compareTo(new BigDecimal("9.000000")));
+        assertEquals(0, snapshot.getShiftCapacityTotal().compareTo(new BigDecimal("72.0000000")));
+        assertTrue(snapshot.getResourceSnapshotJson().contains("\"workerQuantity\":0"));
     }
 
     private MesProWorkOrderDO workOrder(Long id, String code, Long productId) {

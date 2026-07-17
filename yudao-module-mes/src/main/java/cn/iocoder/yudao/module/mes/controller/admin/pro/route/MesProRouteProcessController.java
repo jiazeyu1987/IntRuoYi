@@ -458,8 +458,7 @@ public class MesProRouteProcessController {
                     if (workerSingleHourlyCapacity == null) {
                         workerSingleHourlyCapacity = singleHourlyCapacity;
                     }
-                    hourlyCapacity = hourlyCapacity.add(singleHourlyCapacity
-                            .multiply(BigDecimal.valueOf(workstationWorkerQuantity)));
+                    hourlyCapacity = hourlyCapacity.add(singleHourlyCapacity);
                 } else {
                     hasCapacityMissing = true;
                 }
@@ -478,7 +477,7 @@ public class MesProRouteProcessController {
                 vo.setResourceStatusReason("班次小时未配置");
             } else if (hasCapacityMissing) {
                 vo.setResourceStatus(RESOURCE_STATUS_CAPACITY_MISSING);
-                vo.setResourceStatusReason("人工单人产能未配置");
+                vo.setResourceStatusReason("人工小时产能未配置");
             } else if (workerAdjustment != null) {
                 vo.setResourceStatus(RESOURCE_STATUS_ADJUSTED);
                 vo.setResourceStatusReason(StrUtil.blankToDefault(workerAdjustment.getReason(), "已应用日资源调整"));
@@ -554,9 +553,8 @@ public class MesProRouteProcessController {
         }
         int workerQuantityTotal = 0;
         for (MesMdWorkstationWorkerDO worker : workers) {
-            if (worker.getQuantity() == null) {
-                throw new IllegalStateException("Missing worker quantity: workstationId="
-                        + workstation.getId() + ", workstationWorkerId=" + worker.getId());
+            if (worker.getQuantity() == null || worker.getQuantity() <= 0) {
+                continue;
             }
             workerQuantityTotal += worker.getQuantity();
         }

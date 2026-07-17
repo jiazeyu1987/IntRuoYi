@@ -40,6 +40,7 @@ public class MesProRouteProcessDO extends BaseDO {
      * 关联 {@link MesProProcessDO#getId()}
      */
     private Long processId;
+    private Long workstationId;
     /**
      * 序号
      */
