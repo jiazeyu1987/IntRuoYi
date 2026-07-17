@@ -289,7 +289,7 @@ class MesProProcessServiceImplTest {
     }
 
     @Test
-    void getProcessPageWithCapacity_shouldAttachSameCodeHistoricalWorkstationsForDisplayColumn() {
+    void getProcessPageWithCapacity_shouldNotAttachHistoricalWorkstationsWithoutCurrentBinding() {
         MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
         MesProProcessDO currentProcess = MesProProcessDO.builder()
                 .id(922936L)
@@ -297,13 +297,6 @@ class MesProProcessServiceImplTest {
                 .name("棘突远端锥度焊接")
                 .status(CommonStatusEnum.ENABLE.getStatus())
                 .build();
-        MesProProcessDO historicalProcess = MesProProcessDO.builder()
-                .id(900385L)
-                .code("Z2774")
-                .name("棘突远端锥度焊接")
-                .status(CommonStatusEnum.ENABLE.getStatus())
-                .build();
-        historicalProcess.setDeleted(true);
         when(processMapper.selectPage(reqVO)).thenReturn(new PageResult<>(List.of(currentProcess), 1L));
         when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
         when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
@@ -329,15 +322,13 @@ class MesProProcessServiceImplTest {
             }
             return List.of();
         });
-        when(processMapper.selectListByCodesIgnoreDeleted(argThat(codes -> codes.contains("Z2774"))))
-                .thenReturn(List.of(historicalProcess, currentProcess));
 
         PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
 
         MesProProcessRespVO row = result.getList().get(0);
-        assertEquals("WS-PROC-XLSX-00016 棘突远端锥度焊接-工位", row.getWorkstationNames());
-        assertEquals(1, row.getWorkstations().size());
-        assertEquals(900119L, row.getWorkstations().get(0).getId());
+        assertEquals("", row.getWorkstationNames());
+        assertEquals(0, row.getWorkstations().size());
+        verify(processMapper, never()).selectListByCodesIgnoreDeleted(anyCollection());
     }
 
     @Test
