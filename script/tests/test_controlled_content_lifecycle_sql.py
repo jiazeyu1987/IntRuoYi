@@ -117,6 +117,24 @@ def test_controlled_content_lifecycle_migration_skips_obsolete_dcc_chains():
     ), "adoption preflight must not require ACTIVE current revision for obsolete-only chains"
 
 
+def test_controlled_content_lifecycle_migration_collates_content_key_casts():
+    sql = read_text(MIGRATION)
+
+    assert re.search(
+        r"existing_ref\.`content_key`\s*=\s*"
+        r"CAST\(route_version\.`route_id`\s+AS\s+CHAR\)\s+COLLATE\s+utf8mb4_unicode_ci",
+        sql,
+        re.I,
+    ), "MES route content_key comparison must not inherit database default collation"
+    assert re.search(
+        r"existing_ref\.`content_key`\s*=\s*"
+        r"CAST\(master\.`id`\s+AS\s+CHAR\)\s+COLLATE\s+utf8mb4_unicode_ci",
+        sql,
+        re.I,
+    ), "DCC file content_key comparison must not inherit database default collation"
+    assert len(re.findall(r"content_key`\s*=\s*CAST\([^)]+\s+AS\s+CHAR\)(?!\s+COLLATE)", sql, re.I)) == 0
+
+
 def test_controlled_content_lifecycle_migration_adopts_existing_active_native_versions():
     sql = read_text(MIGRATION)
 

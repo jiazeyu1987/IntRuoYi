@@ -241,7 +241,7 @@ BEGIN
         JOIN `controlled_content_version_ref` ref
           ON ref.`tenant_id` = route_version.`tenant_id`
          AND ref.`content_type` = 'MES_ROUTE'
-         AND ref.`content_key` = CAST(route_version.`route_id` AS CHAR)
+         AND ref.`content_key` = CAST(route_version.`route_id` AS CHAR) COLLATE utf8mb4_unicode_ci
          AND ref.`active_unique_flag` = 1
          AND ref.`deleted` = b'0'
        WHERE route_version.`deleted` = b'0'
@@ -273,7 +273,7 @@ BEGIN
     )
     SELECT route_version.`tenant_id`,
            'MES_ROUTE',
-           CAST(route_version.`route_id` AS CHAR),
+           CAST(route_version.`route_id` AS CHAR) COLLATE utf8mb4_unicode_ci,
            route_version.`route_id`,
            route_version.`id`,
            route_version.`version_no`,
@@ -297,7 +297,7 @@ BEGIN
            FROM `controlled_content_version_ref` existing_ref
           WHERE existing_ref.`tenant_id` = route_version.`tenant_id`
             AND existing_ref.`content_type` = 'MES_ROUTE'
-            AND existing_ref.`content_key` = CAST(route_version.`route_id` AS CHAR)
+            AND existing_ref.`content_key` = CAST(route_version.`route_id` AS CHAR) COLLATE utf8mb4_unicode_ci
             AND existing_ref.`native_version_id` = route_version.`id`
             AND existing_ref.`deleted` = b'0'
        );
@@ -340,7 +340,7 @@ BEGIN
         JOIN `controlled_content_version_ref` ref
           ON ref.`tenant_id` = master.`tenant_id`
          AND ref.`content_type` = 'DCC_CONTROLLED_FILE'
-         AND ref.`content_key` = CAST(master.`id` AS CHAR)
+         AND ref.`content_key` = CAST(master.`id` AS CHAR) COLLATE utf8mb4_unicode_ci
          AND ref.`active_unique_flag` = 1
          AND ref.`deleted` = b'0'
        WHERE master.`deleted` = 0
@@ -374,7 +374,7 @@ BEGIN
     )
     SELECT master.`tenant_id`,
            'DCC_CONTROLLED_FILE',
-           CAST(master.`id` AS CHAR),
+           CAST(master.`id` AS CHAR) COLLATE utf8mb4_unicode_ci,
            master.`id`,
            file.`id`,
            file.`version_no`,
@@ -402,7 +402,7 @@ BEGIN
            FROM `controlled_content_version_ref` existing_ref
           WHERE existing_ref.`tenant_id` = master.`tenant_id`
             AND existing_ref.`content_type` = 'DCC_CONTROLLED_FILE'
-            AND existing_ref.`content_key` = CAST(master.`id` AS CHAR)
+            AND existing_ref.`content_key` = CAST(master.`id` AS CHAR) COLLATE utf8mb4_unicode_ci
             AND existing_ref.`native_version_id` = file.`id`
             AND existing_ref.`deleted` = b'0'
        );
