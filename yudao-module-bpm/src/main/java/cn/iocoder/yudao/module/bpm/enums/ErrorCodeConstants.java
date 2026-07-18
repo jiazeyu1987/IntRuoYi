@@ -67,6 +67,10 @@ public interface ErrorCodeConstants {
     ErrorCode TASK_APPROVAL_REQUIRES_DCC_SIGNATURE = new ErrorCode(1_009_005_021, "DCC受控文件审批必须在DCC文控中心完成电子签名后提交");
     ErrorCode TASK_APPROVAL_REQUIRES_EDHR_SIGNATURE = new ErrorCode(1_009_005_022, "eDHR审批必须在eDHR审批页面完成电子签名后提交");
 
+    // ========== 统一审批中心 1-009-006-000 ==========
+    ErrorCode APPROVAL_SIGNATURE_IMAGE_REQUIRED = new ErrorCode(1_009_006_001,
+            "审批电子签名图片缺失或未启用，请先上传并启用电子签名图片");
+
     // ========== 动态表单模块 1-009-010-000 ==========
     ErrorCode FORM_NOT_EXISTS = new ErrorCode(1_009_010_000, "动态表单不存在");
     ErrorCode FORM_FIELD_REPEAT = new ErrorCode(1_009_010_001, "表单项({}) 和 ({}) 使用了相同的字段名({})");

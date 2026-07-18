@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.bpm.approval.service;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
@@ -282,9 +283,34 @@ class ApprovalCenterServiceImplTest {
         assertEquals(signatureImageFileUrl, captured.get().getSignatureImageFileUrl());
     }
 
+    @Test
+    void reviewTaskReturnsBusinessErrorWhenSignatureImageSnapshotHasNoUrl() {
+        when(signatureRecordService.recordReviewSignature(any())).thenReturn(
+                ApprovalSignatureRecordResult.builder().build());
+        AtomicBoolean dispatched = new AtomicBoolean(false);
+        ApprovalTaskProvider provider = reviewProvider(ApprovalModuleCode.BPM, loginUserId -> true,
+                context -> dispatched.set(true));
+        ApprovalCenterService service = new ApprovalCenterServiceImpl(
+                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi, adminUserApi,
+                signatureRecordService);
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> service.reviewTask(100L, new ApprovalTaskReviewCommand()
+                        .setModuleCode(ApprovalModuleCode.BPM)
+                        .setSourceTaskType("BPM_TASK_TODO")
+                        .setSourceTaskId("task-approve-101")
+                        .setBusinessKey("pi-approve-101")
+                        .setProcessInstanceId("pi-approve-101")
+                        .setResult(ApprovalTaskReviewResult.APPROVE)
+                        .setSignaturePassword("secret")));
+
+        assertEquals("审批电子签名图片缺失或未启用，请先上传并启用电子签名图片", ex.getMessage());
+        assertFalse(dispatched.get());
+    }
+
     private static ApprovalTaskProvider provider(ApprovalModuleCode moduleCode,
-                                                  Set<ApprovalTaskViewType> supportedViewTypes,
-                                                  List<ApprovalTaskSummary> rows,
+                                                   Set<ApprovalTaskViewType> supportedViewTypes,
+                                                   List<ApprovalTaskSummary> rows,
                                                   Predicate<Long> visibilityPredicate) {
         return new ApprovalTaskProvider() {
 

@@ -133,8 +133,26 @@ public interface BpmProcessInstanceConvert {
 
     default BpmProcessInstanceStatusEvent buildProcessInstanceStatusEvent(Object source, ProcessInstance instance,
                                                                           Integer status, String reason) {
+        return buildProcessInstanceStatusEvent(source, instance, status, reason, instance.getProcessVariables());
+    }
+
+    default BpmProcessInstanceStatusEvent buildProcessInstanceStatusEvent(Object source, ProcessInstance instance,
+                                                                          Integer status, String reason,
+                                                                          Map<String, Object> processVariables) {
+        Long actorUserId = parseActorUserId(processVariables);
         return new BpmProcessInstanceStatusEvent(source).setId(instance.getId()).setStatus(status).setReason(reason)
-                .setProcessDefinitionKey(instance.getProcessDefinitionKey()).setBusinessKey(instance.getBusinessKey());
+                .setProcessDefinitionKey(instance.getProcessDefinitionKey()).setBusinessKey(instance.getBusinessKey())
+                .setActorUserId(actorUserId);
+    }
+
+    default Long parseActorUserId(ProcessInstance instance) {
+        return parseActorUserId(instance.getProcessVariables());
+    }
+
+    default Long parseActorUserId(Map<String, Object> processVariables) {
+        Object value = processVariables == null ? null : processVariables
+                .get(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_LAST_APPROVER_USER_ID);
+        return value == null ? null : NumberUtils.parseLong(String.valueOf(value));
     }
 
     default BpmMessageSendWhenProcessInstanceApproveReqDTO buildProcessInstanceApproveMessage(ProcessInstance instance) {

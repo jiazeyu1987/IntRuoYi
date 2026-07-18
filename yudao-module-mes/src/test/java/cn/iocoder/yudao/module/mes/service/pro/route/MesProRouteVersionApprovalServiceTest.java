@@ -86,6 +86,56 @@ class MesProRouteVersionApprovalServiceTest {
     }
 
     @Test
+    void cancelCallback_shouldReturnDraftWhenPendingApprovalCanceledExternally() {
+        MesProRouteVersionDO pending = pendingCandidate();
+        when(routeVersionMapper.selectByApprovalProcessInstanceId("fbede791-8138-11f1-80b5-00155d3585b8"))
+                .thenReturn(pending);
+
+        MesProRouteVersionApprovalResult result = approvalService.handleApprovalCallback(
+                "fbede791-8138-11f1-80b5-00155d3585b8",
+                "BPM-fbede791-8138-11f1-80b5-00155d3585b8-CANCEL", "CANCELED", "申请人撤回", 503L);
+
+        verify(routeVersionMapper).updateApprovalFieldsToDraft(pending.getId());
+        assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT, result.lifecycleStatus());
+        assertEquals("CANCELED", result.approvalResult());
+        assertEquals("PROCESSED", result.processedResult());
+        verify(lifecycleService, never()).publishCandidate(pending.getId(), 503L);
+    }
+
+    @Test
+    void cancelCallback_shouldIgnoreAlreadyWithdrawnDraftWithStaleProcessId() {
+        MesProRouteVersionDO draft = pendingCandidate();
+        draft.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
+        when(routeVersionMapper.selectByApprovalProcessInstanceId("fbede791-8138-11f1-80b5-00155d3585b8"))
+                .thenReturn(draft);
+
+        MesProRouteVersionApprovalResult result = approvalService.handleApprovalCallback(
+                "fbede791-8138-11f1-80b5-00155d3585b8",
+                "BPM-fbede791-8138-11f1-80b5-00155d3585b8-CANCEL", "CANCELED", "申请人撤回", 503L);
+
+        verify(routeVersionMapper).updateApprovalFieldsToDraft(draft.getId());
+        assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT, result.lifecycleStatus());
+        assertEquals("CANCELED", result.approvalResult());
+        assertEquals("DUPLICATE", result.processedResult());
+        verify(lifecycleService, never()).publishCandidate(draft.getId(), 503L);
+    }
+
+    @Test
+    void cancelCallback_shouldIgnoreAlreadyWithdrawnCandidateWhenApprovalLinkCleared() {
+        when(routeVersionMapper.selectByApprovalProcessInstanceId("fbede791-8138-11f1-80b5-00155d3585b8"))
+                .thenReturn(null);
+
+        MesProRouteVersionApprovalResult result = approvalService.handleApprovalCallback(
+                "fbede791-8138-11f1-80b5-00155d3585b8",
+                "BPM-fbede791-8138-11f1-80b5-00155d3585b8-CANCEL", "CANCELED", "申请人撤回", 503L);
+
+        assertEquals("CANCELED", result.approvalResult());
+        assertEquals("DUPLICATE", result.processedResult());
+        verify(lifecycleService, never()).publishCandidate(org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.anyLong());
+    }
+
+    @Test
     void approveCallback_shouldFailFastWhenApprovalActorMissing() {
         MesProRouteVersionDO pending = pendingCandidate();
         when(routeVersionMapper.selectByApprovalProcessInstanceId("fbede791-8138-11f1-80b5-00155d3585b8"))

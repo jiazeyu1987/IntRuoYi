@@ -38,6 +38,10 @@ public class BpmProcessInstanceStatusEvent extends ApplicationEvent {
      * 例如说，请假
      */
     private String businessKey;
+    /**
+     * 触发流程终态的审批用户编号
+     */
+    private Long actorUserId;
 
     public BpmProcessInstanceStatusEvent(Object source) {
         super(source);

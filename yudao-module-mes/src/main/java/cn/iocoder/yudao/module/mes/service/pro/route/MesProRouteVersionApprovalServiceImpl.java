@@ -22,6 +22,7 @@ public class MesProRouteVersionApprovalServiceImpl implements MesProRouteVersion
 
     private static final String APPROVED = "APPROVED";
     private static final String REJECTED = "REJECTED";
+    private static final String CANCELED = "CANCELED";
     private static final String PROCESSED = "PROCESSED";
     private static final String DUPLICATE = "DUPLICATE";
 
@@ -40,10 +41,16 @@ public class MesProRouteVersionApprovalServiceImpl implements MesProRouteVersion
         String normalizedApprovalResult = normalizeApprovalResult(approvalResult);
         MesProRouteVersionDO candidate = routeVersionMapper.selectByApprovalProcessInstanceId(approvalProcessInstanceId);
         if (candidate == null) {
+            if (CANCELED.equals(normalizedApprovalResult)) {
+                return result(null, approvalEventId, normalizedApprovalResult, DUPLICATE);
+            }
             throw exception(PRO_ROUTE_VERSION_APPROVAL_NOT_EXISTS, approvalProcessInstanceId);
         }
         if (APPROVED.equals(normalizedApprovalResult)) {
             return approveCandidate(candidate, approvalEventId, normalizedApprovalResult, actorUserId);
+        }
+        if (CANCELED.equals(normalizedApprovalResult)) {
+            return cancelCandidate(candidate, approvalEventId, normalizedApprovalResult);
         }
         return rejectCandidate(candidate, approvalEventId, normalizedApprovalResult, rejectReason, actorUserId);
     }
@@ -84,6 +91,25 @@ public class MesProRouteVersionApprovalServiceImpl implements MesProRouteVersion
         return result(candidate, approvalEventId, approvalResult, PROCESSED);
     }
 
+    private MesProRouteVersionApprovalResult cancelCandidate(MesProRouteVersionDO candidate,
+                                                             String approvalEventId,
+                                                             String approvalResult) {
+        if (MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(candidate.getLifecycleStatus())) {
+            routeVersionMapper.updateApprovalFieldsToDraft(candidate.getId());
+            candidate.setSubmittedBy(null);
+            candidate.setSubmittedTime(null);
+            candidate.setApprovalProcessInstanceId(null);
+            return result(candidate, approvalEventId, approvalResult, DUPLICATE);
+        }
+        requirePendingApproval(candidate);
+        routeVersionMapper.updateApprovalFieldsToDraft(candidate.getId());
+        candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
+        candidate.setSubmittedBy(null);
+        candidate.setSubmittedTime(null);
+        candidate.setApprovalProcessInstanceId(null);
+        return result(candidate, approvalEventId, approvalResult, PROCESSED);
+    }
+
     private void requirePendingApproval(MesProRouteVersionDO candidate) {
         if (!Objects.equals(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL,
                 candidate.getLifecycleStatus())) {
@@ -94,7 +120,7 @@ public class MesProRouteVersionApprovalServiceImpl implements MesProRouteVersion
 
     private String normalizeApprovalResult(String approvalResult) {
         String normalized = StrUtil.trimToEmpty(approvalResult).toUpperCase(Locale.ROOT);
-        if (!APPROVED.equals(normalized) && !REJECTED.equals(normalized)) {
+        if (!APPROVED.equals(normalized) && !REJECTED.equals(normalized) && !CANCELED.equals(normalized)) {
             throw exception(PRO_ROUTE_VERSION_APPROVAL_RESULT_INVALID, approvalResult);
         }
         return normalized;

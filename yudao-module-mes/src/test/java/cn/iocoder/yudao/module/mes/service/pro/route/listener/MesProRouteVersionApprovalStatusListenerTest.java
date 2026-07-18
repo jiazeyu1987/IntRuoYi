@@ -50,14 +50,14 @@ class MesProRouteVersionApprovalStatusListenerTest {
     }
 
     @Test
-    void cancelEvent_shouldRejectPendingRouteVersionCandidate() {
+    void cancelEvent_shouldCancelPendingRouteVersionCandidate() {
         BpmProcessInstanceStatusEvent event = routeVersionEvent(BpmProcessInstanceStatusEnum.CANCEL.getStatus())
                 .setReason("撤回审批");
 
         listener.onApplicationEvent(event);
 
         verify(approvalService).handleApprovalCallback("fbede791-8138-11f1-80b5-00155d3585b8",
-                "BPM-fbede791-8138-11f1-80b5-00155d3585b8-4", "REJECTED", "撤回审批", 501L);
+                "BPM-fbede791-8138-11f1-80b5-00155d3585b8-4", "CANCELED", "撤回审批", 501L);
     }
 
     @Test

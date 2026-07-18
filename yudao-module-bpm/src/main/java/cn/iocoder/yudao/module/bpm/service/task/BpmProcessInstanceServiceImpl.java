@@ -965,10 +965,11 @@ public class BpmProcessInstanceServiceImpl implements BpmProcessInstanceService 
 
     @Override
     public void processProcessInstanceCompleted(ProcessInstance instance) {
+        Map<String, Object> processVariables = loadProcessInstanceCompletedVariables(instance);
         // 1.1 获取当前状态
-        Integer status = (Integer) instance.getProcessVariables()
+        Integer status = (Integer) processVariables
                 .get(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_STATUS);
-        String reason = (String) instance.getProcessVariables()
+        String reason = (String) processVariables
                 .get(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_REASON);
         // 1.2 当流程状态还是审批状态中，说明审批通过了，则变更下它的状态
         // 为什么这么处理？因为流程完成，并且完成了，说明审批通过了
@@ -976,6 +977,7 @@ public class BpmProcessInstanceServiceImpl implements BpmProcessInstanceService 
             status = BpmProcessInstanceStatusEnum.APPROVE.getStatus();
             runtimeService.setVariable(instance.getId(), BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_STATUS,
                     status);
+            processVariables.put(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_STATUS, status);
         }
 
         // 1.3 如果子流程拒绝，设置其父流程也为拒绝状态，且结束父流程
@@ -1012,7 +1014,8 @@ public class BpmProcessInstanceServiceImpl implements BpmProcessInstanceService 
 
         // 3. 发送流程实例的状态事件
         processInstanceEventPublisher.sendProcessInstanceResultEvent(
-                BpmProcessInstanceConvert.INSTANCE.buildProcessInstanceStatusEvent(this, instance, status, reason));
+                BpmProcessInstanceConvert.INSTANCE.buildProcessInstanceStatusEvent(
+                        this, instance, status, reason, processVariables));
 
         // 4. 流程后置通知
         if (Objects.equals(status, BpmProcessInstanceStatusEnum.APPROVE.getStatus())) {
@@ -1026,6 +1029,18 @@ public class BpmProcessInstanceServiceImpl implements BpmProcessInstanceService 
                         setting.getUrl(), setting.getHeader(), setting.getBody(), true, setting.getResponse());
             }
         }
+    }
+
+    private Map<String, Object> loadProcessInstanceCompletedVariables(ProcessInstance instance) {
+        Map<String, Object> processVariables = new HashMap<>();
+        if (CollUtil.isNotEmpty(instance.getProcessVariables())) {
+            processVariables.putAll(instance.getProcessVariables());
+        }
+        Map<String, Object> runtimeVariables = runtimeService.getVariables(instance.getId());
+        if (CollUtil.isNotEmpty(runtimeVariables)) {
+            processVariables.putAll(runtimeVariables);
+        }
+        return processVariables;
     }
 
     @Override

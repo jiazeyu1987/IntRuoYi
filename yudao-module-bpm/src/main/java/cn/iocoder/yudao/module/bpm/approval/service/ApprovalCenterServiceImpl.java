@@ -19,6 +19,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.bpm.enums.ErrorCodeConstants.APPROVAL_SIGNATURE_IMAGE_REQUIRED;
+
 @Service
 public class ApprovalCenterServiceImpl implements ApprovalCenterService {
 
@@ -134,8 +137,7 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
         ApprovalSignatureRecordResult signatureRecord =
                 Objects.requireNonNull(signatureRecordService.recordReviewSignature(reviewContext),
                         "APPROVAL_SIGNATURE_RECORD_RESULT_REQUIRED");
-        reviewContext.setSignatureImageFileUrl(requireText(signatureRecord.getSignatureImageFileUrl(),
-                "APPROVAL_SIGNATURE_IMAGE_URL_REQUIRED"));
+        reviewContext.setSignatureImageFileUrl(requireSignatureImageFileUrl(signatureRecord));
         provider.review(reviewContext);
     }
 
@@ -168,6 +170,14 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
             throw new NullPointerException(message);
         }
         return value;
+    }
+
+    private static String requireSignatureImageFileUrl(ApprovalSignatureRecordResult signatureRecord) {
+        String signatureImageFileUrl = signatureRecord.getSignatureImageFileUrl();
+        if (signatureImageFileUrl == null || signatureImageFileUrl.isBlank()) {
+            throw exception(APPROVAL_SIGNATURE_IMAGE_REQUIRED);
+        }
+        return signatureImageFileUrl.trim();
     }
 
     private static PageResult<ApprovalTaskSummary> requirePage(PageResult<ApprovalTaskSummary> page) {

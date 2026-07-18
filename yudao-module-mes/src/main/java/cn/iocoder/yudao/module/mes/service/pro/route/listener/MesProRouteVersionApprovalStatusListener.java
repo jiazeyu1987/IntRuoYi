@@ -30,7 +30,7 @@ public class MesProRouteVersionApprovalStatusListener extends BpmProcessInstance
             return;
         }
         if (BpmProcessInstanceStatusEnum.CANCEL.getStatus().equals(event.getStatus())) {
-            handleFinalStatus(event, "REJECTED", event.getReason());
+            handleFinalStatus(event, "CANCELED", event.getReason());
         }
     }
 
