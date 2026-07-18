@@ -127,6 +127,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Mock
     private DccObsoleteFileStorageService obsoleteFileStorageService;
+    @Mock
+    private DccControlledContentAdapter platformAdapter;
 
     private DccControlledFileMessageDeliveryService messageDeliveryService;
     @InjectMocks
@@ -247,6 +249,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(600L, fileCaptor.getValue().getPublishedFileId());
         assertEquals(600L, fileCaptor.getValue().getStampedFileId());
         assertTrue(fileCaptor.getValue().getStampedTime() != null);
+        verify(platformAdapter).recordFinalizationStarted(file, 99L, "process-900");
+        verify(platformAdapter).recordFinalized(null, file, 99L, "process-900");
 
         ArgumentCaptor<DccControlledFileDistributionDO> distributionCaptor =
                 ArgumentCaptor.forClass(DccControlledFileDistributionDO.class);
@@ -450,6 +454,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(DccControlledFileStatusEnum.ACTIVE.getStatus(), fileCaptor.getValue().getStatus());
         assertEquals(602L, fileCaptor.getValue().getPublishedFileId());
         assertEquals(602L, fileCaptor.getValue().getStampedFileId());
+        verify(platformAdapter).recordFinalizationRetried(file, null, "dcc-finalization-retry:902");
+        verify(platformAdapter).recordFinalized(null, file, null, "dcc-finalization-retry:902");
     }
 
     @Test
@@ -835,9 +841,11 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
 
     private static BpmProcessInstanceStatusEvent approveEvent(Long fileId) {
         BpmProcessInstanceStatusEvent event = new BpmProcessInstanceStatusEvent(new Object());
+        event.setId("process-" + fileId);
         event.setProcessDefinitionKey(DccControlledFileWorkflowServiceImpl.BPM_PROCESS_DEFINITION_KEY);
         event.setBusinessKey(String.valueOf(fileId));
         event.setStatus(BpmProcessInstanceStatusEnum.APPROVE.getStatus());
+        event.setActorUserId(99L);
         return event;
     }
 }

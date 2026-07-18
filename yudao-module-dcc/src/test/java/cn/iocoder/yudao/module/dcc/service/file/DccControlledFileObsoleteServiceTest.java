@@ -65,6 +65,8 @@ class DccControlledFileObsoleteServiceTest extends BaseMockitoUnitTest {
     private DccObsoleteFileStorageService obsoleteFileStorageService;
     @Mock
     private NotifyMessageSendApi notifyMessageSendApi;
+    @Mock
+    private DccControlledContentAdapter platformAdapter;
 
     private DccControlledFileMessageDeliveryService messageDeliveryService;
     @InjectMocks
@@ -135,6 +137,9 @@ class DccControlledFileObsoleteServiceTest extends BaseMockitoUnitTest {
                 notifyCaptor.getAllValues().stream().map(NotifySendSingleToUserReqDTO::getUserId).toList());
         assertTrue(notifyCaptor.getAllValues().stream()
                 .allMatch(req -> "dcc_obsolete".equals(req.getTemplateCode())));
+        verify(platformAdapter).recordObsoleted(
+                org.mockito.ArgumentMatchers.argThat(file -> Long.valueOf(900L).equals(file.getId())),
+                eq(99L), eq("Superseded by FI-001 V2.0"), eq("dcc-obsolete:900"));
     }
 
     @Test

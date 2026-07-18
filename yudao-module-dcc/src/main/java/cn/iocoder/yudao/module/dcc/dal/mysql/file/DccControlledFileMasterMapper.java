@@ -37,6 +37,26 @@ public interface DccControlledFileMasterMapper extends BaseMapperX<DccControlled
                    updater,
                    deleted
             FROM dcc_controlled_file_master
+            WHERE id = #{id}
+              AND deleted = b'0'
+            FOR UPDATE
+            """)
+    DccControlledFileMasterDO selectByIdForUpdate(@Param("id") Long id);
+
+    @Select("""
+            SELECT id,
+                   category_id,
+                   directory_id,
+                   file_name,
+                   file_number,
+                   current_active_controlled_file_id,
+                   status,
+                   create_time,
+                   update_time,
+                   creator,
+                   updater,
+                   deleted
+            FROM dcc_controlled_file_master
             WHERE category_id = #{categoryId}
               AND directory_id = #{directoryId}
               AND file_name = #{fileName}

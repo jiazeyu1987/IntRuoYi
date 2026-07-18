@@ -191,6 +191,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     private PermissionApi permissionApi;
     @Mock
     private DccControlledFileCategoryPermissionSupport permissionSupport;
+    @Mock
+    private DccControlledContentAdapter platformAdapter;
 
     @InjectMocks
     private DccControlledFileWorkflowServiceImpl workflowService;
@@ -213,6 +215,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         lenient().when(permissionApi.hasAnyPermissions(any(Long.class), any(String[].class))).thenReturn(true);
         lenient().when(permissionSupport.hasCategoryPermission(any(Long.class), any(Long.class),
                 any(DccFileCategoryPermissionActionEnum.class))).thenReturn(true);
+        lenient().when(controlledFileMasterMapper.selectByIdForUpdate(any(Long.class))).thenAnswer(invocation ->
+                DccControlledFileMasterDO.builder().id(invocation.getArgument(0)).build());
     }
 
     @AfterEach
@@ -263,6 +267,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(900L, fileId);
         ArgumentCaptor<DccControlledFileMasterDO> masterCaptor = ArgumentCaptor.forClass(DccControlledFileMasterDO.class);
         verify(controlledFileMasterMapper).insert(masterCaptor.capture());
+        verify(controlledFileMasterMapper).selectByIdForUpdate(700L);
         assertEquals("SOP-001", masterCaptor.getValue().getFileName());
         assertEquals("SOP-001", masterCaptor.getValue().getFileNumber());
         ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
@@ -307,6 +312,10 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(List.of(203L, 204L), nextAssignees.get(DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode()));
         assertEquals(List.of(205L), nextAssignees.get(DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode()));
         verify(controlledFileMapper).updateById(any(DccControlledFileDO.class));
+        verify(platformAdapter).recordSubmitted(
+                org.mockito.ArgumentMatchers.argThat(file -> Long.valueOf(900L).equals(file.getId())
+                        && "proc-1".equals(file.getProcessInstanceId())),
+                eq(99L), eq("proc-1"));
         verify(uploadTicketService).markBound(new DccUploadTicketMarkBoundCommand(
                 "UT-ORIGINAL", 99L, "session-1", "SOURCE", 900L));
         verify(uploadTicketService).markBound(new DccUploadTicketMarkBoundCommand(
@@ -1376,6 +1385,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(900L, updateCaptor.getAllValues().get(1).getId());
         assertEquals(901L, updateCaptor.getAllValues().get(1).getSupersededByFileId());
         verify(controlledFileMapper, never()).deleteById(900L);
+        verify(platformAdapter).recordResubmitted(withdrawn, 901L);
     }
 
     @Test
@@ -2747,6 +2757,11 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                             "SOP-001.docx",
                             "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 4L);
                 });
+        lenient().doAnswer(invocation -> {
+            DccControlledFileMasterDO master = invocation.getArgument(0);
+            master.setId(700L);
+            return 1;
+        }).when(controlledFileMasterMapper).insert(any(DccControlledFileMasterDO.class));
     }
 
     private void mockSingleStageRoute() {
@@ -2973,7 +2988,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     }
 
     private void assertWithdrawAllowed(String status) {
-        reset(controlledFileMapper, bpmProcessInstanceService);
+        reset(controlledFileMapper, bpmProcessInstanceService, platformAdapter);
         when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
                 .id(900L)
                 .requesterId(99L)
@@ -2990,5 +3005,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         verify(controlledFileMapper).updateById(updateCaptor.capture());
         assertEquals(DccControlledFileStatusEnum.WITHDRAWN.getStatus(), updateCaptor.getValue().getStatus());
         assertEquals("stop", updateCaptor.getValue().getRejectReason());
+        verify(platformAdapter).recordWithdrawn(
+                org.mockito.ArgumentMatchers.argThat(file -> Long.valueOf(900L).equals(file.getId())),
+                eq(99L), eq("stop"));
     }
 }

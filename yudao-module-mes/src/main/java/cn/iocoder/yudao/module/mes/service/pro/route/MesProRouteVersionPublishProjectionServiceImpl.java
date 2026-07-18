@@ -159,6 +159,7 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
                             .sort(sort)
                             .build();
                     routeProcessMapper.insert(routeProcess);
+                    routeProcess = requireProjectedRouteProcessId(routeId, sort, routeProcess);
                     routeProcessBySort.put(sort, routeProcess);
                     Long originalRouteProcessId = node.getLong("routeProcessId");
                     if (originalRouteProcessId != null) {
@@ -170,6 +171,19 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
                     }
                 });
         return new RouteProcessProjection(routeProcessBySort, routeProcessByOriginalId);
+    }
+
+    private MesProRouteProcessDO requireProjectedRouteProcessId(Long routeId, Integer sort,
+                                                                MesProRouteProcessDO routeProcess) {
+        if (routeProcess != null && routeProcess.getId() != null) {
+            return routeProcess;
+        }
+        MesProRouteProcessDO persistedRouteProcess = routeProcessMapper.selectByRouteIdAndSort(routeId, sort);
+        if (persistedRouteProcess == null || persistedRouteProcess.getId() == null) {
+            throw new IllegalStateException("projected route process id is required: routeId="
+                    + routeId + ", sort=" + sort);
+        }
+        return persistedRouteProcess;
     }
 
     private MesProProcessDO requireProcess(JSONObject node) {
@@ -434,16 +448,23 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
     private List<JSONObject> resolveProjectedBatchRecordReports(JSONObject config) {
         JSONArray reports = config.getJSONArray("batchRecordReports");
         if (reports == null) {
-            return List.of(config);
+            return hasProjectedReportId(config) ? List.of(config) : List.of();
         }
         List<JSONObject> result = new ArrayList<>();
         for (Object value : reports) {
             if (!(value instanceof JSONObject report)) {
                 throw new IllegalArgumentException("batchRecordReports must contain objects");
             }
-            result.add(report);
+            if (hasProjectedReportId(report)) {
+                result.add(report);
+            }
         }
         return result;
+    }
+
+    private boolean hasProjectedReportId(JSONObject report) {
+        return StrUtil.isNotBlank(report.getString("batchRecordReportId"))
+                || StrUtil.isNotBlank(report.getString("reportId"));
     }
 
     private String resolveProjectedPrimaryReportId(JSONObject config) {
@@ -453,10 +474,18 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
             return directReportId;
         }
         JSONArray reports = config.getJSONArray("batchRecordReports");
-        if (reports == null || reports.isEmpty() || !(reports.get(0) instanceof JSONObject report)) {
+        if (reports == null || reports.isEmpty()) {
             return null;
         }
-        return StrUtil.blankToDefault(report.getString("batchRecordReportId"), report.getString("reportId"));
+        for (Object value : reports) {
+            if (!(value instanceof JSONObject report)) {
+                throw new IllegalArgumentException("batchRecordReports must contain objects");
+            }
+            if (hasProjectedReportId(report)) {
+                return StrUtil.blankToDefault(report.getString("batchRecordReportId"), report.getString("reportId"));
+            }
+        }
+        return null;
     }
 
     private String resolveProjectedReportId(JSONObject report) {

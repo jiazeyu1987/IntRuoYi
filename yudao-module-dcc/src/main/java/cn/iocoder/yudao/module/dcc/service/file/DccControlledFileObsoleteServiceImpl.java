@@ -65,6 +65,8 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
     private DccControlledFileMessageDeliveryService messageDeliveryService;
     @Resource
     private DccObsoleteFileStorageService obsoleteFileStorageService;
+    @Resource
+    private DccControlledContentAdapter platformAdapter;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -124,6 +126,7 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
             }
             messageDeliveryService.dispatchMessageJob(messageJob, buildObsoleteNotifyParams(file, reqVO.getReason()));
         }
+        platformAdapter.recordObsoleted(file, userId, reqVO.getReason(), "dcc-obsolete:" + file.getId());
     }
 
     private Map<String, Object> buildObsoleteNotifyParams(DccControlledFileDO file, String obsoleteReason) {

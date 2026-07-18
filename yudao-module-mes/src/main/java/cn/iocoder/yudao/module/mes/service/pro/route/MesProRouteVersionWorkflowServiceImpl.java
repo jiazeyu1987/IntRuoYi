@@ -46,6 +46,8 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
     private BpmProcessInstanceApi bpmProcessInstanceApi;
     @Resource
     private MesProRouteService routeService;
+    @Resource
+    private MesProRouteControlledContentAdapter platformAdapter;
 
     @Override
     public List<MesProRouteVersionDO> listByRouteId(Long routeId) {
@@ -64,7 +66,7 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProRouteVersionDO createCandidate(MesProRouteVersionCreateReqVO reqVO) {
-        MesProRouteVersionDO active = routeVersionMapper.selectActiveByRouteId(reqVO.getRouteId());
+        MesProRouteVersionDO active = routeVersionMapper.selectActiveByRouteIdForUpdate(reqVO.getRouteId());
         if (active == null) {
             throw exception(PRO_ROUTE_VERSION_ACTIVE_NOT_EXISTS, reqVO.getRouteId());
         }
@@ -100,6 +102,8 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
                 .remark("工艺路线候选版本，发布后生效")
                 .build();
         routeVersionMapper.insert(candidate);
+        platformAdapter.recordCandidateCreated(active, candidate, SecurityFrameworkUtils.getLoginUserId(),
+                reqVO.getChangeReason());
         return candidate;
     }
 
@@ -138,14 +142,15 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
         update.setApprovalProcessInstanceId(approvalProcessInstanceId);
         try {
             routeVersionMapper.updateById(update);
+            candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL);
+            candidate.setSubmittedBy(update.getSubmittedBy());
+            candidate.setSubmittedTime(update.getSubmittedTime());
+            candidate.setApprovalProcessInstanceId(update.getApprovalProcessInstanceId());
+            platformAdapter.recordSubmitted(candidate, submitterUserId, approvalProcessInstanceId);
         } catch (RuntimeException ex) {
             cancelCreatedRouteVersionApprovalProcess(submitterUserId, processInstanceId, candidate.getId(), ex);
             throw ex;
         }
-        candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL);
-        candidate.setSubmittedBy(update.getSubmittedBy());
-        candidate.setSubmittedTime(update.getSubmittedTime());
-        candidate.setApprovalProcessInstanceId(update.getApprovalProcessInstanceId());
         return candidate;
     }
 
@@ -163,13 +168,8 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
             throw exception(PRO_ROUTE_VERSION_APPROVAL_PROCESS_NOT_STARTED,
                     ROUTE_VERSION_APPROVAL_PROCESS_DEFINITION_KEY);
         }
-        MesProRouteVersionDO update = new MesProRouteVersionDO();
-        update.setId(candidate.getId());
-        update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
-        update.setSubmittedBy(null);
-        update.setSubmittedTime(null);
-        update.setApprovalProcessInstanceId(null);
-        routeVersionMapper.updateById(update);
+        routeVersionMapper.updateApprovalFieldsToDraft(candidate.getId());
+        platformAdapter.recordWithdrawn(candidate, operatorUserId);
         bpmProcessInstanceApi.cancelProcessInstance(operatorUserId, candidate.getApprovalProcessInstanceId(),
                 "route version approval withdraw: routeVersionId=" + candidate.getId());
         candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
@@ -212,11 +212,13 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
             throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
                     candidate.getId(), candidate.getLifecycleStatus());
         }
+        Long operatorUserId = requireLoginUserId();
         MesProRouteVersionDO update = new MesProRouteVersionDO();
         update.setId(candidate.getId());
-        update.setLifecycleStatus("CANCELLED");
+        update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_CANCELLED);
         routeVersionMapper.updateById(update);
-        candidate.setLifecycleStatus("CANCELLED");
+        platformAdapter.recordCancelled(candidate, operatorUserId);
+        candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_CANCELLED);
         return candidate;
     }
 

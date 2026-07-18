@@ -36,6 +36,8 @@ public class MesProRouteVersionLifecycleServiceImpl implements MesProRouteVersio
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
     private MesProRouteVersionPublishProjectionServiceImpl publishProjectionService;
+    @Resource
+    private MesProRouteControlledContentAdapter platformAdapter;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -85,6 +87,8 @@ public class MesProRouteVersionLifecycleServiceImpl implements MesProRouteVersio
         published.setPublishedBy(publisherId);
         published.setPublishedTime(publishedTime);
         routeVersionMapper.updateById(published);
+
+        platformAdapter.recordPublished(active, candidate, publisherId);
 
         candidate.setActive(Boolean.TRUE);
         candidate.setLifecycleStatus(STATUS_ACTIVE);

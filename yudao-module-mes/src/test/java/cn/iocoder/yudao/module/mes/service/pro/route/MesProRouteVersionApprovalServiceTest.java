@@ -27,6 +27,8 @@ class MesProRouteVersionApprovalServiceTest {
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
     private MesProRouteVersionLifecycleService lifecycleService;
+    @Mock
+    private MesProRouteControlledContentAdapter platformAdapter;
 
     @Test
     void approveCallback_shouldPublishOnlyMatchingCandidateIdempotently() {
@@ -51,6 +53,8 @@ class MesProRouteVersionApprovalServiceTest {
         assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE, result.lifecycleStatus());
         assertEquals("APPROVED", result.approvalResult());
         assertEquals("PROCESSED", result.processedResult());
+        verify(platformAdapter).recordApproved(pending, 501L,
+                "BPM-fbede791-8138-11f1-80b5-00155d3585b8-APPROVE");
         verify(lifecycleService).publishCandidate(pending.getId(), 501L);
 
         MesProRouteVersionDO alreadyActive = published;
@@ -82,6 +86,8 @@ class MesProRouteVersionApprovalServiceTest {
         assertEquals("资料不完整", captor.getValue().getRemark());
         assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_REJECTED, result.lifecycleStatus());
         assertEquals("REJECTED", result.approvalResult());
+        verify(platformAdapter).recordRejected(pending, 502L, "资料不完整",
+                "BPM-fbede791-8138-11f1-80b5-00155d3585b8-REJECT");
         verify(lifecycleService, never()).publishCandidate(pending.getId(), 502L);
     }
 
@@ -99,6 +105,7 @@ class MesProRouteVersionApprovalServiceTest {
         assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT, result.lifecycleStatus());
         assertEquals("CANCELED", result.approvalResult());
         assertEquals("PROCESSED", result.processedResult());
+        verify(platformAdapter).recordWithdrawn(pending, 503L);
         verify(lifecycleService, never()).publishCandidate(pending.getId(), 503L);
     }
 

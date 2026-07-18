@@ -36,6 +36,8 @@ class MesProRouteVersionLifecycleServiceTest {
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
     private MesProRouteVersionPublishProjectionServiceImpl publishProjectionService;
+    @Mock
+    private MesProRouteControlledContentAdapter platformAdapter;
 
     @Test
     void publishCandidate_shouldSupersedeActiveAndActivateCandidateInOneServiceCall() {

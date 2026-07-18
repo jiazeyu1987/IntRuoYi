@@ -208,6 +208,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private PermissionApi permissionApi;
     @Resource
     private DccControlledFileCategoryPermissionSupport permissionSupport;
+    @Resource
+    private DccControlledContentAdapter platformAdapter;
 
     @Override
     public List<DccControlledFileRoutePreviewRespVO> previewRoute(Long userId, Long categoryId) {
@@ -336,6 +338,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .id(file.getId())
                 .processInstanceId(processInstanceId)
                 .build());
+        file.setProcessInstanceId(processInstanceId);
+        platformAdapter.recordSubmitted(file, userId, processInstanceId);
         return file.getId();
     }
 
@@ -418,6 +422,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .status(DccControlledFileStatusEnum.WITHDRAWN.getStatus())
                 .rejectReason(reqVO.getReason())
                 .build());
+        platformAdapter.recordWithdrawn(file, userId, reqVO.getReason());
     }
 
     @Override
@@ -440,6 +445,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .id(file.getId())
                 .supersededByFileId(newFileId)
                 .build());
+        platformAdapter.recordResubmitted(file, newFileId);
         return newFileId;
     }
 
@@ -1034,6 +1040,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         Long selectedDirectoryId = validateSelectedDirectory(binding.getDirectoryId(), reqVO.getDirectoryId(), requireLeafDirectory);
         DccControlledFileChangeTypeEnum changeType = validateChangeType(reqVO.getChangeType());
         DccControlledFileMasterDO master = loadOrCreateMaster(reqVO, changeType);
+        lockNativeContentMaster(master);
         DccControlledFileDO currentActiveFile = validateChangeTypeAgainstCurrentVersion(changeType, master);
         validateVersionChain(master.getId(), requestedVersion, ignoredControlledFileId, changeType);
         ResolvedSubmitFiles submitFiles = applyOriginalVersionFile(
@@ -1042,6 +1049,16 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             validateScreenshotSourceFiles(submitFiles);
         }
         return new PreparedSubmitContext(category, master, selectedDirectoryId, reqVO, submitFiles, dccProduct, changeType);
+    }
+
+    private void lockNativeContentMaster(DccControlledFileMasterDO master) {
+        if (master == null || master.getId() == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        DccControlledFileMasterDO lockedMaster = controlledFileMasterMapper.selectByIdForUpdate(master.getId());
+        if (lockedMaster == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
     }
 
     private void validateProductBindingPolicy(DccFileCategoryDO category, Long productMasterId) {

@@ -30,6 +30,8 @@ public class MesProRouteVersionApprovalServiceImpl implements MesProRouteVersion
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
     private MesProRouteVersionLifecycleService lifecycleService;
+    @Resource
+    private MesProRouteControlledContentAdapter platformAdapter;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -50,7 +52,7 @@ public class MesProRouteVersionApprovalServiceImpl implements MesProRouteVersion
             return approveCandidate(candidate, approvalEventId, normalizedApprovalResult, actorUserId);
         }
         if (CANCELED.equals(normalizedApprovalResult)) {
-            return cancelCandidate(candidate, approvalEventId, normalizedApprovalResult);
+            return cancelCandidate(candidate, approvalEventId, normalizedApprovalResult, actorUserId);
         }
         return rejectCandidate(candidate, approvalEventId, normalizedApprovalResult, rejectReason, actorUserId);
     }
@@ -68,6 +70,8 @@ public class MesProRouteVersionApprovalServiceImpl implements MesProRouteVersion
         update.setId(candidate.getId());
         update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH);
         routeVersionMapper.updateById(update);
+        candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH);
+        platformAdapter.recordApproved(candidate, actorUserId, approvalEventId);
         MesProRouteVersionDO published = lifecycleService.publishCandidate(candidate.getId(), publisherUserId);
         return result(published, approvalEventId, approvalResult, PROCESSED);
     }
@@ -88,12 +92,14 @@ public class MesProRouteVersionApprovalServiceImpl implements MesProRouteVersion
         routeVersionMapper.updateById(update);
         candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_REJECTED);
         candidate.setRemark(update.getRemark());
+        platformAdapter.recordRejected(candidate, actorUserId, update.getRemark(), approvalEventId);
         return result(candidate, approvalEventId, approvalResult, PROCESSED);
     }
 
     private MesProRouteVersionApprovalResult cancelCandidate(MesProRouteVersionDO candidate,
                                                              String approvalEventId,
-                                                             String approvalResult) {
+                                                             String approvalResult,
+                                                             Long actorUserId) {
         if (MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(candidate.getLifecycleStatus())) {
             routeVersionMapper.updateApprovalFieldsToDraft(candidate.getId());
             candidate.setSubmittedBy(null);
@@ -103,6 +109,7 @@ public class MesProRouteVersionApprovalServiceImpl implements MesProRouteVersion
         }
         requirePendingApproval(candidate);
         routeVersionMapper.updateApprovalFieldsToDraft(candidate.getId());
+        platformAdapter.recordWithdrawn(candidate, actorUserId);
         candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
         candidate.setSubmittedBy(null);
         candidate.setSubmittedTime(null);

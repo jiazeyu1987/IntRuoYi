@@ -94,6 +94,8 @@ class DccControlledFilePublicationFlowTest extends BaseMockitoUnitTest {
     private AdminUserApi adminUserApi;
     @Mock
     private PermissionApi permissionApi;
+    @Mock
+    private DccControlledContentAdapter platformAdapter;
 
     @InjectMocks
     private DccControlledFileFinalizationServiceImpl finalizationService;
@@ -151,6 +153,8 @@ class DccControlledFilePublicationFlowTest extends BaseMockitoUnitTest {
 
         finalizationService.handleProcessInstanceStatusChanged(approveEvent(900L));
 
+        verify(platformAdapter).recordFinalizationStarted(eq(currentFile), any(), any());
+        verify(platformAdapter).recordFinalized(eq(previousActive), eq(currentFile), any(), any());
         ArgumentCaptor<DccControlledFileDO> updateCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
         verify(controlledFileMapper, org.mockito.Mockito.times(2)).updateById(updateCaptor.capture());
         List<DccControlledFileDO> updates = updateCaptor.getAllValues();
@@ -193,6 +197,9 @@ class DccControlledFilePublicationFlowTest extends BaseMockitoUnitTest {
         ArgumentCaptor<DccControlledFileDO> updateCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
         verify(controlledFileMapper).updateById(updateCaptor.capture());
         assertEquals(DccControlledFileStatusEnum.FINALIZATION_FAILED.getStatus(), updateCaptor.getValue().getStatus());
+        verify(platformAdapter).recordFinalizationStarted(eq(currentFile), any(), any());
+        verify(platformAdapter).recordFinalizationFailed(eq(currentFile), any(), any(), any());
+        verify(platformAdapter, never()).recordFinalized(any(), any(), any(), any());
         verify(controlledFileMasterMapper, never()).updateById(any(DccControlledFileMasterDO.class));
         verify(trainingMapper, never()).insert(any(DccControlledFileTrainingDO.class));
     }

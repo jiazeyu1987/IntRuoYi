@@ -300,6 +300,56 @@ class MesProRouteVersionPublishProjectionServiceTest {
     }
 
     @Test
+    void projectCandidate_shouldResolveGeneratedRouteProcessIdsBeforeProjectingEdges() {
+        MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
+                .id(2032L)
+                .routeId(9031L)
+                .versionNo("V5")
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 9031,
+                          "routeCode": "RT-9031-V5",
+                          "routeName": "V5 路线",
+                          "status": 0,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "graphVersion": 13,
+                              "nodes": [
+                                {"routeProcessId": 922483, "sort": 1, "processId": 401},
+                                {"routeProcessId": 922484, "sort": 2, "processId": 402}
+                              ],
+                              "edges": [
+                                {"sourceRouteProcessId": 922483, "targetRouteProcessId": 922484, "relationType": "NORMAL"}
+                              ]
+                            },
+                            "products": [],
+                            "scheduleConfigs": [],
+                            "scheduleUseConfigs": [],
+                            "batchUseConfigs": []
+                          }
+                        }
+                        """)
+                .build();
+        org.mockito.Mockito.doAnswer(invocation -> 1)
+                .when(routeProcessMapper).insert(any(MesProRouteProcessDO.class));
+        when(routeProcessMapper.selectByRouteIdAndSort(9031L, 1))
+                .thenReturn(MesProRouteProcessDO.builder().id(6101L).routeId(9031L).processId(401L).sort(1).build());
+        when(routeProcessMapper.selectByRouteIdAndSort(9031L, 2))
+                .thenReturn(MesProRouteProcessDO.builder().id(6102L).routeId(9031L).processId(402L).sort(2).build());
+
+        service.projectCandidate(candidate);
+
+        ArgumentCaptor<MesProRouteProcessFlowEdgeDO> edgeCaptor =
+                ArgumentCaptor.forClass(MesProRouteProcessFlowEdgeDO.class);
+        verify(flowEdgeMapper).insert(edgeCaptor.capture());
+        assertEquals(6101L, edgeCaptor.getValue().getSourceRouteProcessId());
+        assertEquals(6102L, edgeCaptor.getValue().getTargetRouteProcessId());
+        assertEquals(1, edgeCaptor.getValue().getSort());
+    }
+
+    @Test
     void projectCandidate_shouldProjectProductObjectsFromCopiedRouteSnapshot() {
         MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
                 .id(2052L)
@@ -500,5 +550,121 @@ class MesProRouteVersionPublishProjectionServiceTest {
         assertEquals("PARALLEL", scheduleProcessConfig.getExecutionMode());
         assertEquals(0, scheduleProcessConfig.getProductionQuantityFactor().compareTo(new java.math.BigDecimal("2.50")));
         assertEquals("候选智能排产用途", scheduleProcessConfig.getRemark());
+    }
+
+    @Test
+    void projectCandidate_shouldKeepBatchUseConfigWithoutBatchRecordBinding() {
+        MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
+                .id(2212L)
+                .routeId(9211L)
+                .versionNo("V2")
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 9211,
+                          "routeCode": "RT-9211-V2",
+                          "routeName": "V2 路线",
+                          "status": 0,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "graphVersion": 10,
+                              "nodes": [
+                                {"sort": 1, "processName": "包装"}
+                              ],
+                              "edges": []
+                            },
+                            "products": [],
+                            "scheduleConfigs": [],
+                            "batchUseConfigs": [
+                              {
+                                "sort": 1,
+                                "processName": "包装",
+                                "useType": "BATCH",
+                                "enabled": true,
+                                "executionMode": "SEQUENTIAL",
+                                "productionQuantityFactor": 1.00,
+                                "remark": "批记录暂未绑定"
+                              }
+                            ]
+                          }
+                        }
+                        """)
+                .build();
+        when(processMapper.selectByName("包装")).thenReturn(MesProProcessDO.builder().id(302L).name("包装").build());
+
+        service.projectCandidate(candidate);
+
+        ArgumentCaptor<MesProRouteFlowProcessConfigDO> processConfigCaptor =
+                ArgumentCaptor.forClass(MesProRouteFlowProcessConfigDO.class);
+        verify(routeFlowProcessConfigMapper).insert(processConfigCaptor.capture());
+        assertEquals("BATCH", processConfigCaptor.getValue().getUseType());
+        assertEquals(3001L, processConfigCaptor.getValue().getRouteProcessId());
+        assertEquals("SEQUENTIAL", processConfigCaptor.getValue().getExecutionMode());
+        assertEquals(null, processConfigCaptor.getValue().getBatchRecordReportId());
+        assertEquals("批记录暂未绑定", processConfigCaptor.getValue().getRemark());
+        verify(routeFlowProcessBatchRecordMapper, never()).insert(any(MesProRouteFlowProcessBatchRecordDO.class));
+    }
+
+    @Test
+    void projectCandidate_shouldIgnoreBlankBatchRecordReportPlaceholders() {
+        MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
+                .id(2222L)
+                .routeId(9221L)
+                .versionNo("V2")
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 9221,
+                          "routeCode": "RT-9221-V2",
+                          "routeName": "V2 路线",
+                          "status": 0,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "graphVersion": 10,
+                              "nodes": [
+                                {"sort": 1, "processName": "包装"}
+                              ],
+                              "edges": []
+                            },
+                            "products": [],
+                            "scheduleConfigs": [],
+                            "batchUseConfigs": [
+                              {
+                                "sort": 1,
+                                "processName": "包装",
+                                "useType": "BATCH",
+                                "enabled": true,
+                                "executionMode": "SEQUENTIAL",
+                                "productionQuantityFactor": 1.00,
+                                "batchRecordReports": [
+                                  {
+                                    "batchRecordReportId": "",
+                                    "reportId": "",
+                                    "formSlotType": "MAIN",
+                                    "recordCategory": "BATCH_RECORD",
+                                    "reportSort": 1
+                                  }
+                                ],
+                                "remark": "批记录占位未绑定"
+                              }
+                            ]
+                          }
+                        }
+                        """)
+                .build();
+        when(processMapper.selectByName("包装")).thenReturn(MesProProcessDO.builder().id(303L).name("包装").build());
+
+        service.projectCandidate(candidate);
+
+        ArgumentCaptor<MesProRouteFlowProcessConfigDO> processConfigCaptor =
+                ArgumentCaptor.forClass(MesProRouteFlowProcessConfigDO.class);
+        verify(routeFlowProcessConfigMapper).insert(processConfigCaptor.capture());
+        assertEquals("BATCH", processConfigCaptor.getValue().getUseType());
+        assertEquals(3001L, processConfigCaptor.getValue().getRouteProcessId());
+        assertEquals(null, processConfigCaptor.getValue().getBatchRecordReportId());
+        assertEquals("批记录占位未绑定", processConfigCaptor.getValue().getRemark());
+        verify(routeFlowProcessBatchRecordMapper, never()).insert(any(MesProRouteFlowProcessBatchRecordDO.class));
     }
 }
