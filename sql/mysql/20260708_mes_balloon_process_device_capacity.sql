@@ -682,6 +682,101 @@ BEGIN
     WHERE machinery.`tenant_id` = @target_tenant_id
       AND machinery.`deleted` = b'0';
 
+    DROP TEMPORARY TABLE IF EXISTS `tmp_balloon_machinery_process_legacy_keep`;
+    CREATE TEMPORARY TABLE `tmp_balloon_machinery_process_legacy_keep` AS
+    SELECT
+        MIN(mp.`id`) AS `keep_id`,
+        machinery.`id` AS `machinery_id`,
+        process.`id` AS `process_id`,
+        seed.`product_name`,
+        seed.`process_code`,
+        seed.`process_name`,
+        seed.`machinery_code`,
+        seed.`device_name`,
+        seed.`device_quantity`,
+        seed.`ten_half_hour_daily_capacity`,
+        seed.`source_row_no`,
+        seed.`remark`
+    FROM `tmp_balloon_machinery_process_seed` seed
+    INNER JOIN `mes_pro_process` process
+        ON process.`tenant_id` = @target_tenant_id
+       AND process.`deleted` = b'0'
+       AND process.`product_name` = seed.`product_name`
+       AND process.`code` = seed.`process_code`
+       AND process.`name` = seed.`process_name`
+    INNER JOIN `mes_dv_machinery` machinery
+        ON machinery.`tenant_id` = @target_tenant_id
+       AND machinery.`deleted` = b'0'
+       AND machinery.`code` = seed.`machinery_code`
+    INNER JOIN `mes_dv_machinery_process` mp
+        ON mp.`tenant_id` = @target_tenant_id
+       AND mp.`deleted` = b'0'
+       AND mp.`line_name` = seed.`product_name`
+       AND mp.`machinery_code` = seed.`machinery_code`
+       AND mp.`source_row_no` = seed.`source_row_no`
+       AND mp.`process_name` = seed.`process_name`
+    GROUP BY
+        machinery.`id`,
+        process.`id`,
+        seed.`product_name`,
+        seed.`process_code`,
+        seed.`process_name`,
+        seed.`machinery_code`,
+        seed.`device_name`,
+        seed.`device_quantity`,
+        seed.`ten_half_hour_daily_capacity`,
+        seed.`source_row_no`,
+        seed.`remark`;
+
+    UPDATE `mes_dv_machinery_process` mp
+    INNER JOIN `tmp_balloon_machinery_process_legacy_keep` legacy_keep
+        ON legacy_keep.`keep_id` = mp.`id`
+    SET mp.`machinery_id` = legacy_keep.`machinery_id`,
+        mp.`process_id` = legacy_keep.`process_id`,
+        mp.`process_code` = legacy_keep.`process_code`,
+        mp.`line_name` = legacy_keep.`product_name`,
+        mp.`process_name` = legacy_keep.`process_name`,
+        mp.`device_name` = legacy_keep.`device_name`,
+        mp.`device_quantity` = legacy_keep.`device_quantity`,
+        mp.`ten_half_hour_daily_capacity` = legacy_keep.`ten_half_hour_daily_capacity`,
+        mp.`standard_hourly_capacity` = legacy_keep.`ten_half_hour_daily_capacity` / 10.5,
+        mp.`remark` = NULLIF(legacy_keep.`remark`, ''),
+        mp.`updater` = 'balloon-process-device-capacity',
+        mp.`update_time` = NOW()
+    WHERE mp.`tenant_id` = @target_tenant_id
+      AND mp.`deleted` = b'0';
+
+    UPDATE `mes_dv_machinery_process` mp
+    INNER JOIN `tmp_balloon_machinery_process_seed` seed
+        ON mp.`tenant_id` = @target_tenant_id
+       AND mp.`deleted` = b'0'
+       AND mp.`line_name` = seed.`product_name`
+       AND mp.`machinery_code` = seed.`machinery_code`
+       AND mp.`source_row_no` = seed.`source_row_no`
+       AND mp.`process_name` = seed.`process_name`
+    INNER JOIN `tmp_balloon_machinery_process_legacy_keep` legacy_keep
+        ON legacy_keep.`product_name` = seed.`product_name`
+       AND legacy_keep.`process_code` = seed.`process_code`
+       AND legacy_keep.`process_name` = seed.`process_name`
+       AND legacy_keep.`machinery_code` = seed.`machinery_code`
+       AND legacy_keep.`source_row_no` = seed.`source_row_no`
+    SET mp.`deleted` = b'1',
+        mp.`updater` = 'balloon-process-device-capacity',
+        mp.`update_time` = NOW()
+    WHERE mp.`id` <> legacy_keep.`keep_id`;
+
+    UPDATE `mes_dv_machinery_process` mp
+    INNER JOIN `tmp_balloon_process_seed` seed
+        ON seed.`product_name` = mp.`line_name`
+       AND seed.`process_name` = mp.`process_name`
+       AND seed.`manual_shift_capacity` IS NOT NULL
+    SET mp.`deleted` = b'1',
+        mp.`updater` = 'balloon-process-device-capacity',
+        mp.`update_time` = NOW()
+    WHERE mp.`tenant_id` = @target_tenant_id
+      AND mp.`deleted` = b'0'
+      AND mp.`machinery_code` = '/';
+
     UPDATE `mes_dv_machinery_process` mp
     INNER JOIN `mes_pro_process` process
         ON process.`id` = mp.`process_id`
@@ -758,6 +853,7 @@ DROP PROCEDURE IF EXISTS intruoyi_seed_balloon_process_device_capacity;
 DROP TEMPORARY TABLE IF EXISTS `tmp_balloon_route_process_next_seed`;
 DROP TEMPORARY TABLE IF EXISTS `tmp_balloon_route_process_seed`;
 DROP TEMPORARY TABLE IF EXISTS `tmp_balloon_route_seed`;
+DROP TEMPORARY TABLE IF EXISTS `tmp_balloon_machinery_process_legacy_keep`;
 DROP TEMPORARY TABLE IF EXISTS `tmp_balloon_machinery_process_seed`;
 DROP TEMPORARY TABLE IF EXISTS `tmp_balloon_machinery_seed`;
 DROP TEMPORARY TABLE IF EXISTS `tmp_balloon_process_seed`;

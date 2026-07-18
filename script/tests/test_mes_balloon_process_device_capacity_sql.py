@@ -75,6 +75,32 @@ def test_balloon_capacity_migration_is_non_destructive():
         assert forbidden not in upper_sql
 
 
+def test_balloon_capacity_migration_cleans_legacy_process_rows_without_codes():
+    sql = read_sql()
+
+    for token in [
+        "tmp_balloon_machinery_process_legacy_keep",
+        "mp.`line_name` = seed.`product_name`",
+        "mp.`machinery_code` = seed.`machinery_code`",
+        "mp.`source_row_no` = seed.`source_row_no`",
+        "mp.`process_name` = seed.`process_name`",
+        "mp.`process_code` = legacy_keep.`process_code`",
+        "mp.`id` <> legacy_keep.`keep_id`",
+    ]:
+        assert token in sql, f"migration must clean legacy machinery process rows: {token}"
+
+
+def test_balloon_capacity_migration_removes_manual_capacity_from_machinery_detail():
+    sql = read_sql()
+
+    for token in [
+        "seed.`manual_shift_capacity` IS NOT NULL",
+        "mp.`machinery_code` = '/'",
+        "SET mp.`deleted` = b'1'",
+    ]:
+        assert token in sql, f"manual capacity rows must not remain as machinery details: {token}"
+
+
 def test_balloon_route_process_migration_seeds_two_routes_and_expected_counts():
     sql = read_sql()
 
