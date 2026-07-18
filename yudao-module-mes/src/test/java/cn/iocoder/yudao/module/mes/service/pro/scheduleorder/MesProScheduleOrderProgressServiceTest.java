@@ -1,11 +1,13 @@
 package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
 
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDailyCompareDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackImportRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
@@ -49,9 +51,41 @@ class MesProScheduleOrderProgressServiceTest {
     @Mock
     private MesProFeedbackMapper feedbackMapper;
     @Mock
+    private MesProFeedbackImportRecordMapper importRecordMapper;
+    @Mock
     private MesProTaskScheduleExtMapper taskScheduleExtMapper;
     @Mock
     private MesProTaskMapper taskMapper;
+
+    @Test
+    void syncFeedbackProgress_shouldIncludeAppliedDirectWorkReportProgressRecords() {
+        MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                .id(501L).quantity(new BigDecimal("100.000000")).build();
+        MesProScheduleOrderProcessDO process = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "100.000000",
+                LocalDate.of(2026, 6, 10));
+        when(scheduleOrderMapper.selectById(501L)).thenReturn(order);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(process));
+        when(feedbackMapper.selectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
+                feedback(9001L, 501L, 701L, 11L, "30.000000", LocalDateTime.of(2026, 6, 10, 9, 0))
+        ));
+        when(importRecordMapper.selectAppliedDirectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
+                MesProFeedbackImportRecordDO.builder()
+                        .id(8001L)
+                        .scheduleOrderId(501L)
+                        .scheduleOrderProcessId(701L)
+                        .progressSourceType(MesProFeedbackImportRecordDO.PROGRESS_SOURCE_TYPE_DIRECT_WORK_REPORT)
+                        .progressQuantity(new BigDecimal("50.000000"))
+                        .build()
+        ));
+
+        scheduleOrderService.syncFeedbackProgress(501L);
+
+        verify(scheduleOrderProcessMapper).updateProgress(701L, new BigDecimal("80.000000"),
+                new BigDecimal("20.000000"), new BigDecimal("80.000000"));
+        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
+                new BigDecimal("80.000000"), new BigDecimal("20.000000"), new BigDecimal("80.000000"),
+                MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
+    }
 
     @Test
     void syncFeedbackProgress_shouldWriteAggregateProcessTotalsBackToOrderSummary() {
@@ -332,6 +366,32 @@ class MesProScheduleOrderProgressServiceTest {
         IllegalStateException ex = assertThrows(IllegalStateException.class, () -> scheduleOrderService.getDailyCompare(501L,
                 LocalDate.of(2026, 6, 10), LocalDate.of(2026, 6, 10)));
         assertEquals("排产任务缺少有效的计划数量或开始结束时间，无法生成日报表计划量，taskId=8001", ex.getMessage());
+    }
+
+    @Test
+    void calculateProcessProgressMetrics_shouldIncludeAppliedDirectWorkReportProgressRecords() {
+        MesProScheduleOrderProcessDO process = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "100.000000",
+                LocalDate.of(2026, 6, 10));
+        when(feedbackMapper.selectProgressListByScheduleOrderId(501L)).thenReturn(List.of());
+        when(importRecordMapper.selectAppliedDirectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
+                MesProFeedbackImportRecordDO.builder()
+                        .id(8001L)
+                        .scheduleOrderId(501L)
+                        .scheduleOrderProcessId(701L)
+                        .progressSourceType(MesProFeedbackImportRecordDO.PROGRESS_SOURCE_TYPE_DIRECT_WORK_REPORT)
+                        .progressQuantity(new BigDecimal("120.000000"))
+                        .build()
+        ));
+
+        var metrics = scheduleOrderService.calculateProcessProgressMetrics(501L, List.of(process)).get(701L);
+
+        assertEquals(new BigDecimal("100.000000"), metrics.effectiveCompletedQuantity());
+        assertEquals(BigDecimal.ZERO.setScale(6), metrics.pendingApprovalQuantity());
+        assertEquals(BigDecimal.ZERO.setScale(6), metrics.pendingInspectionQuantity());
+        assertEquals(new BigDecimal("20.000000"), metrics.overReportedQuantity());
+        assertEquals(new BigDecimal("120.000000"), metrics.reportedQuantity());
+        assertEquals(BigDecimal.ZERO.setScale(6), metrics.remainingQuantity());
+        assertEquals(new BigDecimal("100.000000"), metrics.progressPercent());
     }
 
     @Test

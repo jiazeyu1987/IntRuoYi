@@ -47,4 +47,19 @@ public interface MesProFeedbackImportRecordMapper extends BaseMapperX<MesProFeed
                 .eq(MesProFeedbackImportRecordDO::getAttributionStatus, MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_ATTRIBUTED)
                 .orderByDesc(MesProFeedbackImportRecordDO::getId));
     }
+
+    default List<MesProFeedbackImportRecordDO> selectAppliedDirectProgressListByScheduleOrderId(Long scheduleOrderId) {
+        if (scheduleOrderId == null) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProFeedbackImportRecordDO>()
+                .eq(MesProFeedbackImportRecordDO::getScheduleOrderId, scheduleOrderId)
+                .eq(MesProFeedbackImportRecordDO::getProgressSourceType,
+                        MesProFeedbackImportRecordDO.PROGRESS_SOURCE_TYPE_DIRECT_WORK_REPORT)
+                .eq(MesProFeedbackImportRecordDO::getAttributionStatus,
+                        MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_ATTRIBUTED)
+                .gt(MesProFeedbackImportRecordDO::getProgressQuantity, java.math.BigDecimal.ZERO)
+                .orderByAsc(MesProFeedbackImportRecordDO::getProgressAppliedTime)
+                .orderByAsc(MesProFeedbackImportRecordDO::getId));
+    }
 }

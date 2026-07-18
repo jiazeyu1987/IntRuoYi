@@ -11,6 +11,9 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.ToString;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
 /**
  * Third-party feedback import audit record.
  */
@@ -28,6 +31,7 @@ public class MesProFeedbackImportRecordDO extends BaseDO {
     public static final String ATTRIBUTION_STATUS_ATTRIBUTED = "ATTRIBUTED";
     public static final String ATTRIBUTION_TARGET_TYPE_CURRENT_ORDER = "CURRENT_ORDER";
     public static final String ATTRIBUTION_TARGET_TYPE_EXTERNAL_OTHER_ORDER = "EXTERNAL_OTHER_ORDER";
+    public static final String PROGRESS_SOURCE_TYPE_DIRECT_WORK_REPORT = "DIRECT_WORK_REPORT";
 
     @TableId
     private Long id;
@@ -61,6 +65,16 @@ public class MesProFeedbackImportRecordDO extends BaseDO {
     private String attributionTargetType;
 
     private Integer candidateCount;
+
+    private String progressSourceType;
+
+    private BigDecimal progressQuantity;
+
+    private LocalDateTime progressAppliedTime;
+
+    private String progressWarningCode;
+
+    private String progressWarningMessage;
 
     private String remark;
 }

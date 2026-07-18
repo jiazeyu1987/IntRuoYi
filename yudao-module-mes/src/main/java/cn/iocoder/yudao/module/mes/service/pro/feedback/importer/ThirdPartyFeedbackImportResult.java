@@ -73,6 +73,10 @@ public class ThirdPartyFeedbackImportResult {
 
         private String feedbackCode;
 
+        private String resultCode;
+
+        private String resultMessage;
+
         private Long importRecordId;
 
         private String remark;
