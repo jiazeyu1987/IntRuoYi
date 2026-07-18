@@ -367,17 +367,26 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
                 || ObjUtil.notEqual(scheduleOrder.getWorkOrderId(), reqVO.getWorkOrderId())
                 || ObjUtil.notEqual(scheduleOrderProcess.getScheduleOrderId(), scheduleOrder.getId())
                 || ObjUtil.notEqual(reqVO.getRouteId(), scheduleOrder.getRouteId())
-                || ObjUtil.notEqual(reqVO.getProcessId(), scheduleOrderProcess.getProcessId())
                 || !Boolean.TRUE.equals(scheduleOrderProcess.getEnabled())) {
             throw exception(PRO_FEEDBACK_ROUTE_PROCESS_INVALID);
         }
         MesProRouteProcessDO routeProcess = routeProcessService.resolveFrozenRouteProcess(
                 scheduleOrderProcess.getRouteProcessId(), scheduleOrder.getRouteId(),
                 scheduleOrderProcess.getProcessId());
+        if (!matchesScheduleSnapshotProcess(reqVO.getProcessId(), scheduleOrderProcess, routeProcess)) {
+            throw exception(PRO_FEEDBACK_ROUTE_PROCESS_INVALID);
+        }
 
         reqVO.setRouteId(routeProcess.getRouteId());
         reqVO.setProcessId(routeProcess.getProcessId());
-        return new FeedbackRouteContext(routeProcess, scheduleOrder.getRouteId(), scheduleOrderProcess.getProcessId());
+        return new FeedbackRouteContext(routeProcess, scheduleOrder.getRouteId(), routeProcess.getProcessId());
+    }
+
+    private boolean matchesScheduleSnapshotProcess(Long providedProcessId,
+                                                   MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                   MesProRouteProcessDO routeProcess) {
+        return ObjUtil.equal(providedProcessId, scheduleOrderProcess.getProcessId())
+                || ObjUtil.equal(providedProcessId, routeProcess.getProcessId());
     }
 
     private MesProRouteProcessDO resolveCurrentRouteProcess(MesProFeedbackDO feedback) {
