@@ -353,7 +353,7 @@ public interface BpmProcessInstanceConvert {
             approveTask.setId(item.getId());
             approveTask.setSignPicUrl((String) taskLocalVariables.get(BpmnVariableConstants.TASK_SIGN_PIC_URL));
             approveTask.setDescription(StrUtil.format("{} / {} / {} / {} / {}",
-                    userMap.get(Long.valueOf(item.getAssignee())).getNickname(),
+                    resolvePrintTaskAssigneeName(userMap, item.getAssignee()),
                     item.getName(),
                     DateUtil.formatDateTime(item.getEndTime()),
                     BpmTaskStatusEnum.valueOf((Integer) taskLocalVariables.get(BpmnVariableConstants.TASK_VARIABLE_STATUS)).getName(),
@@ -366,6 +366,24 @@ public interface BpmProcessInstanceConvert {
             printData.setPrintTemplateHtml(printTemplateSetting.getTemplate());
         }
         return printData;
+    }
+
+    static String resolvePrintTaskAssigneeName(Map<Long, AdminUserRespDTO> userMap, String assignee) {
+        Long assigneeUserId = NumberUtils.parseLong(assignee);
+        if (assigneeUserId == null) {
+            return "用户不存在";
+        }
+        AdminUserRespDTO user = userMap == null ? null : userMap.get(assigneeUserId);
+        if (user == null) {
+            return "用户不存在(" + assigneeUserId + ")";
+        }
+        if (StrUtil.isNotBlank(user.getNickname())) {
+            return user.getNickname();
+        }
+        if (StrUtil.isNotBlank(user.getUsername())) {
+            return user.getUsername();
+        }
+        return "用户(" + assigneeUserId + ")";
     }
 
 }
