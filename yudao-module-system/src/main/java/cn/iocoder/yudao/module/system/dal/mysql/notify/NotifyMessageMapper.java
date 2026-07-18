@@ -32,6 +32,8 @@ public interface NotifyMessageMapper extends BaseMapperX<NotifyMessageDO> {
                 .betweenIfPresent(NotifyMessageDO::getCreateTime, reqVO.getCreateTime())
                 .eq(NotifyMessageDO::getUserId, userId)
                 .eq(NotifyMessageDO::getUserType, userType)
+                .orderByAsc(NotifyMessageDO::getReadStatus)
+                .orderByDesc(NotifyMessageDO::getCreateTime)
                 .orderByDesc(NotifyMessageDO::getId));
     }
 
