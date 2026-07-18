@@ -4,7 +4,6 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourcePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourceRespVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourceSaveReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteResourceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -13,8 +12,6 @@ import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -35,13 +32,5 @@ public class MesProRouteResourceController {
     public CommonResult<PageResult<MesProRouteResourceRespVO>> getResourcePage(
             @Valid MesProRouteResourcePageReqVO pageReqVO) {
         return success(routeResourceService.getResourcePage(pageReqVO));
-    }
-
-    @PutMapping("/save")
-    @Operation(summary = "保存产品工艺资源")
-    @PreAuthorize("@ss.hasPermission('mes:pro-route:schedule-config:update')")
-    public CommonResult<Boolean> saveResource(@Valid @RequestBody MesProRouteResourceSaveReqVO saveReqVO) {
-        routeResourceService.saveResource(saveReqVO);
-        return success(true);
     }
 }

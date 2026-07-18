@@ -1,10 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
-import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourcePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourceRespVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourceSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
@@ -41,11 +39,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_RESOURCE_READONLY;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -171,22 +165,5 @@ class MesProRouteResourceServiceImplTest {
         assertEquals(0, row.getBudgetHourlyCapacity().compareTo(BigDecimal.ZERO));
         assertNull(row.getBudgetDailyCapacity());
         assertEquals("设备工序产能缺失", row.getCapacitySource());
-    }
-
-    @Test
-    void saveResource_shouldRejectRouteOwnedResourceWrites() {
-        ServiceException exception = assertThrows(ServiceException.class, () ->
-                routeResourceService.saveResource(MesProRouteResourceSaveReqVO.builder()
-                        .resourceType("WORKER")
-                        .workstationId(302L)
-                        .singleStandardHourlyCapacity(new BigDecimal("72.50"))
-                        .shiftHours(new BigDecimal("7.50"))
-                        .workerQuantity(4)
-                        .build()));
-
-        assertEquals(PRO_ROUTE_RESOURCE_READONLY.getCode(), exception.getCode());
-        verify(workstationMapper, never()).updateWorkerCapacity(any(), any(), any());
-        verify(workstationWorkerMapper, never()).updateById(any(MesMdWorkstationWorkerDO.class));
-        verify(workstationMachineMapper, never()).updateById(any(MesMdWorkstationMachineDO.class));
     }
 }

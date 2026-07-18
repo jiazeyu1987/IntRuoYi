@@ -5,7 +5,6 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourcePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourceRespVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourceSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
@@ -16,10 +15,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
-import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMachineMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationWorkerMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryProcessService;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
@@ -30,7 +25,6 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationWorker
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
@@ -48,10 +42,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
-import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMultiMap;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_RESOURCE_READONLY;
 
 @Service
 @Validated
@@ -81,14 +72,6 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
     private MesDvMachineryService machineryService;
     @Resource
     private MesDvMachineryProcessService machineryProcessService;
-    @Resource
-    private MesMdWorkstationMachineMapper workstationMachineMapper;
-    @Resource
-    private MesMdWorkstationMapper workstationMapper;
-    @Resource
-    private MesMdWorkstationWorkerMapper workstationWorkerMapper;
-    @Resource
-    private MesDvMachineryProcessMapper machineryProcessMapper;
 
     @Override
     public PageResult<MesProRouteResourceRespVO> getResourcePage(MesProRouteResourcePageReqVO pageReqVO) {
@@ -168,12 +151,6 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
                 .sorted(resourceRowComparator())
                 .toList();
         return page(rows, pageReqVO);
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void saveResource(MesProRouteResourceSaveReqVO saveReqVO) {
-        throw exception(PRO_ROUTE_RESOURCE_READONLY);
     }
 
     private MesProRouteResourceRespVO buildUnconfiguredRow(MesProRouteProductDO routeProduct,
