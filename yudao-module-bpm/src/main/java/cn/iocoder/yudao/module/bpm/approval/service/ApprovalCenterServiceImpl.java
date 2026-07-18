@@ -231,11 +231,12 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
                 return;
             }
             AdminUserRespDTO user = userMap.get(assigneeUserId);
-            if (user == null) {
-                throw new IllegalStateException("APPROVAL_ASSIGNEE_USER_NOT_FOUND: " + assigneeUserId);
-            }
-            row.setAssigneeUserName(resolveUserName(user));
+            row.setAssigneeUserName(user == null ? resolveMissingUserName(assigneeUserId) : resolveUserName(user));
         });
+    }
+
+    private static String resolveMissingUserName(Long assigneeUserId) {
+        return "用户不存在(" + assigneeUserId + ")";
     }
 
     private static String resolveUserName(AdminUserRespDTO user) {

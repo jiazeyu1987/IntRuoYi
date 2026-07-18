@@ -139,6 +139,29 @@ class ApprovalCenterServiceImplTest {
     }
 
     @Test
+    void getTaskPageKeepsTaskWhenAssigneeUserSnapshotIsMissing() {
+        ApprovalTaskSummary row = summary("orphan-assignee-row", LocalDateTime.parse("2026-07-18T20:41:58"))
+                .setAssigneeUserId(113L);
+        when(adminUserApi.getUserMap(Set.of(113L))).thenReturn(Map.of());
+        ApprovalTaskProvider provider = provider(ApprovalModuleCode.BPM, Set.of(ApprovalTaskViewType.TODO),
+                List.of(row), loginUserId -> true);
+        ApprovalCenterService service = new ApprovalCenterServiceImpl(
+                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi, adminUserApi,
+                signatureRecordService);
+
+        PageResult<ApprovalTaskSummary> page = service.getTaskPage(100L, new ApprovalTaskQuery()
+                .setModuleCode(ApprovalModuleCode.BPM)
+                .setViewType(ApprovalTaskViewType.TODO)
+                .setPageNo(1)
+                .setPageSize(10));
+
+        assertEquals(1L, page.getTotal());
+        assertEquals(113L, page.getList().get(0).getAssigneeUserId());
+        assertEquals("用户不存在(113)", page.getList().get(0).getAssigneeUserName());
+        verify(adminUserApi).getUserMap(Set.of(113L));
+    }
+
+    @Test
     void listProvidersHidesSrmModuleWhenUserLacksSrmAdminRole() {
         ApprovalTaskProvider showroom = provider(ApprovalModuleCode.SHOWROOM, Set.of(ApprovalTaskViewType.TODO),
                 List.of(summary("showroom-new", LocalDateTime.parse("2026-06-23T11:00:00"))),
