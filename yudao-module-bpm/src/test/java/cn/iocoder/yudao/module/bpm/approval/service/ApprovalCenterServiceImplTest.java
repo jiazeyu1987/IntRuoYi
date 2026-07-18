@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvide
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProviderRegistry;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -108,6 +110,32 @@ class ApprovalCenterServiceImplTest {
         assertEquals(2L, page.getTotal());
         assertEquals("showroom-new", page.getList().get(0).getId());
         assertEquals("edhr-old", page.getList().get(1).getId());
+    }
+
+    @Test
+    void getTaskPageEnrichesAssigneeUserNameForVisibleRows() {
+        ApprovalTaskSummary row = summary("bpm-todo-row", LocalDateTime.parse("2026-07-18T19:17:59"))
+                .setAssigneeUserId(910272L);
+        AdminUserRespDTO user = new AdminUserRespDTO();
+        user.setId(910272L);
+        user.setUsername("aoteman");
+        user.setNickname("??1");
+        when(adminUserApi.getUserMap(Set.of(910272L))).thenReturn(Map.of(910272L, user));
+        ApprovalTaskProvider provider = provider(ApprovalModuleCode.BPM, Set.of(ApprovalTaskViewType.TODO),
+                List.of(row), loginUserId -> true);
+        ApprovalCenterService service = new ApprovalCenterServiceImpl(
+                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi, adminUserApi,
+                signatureRecordService);
+
+        PageResult<ApprovalTaskSummary> page = service.getTaskPage(100L, new ApprovalTaskQuery()
+                .setModuleCode(ApprovalModuleCode.BPM)
+                .setViewType(ApprovalTaskViewType.TODO)
+                .setPageNo(1)
+                .setPageSize(10));
+
+        assertEquals(1L, page.getTotal());
+        assertEquals("aoteman", page.getList().get(0).getAssigneeUserName());
+        verify(adminUserApi).getUserMap(Set.of(910272L));
     }
 
     @Test

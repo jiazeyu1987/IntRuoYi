@@ -55,6 +55,7 @@ class BpmNativeApprovalTaskProviderTest {
         when(task.getName()).thenReturn("通用审批");
         when(task.getTaskDefinitionKey()).thenReturn("userTask");
         when(task.getProcessInstanceId()).thenReturn("pi-100");
+        when(task.getAssignee()).thenReturn("910272");
         when(task.getCreateTime()).thenReturn(new Date(1782180000000L));
         when(taskService.getTaskTodoPage(eq(100L), any(BpmTaskPageReqVO.class)))
                 .thenReturn(new PageResult<>(List.of(task), 1L));
@@ -69,6 +70,7 @@ class BpmNativeApprovalTaskProviderTest {
         assertEquals("BPM_TASK_TODO", summary.getSourceTaskType());
         assertEquals("通用审批", summary.getBusinessTitle());
         assertEquals("TODO", summary.getBusinessStatus());
+        assertEquals(910272L, summary.getAssigneeUserId());
         assertEquals(Boolean.TRUE, summary.getRequiresSignature());
         assertEquals("/bpm/process-instance/detail", summary.getDetailRoute());
         assertEquals("pi-100", summary.getDetailQuery().get("id"));

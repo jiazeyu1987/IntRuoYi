@@ -48,6 +48,8 @@ public class ApprovalTaskSummary {
 
     private Long assigneeUserId;
 
+    private String assigneeUserName;
+
     private String processInstanceId;
 
     private LocalDateTime initiatedAt;

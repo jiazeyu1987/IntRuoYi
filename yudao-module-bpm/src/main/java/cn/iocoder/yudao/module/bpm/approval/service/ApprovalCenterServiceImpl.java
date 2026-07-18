@@ -10,14 +10,18 @@ import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvide
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProviderRegistry;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.bpm.enums.ErrorCodeConstants.APPROVAL_SIGNATURE_IMAGE_REQUIRED;
@@ -65,7 +69,8 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
             ApprovalTaskProvider provider = providerRegistry.requireProvider(safeQuery.getModuleCode());
             assertProviderVisible(provider, loginUserId);
             assertViewSupported(provider, viewType);
-            return requirePage(provider.page(toContext(loginUserId, provider, safeQuery, globalView)));
+            return enrichAssigneeUserNames(requirePage(provider.page(
+                    toContext(loginUserId, provider, safeQuery, globalView))));
         }
 
         List<ApprovalTaskProvider> matchedProviders = providerRegistry.listProviders().stream()
@@ -81,6 +86,7 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
                 .sorted(Comparator.comparing(ApprovalCenterServiceImpl::sortTime,
                         Comparator.nullsLast(Comparator.reverseOrder())))
                 .toList();
+        enrichAssigneeUserNames(rows);
         return pageRows(rows, safeQuery.getPageNo(), safeQuery.getPageSize());
     }
 
@@ -172,6 +178,13 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
         return value;
     }
 
+    private static String trimToNull(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
+    }
+
     private static String requireSignatureImageFileUrl(ApprovalSignatureRecordResult signatureRecord) {
         String signatureImageFileUrl = signatureRecord.getSignatureImageFileUrl();
         if (signatureImageFileUrl == null || signatureImageFileUrl.isBlank()) {
@@ -193,6 +206,52 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
         int fromIndex = Math.min((safePageNo - 1) * safePageSize, rows.size());
         int toIndex = Math.min(fromIndex + safePageSize, rows.size());
         return new PageResult<>(rows.subList(fromIndex, toIndex), (long) rows.size());
+    }
+
+    private PageResult<ApprovalTaskSummary> enrichAssigneeUserNames(PageResult<ApprovalTaskSummary> page) {
+        enrichAssigneeUserNames(page.getList());
+        return page;
+    }
+
+    private void enrichAssigneeUserNames(List<ApprovalTaskSummary> rows) {
+        Set<Long> assigneeUserIds = new LinkedHashSet<>();
+        rows.forEach(row -> {
+            if (row.getAssigneeUserId() != null) {
+                assigneeUserIds.add(row.getAssigneeUserId());
+            }
+        });
+        if (assigneeUserIds.isEmpty()) {
+            return;
+        }
+        Map<Long, AdminUserRespDTO> userMap = Objects.requireNonNull(adminUserApi.getUserMap(assigneeUserIds),
+                "APPROVAL_ASSIGNEE_USER_MAP_REQUIRED");
+        rows.forEach(row -> {
+            Long assigneeUserId = row.getAssigneeUserId();
+            if (assigneeUserId == null) {
+                return;
+            }
+            AdminUserRespDTO user = userMap.get(assigneeUserId);
+            if (user == null) {
+                throw new IllegalStateException("APPROVAL_ASSIGNEE_USER_NOT_FOUND: " + assigneeUserId);
+            }
+            row.setAssigneeUserName(resolveUserName(user));
+        });
+    }
+
+    private static String resolveUserName(AdminUserRespDTO user) {
+        String username = trimToNull(user.getUsername());
+        String nickname = trimToNull(user.getNickname());
+        if (isUnreadableText(nickname)) {
+            return username != null ? username : nickname;
+        }
+        if (nickname != null && username != null && !Objects.equals(nickname, username)) {
+            return nickname + "(" + username + ")";
+        }
+        return nickname != null ? nickname : username;
+    }
+
+    private static boolean isUnreadableText(String value) {
+        return value != null && value.matches(".*\\?{2,}.*");
     }
 
     private static LocalDateTime sortTime(ApprovalTaskSummary summary) {
