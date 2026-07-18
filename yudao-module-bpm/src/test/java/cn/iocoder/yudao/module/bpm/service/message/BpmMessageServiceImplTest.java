@@ -27,6 +27,7 @@ class BpmMessageServiceImplTest extends BaseMockitoUnitTest {
 
     private static final String DCC_PROCESS_DEFINITION_KEY = "dcc-controlled-file-approval";
     private static final String EDHR_PROCESS_DEFINITION_KEY = "mes-edhr-approval-v1";
+    private static final String ROUTE_VERSION_PROCESS_DEFINITION_KEY = "mes-route-version-approval-v1";
 
     @Mock
     private SmsSendApi smsSendApi;
@@ -196,6 +197,92 @@ class BpmMessageServiceImplTest extends BaseMockitoUnitTest {
         verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
         assertEquals(916L, notifyCaptor.getValue().getUserId());
         assertEquals("MES_EDHR_BPM_TASK_TIMEOUT", notifyCaptor.getValue().getTemplateCode());
+        verify(smsSendApi, never()).sendSingleSmsToAdmin(any(SmsSendSingleToUserReqDTO.class));
+    }
+
+    @Test
+    void sendMessageWhenTaskAssigned_routeVersionProcess_usesNotifyInbox() {
+        BpmMessageSendWhenTaskCreatedReqDTO reqDTO = new BpmMessageSendWhenTaskCreatedReqDTO();
+        reqDTO.setProcessInstanceId("proc-route-1");
+        reqDTO.setProcessInstanceName("工艺路线版本 V20");
+        reqDTO.setProcessDefinitionKey(ROUTE_VERSION_PROCESS_DEFINITION_KEY);
+        reqDTO.setStartUserId(611L);
+        reqDTO.setStartUserNickname("提交人");
+        reqDTO.setTaskId("task-route-1");
+        reqDTO.setTaskName("工艺路线版本 115 V20");
+        reqDTO.setAssigneeUserId(916L);
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class))).thenReturn(9201L);
+
+        messageService.sendMessageWhenTaskAssigned(reqDTO);
+
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(916L, notifyCaptor.getValue().getUserId());
+        assertEquals("MES_ROUTE_VERSION_BPM_TASK_ASSIGNED", notifyCaptor.getValue().getTemplateCode());
+        assertEquals("工艺路线版本 V20", notifyCaptor.getValue().getTemplateParams().get("processInstanceName"));
+        assertEquals("工艺路线版本 115 V20", notifyCaptor.getValue().getTemplateParams().get("taskName"));
+        verify(smsSendApi, never()).sendSingleSmsToAdmin(any(SmsSendSingleToUserReqDTO.class));
+    }
+
+    @Test
+    void sendMessageWhenProcessInstanceApprove_routeVersionProcess_usesNotifyInbox() {
+        BpmMessageSendWhenProcessInstanceApproveReqDTO reqDTO = new BpmMessageSendWhenProcessInstanceApproveReqDTO();
+        reqDTO.setProcessInstanceId("proc-route-2");
+        reqDTO.setProcessInstanceName("工艺路线版本 V20");
+        reqDTO.setProcessDefinitionKey(ROUTE_VERSION_PROCESS_DEFINITION_KEY);
+        reqDTO.setStartUserId(611L);
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class))).thenReturn(9202L);
+
+        messageService.sendMessageWhenProcessInstanceApprove(reqDTO);
+
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(611L, notifyCaptor.getValue().getUserId());
+        assertEquals("MES_ROUTE_VERSION_BPM_APPROVED", notifyCaptor.getValue().getTemplateCode());
+        verify(smsSendApi, never()).sendSingleSmsToAdmin(any(SmsSendSingleToUserReqDTO.class));
+    }
+
+    @Test
+    void sendMessageWhenProcessInstanceReject_routeVersionProcess_usesNotifyInbox() {
+        BpmMessageSendWhenProcessInstanceRejectReqDTO reqDTO = new BpmMessageSendWhenProcessInstanceRejectReqDTO();
+        reqDTO.setProcessInstanceId("proc-route-3");
+        reqDTO.setProcessInstanceName("工艺路线版本 V20");
+        reqDTO.setProcessDefinitionKey(ROUTE_VERSION_PROCESS_DEFINITION_KEY);
+        reqDTO.setStartUserId(611L);
+        reqDTO.setReason("工艺参数需补充");
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class))).thenReturn(9203L);
+
+        messageService.sendMessageWhenProcessInstanceReject(reqDTO);
+
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(611L, notifyCaptor.getValue().getUserId());
+        assertEquals("MES_ROUTE_VERSION_BPM_REJECTED", notifyCaptor.getValue().getTemplateCode());
+        assertEquals("工艺参数需补充", notifyCaptor.getValue().getTemplateParams().get("reason"));
+        verify(smsSendApi, never()).sendSingleSmsToAdmin(any(SmsSendSingleToUserReqDTO.class));
+    }
+
+    @Test
+    void sendMessageWhenTaskTimeout_routeVersionProcess_usesNotifyInbox() {
+        BpmMessageSendWhenTaskTimeoutReqDTO reqDTO = new BpmMessageSendWhenTaskTimeoutReqDTO();
+        reqDTO.setProcessInstanceId("proc-route-4");
+        reqDTO.setProcessInstanceName("工艺路线版本 V20");
+        reqDTO.setProcessDefinitionKey(ROUTE_VERSION_PROCESS_DEFINITION_KEY);
+        reqDTO.setTaskId("task-route-4");
+        reqDTO.setTaskName("工艺路线版本 115 V20");
+        reqDTO.setAssigneeUserId(916L);
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class))).thenReturn(9204L);
+
+        messageService.sendMessageWhenTaskTimeout(reqDTO);
+
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(916L, notifyCaptor.getValue().getUserId());
+        assertEquals("MES_ROUTE_VERSION_BPM_TASK_TIMEOUT", notifyCaptor.getValue().getTemplateCode());
         verify(smsSendApi, never()).sendSingleSmsToAdmin(any(SmsSendSingleToUserReqDTO.class));
     }
 

@@ -30,6 +30,7 @@ public class BpmMessageServiceImpl implements BpmMessageService {
 
     static final String DCC_CONTROLLED_FILE_PROCESS_DEFINITION_KEY = "dcc-controlled-file-approval";
     static final String EDHR_BATCH_RECORD_PROCESS_DEFINITION_KEY = "mes-edhr-approval-v1";
+    static final String ROUTE_VERSION_PROCESS_DEFINITION_KEY = "mes-route-version-approval-v1";
     static final String DCC_TASK_ASSIGNED_NOTIFY_TEMPLATE_CODE = "dcc_task_assigned";
     static final String DCC_PROCESS_INSTANCE_APPROVE_NOTIFY_TEMPLATE_CODE = "dcc_controlled_file_approved";
     static final String DCC_PROCESS_INSTANCE_REJECT_NOTIFY_TEMPLATE_CODE = "dcc_controlled_file_rejected";
@@ -38,6 +39,10 @@ public class BpmMessageServiceImpl implements BpmMessageService {
     static final String EDHR_PROCESS_INSTANCE_APPROVE_NOTIFY_TEMPLATE_CODE = "MES_EDHR_BPM_APPROVED";
     static final String EDHR_PROCESS_INSTANCE_REJECT_NOTIFY_TEMPLATE_CODE = "MES_EDHR_BPM_REJECTED";
     static final String EDHR_TASK_TIMEOUT_NOTIFY_TEMPLATE_CODE = "MES_EDHR_BPM_TASK_TIMEOUT";
+    static final String ROUTE_VERSION_TASK_ASSIGNED_NOTIFY_TEMPLATE_CODE = "MES_ROUTE_VERSION_BPM_TASK_ASSIGNED";
+    static final String ROUTE_VERSION_PROCESS_INSTANCE_APPROVE_NOTIFY_TEMPLATE_CODE = "MES_ROUTE_VERSION_BPM_APPROVED";
+    static final String ROUTE_VERSION_PROCESS_INSTANCE_REJECT_NOTIFY_TEMPLATE_CODE = "MES_ROUTE_VERSION_BPM_REJECTED";
+    static final String ROUTE_VERSION_TASK_TIMEOUT_NOTIFY_TEMPLATE_CODE = "MES_ROUTE_VERSION_BPM_TASK_TIMEOUT";
 
     @Resource
     private SmsSendApi smsSendApi;
@@ -122,6 +127,9 @@ public class BpmMessageServiceImpl implements BpmMessageService {
         if (EDHR_BATCH_RECORD_PROCESS_DEFINITION_KEY.equals(processDefinitionKey)) {
             return EDHR_PROCESS_INSTANCE_APPROVE_NOTIFY_TEMPLATE_CODE;
         }
+        if (ROUTE_VERSION_PROCESS_DEFINITION_KEY.equals(processDefinitionKey)) {
+            return ROUTE_VERSION_PROCESS_INSTANCE_APPROVE_NOTIFY_TEMPLATE_CODE;
+        }
         return null;
     }
 
@@ -131,6 +139,9 @@ public class BpmMessageServiceImpl implements BpmMessageService {
         }
         if (EDHR_BATCH_RECORD_PROCESS_DEFINITION_KEY.equals(processDefinitionKey)) {
             return EDHR_PROCESS_INSTANCE_REJECT_NOTIFY_TEMPLATE_CODE;
+        }
+        if (ROUTE_VERSION_PROCESS_DEFINITION_KEY.equals(processDefinitionKey)) {
+            return ROUTE_VERSION_PROCESS_INSTANCE_REJECT_NOTIFY_TEMPLATE_CODE;
         }
         return null;
     }
@@ -142,6 +153,9 @@ public class BpmMessageServiceImpl implements BpmMessageService {
         if (EDHR_BATCH_RECORD_PROCESS_DEFINITION_KEY.equals(processDefinitionKey)) {
             return EDHR_TASK_ASSIGNED_NOTIFY_TEMPLATE_CODE;
         }
+        if (ROUTE_VERSION_PROCESS_DEFINITION_KEY.equals(processDefinitionKey)) {
+            return ROUTE_VERSION_TASK_ASSIGNED_NOTIFY_TEMPLATE_CODE;
+        }
         return null;
     }
 
@@ -151,6 +165,9 @@ public class BpmMessageServiceImpl implements BpmMessageService {
         }
         if (EDHR_BATCH_RECORD_PROCESS_DEFINITION_KEY.equals(processDefinitionKey)) {
             return EDHR_TASK_TIMEOUT_NOTIFY_TEMPLATE_CODE;
+        }
+        if (ROUTE_VERSION_PROCESS_DEFINITION_KEY.equals(processDefinitionKey)) {
+            return ROUTE_VERSION_TASK_TIMEOUT_NOTIFY_TEMPLATE_CODE;
         }
         return null;
     }
