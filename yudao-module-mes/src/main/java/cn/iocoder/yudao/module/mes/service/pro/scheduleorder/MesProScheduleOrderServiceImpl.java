@@ -1413,7 +1413,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         Set<Long> routeProcessIds = wipProcessesByRouteProcess.keySet().stream()
                 .map(RouteProcessIdentity::routeProcessId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        List<MesProRouteProcessDO> currentRouteProcesses = routeProcessMapper.selectBatchIds(routeProcessIds);
+        List<MesProRouteProcessDO> currentRouteProcesses = loadRouteProcessesIncludingDeleted(routeProcessIds);
         Map<Long, MesProRouteProcessDO> currentRouteProcessMap = CollUtil.isEmpty(currentRouteProcesses)
                 ? Collections.emptyMap()
                 : currentRouteProcesses.stream().collect(Collectors.toMap(MesProRouteProcessDO::getId, item -> item,
@@ -1423,8 +1423,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .map(MesProRouteProcessDO::getProcessId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        List<MesProProcessDO> currentProcesses = CollUtil.isEmpty(currentProcessIds)
-                ? Collections.emptyList() : processMapper.selectBatchIds(currentProcessIds);
+        List<MesProProcessDO> currentProcesses = loadProcessesIncludingDeleted(currentProcessIds);
         Map<Long, MesProProcessDO> currentProcessMap = CollUtil.isEmpty(currentProcesses)
                 ? Collections.emptyMap()
                 : currentProcesses.stream().collect(Collectors.toMap(MesProProcessDO::getId, item -> item,
@@ -1605,6 +1604,46 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             return process.getRouteVersionId();
         }
         return scheduleOrder == null ? null : scheduleOrder.getRouteVersionId();
+    }
+
+    private List<MesProRouteProcessDO> loadRouteProcessesIncludingDeleted(Collection<Long> routeProcessIds) {
+        if (CollUtil.isEmpty(routeProcessIds)) {
+            return Collections.emptyList();
+        }
+        Map<Long, MesProRouteProcessDO> routeProcessMap = routeProcessMapper.selectBatchIds(routeProcessIds).stream()
+                .filter(routeProcess -> routeProcess.getId() != null)
+                .collect(Collectors.toMap(MesProRouteProcessDO::getId, item -> item,
+                        (left, right) -> left, LinkedHashMap::new));
+        for (Long routeProcessId : routeProcessIds) {
+            if (routeProcessId == null || routeProcessMap.containsKey(routeProcessId)) {
+                continue;
+            }
+            MesProRouteProcessDO deletedRouteProcess = routeProcessMapper.selectByIdIgnoreDeleted(routeProcessId);
+            if (deletedRouteProcess != null && deletedRouteProcess.getId() != null) {
+                routeProcessMap.put(deletedRouteProcess.getId(), deletedRouteProcess);
+            }
+        }
+        return new ArrayList<>(routeProcessMap.values());
+    }
+
+    private List<MesProProcessDO> loadProcessesIncludingDeleted(Collection<Long> processIds) {
+        if (CollUtil.isEmpty(processIds)) {
+            return Collections.emptyList();
+        }
+        Map<Long, MesProProcessDO> processMap = processMapper.selectBatchIds(processIds).stream()
+                .filter(process -> process.getId() != null)
+                .collect(Collectors.toMap(MesProProcessDO::getId, item -> item,
+                        (left, right) -> left, LinkedHashMap::new));
+        Set<Long> missingProcessIds = processIds.stream()
+                .filter(Objects::nonNull)
+                .filter(processId -> !processMap.containsKey(processId))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (CollUtil.isNotEmpty(missingProcessIds)) {
+            processMapper.selectListByIdsIgnoreDeleted(missingProcessIds).stream()
+                    .filter(process -> process.getId() != null)
+                    .forEach(process -> processMap.putIfAbsent(process.getId(), process));
+        }
+        return new ArrayList<>(processMap.values());
     }
 
     private MesProRouteScheduleConfigDO requireRouteScheduleConfig(Long routeVersionId, Long routeProcessId,

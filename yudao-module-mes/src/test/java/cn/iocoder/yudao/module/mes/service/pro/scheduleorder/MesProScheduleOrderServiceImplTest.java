@@ -715,6 +715,63 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
+    void getProcessWipStatistics_shouldLoadFrozenDeletedRouteProcessIdentity() {
+        MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                .id(900499L)
+                .routeId(500499L)
+                .routeVersionId(600499L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO frozenProcess = MesProScheduleOrderProcessDO.builder()
+                .id(800499L)
+                .scheduleOrderId(900499L)
+                .routeVersionId(600499L)
+                .routeProcessId(710499L)
+                .processId(700499L)
+                .processCode("FROZEN-499")
+                .processName("历史冻结工序")
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("25"))
+                .remainingQuantity(new BigDecimal("75"))
+                .shiftCapacityTotal(new BigDecimal("40"))
+                .build();
+        MesProRouteProcessDO deletedRouteProcess = MesProRouteProcessDO.builder()
+                .id(710499L)
+                .routeId(500499L)
+                .processId(700499L)
+                .sort(1)
+                .build();
+        MesProProcessDO deletedProcess = MesProProcessDO.builder()
+                .id(700499L)
+                .code("FROZEN-499")
+                .name("历史冻结工序")
+                .build();
+
+        when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(order));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900499L)))
+                .thenReturn(List.of(frozenProcess));
+        when(routeProcessService.resolveFrozenRouteProcess(710499L, 500499L, 700499L))
+                .thenReturn(deletedRouteProcess);
+        when(routeProcessMapper.selectBatchIds(Set.of(710499L))).thenReturn(List.of());
+        when(routeProcessMapper.selectByIdIgnoreDeleted(710499L)).thenReturn(deletedRouteProcess);
+        when(processMapper.selectBatchIds(Set.of(700499L))).thenReturn(List.of());
+        when(processMapper.selectListByIdsIgnoreDeleted(Set.of(700499L))).thenReturn(List.of(deletedProcess));
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(600499L, 710499L))
+                .thenReturn(routeConfig(750499L, 600499L, 710499L, false));
+
+        List<MesProScheduleOrderProcessWipRespVO> result = scheduleOrderService.getProcessWipStatistics();
+
+        assertEquals(1, result.size());
+        MesProScheduleOrderProcessWipRespVO row = result.get(0);
+        assertEquals(710499L, row.getRouteProcessId());
+        assertEquals(700499L, row.getProcessId());
+        assertEquals("FROZEN-499", row.getProcessCode());
+        assertEquals("历史冻结工序", row.getProcessName());
+        assertEquals(1L, row.getWipOrderCount());
+    }
+
+    @Test
     void getProcessWipStatistics_shouldExposeListMetricsForWorkbenchTable() {
         MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
                 .id(900501L)
