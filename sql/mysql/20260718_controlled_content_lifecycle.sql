@@ -91,8 +91,24 @@ BEGIN
       SELECT 1
         FROM `dcc_controlled_file_master` master
         JOIN `dcc_controlled_file` file
+          ON file.`master_id` = master.`id`
+         AND file.`tenant_id` = master.`tenant_id`
+       WHERE master.`deleted` = 0
+         AND master.`status` = 'OBSOLETE_CHAIN'
+         AND file.`deleted` = 0
+         AND file.`status` = 'ACTIVE'
+    ) THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'dcc obsolete chain has active revision; repair chain status before controlled content lifecycle migration';
+    END IF;
+
+    IF EXISTS (
+      SELECT 1
+        FROM `dcc_controlled_file_master` master
+        JOIN `dcc_controlled_file` file
           ON file.`id` = master.`current_active_controlled_file_id`
        WHERE master.`deleted` = 0
+         AND master.`status` <> 'OBSOLETE_CHAIN'
          AND file.`deleted` = 0
          AND file.`status` = 'OBSOLETE'
     ) THEN
@@ -303,6 +319,7 @@ BEGIN
           ON file.`id` = master.`current_active_controlled_file_id`
          AND file.`tenant_id` = master.`tenant_id`
        WHERE master.`deleted` = 0
+         AND master.`status` <> 'OBSOLETE_CHAIN'
          AND master.`current_active_controlled_file_id` IS NOT NULL
          AND (
            file.`id` IS NULL
@@ -327,6 +344,7 @@ BEGIN
          AND ref.`active_unique_flag` = 1
          AND ref.`deleted` = b'0'
        WHERE master.`deleted` = 0
+         AND master.`status` <> 'OBSOLETE_CHAIN'
          AND file.`deleted` = 0
          AND file.`status` = 'ACTIVE'
          AND ref.`native_version_id` <> file.`id`
@@ -376,6 +394,7 @@ BEGIN
         ON file.`id` = master.`current_active_controlled_file_id`
        AND file.`tenant_id` = master.`tenant_id`
      WHERE master.`deleted` = 0
+       AND master.`status` <> 'OBSOLETE_CHAIN'
        AND file.`deleted` = 0
        AND file.`status` = 'ACTIVE'
        AND NOT EXISTS (

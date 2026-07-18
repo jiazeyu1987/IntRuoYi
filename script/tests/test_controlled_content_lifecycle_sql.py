@@ -89,6 +89,34 @@ def test_controlled_content_lifecycle_migration_fails_fast_on_native_duplicates(
     assert "dcc_controlled_file" in sql
 
 
+def test_controlled_content_lifecycle_migration_skips_obsolete_dcc_chains():
+    sql = read_text(MIGRATION)
+
+    assert "file_no" not in sql
+    assert re.search(
+        r"WHERE\s+master\.`deleted`\s*=\s*0\s+"
+        r"AND\s+master\.`status`\s*<>\s*'OBSOLETE_CHAIN'[\s\S]+?"
+        r"file\.`status`\s*=\s*'OBSOLETE'[\s\S]+?"
+        r"dcc master points to obsolete revision",
+        sql,
+        re.I,
+    ), "obsolete-current preflight must not block a fully obsolete master chain"
+    assert re.search(
+        r"master\.`status`\s*=\s*'OBSOLETE_CHAIN'[\s\S]+?"
+        r"file\.`status`\s*=\s*'ACTIVE'[\s\S]+?"
+        r"dcc obsolete chain has active revision",
+        sql,
+        re.I,
+    ), "obsolete master chains with active revisions must still fail fast"
+    assert re.search(
+        r"WHERE\s+master\.`deleted`\s*=\s*0\s+"
+        r"AND\s+master\.`status`\s*<>\s*'OBSOLETE_CHAIN'\s+"
+        r"AND\s+master\.`current_active_controlled_file_id`\s+IS\s+NOT\s+NULL",
+        sql,
+        re.I,
+    ), "adoption preflight must not require ACTIVE current revision for obsolete-only chains"
+
+
 def test_controlled_content_lifecycle_migration_adopts_existing_active_native_versions():
     sql = read_text(MIGRATION)
 
