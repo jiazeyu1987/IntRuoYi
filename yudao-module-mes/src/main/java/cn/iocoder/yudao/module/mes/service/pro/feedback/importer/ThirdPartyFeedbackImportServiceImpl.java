@@ -235,10 +235,18 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             return result;
         }
         Map<String, AdminUserDO> feedbackUserMap = loadFeedbackUsers(rows);
-        List<DirectWorkReportExcelRow> importableRows = rows.stream()
-                .filter(row -> feedbackUserMap.containsKey(row.feedbackUserCode()))
-                .toList();
-        int skippedRows = parseResult.skippedRows() + rows.size() - importableRows.size();
+        List<ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning> directWorkReportSkipWarnings = new ArrayList<>();
+        List<DirectWorkReportExcelRow> importableRows = new ArrayList<>();
+        int skippedRows = parseResult.skippedRows();
+        for (DirectWorkReportExcelRow row : rows) {
+            if (!feedbackUserMap.containsKey(row.feedbackUserCode())) {
+                skippedRows++;
+                directWorkReportSkipWarnings.add(buildDirectWorkReportSkipWarning(row, null, null, null,
+                        Collections.emptyMap(), "FEEDBACK_USER_NOT_FOUND", "报工人工号未匹配到系统用户，本行未创建报工。"));
+                continue;
+            }
+            importableRows.add(row);
+        }
         if (importableRows.isEmpty()) {
             ThirdPartyFeedbackImportResult result = new ThirdPartyFeedbackImportResult();
             result.setSheetCount(parseResult.sheetCount());
@@ -249,14 +257,21 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             result.setFeedbackCodes(List.of());
             result.setImportRecordIds(List.of());
             result.setDirectWorkReportDetails(List.of());
-            result.setDirectWorkReportSkipWarnings(List.of());
+            result.setDirectWorkReportSkipWarnings(directWorkReportSkipWarnings);
             return result;
         }
         Map<String, MesProWorkOrderDO> workOrderMap = loadUniqueWorkOrders(importableRows);
-        importableRows = importableRows.stream()
-                .filter(row -> workOrderMap.containsKey(row.workOrderCode()))
-                .toList();
-        skippedRows = parseResult.skippedRows() + rows.size() - importableRows.size();
+        List<DirectWorkReportExcelRow> rowsWithWorkOrder = new ArrayList<>();
+        for (DirectWorkReportExcelRow row : importableRows) {
+            if (!workOrderMap.containsKey(row.workOrderCode())) {
+                skippedRows++;
+                directWorkReportSkipWarnings.add(buildDirectWorkReportSkipWarning(row, null, null, null,
+                        Collections.emptyMap(), "WORK_ORDER_NOT_FOUND", "生产工单未匹配到唯一系统工单，本行未创建报工。"));
+                continue;
+            }
+            rowsWithWorkOrder.add(row);
+        }
+        importableRows = rowsWithWorkOrder;
         if (importableRows.isEmpty()) {
             ThirdPartyFeedbackImportResult result = new ThirdPartyFeedbackImportResult();
             result.setSheetCount(parseResult.sheetCount());
@@ -267,7 +282,7 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             result.setFeedbackCodes(List.of());
             result.setImportRecordIds(List.of());
             result.setDirectWorkReportDetails(List.of());
-            result.setDirectWorkReportSkipWarnings(List.of());
+            result.setDirectWorkReportSkipWarnings(directWorkReportSkipWarnings);
             return result;
         }
         Map<Long, MesMdItemDO> itemMap = loadWorkOrderItems(workOrderMap);
@@ -290,7 +305,6 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         List<Long> importRecordIds = new ArrayList<>();
         List<String> feedbackCodes = new ArrayList<>();
         List<ThirdPartyFeedbackImportResult.DirectWorkReportDetail> directWorkReportDetails = new ArrayList<>();
-        List<ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning> directWorkReportSkipWarnings = new ArrayList<>();
         for (DirectWorkReportExcelRow row : importableRows) {
             DirectImportResolution resolution = resolveDirectImportTarget(row, workOrderMap, feedbackUserMap,
                     approveUserMap, scheduleOrderMap, processMap, processDoMap, taskByScheduleProcessId, itemMap,
@@ -793,31 +807,49 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         detail.setApproverName(row.approverName());
     }
 
+    private ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning buildDirectWorkReportSkipWarning(
+            DirectWorkReportExcelRow row,
+            MesProWorkOrderDO workOrder,
+            MesProScheduleOrderDO scheduleOrder,
+            MesProScheduleOrderProcessDO scheduleOrderProcess,
+            Map<Long, MesMdItemDO> itemMap,
+            String reasonCode,
+            String reason) {
+        MesMdItemDO item = workOrder == null ? null : itemMap.get(workOrder.getProductId());
+        ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning warning = new ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning();
+        warning.setSheetName(row.sheetName());
+        warning.setRowNo(row.rowNo());
+        warning.setWorkOrderCode(workOrder == null ? row.workOrderCode() : workOrder.getCode());
+        warning.setScheduleOrderCode(scheduleOrder == null ? null : scheduleOrder.getCode());
+        warning.setProductCode(item == null ? row.itemCode() : item.getCode());
+        warning.setProductName(item == null ? row.itemName() : item.getName());
+        warning.setProcessCode(scheduleOrderProcess == null ? row.processCode()
+                : StrUtil.blankToDefault(scheduleOrderProcess.getProcessCode(), row.processCode()));
+        warning.setProcessName(scheduleOrderProcess == null ? row.processName()
+                : StrUtil.blankToDefault(scheduleOrderProcess.getProcessName(), row.processName()));
+        warning.setFeedbackUserCode(row.feedbackUserCode());
+        warning.setFeedbackUserName(row.feedbackUserName());
+        warning.setApproverName(row.approverName());
+        warning.setFeedbackQuantity(row.feedbackQuantity());
+        if (scheduleOrderProcess != null) {
+            warning.setReportedQuantity(defaultZero(scheduleOrderProcess.getReportedQuantity()));
+            warning.setRemainingQuantity(defaultZero(scheduleOrderProcess.getRemainingQuantity()));
+            warning.setProgressPercent(clampProgressPercent(scheduleOrderProcess.getProgressPercent()));
+        }
+        warning.setReasonCode(reasonCode);
+        warning.setReason(reason);
+        return warning;
+    }
+
     private ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning buildFullyReportedSkipWarning(
             DirectWorkReportExcelRow row,
             MesProWorkOrderDO workOrder,
             MesProScheduleOrderDO scheduleOrder,
             MesProScheduleOrderProcessDO scheduleOrderProcess,
             Map<Long, MesMdItemDO> itemMap) {
-        MesMdItemDO item = itemMap.get(workOrder.getProductId());
-        ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning warning = new ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning();
-        warning.setSheetName(row.sheetName());
-        warning.setRowNo(row.rowNo());
-        warning.setWorkOrderCode(workOrder.getCode());
-        warning.setScheduleOrderCode(scheduleOrder.getCode());
-        warning.setProductCode(item == null ? row.itemCode() : item.getCode());
-        warning.setProductName(item == null ? row.itemName() : item.getName());
-        warning.setProcessCode(StrUtil.blankToDefault(scheduleOrderProcess.getProcessCode(), row.processCode()));
-        warning.setProcessName(StrUtil.blankToDefault(scheduleOrderProcess.getProcessName(), row.processName()));
-        warning.setFeedbackUserCode(row.feedbackUserCode());
-        warning.setFeedbackUserName(row.feedbackUserName());
-        warning.setApproverName(row.approverName());
-        warning.setFeedbackQuantity(row.feedbackQuantity());
-        warning.setReportedQuantity(defaultZero(scheduleOrderProcess.getReportedQuantity()));
-        warning.setRemainingQuantity(defaultZero(scheduleOrderProcess.getRemainingQuantity()));
-        warning.setProgressPercent(clampProgressPercent(scheduleOrderProcess.getProgressPercent()));
-        warning.setReasonCode("FULLY_REPORTED");
-        warning.setReason("已报满，当前工序剩余数量为 0，本行未创建报工。");
+        ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning warning = buildDirectWorkReportSkipWarning(row,
+                workOrder, scheduleOrder, scheduleOrderProcess, itemMap,
+                "FULLY_REPORTED", "已报满，当前工序剩余数量为 0，本行未创建报工。");
         return warning;
     }
 
@@ -827,26 +859,18 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             MesProScheduleOrderDO scheduleOrder,
             MesProScheduleOrderProcessDO scheduleOrderProcess,
             Map<Long, MesMdItemDO> itemMap) {
-        MesMdItemDO item = itemMap.get(workOrder.getProductId());
-        ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning warning = new ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning();
-        warning.setSheetName(row.sheetName());
-        warning.setRowNo(row.rowNo());
-        warning.setWorkOrderCode(workOrder.getCode());
-        warning.setScheduleOrderCode(scheduleOrder.getCode());
-        warning.setProductCode(item == null ? row.itemCode() : item.getCode());
-        warning.setProductName(item == null ? row.itemName() : item.getName());
-        warning.setProcessCode(StrUtil.blankToDefault(scheduleOrderProcess.getProcessCode(), row.processCode()));
-        warning.setProcessName(StrUtil.blankToDefault(scheduleOrderProcess.getProcessName(), row.processName()));
-        warning.setFeedbackUserCode(row.feedbackUserCode());
-        warning.setFeedbackUserName(row.feedbackUserName());
-        warning.setApproverName(row.approverName());
-        warning.setFeedbackQuantity(row.feedbackQuantity());
-        warning.setReportedQuantity(defaultZero(scheduleOrderProcess.getReportedQuantity()));
-        warning.setRemainingQuantity(defaultZero(scheduleOrderProcess.getRemainingQuantity()));
-        warning.setProgressPercent(clampProgressPercent(scheduleOrderProcess.getProgressPercent()));
-        warning.setReasonCode("ACTIVE_TASK_NOT_FOUND");
-        warning.setReason("未找到唯一可归属的正式活动任务，本行未创建报工。");
-        return warning;
+        return buildDirectWorkReportSkipWarning(row, workOrder, scheduleOrder, scheduleOrderProcess, itemMap,
+                "ACTIVE_TASK_NOT_FOUND", "未找到唯一可归属的正式活动任务，本行未创建报工。");
+    }
+
+    private ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning buildRemainingNotEnoughSkipWarning(
+            DirectWorkReportExcelRow row,
+            MesProWorkOrderDO workOrder,
+            MesProScheduleOrderDO scheduleOrder,
+            MesProScheduleOrderProcessDO scheduleOrderProcess,
+            Map<Long, MesMdItemDO> itemMap) {
+        return buildDirectWorkReportSkipWarning(row, workOrder, scheduleOrder, scheduleOrderProcess, itemMap,
+                "REMAINING_NOT_ENOUGH", "本次报工数量超过剩余数量，本行未创建报工。");
     }
 
     private BigDecimal defaultZero(BigDecimal value) {
@@ -884,13 +908,15 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                                                               Map<Long, Long> scheduleProcessIdentityProcessIdMap) {
         MesProWorkOrderDO workOrder = workOrderMap.get(row.workOrderCode());
         if (workOrder == null) {
-            return DirectImportResolution.empty();
+            return DirectImportResolution.skip(buildDirectWorkReportSkipWarning(row, null, null, null, itemMap,
+                    "WORK_ORDER_NOT_FOUND", "生产工单未匹配到唯一系统工单，本行未创建报工。"));
         }
         MesProScheduleOrderDO scheduleOrder = scheduleOrderMap.get(workOrder.getId());
         if (scheduleOrder == null) {
-            return DirectImportResolution.empty();
+            return DirectImportResolution.skip(buildDirectWorkReportSkipWarning(row, workOrder, null, null, itemMap,
+                    "SCHEDULE_ORDER_NOT_FOUND", "生产工单尚未生成有效排产工单，本行未创建报工。"));
         }
-        List<MesProScheduleOrderProcessDO> candidates = processMap.getOrDefault(scheduleOrder.getId(), List.of()).stream()
+        List<MesProScheduleOrderProcessDO> processCodeCandidates = processMap.getOrDefault(scheduleOrder.getId(), List.of()).stream()
                 .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
                 .filter(process -> {
                     Long identityProcessId = scheduleProcessIdentityProcessIdMap.getOrDefault(
@@ -899,13 +925,23 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                     return (processDO != null && StrUtil.equals(processDO.getCode(), row.processCode()))
                             || StrUtil.equals(process.getProcessCode(), row.processCode());
                 })
+                .toList();
+        if (processCodeCandidates.isEmpty()) {
+            return DirectImportResolution.skip(buildDirectWorkReportSkipWarning(row, workOrder, scheduleOrder, null,
+                    itemMap, "PROCESS_NOT_FOUND", "排产工单未找到启用且工序编码匹配的工序，本行未创建报工。"));
+        }
+        List<MesProScheduleOrderProcessDO> candidates = processCodeCandidates.stream()
                 .filter(process -> isEnabledScheduleRouteProcess(scheduleOrder, process))
                 .toList();
         if (candidates.isEmpty()) {
-            return DirectImportResolution.empty();
+            return DirectImportResolution.skip(buildDirectWorkReportSkipWarning(row, workOrder, scheduleOrder,
+                    processCodeCandidates.get(0), itemMap, "PROCESS_NOT_ENABLED",
+                    "排产工艺路线未启用该工序，本行未创建报工。"));
         }
         if (candidates.size() > 1) {
-            return DirectImportResolution.empty();
+            return DirectImportResolution.skip(buildDirectWorkReportSkipWarning(row, workOrder, scheduleOrder,
+                    candidates.get(0), itemMap, "PROCESS_NOT_UNIQUE",
+                    "排产工单存在多个可匹配工序，无法唯一归属，本行未创建报工。"));
         }
         MesProScheduleOrderProcessDO scheduleOrderProcess = candidates.get(0);
         Optional<MesProTaskDO> rowTaskOptional = resolveUniqueTaskForScheduleProcess(row, workOrder, scheduleOrderProcess,
@@ -917,18 +953,26 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         MesProTaskDO rowTask = rowTaskOptional.get();
         MesMdItemDO workOrderItem = itemMap.get(workOrder.getProductId());
         if (workOrder.getProductId() == null || workOrderItem == null) {
-            return DirectImportResolution.empty();
+            return DirectImportResolution.skip(buildDirectWorkReportSkipWarning(row, workOrder, scheduleOrder,
+                    scheduleOrderProcess, itemMap, "PRODUCT_NOT_FOUND",
+                    "生产工单产品未找到系统产品资料，本行未创建报工。"));
         }
         if (!StrUtil.equals(row.itemCode(), workOrderItem.getCode())) {
-            return DirectImportResolution.empty();
+            return DirectImportResolution.skip(buildDirectWorkReportSkipWarning(row, workOrder, scheduleOrder,
+                    scheduleOrderProcess, itemMap, "PRODUCT_CODE_MISMATCH",
+                    "Excel 产品代码与生产工单产品代码不一致，本行未创建报工。"));
         }
         if (!Objects.equals(rowTask.getItemId(), workOrder.getProductId())) {
-            return DirectImportResolution.empty();
+            return DirectImportResolution.skip(buildDirectWorkReportSkipWarning(row, workOrder, scheduleOrder,
+                    scheduleOrderProcess, itemMap, "TASK_PRODUCT_MISMATCH",
+                    "活动任务产品与生产工单产品不一致，本行未创建报工。"));
         }
         Long scheduleProcessIdentityProcessId = scheduleProcessIdentityProcessIdMap.getOrDefault(
                 scheduleOrderProcess.getId(), scheduleOrderProcess.getProcessId());
         if (!isSameProcessIdentity(rowTask.getProcessId(), scheduleProcessIdentityProcessId, processIdentityMap)) {
-            return DirectImportResolution.empty();
+            return DirectImportResolution.skip(buildDirectWorkReportSkipWarning(row, workOrder, scheduleOrder,
+                    scheduleOrderProcess, itemMap, "PROCESS_IDENTITY_MISMATCH",
+                    "活动任务工序与排产工序身份不一致，本行未创建报工。"));
         }
         if (!feedbackScheduleLinkageGuard.validateDirectImportAttributionChain(workOrder, rowTask,
                 scheduleOrder, scheduleOrderProcess, row.feedbackQuantity())) {
@@ -936,15 +980,25 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                 return DirectImportResolution.skip(buildFullyReportedSkipWarning(row, workOrder, scheduleOrder,
                         scheduleOrderProcess, itemMap));
             }
-            return DirectImportResolution.empty();
+            return DirectImportResolution.skip(buildRemainingNotEnoughSkipWarning(row, workOrder, scheduleOrder,
+                    scheduleOrderProcess, itemMap));
         }
         AdminUserDO feedbackUser = feedbackUserMap.get(row.feedbackUserCode());
         AdminUserDO approveUser = approveUserMap.get(row.approverName());
-        if (feedbackUser == null || approveUser == null) {
-            return DirectImportResolution.empty();
+        if (feedbackUser == null) {
+            return DirectImportResolution.skip(buildDirectWorkReportSkipWarning(row, workOrder, scheduleOrder,
+                    scheduleOrderProcess, itemMap, "FEEDBACK_USER_NOT_FOUND",
+                    "报工人工号未匹配到系统用户，本行未创建报工。"));
+        }
+        if (approveUser == null) {
+            return DirectImportResolution.skip(buildDirectWorkReportSkipWarning(row, workOrder, scheduleOrder,
+                    scheduleOrderProcess, itemMap, "APPROVE_USER_NOT_FOUND",
+                    "工段长未唯一匹配到审批用户，本行未创建报工。"));
         }
         if (row.feedbackQuantity() == null || row.feedbackQuantity().compareTo(BigDecimal.ZERO) <= 0) {
-            return DirectImportResolution.empty();
+            return DirectImportResolution.skip(buildDirectWorkReportSkipWarning(row, workOrder, scheduleOrder,
+                    scheduleOrderProcess, itemMap, "FEEDBACK_QUANTITY_INVALID",
+                    "报工数量必须大于 0，本行未创建报工。"));
         }
         return DirectImportResolution.target(
                 new DirectImportTarget(workOrder, rowTask, scheduleOrder, scheduleOrderProcess,
