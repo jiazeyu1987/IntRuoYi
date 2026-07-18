@@ -76,6 +76,10 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
         MesProRouteVersionDO openCandidate = routeVersionMapper.selectOpenCandidateByRouteId(reqVO.getRouteId());
         if (openCandidate != null) {
             if (MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(openCandidate.getLifecycleStatus())) {
+                if (!Objects.equals(openCandidate.getSourceRouteVersionId(), active.getId())) {
+                    throw exception(PRO_ROUTE_VERSION_CONFLICT,
+                            reqVO.getRouteId(), openCandidate.getSourceRouteVersionId(), active.getId());
+                }
                 return openCandidate;
             }
             throw exception(PRO_ROUTE_VERSION_CONFLICT,

@@ -113,6 +113,24 @@ class MesProRouteVersionWorkflowServiceTest {
     }
 
     @Test
+    void createCandidate_shouldRejectExistingDraftWhenSourceDrifted() {
+        MesProRouteVersionDO active = activeVersion();
+        MesProRouteVersionDO existingDraft = draftCandidate(active);
+        existingDraft.setSourceRouteVersionId(8888L);
+        when(routeVersionMapper.selectActiveByRouteId(9001L)).thenReturn(active);
+        when(routeVersionMapper.selectOpenCandidateByRouteId(9001L)).thenReturn(existingDraft);
+        MesProRouteVersionCreateReqVO reqVO = new MesProRouteVersionCreateReqVO();
+        reqVO.setRouteId(9001L);
+        reqVO.setSourceRouteVersionId(active.getId());
+        reqVO.setChangeReason("列表编辑复用单一候选版本");
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.createCandidate(reqVO));
+
+        assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_CONFLICT.getCode(), ex.getCode());
+        verify(routeVersionMapper, never()).insert(org.mockito.ArgumentMatchers.any(MesProRouteVersionDO.class));
+    }
+
+    @Test
     void submitCandidate_shouldRequireCompleteSnapshotAndEnterPendingApproval() {
         MesProRouteVersionDO active = activeVersion();
         MesProRouteVersionDO candidate = draftCandidate(active);
