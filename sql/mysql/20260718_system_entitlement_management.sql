@@ -1,3 +1,5 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260717_mes_edhr_filler_minimal_permissions; type=schema; riskLevel=medium
+
 CREATE TABLE IF NOT EXISTS `system_entitlement_policy` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `policy_code` varchar(100) NOT NULL,

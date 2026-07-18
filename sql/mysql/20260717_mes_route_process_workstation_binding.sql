@@ -1,4 +1,4 @@
--- release-migration: 20260717_mes_route_process_workstation_binding riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260512_mes_base_schema; type=schema; riskLevel=medium
 -- goal: Persist the workstation selected by each route process. Resource capacity remains owned by workstation master data.
 -- rollback: ALTER TABLE mes_pro_route_process DROP COLUMN workstation_id; run only after confirming downstream route-process bindings are no longer required.
 

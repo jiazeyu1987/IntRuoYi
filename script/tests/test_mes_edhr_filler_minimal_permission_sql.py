@@ -7,6 +7,13 @@ SQL = (REPO_ROOT / "sql/mysql/20260717_mes_edhr_filler_minimal_permissions.sql")
 )
 
 
+def test_filler_permission_sql_has_release_metadata() -> None:
+    assert SQL.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260614_mes_edhr_work_task_candidate_pool; type=permission; riskLevel=low\n"
+    )
+
+
 def test_filler_permission_sql_grants_only_minimal_fill_permissions() -> None:
     required_permissions = {
         "mes:pro-edhr-batch-execution:query",

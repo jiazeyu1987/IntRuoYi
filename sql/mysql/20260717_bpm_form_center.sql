@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260615_system_config_package_menu; type=schema,menu; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260615_system_config_package_menu; type=schema; riskLevel=medium
 SET NAMES utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `bpm_form_template_version` (

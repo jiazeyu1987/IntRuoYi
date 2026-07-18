@@ -5,6 +5,14 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SQL_PATH = REPO_ROOT / "sql/mysql/20260718_system_entitlement_management.sql"
 
 
+def test_entitlement_migration_has_release_metadata() -> None:
+    sql = SQL_PATH.read_text(encoding="utf-8")
+
+    assert sql.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260717_mes_edhr_filler_minimal_permissions; type=schema; riskLevel=medium\n"
+    )
+
+
 def test_entitlement_migration_creates_ledger_tables_and_policy_seed() -> None:
     sql = SQL_PATH.read_text(encoding="utf-8")
 

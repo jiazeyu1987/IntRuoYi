@@ -1,4 +1,4 @@
--- release-migration: eDHR batch execution filler minimal permissions
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260614_mes_edhr_work_task_candidate_pool; type=permission; riskLevel=low
 -- scope: grant only query/update abilities required to open and complete batch-record execution work.
 
 SET NAMES utf8mb4;

@@ -1,4 +1,4 @@
--- release-migration: 20260715_mes_schedule_capacity_mode_unification riskLevel=high
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260710_mes_route_schedule_config_unification; type=data; riskLevel=high
 -- 统一智能排产产能口径：FINITE_HOURLY 迁移为 MANUAL_OVERRIDE，并将可证明的设备主数据产能回填到设备工序产能。
 
 DROP PROCEDURE IF EXISTS `assert_mes_schedule_capacity_mode_unification`;

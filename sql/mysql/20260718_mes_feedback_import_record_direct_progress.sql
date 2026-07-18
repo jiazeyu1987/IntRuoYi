@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260707_mes_feedback_import_record_allow_repeat_source_row.sql; type=schema; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260707_mes_feedback_import_record_allow_repeat_source_row; type=schema; riskLevel=medium
 -- purpose: store applied direct work report Excel progress audit rows without creating MES feedback records.
 
 SET @progress_source_type_exists := (

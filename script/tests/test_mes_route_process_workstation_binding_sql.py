@@ -13,7 +13,10 @@ def read(path: Path) -> str:
 def test_route_process_workstation_binding_migration_is_release_managed_and_idempotent():
     sql = read(MIGRATION)
 
-    assert sql.startswith("-- release-migration:")
+    assert sql.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260512_mes_base_schema; type=schema; riskLevel=medium\n"
+    )
     assert "mes_pro_route_process" in sql
     assert "workstation_id" in sql
     assert "ADD COLUMN" in sql

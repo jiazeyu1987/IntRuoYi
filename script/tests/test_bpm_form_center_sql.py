@@ -54,7 +54,7 @@ def test_form_center_migration_declares_release_metadata_and_guards() -> None:
 
     assert text.startswith(
         "-- release-migration: allowedEnvironments=test,backup,prod; "
-        "dependsOn=20260615_system_config_package_menu; type=schema,menu; riskLevel=medium"
+        "dependsOn=20260615_system_config_package_menu; type=schema; riskLevel=medium"
     )
     assert "SET NAMES utf8mb4;" in text
     assert "SIGNAL SQLSTATE '45000'" in text

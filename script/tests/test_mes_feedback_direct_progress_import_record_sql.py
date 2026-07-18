@@ -16,7 +16,7 @@ def test_direct_progress_import_record_migration_is_idempotent() -> None:
     sql = read(MIGRATION_SQL)
 
     assert sql.startswith(
-        "-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260707_mes_feedback_import_record_allow_repeat_source_row.sql; type=schema; riskLevel=medium"
+        "-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260707_mes_feedback_import_record_allow_repeat_source_row; type=schema; riskLevel=medium"
     )
     for column in (
         "progress_source_type",
