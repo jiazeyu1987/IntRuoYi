@@ -902,6 +902,35 @@ class ThirdPartyFeedbackImportServiceImplTest {
     }
 
     @Test
+    void importDirectWorkReportWorkbook_shouldWarnWhenWorkOrderCodeMatchesMultipleSystemOrders() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buildLiPingWorkbook());
+        MesProWorkOrderDO duplicatedWorkOrderA = MesProWorkOrderDO.builder()
+                .id(100L).code("881MO093613").productId(1000L).build();
+        MesProWorkOrderDO duplicatedWorkOrderB = MesProWorkOrderDO.builder()
+                .id(101L).code("881MO093613").productId(1000L).build();
+        AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
+
+        when(adminUserMapper.selectListByUsernames(List.of("A2020002"))).thenReturn(List.of(feedbackUser));
+        when(workOrderMapper.selectListByCodes(List.of("881MO093613")))
+                .thenReturn(List.of(duplicatedWorkOrderA, duplicatedWorkOrderB));
+
+        ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
+
+        assertEquals(0, result.getImportedCount());
+        assertEquals(0, result.getSubmittedCount());
+        assertEquals(2, result.getSkippedRows());
+        assertEquals(1, result.getDirectWorkReportSkipWarnings().size());
+        ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning warning = result.getDirectWorkReportSkipWarnings().get(0);
+        assertEquals("WORK_ORDER_NOT_UNIQUE", warning.getReasonCode());
+        assertEquals("881MO093613", warning.getWorkOrderCode());
+        assertEquals("Z2570", warning.getProcessCode());
+        assertTrue(warning.getReason().contains("多个系统工单"));
+        verify(importRecordMapper, never()).insert(any(MesProFeedbackImportRecordDO.class));
+        verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
+    }
+
+    @Test
     void importDirectWorkReportWorkbook_shouldSkipRowsWhenEffectiveScheduleOrderMissing() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buildLiPingWorkbookWithMissingScheduleOrder());
@@ -985,6 +1014,109 @@ class ThirdPartyFeedbackImportServiceImplTest {
         assertEquals("SCHEDULE_ORDER_NOT_FOUND", warning.getReasonCode());
         assertEquals("MO000093759", warning.getWorkOrderCode());
         assertEquals("Z2570", warning.getProcessCode());
+        verify(feedbackService, times(1)).createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class));
+        verify(feedbackService).submitFeedback(900L, true);
+    }
+
+    @Test
+    void importDirectWorkReportWorkbook_shouldWarnWhenWorkOrderHasMultipleEffectiveScheduleOrders() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buildLiPingWorkbookWithMissingScheduleOrder());
+        MesProWorkOrderDO validWorkOrder = MesProWorkOrderDO.builder()
+                .id(100L).code("881MO093613").productId(1000L).build();
+        MesProWorkOrderDO duplicatedScheduleWorkOrder = MesProWorkOrderDO.builder()
+                .id(101L).code("MO000093759").productId(1000L).build();
+        MesMdItemDO item = MesMdItemDO.builder().id(1000L).code("3020110069").name("外鞘管组件").build();
+        MesProTaskDO task = MesProTaskDO.builder()
+                .id(300L)
+                .code("881MO093613-1-11")
+                .workOrderId(100L)
+                .workstationId(400L)
+                .routeId(500L)
+                .processId(2000L)
+                .itemId(1000L)
+                .quantity(new BigDecimal("300"))
+                .status(MesProTaskStatusEnum.IN_PROGRESS.getStatus())
+                .build();
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(10L)
+                .code("SO-001")
+                .workOrderId(100L)
+                .routeId(500L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .build();
+        MesProScheduleOrderDO duplicateScheduleOrderA = MesProScheduleOrderDO.builder()
+                .id(11L)
+                .code("SO-DUP-A")
+                .workOrderId(101L)
+                .routeId(500L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .build();
+        MesProScheduleOrderDO duplicateScheduleOrderB = MesProScheduleOrderDO.builder()
+                .id(12L)
+                .code("SO-DUP-B")
+                .workOrderId(101L)
+                .routeId(500L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .build();
+        MesProScheduleOrderProcessDO scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
+                .id(20L)
+                .scheduleOrderId(10L)
+                .routeProcessId(600L)
+                .processId(2000L)
+                .processCode("Z2570")
+                .processName("外鞘管组件包装")
+                .enabled(true)
+                .reportedQuantity(BigDecimal.ZERO)
+                .remainingQuantity(new BigDecimal("300"))
+                .progressPercent(BigDecimal.ZERO)
+                .build();
+        MesProProcessDO process = MesProProcessDO.builder().id(2000L).code("Z2570").name("外鞘管组件包装").build();
+        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder().id(400L).code("WS-400").name("棘突球囊扩张导管").build();
+        AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
+        AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
+
+        when(workOrderMapper.selectListByCodes(List.of("881MO093613", "MO000093759")))
+                .thenReturn(List.of(validWorkOrder, duplicatedScheduleWorkOrder));
+        when(itemMapper.selectListByIds(List.of(1000L))).thenReturn(List.of(item));
+        when(adminUserMapper.selectListByUsernames(List.of("A2020002"))).thenReturn(List.of(feedbackUser));
+        when(adminUserMapper.selectListByNicknamesExact(List.of("李萍"))).thenReturn(List.of(approveUser));
+        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L, 101L)))
+                .thenReturn(List.of(scheduleOrder, duplicateScheduleOrderA, duplicateScheduleOrderB));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
+        when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowConfigDO.builder().id(800L).routeId(500L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(true).build());
+        when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteFlowProcessConfigDO.builder()
+                        .id(801L).routeFlowConfigId(800L).routeId(500L).routeProcessId(600L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(true).build());
+        when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
+                .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
+        when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
+        when(workstationMapper.selectBatchIds(List.of(400L))).thenReturn(List.of(workstation));
+        when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
+        doAnswer(invocation -> {
+            MesProFeedbackImportRecordDO record = invocation.getArgument(0);
+            record.setId(700L);
+            return 1;
+        }).when(importRecordMapper).insert(any(MesProFeedbackImportRecordDO.class));
+        when(feedbackService.createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class))).thenReturn(900L);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
+
+        ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
+
+        assertEquals(1, result.getImportedCount());
+        assertEquals(1, result.getSubmittedCount());
+        assertEquals(2, result.getSkippedRows());
+        assertEquals(List.of("FB-001"), result.getFeedbackCodes());
+        assertEquals(1, result.getDirectWorkReportSkipWarnings().size());
+        ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning warning = result.getDirectWorkReportSkipWarnings().get(0);
+        assertEquals("SCHEDULE_ORDER_NOT_UNIQUE", warning.getReasonCode());
+        assertEquals("MO000093759", warning.getWorkOrderCode());
+        assertEquals("Z2570", warning.getProcessCode());
+        assertTrue(warning.getReason().contains("多个有效排产工单"));
         verify(feedbackService, times(1)).createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class));
         verify(feedbackService).submitFeedback(900L, true);
     }

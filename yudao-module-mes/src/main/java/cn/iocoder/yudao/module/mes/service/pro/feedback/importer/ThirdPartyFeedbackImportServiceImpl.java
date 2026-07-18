@@ -64,6 +64,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
@@ -260,13 +261,17 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             result.setDirectWorkReportSkipWarnings(directWorkReportSkipWarnings);
             return result;
         }
-        Map<String, MesProWorkOrderDO> workOrderMap = loadUniqueWorkOrders(importableRows);
+        UniqueWorkOrderLoadResult workOrderLoadResult = loadUniqueWorkOrders(importableRows);
+        Map<String, MesProWorkOrderDO> workOrderMap = workOrderLoadResult.uniqueWorkOrders();
         List<DirectWorkReportExcelRow> rowsWithWorkOrder = new ArrayList<>();
         for (DirectWorkReportExcelRow row : importableRows) {
             if (!workOrderMap.containsKey(row.workOrderCode())) {
                 skippedRows++;
+                boolean duplicated = workOrderLoadResult.duplicatedCodes().contains(row.workOrderCode());
                 directWorkReportSkipWarnings.add(buildDirectWorkReportSkipWarning(row, null, null, null,
-                        Collections.emptyMap(), "WORK_ORDER_NOT_FOUND", "生产工单未匹配到唯一系统工单，本行未创建报工。"));
+                        Collections.emptyMap(), duplicated ? "WORK_ORDER_NOT_UNIQUE" : "WORK_ORDER_NOT_FOUND",
+                        duplicated ? "生产订单号匹配到多个系统工单，无法唯一归属，本行未创建报工。"
+                                : "生产工单未匹配到唯一系统工单，本行未创建报工。"));
                 continue;
             }
             rowsWithWorkOrder.add(row);
@@ -287,7 +292,8 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         }
         Map<Long, MesMdItemDO> itemMap = loadWorkOrderItems(workOrderMap);
         Map<String, AdminUserDO> approveUserMap = loadApproveUsers(importableRows);
-        Map<Long, MesProScheduleOrderDO> scheduleOrderMap = loadUniqueScheduleOrders(importableRows, workOrderMap);
+        UniqueScheduleOrderLoadResult scheduleOrderLoadResult = loadUniqueScheduleOrders(importableRows, workOrderMap);
+        Map<Long, MesProScheduleOrderDO> scheduleOrderMap = scheduleOrderLoadResult.uniqueScheduleOrders();
         Map<Long, List<MesProScheduleOrderProcessDO>> processMap = loadScheduleProcesses(scheduleOrderMap);
         Map<Long, MesProScheduleOrderDO> scheduleOrderById = scheduleOrderMap.values().stream()
                 .collect(Collectors.toMap(MesProScheduleOrderDO::getId, item -> item, (left, right) -> left, LinkedHashMap::new));
@@ -308,7 +314,8 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         for (DirectWorkReportExcelRow row : importableRows) {
             DirectImportResolution resolution = resolveDirectImportTarget(row, workOrderMap, feedbackUserMap,
                     approveUserMap, scheduleOrderMap, processMap, processDoMap, taskByScheduleProcessId, itemMap,
-                    processIdentityMap, workstationMap, scheduleProcessIdentityProcessIdMap);
+                    processIdentityMap, workstationMap, scheduleProcessIdentityProcessIdMap,
+                    scheduleOrderLoadResult.duplicatedWorkOrderIds());
             if (resolution.target() == null) {
                 skippedRows++;
                 if (resolution.skipWarning() != null) {
@@ -605,11 +612,15 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         return payload;
     }
 
-    private Map<String, MesProWorkOrderDO> loadUniqueWorkOrders(List<DirectWorkReportExcelRow> rows) {
+    private UniqueWorkOrderLoadResult loadUniqueWorkOrders(List<DirectWorkReportExcelRow> rows) {
         List<String> codes = rows.stream().map(DirectWorkReportExcelRow::workOrderCode).distinct().toList();
         Map<String, List<MesProWorkOrderDO>> grouped = workOrderMapper.selectListByCodes(codes).stream()
                 .collect(Collectors.groupingBy(MesProWorkOrderDO::getCode, LinkedHashMap::new, Collectors.toList()));
         Map<String, MesProWorkOrderDO> result = new LinkedHashMap<>();
+        Set<String> duplicatedCodes = grouped.entrySet().stream()
+                .filter(entry -> entry.getValue().size() > 1)
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
         for (DirectWorkReportExcelRow row : rows) {
             List<MesProWorkOrderDO> matches = grouped.getOrDefault(row.workOrderCode(), List.of());
             if (matches.isEmpty()) {
@@ -620,7 +631,7 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             }
             result.put(row.workOrderCode(), matches.get(0));
         }
-        return result;
+        return new UniqueWorkOrderLoadResult(result, duplicatedCodes);
     }
 
     private Map<Long, MesMdItemDO> loadWorkOrderItems(Map<String, MesProWorkOrderDO> workOrderMap) {
@@ -657,12 +668,19 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         return result;
     }
 
-    private Map<Long, MesProScheduleOrderDO> loadUniqueScheduleOrders(List<DirectWorkReportExcelRow> rows,
-                                                                     Map<String, MesProWorkOrderDO> workOrderMap) {
+    private UniqueScheduleOrderLoadResult loadUniqueScheduleOrders(List<DirectWorkReportExcelRow> rows,
+                                                                   Map<String, MesProWorkOrderDO> workOrderMap) {
+        if (workOrderMap.isEmpty()) {
+            return new UniqueScheduleOrderLoadResult(Collections.emptyMap(), Collections.emptySet());
+        }
         Map<Long, List<MesProScheduleOrderDO>> grouped = scheduleOrderMapper.selectEffectiveListByWorkOrderIds(
                         workOrderMap.values().stream().map(MesProWorkOrderDO::getId).distinct().toList()).stream()
                 .collect(Collectors.groupingBy(MesProScheduleOrderDO::getWorkOrderId, LinkedHashMap::new, Collectors.toList()));
         Map<Long, MesProScheduleOrderDO> result = new LinkedHashMap<>();
+        Set<Long> duplicatedWorkOrderIds = grouped.entrySet().stream()
+                .filter(entry -> entry.getValue().size() > 1)
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
         for (DirectWorkReportExcelRow row : rows) {
             MesProWorkOrderDO workOrder = workOrderMap.get(row.workOrderCode());
             List<MesProScheduleOrderDO> matches = grouped.getOrDefault(workOrder.getId(), List.of());
@@ -674,10 +692,13 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             }
             result.put(workOrder.getId(), matches.get(0));
         }
-        return result;
+        return new UniqueScheduleOrderLoadResult(result, duplicatedWorkOrderIds);
     }
 
     private Map<Long, List<MesProScheduleOrderProcessDO>> loadScheduleProcesses(Map<Long, MesProScheduleOrderDO> scheduleOrderMap) {
+        if (scheduleOrderMap.isEmpty()) {
+            return Collections.emptyMap();
+        }
         return scheduleOrderProcessMapper.selectListByScheduleOrderIds(
                         scheduleOrderMap.values().stream().map(MesProScheduleOrderDO::getId).toList()).stream()
                 .collect(Collectors.groupingBy(MesProScheduleOrderProcessDO::getScheduleOrderId,
@@ -903,9 +924,10 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                                                               Map<Long, MesProProcessDO> processDoMap,
                                                               Map<Long, List<MesProTaskDO>> taskByScheduleProcessId,
                                                               Map<Long, MesMdItemDO> itemMap,
-                                                              Map<Long, Long> processIdentityMap,
-                                                              Map<Long, MesMdWorkstationDO> workstationMap,
-                                                              Map<Long, Long> scheduleProcessIdentityProcessIdMap) {
+                                                               Map<Long, Long> processIdentityMap,
+                                                               Map<Long, MesMdWorkstationDO> workstationMap,
+                                                               Map<Long, Long> scheduleProcessIdentityProcessIdMap,
+                                                               Set<Long> duplicatedScheduleWorkOrderIds) {
         MesProWorkOrderDO workOrder = workOrderMap.get(row.workOrderCode());
         if (workOrder == null) {
             return DirectImportResolution.skip(buildDirectWorkReportSkipWarning(row, null, null, null, itemMap,
@@ -913,8 +935,11 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         }
         MesProScheduleOrderDO scheduleOrder = scheduleOrderMap.get(workOrder.getId());
         if (scheduleOrder == null) {
+            boolean duplicated = duplicatedScheduleWorkOrderIds.contains(workOrder.getId());
             return DirectImportResolution.skip(buildDirectWorkReportSkipWarning(row, workOrder, null, null, itemMap,
-                    "SCHEDULE_ORDER_NOT_FOUND", "生产工单尚未生成有效排产工单，本行未创建报工。"));
+                    duplicated ? "SCHEDULE_ORDER_NOT_UNIQUE" : "SCHEDULE_ORDER_NOT_FOUND",
+                    duplicated ? "生产工单存在多个有效排产工单，无法唯一归属，本行未创建报工。"
+                            : "生产工单尚未生成有效排产工单，本行未创建报工。"));
         }
         List<MesProScheduleOrderProcessDO> processCodeCandidates = processMap.getOrDefault(scheduleOrder.getId(), List.of()).stream()
                 .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
@@ -1116,6 +1141,14 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                                            MesMdItemDO item,
                                            MesProProcessDO process,
                                            MesProTaskDO task) {
+    }
+
+    private record UniqueWorkOrderLoadResult(Map<String, MesProWorkOrderDO> uniqueWorkOrders,
+                                             Set<String> duplicatedCodes) {
+    }
+
+    private record UniqueScheduleOrderLoadResult(Map<Long, MesProScheduleOrderDO> uniqueScheduleOrders,
+                                                 Set<Long> duplicatedWorkOrderIds) {
     }
 
     private record DirectImportTarget(MesProWorkOrderDO workOrder,
