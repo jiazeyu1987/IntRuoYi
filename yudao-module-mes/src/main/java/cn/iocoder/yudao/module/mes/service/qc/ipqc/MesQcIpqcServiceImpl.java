@@ -319,7 +319,7 @@ public class MesQcIpqcServiceImpl implements MesQcIpqcService {
      * @return 推导出的工序 ID，无法推导时返回 null
      */
     private Long getProcessId(Long productId, Long workstationProcessId, Long sourceProcessId) {
-        if (sourceProcessId != null) {
+        if (isPositiveId(sourceProcessId)) {
             return sourceProcessId;
         }
         if (productId == null || workstationProcessId == null) {
@@ -333,6 +333,10 @@ public class MesQcIpqcServiceImpl implements MesQcIpqcService {
         // 2. 将工位保存的历史工序身份解析为当前路线工序
         return routeProcessService.resolveCurrentRouteProcess(
                 null, routeProduct.getRouteId(), workstationProcessId).getProcessId();
+    }
+
+    private boolean isPositiveId(Long id) {
+        return id != null && id > 0;
     }
 
     private Long resolveSourceFeedbackProcessId(MesQcIpqcDO ipqc) {

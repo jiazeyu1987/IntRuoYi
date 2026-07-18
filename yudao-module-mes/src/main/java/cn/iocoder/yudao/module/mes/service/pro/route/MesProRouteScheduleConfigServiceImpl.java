@@ -352,12 +352,15 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
             addIssue(preview, null, "BLOCKED_NO_WORKSTATION", "Bound workstation missing", null, null);
             return preview;
         }
-        if (!Objects.equals(workstation.getProcessId(), routeProcess.getProcessId())) {
+        Map<Long, Long> processIdentityMap = loadProcessIdentityMap(routeProcess.getProcessId());
+        Long normalizedWorkstationProcessId = normalizeProcessIdentity(workstation.getProcessId(), processIdentityMap);
+        if (!Objects.equals(normalizedWorkstationProcessId, routeProcess.getProcessId())) {
             preview.setCapacitySource(CAPACITY_SOURCE_UNCONFIGURED);
             addIssue(preview, null, "BLOCKED_WORKSTATION_PROCESS_MISMATCH",
                     "Bound workstation process mismatch", null, null);
             return preview;
         }
+        workstation.setProcessId(normalizedWorkstationProcessId);
         List<MesMdWorkstationDO> workstations = List.of(workstation);
 
         List<Long> workstationIds = workstations.stream()
@@ -463,6 +466,21 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         preview.setResourceCapacityHourly(resourceCapacityHourly);
         preview.setCapacitySource(hasMachine ? CAPACITY_SOURCE_MACHINE : hasWorker ? CAPACITY_SOURCE_WORKER : CAPACITY_SOURCE_UNCONFIGURED);
         return preview;
+    }
+
+    private Map<Long, Long> loadProcessIdentityMap(Long processId) {
+        if (processId == null || processId <= 0) {
+            return Collections.emptyMap();
+        }
+        Map<Long, Long> identityMap = routeProcessService.getProcessIdentityMap(List.of(processId));
+        return identityMap == null ? Collections.emptyMap() : identityMap;
+    }
+
+    private Long normalizeProcessIdentity(Long processId, Map<Long, Long> processIdentityMap) {
+        if (processId == null || processIdentityMap == null) {
+            return processId;
+        }
+        return processIdentityMap.getOrDefault(processId, processId);
     }
 
     private Map<String, MesDvMachineryProcessDO> buildMachineryProcessMap(List<MesDvMachineryProcessDO> rows) {

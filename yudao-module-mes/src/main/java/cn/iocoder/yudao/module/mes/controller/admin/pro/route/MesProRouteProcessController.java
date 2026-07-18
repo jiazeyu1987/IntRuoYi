@@ -246,6 +246,7 @@ public class MesProRouteProcessController {
                 }
             }
         }
+        normalizeWorkstationProcessIds(workstations, processIds);
         Map<Long, MesMdWorkstationDO> workstationById = convertMap(workstations, MesMdWorkstationDO::getId);
         Map<Long, List<MesMdWorkstationDO>> workstationListMap =
                 convertMultiMap(workstations, MesMdWorkstationDO::getProcessId);
@@ -323,6 +324,22 @@ public class MesProRouteProcessController {
             MapUtils.findAndThen(batchRecordReportMap, vo.getBatchRecordReportId(),
                     report -> vo.setBatchRecordReportCode(report.getReportCode())
                             .setBatchRecordReportName(report.getReportName()));
+        });
+    }
+
+    private void normalizeWorkstationProcessIds(List<MesMdWorkstationDO> workstations, Set<Long> targetProcessIds) {
+        if (CollUtil.isEmpty(workstations) || CollUtil.isEmpty(targetProcessIds)) {
+            return;
+        }
+        Map<Long, Long> processIdentityMap = routeProcessService.getProcessIdentityMap(targetProcessIds);
+        if (CollUtil.isEmpty(processIdentityMap)) {
+            return;
+        }
+        workstations.forEach(workstation -> {
+            Long normalizedProcessId = processIdentityMap.get(workstation.getProcessId());
+            if (normalizedProcessId != null) {
+                workstation.setProcessId(normalizedProcessId);
+            }
         });
     }
 

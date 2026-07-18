@@ -227,6 +227,35 @@ class MesProRouteProcessControllerWorkstationViewTest {
     }
 
     @Test
+    void getRouteProcessListByRoute_acceptsBoundWorkstationProcessAlias() {
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(11L).routeId(10L).processId(101L).workstationId(201L).sort(1).build();
+        when(routeProcessService.getRouteProcessListByRouteId(10L)).thenReturn(List.of(routeProcess));
+        when(routeProcessService.getProcessIdentityMap(any())).thenReturn(Map.of(101L, 101L, 901L, 101L));
+        when(processService.getProcessList(any()))
+                .thenReturn(List.of(MesProProcessDO.builder()
+                        .id(101L)
+                        .productName("球囊扩张导管")
+                        .code("P101")
+                        .name("吹球囊成型")
+                        .build()));
+        when(workstationService.getWorkstationListByProcessIds(any()))
+                .thenReturn(List.of(MesMdWorkstationDO.builder().id(201L).processId(901L)
+                        .code("WS-P101-OLD").name("吹球囊成型-历史工位")
+                        .singleStandardHourlyCapacity(new BigDecimal("10"))
+                        .shiftHours(new BigDecimal("8")).build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(List.of());
+
+        CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(10L, null);
+
+        MesProRouteProcessRespVO vo = response.getData().get(0);
+        assertEquals(201L, vo.getWorkstationId());
+        assertEquals("WS-P101-OLD", vo.getWorkstationCode());
+        assertEquals("WORKER", vo.getCapacitySource());
+        assertEquals(0, vo.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("10")));
+    }
+
+    @Test
     void getRouteProcessListByRoute_keepsWorkstationFieldsEmptyWhenAbsent() {
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
                 .id(2L).routeId(11L).processId(102L).sort(1).build();

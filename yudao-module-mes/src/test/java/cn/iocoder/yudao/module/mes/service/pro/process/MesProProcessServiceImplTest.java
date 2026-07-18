@@ -290,6 +290,52 @@ class MesProProcessServiceImplTest {
     }
 
     @Test
+    void getProcessPageWithCapacity_shouldAcceptRouteProcessBoundWorkstationAliasForSummary() {
+        MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
+        reqVO.setRouteId(101L);
+        MesProProcessDO process = MesProProcessDO.builder()
+                .id(10L)
+                .code("PROC-ROUTE-WS-ALIAS")
+                .name("路线绑定工作站别名工序")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        when(processMapper.selectPage(reqVO))
+                .thenReturn(new PageResult<>(List.of(process), 1L));
+        when(routeProcessService.getProcessIdentityMap(argThat(ids -> ids.size() == 1 && ids.contains(10L))))
+                .thenReturn(Map.of(10L, 10L, 110L, 10L));
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesProRouteProcessDO.builder()
+                        .id(9002L)
+                        .routeId(101L)
+                        .processId(10L)
+                        .workstationId(303L)
+                        .sort(1)
+                        .build()
+        ));
+        when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                MesProRouteDO.builder().id(101L).code("ROUTE-WS-ALIAS").name("工作站别名路线").build()
+        ));
+        when(workstationService.getWorkstationList(argThat(ids -> ids.contains(303L)))).thenReturn(List.of(
+                MesMdWorkstationDO.builder()
+                        .id(303L)
+                        .processId(110L)
+                        .code("WS-ALIAS")
+                        .name("路线绑定别名工作站")
+                        .build()
+        ));
+
+        PageResult<MesProProcessRespVO> result =
+                assertDoesNotThrow(() -> processService.getProcessPageWithCapacity(reqVO));
+
+        MesProProcessRespVO row = result.getList().get(0);
+        assertEquals("WS-ALIAS 路线绑定别名工作站", row.getWorkstationNames());
+        assertEquals(1, row.getWorkstations().size());
+        assertEquals(303L, row.getWorkstations().get(0).getId());
+        assertEquals("WS-ALIAS", row.getWorkstations().get(0).getCode());
+    }
+
+    @Test
     void getProcessPageWithCapacity_shouldOnlyShowCurrentRouteProcessWorkstationWhenRouteBindingExists() {
         MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
         reqVO.setRouteId(101L);

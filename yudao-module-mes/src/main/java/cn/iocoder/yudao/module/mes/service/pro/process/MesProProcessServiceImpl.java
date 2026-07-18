@@ -484,6 +484,7 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                 ? Collections.emptyMap() : routeWorkstations.stream()
                 .filter(workstation -> workstation.getId() != null)
                 .collect(Collectors.toMap(MesMdWorkstationDO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
+        Map<Long, Long> processIdentityMap = loadRouteProcessIdentityMap(routeProcesses);
         Set<Long> boundProcessIds = new LinkedHashSet<>();
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             Long workstationId = routeProcess.getWorkstationId();
@@ -495,16 +496,36 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                 throw new IllegalStateException("路线工序绑定的工作站不存在: routeProcessId="
                         + routeProcess.getId() + ", workstationId=" + workstationId);
             }
-            if (!Objects.equals(workstation.getProcessId(), routeProcess.getProcessId())) {
+            Long normalizedWorkstationProcessId = normalizeProcessIdentity(workstation.getProcessId(), processIdentityMap);
+            if (!Objects.equals(normalizedWorkstationProcessId, routeProcess.getProcessId())) {
                 throw new IllegalStateException("路线工序绑定的工作站工序不一致: routeProcessId="
                         + routeProcess.getId() + ", processId=" + routeProcess.getProcessId()
                         + ", workstationId=" + workstation.getId()
                         + ", workstationProcessId=" + workstation.getProcessId());
             }
+            workstation.setProcessId(normalizedWorkstationProcessId);
             result.computeIfAbsent(routeProcess.getProcessId(), key -> new MutableWorkstationSummary()).add(workstation);
             boundProcessIds.add(routeProcess.getProcessId());
         }
         return boundProcessIds;
+    }
+
+    private Map<Long, Long> loadRouteProcessIdentityMap(List<MesProRouteProcessDO> routeProcesses) {
+        Set<Long> routeProcessProcessIds = routeProcesses.stream()
+                .map(MesProRouteProcessDO::getProcessId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (CollUtil.isEmpty(routeProcessProcessIds)) {
+            return Collections.emptyMap();
+        }
+        return routeProcessService.getProcessIdentityMap(routeProcessProcessIds);
+    }
+
+    private Long normalizeProcessIdentity(Long processId, Map<Long, Long> processIdentityMap) {
+        if (processId == null || processIdentityMap == null) {
+            return processId;
+        }
+        return processIdentityMap.getOrDefault(processId, processId);
     }
 
     private Map<Long, ScheduleConfigSummary> buildScheduleConfigSummaryMap(Collection<Long> processIds, Long routeId) {

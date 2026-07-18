@@ -422,6 +422,57 @@ class MesProRouteScheduleConfigServiceTest {
     }
 
     @Test
+    void getResourcePreview_shouldAcceptWorkstationProcessAliasAndUseCanonicalMachineCapacity() {
+        when(routeProcessService.getRouteProcess(200L)).thenReturn(process());
+        when(routeProcessService.getProcessIdentityMap(List.of(300L)))
+                .thenReturn(Map.of(300L, 300L, 301L, 300L));
+        when(workstationService.getWorkstation(800L))
+                .thenReturn(MesMdWorkstationDO.builder()
+                        .id(800L)
+                        .code("WS-ALIAS")
+                        .name("历史工序工作站")
+                        .processId(301L)
+                        .productionLineId(600L)
+                        .shiftHours(new BigDecimal("10"))
+                        .build());
+        when(productionLineService.getProductionLineMap(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(Map.of(600L, MesMdProductionLineDO.builder()
+                        .id(600L)
+                        .name("一号产线")
+                        .build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of(MesMdWorkstationMachineDO.builder()
+                        .id(900L)
+                        .workstationId(800L)
+                        .machineryId(901L)
+                        .quantity(2)
+                        .build()));
+        when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of());
+        when(machineryService.getMachineryMap(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(Map.of(901L, MesDvMachineryDO.builder()
+                        .id(901L)
+                        .code("EQ-01")
+                        .name("焊接机")
+                        .build()));
+        when(machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of(MesDvMachineryProcessDO.builder()
+                        .id(701L)
+                        .machineryId(901L)
+                        .processId(300L)
+                        .standardHourlyCapacity(new BigDecimal("12"))
+                        .build()));
+
+        MesProRouteResourceCapacityPreviewRespVO preview = service.getResourcePreview(200L);
+
+        assertEquals("MACHINE", preview.getCapacitySource());
+        assertEquals(0, preview.getResourceCapacityHourly().compareTo(new BigDecimal("24")));
+        assertTrue(preview.getBlockingIssues().isEmpty());
+        assertEquals(0, preview.getWorkstationRows().get(0).getHourlyCapacity().compareTo(new BigDecimal("24")));
+    }
+
+    @Test
     void getResourcePreview_shouldUseManualWorkerCapacityWhenNoMachineBindingsExist() {
         when(routeProcessService.getRouteProcess(200L)).thenReturn(process());
         when(workstationService.getWorkstation(800L))
