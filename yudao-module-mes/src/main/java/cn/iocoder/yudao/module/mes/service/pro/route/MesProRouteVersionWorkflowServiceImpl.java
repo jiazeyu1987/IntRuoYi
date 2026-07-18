@@ -159,8 +159,6 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
             throw exception(PRO_ROUTE_VERSION_APPROVAL_PROCESS_NOT_STARTED,
                     ROUTE_VERSION_APPROVAL_PROCESS_DEFINITION_KEY);
         }
-        bpmProcessInstanceApi.cancelProcessInstance(operatorUserId, candidate.getApprovalProcessInstanceId(),
-                "route version approval withdraw: routeVersionId=" + candidate.getId());
         MesProRouteVersionDO update = new MesProRouteVersionDO();
         update.setId(candidate.getId());
         update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
@@ -168,6 +166,8 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
         update.setSubmittedTime(null);
         update.setApprovalProcessInstanceId(null);
         routeVersionMapper.updateById(update);
+        bpmProcessInstanceApi.cancelProcessInstance(operatorUserId, candidate.getApprovalProcessInstanceId(),
+                "route version approval withdraw: routeVersionId=" + candidate.getId());
         candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
         candidate.setSubmittedBy(null);
         candidate.setSubmittedTime(null);

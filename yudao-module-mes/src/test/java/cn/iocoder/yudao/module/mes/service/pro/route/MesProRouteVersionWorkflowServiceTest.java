@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.MockedStatic;
 import org.mockito.Mock;
@@ -25,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
@@ -237,6 +239,26 @@ class MesProRouteVersionWorkflowServiceTest {
         assertEquals(pending.getId(), captor.getValue().getId());
         assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT, captor.getValue().getLifecycleStatus());
         assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT, withdrawn.getLifecycleStatus());
+    }
+
+    @Test
+    void withdrawCandidate_shouldPersistDraftBeforeCancellingBpm() {
+        MesProRouteVersionDO pending = openCandidate(activeVersion(),
+                MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL);
+        pending.setApprovalProcessInstanceId("fbede791-8138-11f1-80b5-00155d3585b8");
+        when(routeVersionMapper.selectById(pending.getId())).thenReturn(pending);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(503L);
+            service.withdrawCandidate(pending.getId());
+        }
+
+        InOrder order = inOrder(routeVersionMapper, bpmProcessInstanceApi);
+        order.verify(routeVersionMapper).updateById(org.mockito.ArgumentMatchers.any(MesProRouteVersionDO.class));
+        order.verify(bpmProcessInstanceApi).cancelProcessInstance(
+                org.mockito.ArgumentMatchers.eq(503L),
+                org.mockito.ArgumentMatchers.eq("fbede791-8138-11f1-80b5-00155d3585b8"),
+                org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test
