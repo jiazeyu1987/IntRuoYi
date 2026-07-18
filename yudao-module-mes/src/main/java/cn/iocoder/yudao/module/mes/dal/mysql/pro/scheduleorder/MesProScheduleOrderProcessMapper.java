@@ -44,6 +44,21 @@ public interface MesProScheduleOrderProcessMapper extends BaseMapperX<MesProSche
                 .orderByDesc(MesProScheduleOrderProcessDO::getId));
     }
 
+    default List<MesProScheduleOrderProcessDO> selectListByProcessIdsOrZeroSnapshots(Collection<Long> processIds) {
+        if (processIds == null || processIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProScheduleOrderProcessDO>()
+                .and(wrapper -> wrapper.in(MesProScheduleOrderProcessDO::getProcessId, processIds)
+                        .or()
+                        .eq(MesProScheduleOrderProcessDO::getProcessId, 0L)
+                        .isNotNull(MesProScheduleOrderProcessDO::getRouteProcessId))
+                .eq(MesProScheduleOrderProcessDO::getEnabled, Boolean.TRUE)
+                .gt(MesProScheduleOrderProcessDO::getRemainingQuantity, BigDecimal.ZERO)
+                .orderByAsc(MesProScheduleOrderProcessDO::getSort)
+                .orderByDesc(MesProScheduleOrderProcessDO::getId));
+    }
+
     default List<MesProScheduleOrderProcessDO> selectListByRouteVersionId(Long routeVersionId) {
         return selectList(new LambdaQueryWrapperX<MesProScheduleOrderProcessDO>()
                 .eq(MesProScheduleOrderProcessDO::getRouteVersionId, routeVersionId)

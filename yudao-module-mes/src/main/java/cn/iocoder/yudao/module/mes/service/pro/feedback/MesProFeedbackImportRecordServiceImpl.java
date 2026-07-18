@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportRecordPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportRecordRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackSurplusAllocationDO;
@@ -27,6 +28,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProSchedu
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackImportRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackSurplusAllocationMapper;
@@ -92,6 +94,8 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
     private MesProWorkOrderMapper workOrderMapper;
     @Resource
     private MesMdItemMapper itemMapper;
+    @Resource
+    private MesMdWorkstationMapper workstationMapper;
     @Resource
     private MesProTaskScheduleExtMapper taskScheduleExtMapper;
     @Resource
@@ -209,7 +213,8 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
                     .add(modifyEligibility.restorableConsumedQuantity())
                     .max(BigDecimal.ZERO);
         }
-        List<MesProScheduleOrderProcessDO> processList = scheduleOrderProcessMapper.selectListByProcessIds(importProcessIds);
+        List<MesProScheduleOrderProcessDO> processList =
+                scheduleOrderProcessMapper.selectListByProcessIdsOrZeroSnapshots(importProcessIds);
         if (processList.isEmpty()) {
             List<MesProFeedbackImportCandidateRespVO> candidates = List.of(
                     buildExternalOtherOrderCandidate(importRecord, payload, process, processSurplusPoolQuantity));
@@ -219,9 +224,22 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
             return candidates;
         }
         Map<Long, MesProScheduleOrderDO> scheduleOrderMap = toScheduleOrderMap(processList);
+        Map<Long, Long> scheduleProcessIdentityProcessIdMap =
+                resolveScheduleProcessIdentityProcessIdMap(processList, scheduleOrderMap);
+        Map<Long, Long> processIdentityMap = resolveProcessIdentityMap(
+                collectPositiveProcessIds(importProcessIds, scheduleProcessIdentityProcessIdMap.values()));
+        List<Long> importProcessIdentityIds = importProcessIds;
+        processList = processList.stream()
+                .filter(processDO -> importProcessIdentityIds.stream().anyMatch(importProcessId ->
+                        isSameProcessIdentity(importProcessId,
+                                scheduleProcessIdentityProcessIdMap.getOrDefault(processDO.getId(), processDO.getProcessId()),
+                                processIdentityMap))
+                        || StrUtil.equals(payload.getProcessCode(), processDO.getProcessCode()))
+                .toList();
         Map<Long, MesProWorkOrderDO> workOrderMap = toWorkOrderMap(scheduleOrderMap.values());
         Map<Long, MesMdItemDO> itemMap = toItemMap(workOrderMap.values());
-        Map<Long, MesProTaskDO> taskByScheduleOrderProcessId = resolveActiveTaskByScheduleOrderProcessId(processList);
+        Map<Long, MesProTaskDO> taskByScheduleOrderProcessId = resolveActiveTaskByScheduleOrderProcessId(
+                processList, scheduleOrderMap, payload.getTaskCode(), scheduleProcessIdentityProcessIdMap, processIdentityMap);
 
         List<MesProFeedbackImportCandidateRespVO> candidates = new ArrayList<>();
         for (MesProScheduleOrderProcessDO processDO : processList) {
@@ -248,7 +266,7 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
             candidate.setItemCode(item == null ? null : item.getCode());
             candidate.setItemName(item == null ? null : item.getName());
             candidate.setSpecification(item == null ? null : item.getSpecification());
-            candidate.setProcessId(processDO.getProcessId());
+            candidate.setProcessId(scheduleProcessIdentityProcessIdMap.getOrDefault(processDO.getId(), processDO.getProcessId()));
             candidate.setProcessCode(StrUtil.blankToDefault(processDO.getProcessCode(), payload.getProcessCode()));
             candidate.setProcessName(StrUtil.blankToDefault(processDO.getProcessName(), payload.getProcessName()));
             candidate.setPlannedQuantity(processDO.getPlannedQuantity());
@@ -565,15 +583,22 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         if (remainingQuantity == null || remainingQuantity.compareTo(BigDecimal.ZERO) <= 0) {
             throw exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH);
         }
-        MesMdItemDO selectedItem = validateSelectedProcess(payload, scheduleOrder, scheduleOrderProcess);
-        MesProTaskDO task = resolveTargetTask(scheduleOrderProcess.getId());
+        Long scheduleProcessIdentityProcessId =
+                resolveScheduleProcessIdentityProcessId(scheduleOrderProcess, scheduleOrder);
+        Map<Long, Long> processIdentityMap = resolveProcessIdentityMap(
+                collectPositiveProcessIds(loadImportProcessIds(payload), List.of(scheduleProcessIdentityProcessId)));
+        MesMdItemDO selectedItem = validateSelectedProcess(payload, scheduleOrder, scheduleOrderProcess,
+                scheduleProcessIdentityProcessId, processIdentityMap);
+        MesProTaskDO task = resolveTargetTask(scheduleOrderProcess, scheduleOrder, payload.getTaskCode(),
+                scheduleProcessIdentityProcessId, processIdentityMap);
         if (task == null) {
             throw exception(PRO_FEEDBACK_IMPORT_TARGET_TASK_NOT_EXISTS);
         }
         Long feedbackUserId = resolveFeedbackUserId(importRecord, payload);
         Long approveUserId = resolveApproveUserId(importRecord, payload);
-        boolean checkFlag = resolveCheckFlag(scheduleOrderProcess.getRouteProcessId(),
-                task.getRouteId(), task.getProcessId());
+        MesProRouteProcessDO routeProcess = routeProcessService.resolveFrozenRouteProcess(
+                scheduleOrderProcess.getRouteProcessId(), scheduleOrder.getRouteId(), scheduleOrderProcess.getProcessId());
+        boolean checkFlag = Boolean.TRUE.equals(routeProcess.getCheckFlag());
 
         String feedbackCode = autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode());
         MesProFeedbackSaveReqVO req = new MesProFeedbackSaveReqVO();
@@ -581,7 +606,7 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         req.setType(MesProFeedbackTypeEnum.SELF.getType());
         req.setWorkstationId(task.getWorkstationId());
         req.setRouteId(task.getRouteId());
-        req.setProcessId(task.getProcessId());
+        req.setProcessId(routeProcess.getProcessId());
         req.setWorkOrderId(task.getWorkOrderId());
         req.setTaskId(task.getId());
         req.setItemId(task.getItemId());
@@ -612,7 +637,7 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
                 .sourceImportRecordId(importRecord.getId())
                 .build());
         createCurrentOrderOverproduceSurplusPool(importRecord, payload, scheduleOrder, scheduleOrderProcess,
-                selectedItem, feedbackId, feedbackQuantity, remainingQuantity);
+                selectedItem, feedbackId, feedbackQuantity, remainingQuantity, routeProcess.getProcessId());
         return new AttributionResult(feedbackId, scheduleOrder.getId(), scheduleOrderProcess.getId(), TARGET_TYPE_CURRENT_ORDER);
     }
 
@@ -626,7 +651,8 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
                                                           MesMdItemDO selectedItem,
                                                           Long feedbackId,
                                                           BigDecimal feedbackQuantity,
-                                                          BigDecimal remainingQuantity) {
+                                                          BigDecimal remainingQuantity,
+                                                          Long processId) {
         BigDecimal overproduceQuantity = calculateOverproduceQuantity(feedbackQuantity, remainingQuantity);
         if (overproduceQuantity.compareTo(BigDecimal.ZERO) <= 0) {
             return;
@@ -636,7 +662,7 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
                 .setSourceFeedbackId(feedbackId)
                 .setSourceScheduleOrderId(scheduleOrder.getId())
                 .setSourceScheduleOrderProcessId(scheduleOrderProcess.getId())
-                .setProcessId(scheduleOrderProcess.getProcessId())
+                .setProcessId(processId)
                 .setProcessCode(StrUtil.blankToDefault(scheduleOrderProcess.getProcessCode(), payload.getProcessCode()))
                 .setProcessName(StrUtil.blankToDefault(scheduleOrderProcess.getProcessName(), payload.getProcessName()))
                 .setProductId(scheduleOrder.getProductId())
@@ -829,25 +855,184 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
                 .collect(LinkedHashMap::new, (map, item) -> map.put(item.getId(), item), Map::putAll);
     }
 
-    private Map<Long, MesProTaskDO> resolveActiveTaskByScheduleOrderProcessId(List<MesProScheduleOrderProcessDO> processList) {
-        List<Long> processIds = processList.stream().map(MesProScheduleOrderProcessDO::getId).toList();
-        return resolveActiveTaskByScheduleOrderProcessIds(processIds);
-    }
-
-    private Map<Long, MesProTaskDO> resolveActiveTaskByScheduleOrderProcessIds(Collection<Long> processIds) {
-        List<MesProTaskScheduleExtDO> extList = taskScheduleExtMapper.selectListByScheduleOrderProcessIds(processIds);
-        Map<Long, MesProTaskDO> taskMap = taskMapper.selectListByIds(extList.stream().map(MesProTaskScheduleExtDO::getTaskId).toList()).stream()
+    private Map<Long, MesProTaskDO> resolveActiveTaskByScheduleOrderProcessId(
+            List<MesProScheduleOrderProcessDO> processList,
+            Map<Long, MesProScheduleOrderDO> scheduleOrderMap,
+            String rowTaskCode,
+            Map<Long, Long> scheduleProcessIdentityProcessIdMap,
+            Map<Long, Long> processIdentityMap) {
+        if (CollUtil.isEmpty(processList)) {
+            return Map.of();
+        }
+        Map<Long, MesProScheduleOrderProcessDO> processMap = processList.stream()
+                .collect(LinkedHashMap::new, (map, item) -> map.put(item.getId(), item), Map::putAll);
+        List<Long> processIds = new ArrayList<>(processMap.keySet());
+        List<MesProTaskScheduleExtDO> extList =
+                taskScheduleExtMapper.selectListByScheduleOrderProcessIds(processIds);
+        if (CollUtil.isEmpty(extList)) {
+            return Map.of();
+        }
+        List<Long> taskIds = extList.stream().map(MesProTaskScheduleExtDO::getTaskId).distinct().toList();
+        Map<Long, MesProTaskDO> taskMap = taskIds.isEmpty() ? Map.of() : safeList(taskMapper.selectListByIds(taskIds)).stream()
                 .filter(task -> !MesProTaskStatusEnum.isEndStatus(task.getStatus()))
                 .collect(LinkedHashMap::new, (map, item) -> map.put(item.getId(), item), Map::putAll);
-        Map<Long, MesProTaskDO> result = new LinkedHashMap<>();
+        Map<Long, MesMdWorkstationDO> workstationMap = loadExistingWorkstations(taskMap.values());
+        Map<Long, List<MesProTaskDO>> tasksByProcessId = new LinkedHashMap<>();
         for (MesProTaskScheduleExtDO ext : extList) {
             MesProTaskDO task = taskMap.get(ext.getTaskId());
-            if (task == null) {
+            MesProScheduleOrderProcessDO scheduleOrderProcess = processMap.get(ext.getScheduleOrderProcessId());
+            if (task == null || scheduleOrderProcess == null) {
                 continue;
             }
-            result.putIfAbsent(ext.getScheduleOrderProcessId(), task);
+            MesProScheduleOrderDO scheduleOrder = scheduleOrderMap.get(scheduleOrderProcess.getScheduleOrderId());
+            Long scheduleProcessIdentityProcessId = scheduleProcessIdentityProcessIdMap.getOrDefault(
+                    scheduleOrderProcess.getId(), scheduleOrderProcess.getProcessId());
+            if (!isValidAttributionTask(task, scheduleOrder, scheduleOrderProcess,
+                    scheduleProcessIdentityProcessId, processIdentityMap, workstationMap)) {
+                continue;
+            }
+            tasksByProcessId.computeIfAbsent(ext.getScheduleOrderProcessId(), key -> new ArrayList<>()).add(task);
+        }
+        Map<Long, MesProTaskDO> result = new LinkedHashMap<>();
+        tasksByProcessId.forEach((scheduleOrderProcessId, tasks) -> {
+            MesProTaskDO task = selectUniqueAttributionTask(rowTaskCode, tasks);
+            if (task != null) {
+                result.put(scheduleOrderProcessId, task);
+            }
+        });
+        return result;
+    }
+
+    private Map<Long, MesMdWorkstationDO> loadExistingWorkstations(Collection<MesProTaskDO> tasks) {
+        Set<Long> workstationIds = tasks.stream()
+                .map(MesProTaskDO::getWorkstationId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (workstationIds.isEmpty()) {
+            return Map.of();
+        }
+        return safeList(workstationMapper.selectBatchIds(new ArrayList<>(workstationIds))).stream()
+                .collect(LinkedHashMap::new, (map, item) -> map.put(item.getId(), item), Map::putAll);
+    }
+
+    private boolean isValidAttributionTask(MesProTaskDO task,
+                                           MesProScheduleOrderDO scheduleOrder,
+                                           MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                           Long scheduleProcessIdentityProcessId,
+                                           Map<Long, Long> processIdentityMap,
+                                           Map<Long, MesMdWorkstationDO> workstationMap) {
+        if (scheduleOrder == null || ObjUtil.notEqual(task.getWorkOrderId(), scheduleOrder.getWorkOrderId())) {
+            return false;
+        }
+        if (!matchesTaskProcessIdentity(task, scheduleOrderProcess, scheduleProcessIdentityProcessId, processIdentityMap)) {
+            return false;
+        }
+        return task.getWorkstationId() != null && workstationMap.containsKey(task.getWorkstationId());
+    }
+
+    private boolean matchesTaskProcessIdentity(MesProTaskDO task,
+                                               MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                               Long scheduleProcessIdentityProcessId,
+                                               Map<Long, Long> processIdentityMap) {
+        Long taskProcessId = task.getProcessId();
+        if (taskProcessId == null) {
+            return false;
+        }
+        if (taskProcessId <= 0
+                && scheduleOrderProcess.getProcessId() != null
+                && scheduleOrderProcess.getProcessId() <= 0) {
+            return true;
+        }
+        return isSameProcessIdentity(taskProcessId, scheduleProcessIdentityProcessId, processIdentityMap);
+    }
+
+    private MesProTaskDO selectUniqueAttributionTask(String rowTaskCode, List<MesProTaskDO> tasks) {
+        if (CollUtil.isEmpty(tasks)) {
+            return null;
+        }
+        List<MesProTaskDO> taskCodeMatches = tasks.stream()
+                .filter(task -> StrUtil.equals(task.getCode(), rowTaskCode))
+                .toList();
+        if (taskCodeMatches.size() == 1) {
+            return taskCodeMatches.get(0);
+        }
+        if (taskCodeMatches.size() > 1) {
+            return null;
+        }
+        return tasks.size() == 1 ? tasks.get(0) : null;
+    }
+
+    private Map<Long, Long> resolveScheduleProcessIdentityProcessIdMap(
+            Collection<MesProScheduleOrderProcessDO> processList,
+            Map<Long, MesProScheduleOrderDO> scheduleOrderMap) {
+        if (CollUtil.isEmpty(processList)) {
+            return Map.of();
+        }
+        Map<Long, Long> result = new LinkedHashMap<>();
+        for (MesProScheduleOrderProcessDO scheduleOrderProcess : processList) {
+            MesProScheduleOrderDO scheduleOrder = scheduleOrderMap.get(scheduleOrderProcess.getScheduleOrderId());
+            result.put(scheduleOrderProcess.getId(), resolveScheduleProcessIdentityProcessId(scheduleOrderProcess, scheduleOrder));
         }
         return result;
+    }
+
+    private Long resolveScheduleProcessIdentityProcessId(MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                         MesProScheduleOrderDO scheduleOrder) {
+        Long processId = scheduleOrderProcess.getProcessId();
+        if (processId != null && processId > 0) {
+            return processId;
+        }
+        if (scheduleOrder == null || scheduleOrder.getRouteId() == null || scheduleOrderProcess.getRouteProcessId() == null) {
+            return processId;
+        }
+        MesProRouteProcessDO routeProcess = routeProcessService.resolveFrozenRouteProcess(
+                scheduleOrderProcess.getRouteProcessId(), scheduleOrder.getRouteId(), processId);
+        return routeProcess.getProcessId();
+    }
+
+    private List<Long> loadImportProcessIds(ThirdPartyFeedbackImportPayload payload) {
+        List<MesProProcessDO> importProcessList = processMapper.selectListByCodes(List.of(payload.getProcessCode()));
+        if (CollUtil.isEmpty(importProcessList)) {
+            MesProProcessDO importProcess = processMapper.selectByCode(payload.getProcessCode());
+            importProcessList = importProcess == null ? List.of() : List.of(importProcess);
+        }
+        return importProcessList.stream().map(MesProProcessDO::getId).distinct().toList();
+    }
+
+    private Map<Long, Long> resolveProcessIdentityMap(Collection<Long> processIds) {
+        List<Long> positiveProcessIds = safeList(processIds).stream()
+                .filter(id -> id != null && id > 0)
+                .distinct()
+                .toList();
+        if (positiveProcessIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Long> identityMap = routeProcessService.getProcessIdentityMap(positiveProcessIds);
+        return identityMap == null ? Map.of() : identityMap;
+    }
+
+    private List<Long> collectPositiveProcessIds(Collection<Long> left, Collection<Long> right) {
+        List<Long> result = new ArrayList<>();
+        safeList(left).stream()
+                .filter(id -> id != null && id > 0)
+                .forEach(result::add);
+        safeList(right).stream()
+                .filter(id -> id != null && id > 0)
+                .forEach(result::add);
+        return result.stream().distinct().toList();
+    }
+
+    private boolean isSameProcessIdentity(Long left, Long right, Map<Long, Long> processIdentityMap) {
+        if (left == null || right == null) {
+            return false;
+        }
+        Long leftIdentity = processIdentityMap.getOrDefault(left, left);
+        Long rightIdentity = processIdentityMap.getOrDefault(right, right);
+        return ObjUtil.equal(leftIdentity, rightIdentity);
+    }
+
+    private <T> List<T> safeList(Collection<T> list) {
+        return list == null ? List.of() : new ArrayList<>(list);
     }
 
     private boolean matchesPayloadItem(ThirdPartyFeedbackImportPayload payload, MesMdItemDO item) {
@@ -904,14 +1089,16 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
 
     private MesMdItemDO validateSelectedProcess(ThirdPartyFeedbackImportPayload payload,
                                                 MesProScheduleOrderDO scheduleOrder,
-                                                MesProScheduleOrderProcessDO scheduleOrderProcess) {
+                                                MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                Long scheduleProcessIdentityProcessId,
+                                                Map<Long, Long> processIdentityMap) {
         List<MesProProcessDO> importProcessList = processMapper.selectListByCodes(List.of(payload.getProcessCode()));
         if (CollUtil.isEmpty(importProcessList)) {
             MesProProcessDO importProcess = processMapper.selectByCode(payload.getProcessCode());
             importProcessList = importProcess == null ? List.of() : List.of(importProcess);
         }
         boolean processMatched = importProcessList.stream()
-                .anyMatch(process -> ObjUtil.equal(process.getId(), scheduleOrderProcess.getProcessId()));
+                .anyMatch(process -> isSameProcessIdentity(process.getId(), scheduleProcessIdentityProcessId, processIdentityMap));
         if (!processMatched && !StrUtil.equals(payload.getProcessCode(), scheduleOrderProcess.getProcessCode())) {
             throw exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_MISMATCH);
         }
@@ -930,8 +1117,15 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
                 && !ObjUtil.equal(status, MesProScheduleOrderStatusEnum.FINISHED.getStatus());
     }
 
-    private MesProTaskDO resolveTargetTask(Long scheduleOrderProcessId) {
-        return resolveActiveTaskByScheduleOrderProcessIds(List.of(scheduleOrderProcessId)).get(scheduleOrderProcessId);
+    private MesProTaskDO resolveTargetTask(MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                           MesProScheduleOrderDO scheduleOrder,
+                                           String rowTaskCode,
+                                           Long scheduleProcessIdentityProcessId,
+                                           Map<Long, Long> processIdentityMap) {
+        return resolveActiveTaskByScheduleOrderProcessId(List.of(scheduleOrderProcess),
+                Map.of(scheduleOrder.getId(), scheduleOrder), rowTaskCode,
+                Map.of(scheduleOrderProcess.getId(), scheduleProcessIdentityProcessId), processIdentityMap)
+                .get(scheduleOrderProcess.getId());
     }
 
     private Long resolveFeedbackUserId(MesProFeedbackImportRecordDO importRecord, ThirdPartyFeedbackImportPayload payload) {
