@@ -6,6 +6,8 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.BusinessActionContextReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormActionResolutionRespVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormPolicySaveReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormPolicySlotReqVO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionPolicyDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormTemplateVersionDO;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionInstanceMapper;
@@ -19,12 +21,14 @@ import cn.iocoder.yudao.module.bpm.formcenter.model.FormTemplateVersionRef;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormTemplateRecognizer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class FormCenterRuntimeLatestTemplateVersionTest extends BaseMockitoUnitTest {
@@ -86,6 +90,30 @@ class FormCenterRuntimeLatestTemplateVersionTest extends BaseMockitoUnitTest {
         assertEquals("200", resolved.getTemplateCode());
     }
 
+    @Test
+    void savePolicy_bindsStableTemplateIdentityInsteadOfTreatingTemplateIdAsVersionRowId() {
+        TenantContextHolder.setTenantId(122L);
+        when(templateVersionMapper.selectLatestPublishedByTemplateId(122L, 200L))
+                .thenReturn(FormTemplateVersionDO.builder()
+                        .id(1002L)
+                        .templateId(200L)
+                        .tenantId(122L)
+                        .templateName("Change Form")
+                        .versionNo("V2")
+                        .status(FormTemplateStatus.PUBLISHED.name())
+                        .build());
+
+        runtimeService.savePolicy(policySaveReq(200L));
+
+        ArgumentCaptor<FormActionPolicyDO> policyCaptor = ArgumentCaptor.forClass(FormActionPolicyDO.class);
+        verify(actionPolicyMapper).insert(policyCaptor.capture());
+        List<FormPolicySlot> slots = JsonUtils.parseArray(policyCaptor.getValue().getSlotsJson(), FormPolicySlot.class);
+        FormTemplateVersionRef savedRef = slots.get(0).getTemplateVersionRef();
+        assertEquals(1002L, savedRef.getVersionId());
+        assertEquals("200", savedRef.getTemplateCode());
+        assertEquals("V2", savedRef.getVersionNo());
+    }
+
     private BusinessActionContextReqVO contextReq() {
         BusinessActionContextReqVO reqVO = new BusinessActionContextReqVO();
         reqVO.setTenantId(122L);
@@ -96,6 +124,25 @@ class FormCenterRuntimeLatestTemplateVersionTest extends BaseMockitoUnitTest {
         reqVO.setObjectVersion("V1");
         reqVO.setActionCode("UPLOAD");
         reqVO.setObjectState("DRAFT");
+        return reqVO;
+    }
+
+    private FormPolicySaveReqVO policySaveReq(Long templateId) {
+        FormPolicySlotReqVO slotReqVO = new FormPolicySlotReqVO();
+        slotReqVO.setSlotCode("change-request");
+        slotReqVO.setRequired(true);
+        slotReqVO.setTemplateId(templateId);
+
+        FormPolicySaveReqVO reqVO = new FormPolicySaveReqVO();
+        reqVO.setDataDomain("DCC");
+        reqVO.setSystemCode("DCC");
+        reqVO.setObjectType("CONTROLLED_FILE");
+        reqVO.setActionCode("UPLOAD");
+        reqVO.setObjectState("DRAFT");
+        reqVO.setPolicyType(FormPolicyType.REQUIRED.name());
+        reqVO.setBpmProcessKey("form-change-approval");
+        reqVO.setEffectExecutorCode("DCC_UPLOAD");
+        reqVO.setSlots(List.of(slotReqVO));
         return reqVO;
     }
 }

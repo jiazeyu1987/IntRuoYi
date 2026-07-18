@@ -11,12 +11,14 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWork
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
@@ -112,6 +114,8 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
     @Resource
     private MesProBatchRecordReportMapper reportMapper;
+    @Resource
+    private MesProBatchRecordVersionMapper batchRecordVersionMapper;
     @Resource
     private NotifyTemplateMapper notifyTemplateMapper;
 
@@ -389,6 +393,53 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void preflight_resolvesLatestApprovedReportVersionWhenRouteBindingStillPointsToOldVersion() {
+        seedHappyPathMenusAndSignatures();
+        MesProBatchRecordVersionDO oldVersion = insertBatchRecordVersion(76001L, "V1.0", "APPROVED");
+        MesProBatchRecordVersionDO latestVersion = insertBatchRecordVersion(76001L, "V2.0", "APPROVED");
+        insertRouteRecord(8002L, 1002L, "RPT-OLD", 76001L, oldVersion.getId(), "MAIN");
+        insertPermissionScope(1002L);
+        insertVersionedReport(9002L, "RPT-OLD", 76001L, oldVersion.getId(), 1, "MAIN");
+        insertVersionedReport(9003L, "RPT-LATEST", 76001L, latestVersion.getId(), 1, "MAIN");
+        insertProcessFormFillRule(9903L, 9001L, "RPT-LATEST", 76001L, latestVersion.getId(),
+                String.valueOf(EXECUTOR_ID));
+        when(jimuReportGateway.getReportJson("RPT-LATEST")).thenReturn(reviewedReportJson());
+        insertArchiveAssignmentRule(ARCHIVER_ID);
+        seedBpmStartAllowed();
+
+        MesProEdhrRehearsalReadinessResult result = readinessService.check(new MesProEdhrRehearsalReadinessCommand()
+                .setRouteId(ROUTE_ID)
+                .setExecutorUserId(EXECUTOR_ID)
+                .setApproverUserId(APPROVER_ID)
+                .setArchiverUserId(ARCHIVER_ID));
+
+        assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_PASS, result.getOverallStatus(),
+                () -> "unexpected blockers: " + result.getItems());
+    }
+
+    @Test
+    void preflight_reportsBlockerWhenRouteBindingAndReportLackStableDefinitionIdentity() {
+        seedHappyPathMenusAndSignatures();
+        insertRouteRecord(8003L, 1003L, "RPT-LEGACY-NO-STABLE", null, null, "MAIN");
+        insertPermissionScope(1003L);
+        insertLegacyReportWithoutStableIdentity("RPT-LEGACY-NO-STABLE");
+        insertProcessFormFillRule(9904L, 9001L, "RPT-LEGACY-NO-STABLE", null, null,
+                String.valueOf(EXECUTOR_ID));
+        when(jimuReportGateway.getReportJson("RPT-LEGACY-NO-STABLE")).thenReturn(reviewedReportJson());
+        insertArchiveAssignmentRule(ARCHIVER_ID);
+        seedBpmStartAllowed();
+
+        MesProEdhrRehearsalReadinessResult result = readinessService.check(new MesProEdhrRehearsalReadinessCommand()
+                .setRouteId(ROUTE_ID)
+                .setExecutorUserId(EXECUTOR_ID)
+                .setApproverUserId(APPROVER_ID)
+                .setArchiverUserId(ARCHIVER_ID));
+
+        assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_BLOCKED, result.getOverallStatus());
+        assertHasBlocker(result, "TEMPLATE_STABLE_IDENTITY_MISSING", "template");
+    }
+
+    @Test
     void preflight_reportsDisabledBpmNotifyTemplateBeforeRehearsal() {
         seedHappyPathMenusSignaturesAndTemplate();
         notifyTemplateMapper.updateById(new NotifyTemplateDO()
@@ -573,6 +624,12 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     }
 
     private void insertRouteRecord(Long id, Long permissionScopeId) {
+        insertRouteRecord(id, permissionScopeId, "RPT-1", null, null, null);
+    }
+
+    private void insertRouteRecord(Long id, Long permissionScopeId, String reportId,
+                                   Long batchRecordDefinitionId, Long batchRecordVersionId,
+                                   String formSlotType) {
         MesProRouteFlowConfigDO flowConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(ROUTE_ID, "BATCH");
         if (flowConfig == null) {
             flowConfig = new MesProRouteFlowConfigDO()
@@ -596,7 +653,10 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
                 .setRouteId(ROUTE_ID)
                 .setRouteProcessId(9001L)
                 .setUseType("BATCH")
-                .setBatchRecordReportId("RPT-1")
+                .setBatchRecordReportId(reportId)
+                .setBatchRecordDefinitionId(batchRecordDefinitionId)
+                .setBatchRecordVersionId(batchRecordVersionId)
+                .setFormSlotType(formSlotType)
                 .setReportSort(1)
                 .setPermissionScopeId(permissionScopeId));
     }
@@ -640,10 +700,18 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     }
 
     private void insertProcessFormFillRule(Long id, Long routeProcessId, String candidateSourceIds) {
+        insertProcessFormFillRule(id, routeProcessId, "RPT-1", null, null, candidateSourceIds);
+    }
+
+    private void insertProcessFormFillRule(Long id, Long routeProcessId, String reportId,
+                                           Long batchRecordDefinitionId, Long batchRecordVersionId,
+                                           String candidateSourceIds) {
         processFormPermissionRuleMapper.insert(new MesProEdhrProcessFormPermissionRuleDO()
                 .setId(id)
                 .setRouteProcessId(routeProcessId)
-                .setBatchRecordReportId("RPT-1")
+                .setBatchRecordReportId(reportId)
+                .setBatchRecordDefinitionId(batchRecordDefinitionId)
+                .setBatchRecordVersionId(batchRecordVersionId)
                 .setRuleType("FILL")
                 .setCandidateSourceType("USER")
                 .setCandidateSourceIds(candidateSourceIds)
@@ -675,14 +743,70 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     }
 
     private void insertReport(String reportId) {
+        Long definitionId = 76000L + Math.abs((long) reportId.hashCode());
+        MesProBatchRecordVersionDO version = insertBatchRecordVersion(definitionId, "V1.0", "APPROVED");
         reportMapper.insert(new MesProBatchRecordReportDO()
                 .setId(9001L)
                 .setSampleKey("SAMPLE-1")
                 .setBatchRecordName("棘突球囊")
+                .setFormSlotType("MAIN")
                 .setRouteKey("A")
+                .setBatchRecordDefinitionId(definitionId)
+                .setBatchRecordVersionId(version.getId())
                 .setSourceFileName("route-a.doc")
                 .setSourceFileSha256("sha256")
                 .setSourceTableIndex(1)
+                .setReportCategoryId("category-edhr-readiness")
+                .setLastImportTime(LocalDateTime.now())
+                .setReportId(reportId)
+                .setReportCode(reportId)
+                .setReportName("Route A Report"));
+    }
+
+    private void insertLegacyReportWithoutStableIdentity(String reportId) {
+        reportMapper.insert(new MesProBatchRecordReportDO()
+                .setId(9004L)
+                .setSampleKey("SAMPLE-LEGACY")
+                .setBatchRecordName("棘突球囊")
+                .setFormSlotType("MAIN")
+                .setRouteKey("A")
+                .setSourceFileName("legacy-route-a.doc")
+                .setSourceFileSha256("legacy-sha256")
+                .setSourceTableIndex(1)
+                .setReportCategoryId("category-edhr-readiness")
+                .setLastImportTime(LocalDateTime.now())
+                .setReportId(reportId)
+                .setReportCode(reportId)
+                .setReportName("Legacy Route A Report"));
+    }
+
+    private MesProBatchRecordVersionDO insertBatchRecordVersion(Long definitionId, String versionNo, String status) {
+        MesProBatchRecordVersionDO version = MesProBatchRecordVersionDO.builder()
+                .definitionId(definitionId)
+                .versionNo(versionNo)
+                .status(status)
+                .sourceFileName(versionNo + ".doc")
+                .sourceFileSha256("sha-" + definitionId + "-" + versionNo)
+                .approvedAt("APPROVED".equals(status) ? LocalDateTime.now() : null)
+                .build();
+        batchRecordVersionMapper.insert(version);
+        return version;
+    }
+
+    private void insertVersionedReport(Long id, String reportId, Long definitionId, Long versionId,
+                                       Integer sourceTableIndex, String formSlotType) {
+        reportMapper.insert(new MesProBatchRecordReportDO()
+                .setId(id)
+                .setSampleKey("SAMPLE-" + reportId)
+                .setBatchRecordName("棘突球囊")
+                .setProductName("棘突球囊")
+                .setFormSlotType(formSlotType)
+                .setRouteKey("A")
+                .setBatchRecordDefinitionId(definitionId)
+                .setBatchRecordVersionId(versionId)
+                .setSourceFileName(reportId + ".doc")
+                .setSourceFileSha256("sha256-" + reportId)
+                .setSourceTableIndex(sourceTableIndex)
                 .setReportCategoryId("category-edhr-readiness")
                 .setLastImportTime(LocalDateTime.now())
                 .setReportId(reportId)

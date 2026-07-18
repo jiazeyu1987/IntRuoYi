@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
@@ -20,6 +21,7 @@ import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
@@ -53,6 +55,7 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
     private static final String BPM_PROCESS_KEY = "mes-edhr-approval-v1";
     private static final Long EDHR_PARENT_MENU_ID = 900220L;
     private static final String RULE_SCOPE_TYPE_ROUTE = "ROUTE";
+    private static final String FORM_SLOT_MAIN = "MAIN";
     private static final List<String> PERMISSIONS_EXECUTOR = List.of(
             "mes:pro-work-order:query",
             "mes:pro-edhr-batch-execution:query",
@@ -108,6 +111,8 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
     private MesProEdhrPermissionScopeService permissionScopeService;
     @Resource
     private MesProBatchRecordReportMapper reportMapper;
+    @Resource
+    private MesProBatchRecordVersionMapper batchRecordVersionMapper;
     @Resource
     private MesProBatchRecordJimuReportGateway jimuReportGateway;
     @Resource
@@ -319,12 +324,16 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
         for (MesProRouteFlowProcessBatchRecordDO record : records) {
             Long currentRouteProcessId =
                     resolveFrozenRouteProcessId(routeId, record.getRouteProcessId());
-            MesProEdhrPermissionScopeDO scope = record.getPermissionScopeId() == null
-                    ? null : permissionScopeMapper.selectById(record.getPermissionScopeId());
-            if (!checkTemplateReadiness(result, record)) {
+            ReadinessFormBinding formBinding = resolveReadinessFormBinding(result, record);
+            if (formBinding == null) {
                 return;
             }
-            if (!checkProcessFormFillRule(result, record, currentRouteProcessId, executorUserId)) {
+            MesProEdhrPermissionScopeDO scope = record.getPermissionScopeId() == null
+                    ? null : permissionScopeMapper.selectById(record.getPermissionScopeId());
+            if (!checkTemplateReadiness(result, record, formBinding)) {
+                return;
+            }
+            if (!checkProcessFormFillRule(result, record, formBinding, currentRouteProcessId, executorUserId)) {
                 hasProcessFormRuleGap = true;
             }
             if (scope != null) {
@@ -364,25 +373,31 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
 
     private boolean checkProcessFormFillRule(MesProEdhrRehearsalReadinessResult result,
                                              MesProRouteFlowProcessBatchRecordDO record,
+                                             ReadinessFormBinding formBinding,
                                              Long currentRouteProcessId,
                                              Long executorUserId) {
+        String reportId = formBinding.reportId();
+        Long batchRecordVersionId = formBinding.batchRecordVersionId();
         MesProEdhrProcessFormPermissionRuleDO fillRule = processFormPermissionRuleMapper.selectEnabledFillRuleForRouteOrReport(
-                currentRouteProcessId, record.getBatchRecordReportId(), record.getBatchRecordVersionId());
+                currentRouteProcessId, reportId, batchRecordVersionId);
         if (fillRule == null && !Objects.equals(currentRouteProcessId, record.getRouteProcessId())) {
             fillRule = processFormPermissionRuleMapper.selectEnabledFillRuleForRouteOrReport(
-                    record.getRouteProcessId(), record.getBatchRecordReportId(), record.getBatchRecordVersionId());
+                    record.getRouteProcessId(), reportId, batchRecordVersionId);
         }
         if (fillRule == null) {
             addBlocker(result, "PROCESS_FORM_FILL_RULE_MISSING", "executor", executorUserId,
                     "工序表单未配置启用的填写权限规则：routeProcessId=" + currentRouteProcessId
-                            + "，reportId=" + record.getBatchRecordReportId() + "。批次开始后无法生成可填写待办。",
+                            + "，boundReportId=" + record.getBatchRecordReportId()
+                            + "，resolvedReportId=" + reportId
+                            + "，batchRecordVersionId=" + batchRecordVersionId
+                            + "。批次开始后无法生成可填写待办。",
                     "在工艺路线电子批记录页签为该工序表单配置填写权限/派工规则后再演练。");
             return false;
         }
         if (StrUtil.isBlank(fillRule.getCandidateSourceType()) || StrUtil.isBlank(fillRule.getCandidateSourceIds())) {
             addBlocker(result, "PROCESS_FORM_FILL_RULE_CANDIDATE_EMPTY", "executor", executorUserId,
                     "工序表单填写权限规则缺少候选来源或候选对象：routeProcessId=" + currentRouteProcessId
-                            + "，reportId=" + record.getBatchRecordReportId() + "。",
+                            + "，reportId=" + reportId + "。",
                     "在工艺路线电子批记录页签补齐填写权限的候选来源和候选对象后再演练。");
             return false;
         }
@@ -426,19 +441,82 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
         return false;
     }
 
-    private boolean checkTemplateReadiness(MesProEdhrRehearsalReadinessResult result,
-                                           MesProRouteFlowProcessBatchRecordDO record) {
-        String reportId = record.getBatchRecordReportId();
+    private ReadinessFormBinding resolveReadinessFormBinding(MesProEdhrRehearsalReadinessResult result,
+                                                             MesProRouteFlowProcessBatchRecordDO record) {
+        String reportId = StrUtil.trim(record.getBatchRecordReportId());
         if (StrUtil.isBlank(reportId)) {
             addBlocker(result, "TEMPLATE_REPORT_MISSING", "template", record.getId(),
                     "工艺路线批记录未绑定报表。",
                     "为该批记录补齐 batchRecordReportId 后再预检。");
-            return false;
+            return null;
         }
         MesProBatchRecordReportDO report = reportMapper.selectByReportId(reportId);
         if (report == null) {
             addBlocker(result, "TEMPLATE_REPORT_MISSING", "template", record.getId(),
                     "找不到批记录报表元数据：" + reportId,
+                    "先完成报表生成或恢复报表元数据。");
+            return null;
+        }
+        Long definitionId = record.getBatchRecordDefinitionId() != null
+                ? record.getBatchRecordDefinitionId()
+                : report.getBatchRecordDefinitionId();
+        Long versionId = record.getBatchRecordVersionId() != null
+                ? record.getBatchRecordVersionId()
+                : report.getBatchRecordVersionId();
+        if (definitionId == null) {
+            addBlocker(result, "TEMPLATE_STABLE_IDENTITY_MISSING", "template", record.getId(),
+                    "工艺路线批记录绑定缺少稳定批记录定义身份，无法自动解析最新已发布版本：boundReportId=" + reportId + "。",
+                    "重新绑定该表单到批记录定义的最新已发布版本，或修复报表元数据中的 batchRecordDefinitionId 后再预检。");
+            return null;
+        }
+        MesProBatchRecordVersionDO latestVersion =
+                batchRecordVersionMapper.selectLatestApprovedByDefinitionId(definitionId);
+        if (latestVersion == null || latestVersion.getId() == null) {
+            addBlocker(result, "TEMPLATE_LATEST_APPROVED_VERSION_MISSING", "template", record.getId(),
+                    "批记录定义没有最新已发布版本：definitionId=" + definitionId
+                            + "，boundReportId=" + reportId + "。",
+                    "先完成该批记录定义的版本发布，再运行演练预检。");
+            return null;
+        }
+        if (report.getSourceTableIndex() == null) {
+            addBlocker(result, "TEMPLATE_LATEST_REPORT_MISSING", "template", record.getId(),
+                    "旧绑定报表缺少 sourceTableIndex，无法映射最新已发布版本成员表：boundReportId=" + reportId + "。",
+                    "修复报表元数据后再运行演练预检。");
+            return null;
+        }
+        String expectedFormSlotType = normalizeFormSlotType(StrUtil.blankToDefault(
+                record.getFormSlotType(), report.getFormSlotType()));
+        List<MesProBatchRecordReportDO> matches = reportMapper
+                .selectListByDefinitionIdAndVersionId(definitionId, latestVersion.getId()).stream()
+                .filter(candidate -> Objects.equals(report.getSourceTableIndex(), candidate.getSourceTableIndex()))
+                .filter(candidate -> Objects.equals(expectedFormSlotType,
+                        normalizeFormSlotType(candidate.getFormSlotType())))
+                .toList();
+        if (matches.size() != 1) {
+            addBlocker(result, "TEMPLATE_LATEST_REPORT_MISSING", "template", record.getId(),
+                    "无法在最新已发布版本中唯一定位成员报表：definitionId=" + definitionId
+                            + "，latestVersionId=" + latestVersion.getId()
+                            + "，sourceTableIndex=" + report.getSourceTableIndex()
+                            + "，formSlotType=" + expectedFormSlotType
+                            + "，matches=" + matches.size() + "。",
+                    "修复最新版本报表成员元数据后再运行演练预检。");
+            return null;
+        }
+        MesProBatchRecordReportDO latestReport = matches.get(0);
+        return new ReadinessFormBinding(latestReport.getReportId(), latestVersion.getId(), latestReport);
+    }
+
+    private String normalizeFormSlotType(String formSlotType) {
+        return StrUtil.blankToDefault(formSlotType, FORM_SLOT_MAIN);
+    }
+
+    private boolean checkTemplateReadiness(MesProEdhrRehearsalReadinessResult result,
+                                           MesProRouteFlowProcessBatchRecordDO record,
+                                           ReadinessFormBinding formBinding) {
+        String reportId = formBinding.reportId();
+        if (StrUtil.isBlank(reportId) || formBinding.report() == null) {
+            addBlocker(result, "TEMPLATE_REPORT_MISSING", "template", record.getId(),
+                    "找不到可预检的批记录报表元数据：" + record.getBatchRecordReportId(),
                     "先完成报表生成或恢复报表元数据。");
             return false;
         }
@@ -458,6 +536,11 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
             return false;
         }
         return true;
+    }
+
+    private record ReadinessFormBinding(String reportId,
+                                        Long batchRecordVersionId,
+                                        MesProBatchRecordReportDO report) {
     }
 
     private Long resolveFrozenRouteProcessId(Long routeId, Long snapshotRouteProcessId) {

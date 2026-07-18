@@ -1813,13 +1813,26 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     void openOrCreate_persistsBatchRecordVersionSnapshotFromRouteBindingToTask() {
         Fixture fixture = insertRouteFixture(false, false);
         MesProRouteProcessDO routeProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
+        Long definitionId = randomLongId();
+        MesProBatchRecordVersionDO oldVersion =
+                insertBatchRecordVersion(definitionId, "V1.0", "APPROVED");
+        MesProBatchRecordVersionDO latestApprovedVersion =
+                insertBatchRecordVersion(definitionId, "V2.0", "APPROVED");
         String reportId = insertReport("RPT-VERSIONED-TASK", "版本化批记录表");
+        MesProBatchRecordReportDO boundReport = reportMapper.selectByReportId(reportId);
+        boundReport.setBatchRecordDefinitionId(definitionId);
+        boundReport.setBatchRecordVersionId(oldVersion.getId());
+        boundReport.setFormSlotType("MAIN");
+        boundReport.setSourceTableIndex(5);
+        reportMapper.updateById(boundReport);
+        String latestReportId = insertVersionedReport("RPT-VERSIONED-TASK-LATEST", "版本化批记录表",
+                definitionId, latestApprovedVersion.getId(), 5, "MAIN");
         MesProRouteFlowProcessBatchRecordDO binding = insertBatchUseConfig(
                 fixture.routeId(), routeProcess.getId(), "SEQUENTIAL", reportId,
                 "BATCH_RECORD", "CONTROLLED_BATCH", 5001L,
                 "3333333333333333333333333333333333333333333333333333333333333333");
-        binding.setBatchRecordDefinitionId(71001L);
-        binding.setBatchRecordVersionId(71002L);
+        binding.setBatchRecordDefinitionId(definitionId);
+        binding.setBatchRecordVersionId(oldVersion.getId());
         routeFlowProcessBatchRecordMapper.updateById(binding);
 
         EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
@@ -1828,11 +1841,29 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setRouteId(fixture.routeId()));
 
         EdhrBatchExecutionTaskRespVO routeTask = routeTasks(created).get(0);
-        assertEquals(71001L, routeTask.getBatchRecordDefinitionId());
-        assertEquals(71002L, routeTask.getBatchRecordVersionId());
+        assertEquals(latestReportId, routeTask.getBatchRecordReportId());
+        assertEquals(definitionId, routeTask.getBatchRecordDefinitionId());
+        assertEquals(latestApprovedVersion.getId(), routeTask.getBatchRecordVersionId());
         MesProEdhrBatchExecutionTaskDO persistedTask = batchTaskMapper.selectById(routeTask.getId());
-        assertEquals(71001L, persistedTask.getBatchRecordDefinitionId());
-        assertEquals(71002L, persistedTask.getBatchRecordVersionId());
+        assertEquals(latestReportId, persistedTask.getBatchRecordReportId());
+        assertEquals(definitionId, persistedTask.getBatchRecordDefinitionId());
+        assertEquals(latestApprovedVersion.getId(), persistedTask.getBatchRecordVersionId());
+    }
+
+    @Test
+    void openOrCreate_blocksRouteBindingWhenReportCannotResolveStableDefinitionIdentity() {
+        Fixture fixture = insertRouteFixture(false, false);
+        MesProRouteProcessDO routeProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
+        String reportId = insertLegacyReportWithoutStableIdentity("RPT-LEGACY-NO-STABLE", "缺稳定身份批记录表");
+        insertBatchUseConfig(fixture.routeId(), routeProcess.getId(), "SEQUENTIAL", reportId,
+                "BATCH_RECORD", "CONTROLLED_BATCH", 5001L,
+                "3333333333333333333333333333333333333333333333333333333333333333");
+
+        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                        .setWorkOrderId(fixture.workOrderId())
+                        .setBatchCode("BATCH-LEGACY-NO-STABLE")
+                        .setRouteId(fixture.routeId())),
+                PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
     }
 
     @Test
@@ -2188,7 +2219,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         String lossReport = insertReport("RPT-BAD-LOSS", "缺失槽位损耗单");
         insertBatchUseConfigWithSlots(fixture.routeId(), firstProcess.getId(), "SEQUENTIAL", List.of(
                 batchSlot(mainReport, "MAIN", null, null, null, 1),
-                new BatchSlot(lossReport, null, "INTERNAL_RECORD", "INTERNAL_TRACE", 5031L,
+                new BatchSlot(lossReport, "UNKNOWN_SLOT", "INTERNAL_RECORD", "INTERNAL_TRACE", 5031L,
                         "REQUIRED", "PRODUCTION", "FINAL_DHR", null, 2)
         ));
 
@@ -3712,11 +3743,34 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     private String insertReport(String reportId, String name) {
+        Long definitionId = randomLongId();
+        MesProBatchRecordVersionDO version = insertBatchRecordVersion(definitionId, "V1.0", "APPROVED");
+        MesProBatchRecordReportDO report = new MesProBatchRecordReportDO();
+        report.setSampleKey("sample-" + reportId);
+        report.setBatchRecordName("压力泵批记录");
+        report.setFormSlotType("MAIN");
+        report.setRouteKey("A");
+        report.setBatchRecordDefinitionId(definitionId);
+        report.setBatchRecordVersionId(version.getId());
+        report.setSourceFileName("source.xlsx");
+        report.setSourceFileSha256("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        report.setSourceTableIndex((int) (Math.abs(randomLongId()) % 10000));
+        report.setTableTitle(name);
+        report.setReportId(reportId);
+        report.setReportCode(reportId);
+        report.setReportName(name);
+        report.setReportCategoryId("cat");
+        report.setLastImportTime(LocalDateTime.now());
+        reportMapper.insert(report);
+        return reportId;
+    }
+
+    private String insertLegacyReportWithoutStableIdentity(String reportId, String name) {
         MesProBatchRecordReportDO report = new MesProBatchRecordReportDO();
         report.setSampleKey("sample-" + reportId);
         report.setRouteKey("A");
-        report.setSourceFileName("source.xlsx");
-        report.setSourceFileSha256("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        report.setSourceFileName("legacy-source.xlsx");
+        report.setSourceFileSha256("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc");
         report.setSourceTableIndex((int) (Math.abs(randomLongId()) % 10000));
         report.setReportId(reportId);
         report.setReportCode(reportId);
@@ -3862,6 +3916,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .build();
         routeFlowProcessConfigMapper.insert(processConfig);
         for (BatchSlot slot : slots) {
+            alignReportSlotType(slot.reportId(), slot.formSlotType());
             routeFlowProcessBatchRecordMapper.insert(MesProRouteFlowProcessBatchRecordDO.builder()
                     .routeFlowProcessConfigId(processConfig.getId())
                     .routeId(routeId)
@@ -3880,6 +3935,19 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                     .reportSort(slot.reportSort())
                     .build());
         }
+    }
+
+    private void alignReportSlotType(String reportId, String formSlotType) {
+        MesProBatchRecordReportDO report = reportMapper.selectByReportId(reportId);
+        if (report == null) {
+            throw new IllegalStateException("test report is missing: " + reportId);
+        }
+        report.setFormSlotType(normalizeTestFormSlotType(formSlotType));
+        reportMapper.updateById(report);
+    }
+
+    private String normalizeTestFormSlotType(String formSlotType) {
+        return formSlotType == null || formSlotType.isBlank() ? "MAIN" : formSlotType;
     }
 
     private BatchSlot batchSlot(String reportId, String formSlotType, String recordCategory,

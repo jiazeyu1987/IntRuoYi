@@ -138,7 +138,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         List<FormPolicySlot> slots = parsePolicySlots(policy.getSlotsJson());
         validatePolicySlots(slots);
         for (FormPolicySlot slot : slots) {
-            FormTemplateVersionDO version = requireTenantTemplateVersion(slot.getTemplateVersionRef().getVersionId());
+            FormTemplateVersionDO version = requireLatestPublishedTemplateVersion(policy.getTenantId(), slot);
             if (!FormTemplateStatus.PUBLISHED.name().equals(version.getStatus())) {
                 throw new FormCenterException(FormCenterErrorCode.TEMPLATE_VERSION_IMMUTABLE,
                         "Only published template versions can be bound to published form policy: "
@@ -396,6 +396,16 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         return version;
     }
 
+    private FormTemplateVersionDO requireLatestPublishedTemplateVersion(Long tenantId, FormPolicySlot slot) {
+        Long templateId = parseTemplateId(slot, slot.getTemplateVersionRef());
+        FormTemplateVersionDO latestVersion = templateVersionMapper.selectLatestPublishedByTemplateId(tenantId, templateId);
+        if (latestVersion == null) {
+            throw new FormCenterException(FormCenterErrorCode.TEMPLATE_SOURCE_INVALID,
+                    "Latest published template version not found: " + templateId);
+        }
+        return latestVersion;
+    }
+
     private void requireStatus(FormActionInstanceDO instance, FormInstanceStatus... allowedStatuses) {
         for (FormInstanceStatus allowedStatus : allowedStatuses) {
             if (allowedStatus.name().equals(instance.getStatus())) {
@@ -425,7 +435,12 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     }
 
     private FormPolicySlot toPolicySlot(FormPolicySlotReqVO slotReqVO) {
-        FormTemplateVersionDO version = requireTenantTemplateVersion(slotReqVO.getTemplateVersionId());
+        FormTemplateVersionDO version = templateVersionMapper.selectLatestPublishedByTemplateId(
+                TenantContextHolder.getRequiredTenantId(), slotReqVO.getTemplateId());
+        if (version == null) {
+            throw new FormCenterException(FormCenterErrorCode.TEMPLATE_SOURCE_INVALID,
+                    "Latest published template version not found: " + slotReqVO.getTemplateId());
+        }
         return new FormPolicySlot(slotReqVO.getSlotCode(), Boolean.TRUE.equals(slotReqVO.getRequired()),
                 FormTemplateVersionRef.of(version.getId(), String.valueOf(version.getTemplateId()),
                         version.getVersionNo(), version.getTemplateName()));
@@ -500,13 +515,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     }
 
     private FormPolicySlot resolveLatestPublishedSlot(Long tenantId, FormPolicySlot slot) {
-        FormTemplateVersionRef ref = slot.getTemplateVersionRef();
-        Long templateId = parseTemplateId(slot, ref);
-        FormTemplateVersionDO latestVersion = templateVersionMapper.selectLatestPublishedByTemplateId(tenantId, templateId);
-        if (latestVersion == null) {
-            throw new FormCenterException(FormCenterErrorCode.TEMPLATE_SOURCE_INVALID,
-                    "Latest published template version not found: " + templateId);
-        }
+        FormTemplateVersionDO latestVersion = requireLatestPublishedTemplateVersion(tenantId, slot);
         return new FormPolicySlot(slot.getSlotCode(), slot.isRequired(),
                 FormTemplateVersionRef.of(latestVersion.getId(), String.valueOf(latestVersion.getTemplateId()),
                         latestVersion.getVersionNo(), latestVersion.getTemplateName()));

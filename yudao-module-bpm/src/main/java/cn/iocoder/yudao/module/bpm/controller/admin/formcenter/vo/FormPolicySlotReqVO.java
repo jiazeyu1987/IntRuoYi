@@ -17,8 +17,8 @@ public class FormPolicySlotReqVO {
     @NotNull
     private Boolean required;
 
-    @Schema(description = "模板版本编号")
+    @Schema(description = "模板稳定编号")
     @NotNull
-    private Long templateVersionId;
+    private Long templateId;
 
 }

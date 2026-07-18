@@ -1737,7 +1737,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 ? record.getBatchRecordDefinitionId()
                 : boundReport.getBatchRecordDefinitionId();
         if (definitionId == null) {
-            return new ResolvedRouteFormBinding(record, boundReport);
+            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
         }
         MesProBatchRecordVersionDO latestVersion =
                 batchRecordVersionMapper.selectLatestApprovedByDefinitionId(definitionId);
@@ -2662,7 +2662,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 ? task.getBatchRecordDefinitionId()
                 : boundReport.getBatchRecordDefinitionId();
         if (definitionId == null) {
-            return new ResolvedTaskFormBinding(task.getBatchRecordReportId(), task.getBatchRecordVersionId());
+            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
         }
         MesProBatchRecordVersionDO latestVersion =
                 batchRecordVersionMapper.selectLatestApprovedByDefinitionId(definitionId);
