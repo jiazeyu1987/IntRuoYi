@@ -9,28 +9,32 @@ DELIMITER //
 CREATE PROCEDURE ensure_bpm_admin_role_assignment_20260718()
 BEGIN
   DECLARE v_admin_user_id BIGINT DEFAULT NULL;
-  DECLARE v_bpm_admin_role_id BIGINT DEFAULT 910311;
+  DECLARE v_preferred_bpm_admin_role_id BIGINT DEFAULT 910311;
+  DECLARE v_bpm_admin_role_id BIGINT DEFAULT NULL;
+  DECLARE v_should_insert_bpm_admin_role TINYINT DEFAULT 0;
+  DECLARE v_insert_bpm_admin_with_preferred_id TINYINT DEFAULT 0;
   DECLARE v_approval_entry_role_id BIGINT DEFAULT NULL;
   DECLARE v_approval_admin_role_id BIGINT DEFAULT NULL;
   DECLARE v_menu_category_id BIGINT DEFAULT NULL;
 
-  IF EXISTS (
-    SELECT 1
-      FROM system_role
-     WHERE id = v_bpm_admin_role_id
-       AND (code <> 'bpm_admin' OR tenant_id <> 1)
-  ) THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Role id 910311 is already occupied by another role';
-  END IF;
+  SELECT id
+    INTO v_bpm_admin_role_id
+    FROM system_role
+   WHERE code = 'bpm_admin'
+     AND tenant_id = 1
+   ORDER BY deleted ASC, id
+   LIMIT 1;
 
-  IF EXISTS (
-    SELECT 1
-      FROM system_role
-     WHERE code = 'bpm_admin'
-       AND tenant_id = 1
-       AND id <> v_bpm_admin_role_id
-  ) THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'bpm_admin role already exists with a different id';
+  IF v_bpm_admin_role_id IS NULL THEN
+    SET v_should_insert_bpm_admin_role = 1;
+    IF NOT EXISTS (
+      SELECT 1
+        FROM system_role
+       WHERE id = v_preferred_bpm_admin_role_id
+    ) THEN
+      SET v_bpm_admin_role_id = v_preferred_bpm_admin_role_id;
+      SET v_insert_bpm_admin_with_preferred_id = 1;
+    END IF;
   END IF;
 
   SELECT id
@@ -191,20 +195,30 @@ BEGIN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'BPM workflow management menu is not under approval center';
   END IF;
 
-  INSERT INTO system_role (
-    id, name, code, sort, category_id, data_scope, data_scope_dept_ids,
-    status, type, remark, creator, create_time, updater, update_time,
-    deleted, tenant_id
-  )
-  SELECT v_bpm_admin_role_id, 'BPM管理员', 'bpm_admin', 910311, v_menu_category_id, 1, '',
-         0, 2, '审批中心流程管理菜单及 BPM 配置维护权限', 'codex', NOW(), 'codex', NOW(),
-         b'0', 1
-    FROM DUAL
-   WHERE NOT EXISTS (
-     SELECT 1
-       FROM system_role
-      WHERE id = v_bpm_admin_role_id
-   );
+  IF v_should_insert_bpm_admin_role = 1 AND v_insert_bpm_admin_with_preferred_id = 1 THEN
+    INSERT INTO system_role (
+      id, name, code, sort, category_id, data_scope, data_scope_dept_ids,
+      status, type, remark, creator, create_time, updater, update_time,
+      deleted, tenant_id
+    )
+    VALUES (
+      v_bpm_admin_role_id, 'BPM管理员', 'bpm_admin', 910311, v_menu_category_id, 1, '',
+      0, 2, '审批中心流程管理菜单及 BPM 配置维护权限', 'codex', NOW(), 'codex', NOW(),
+      b'0', 1
+    );
+  ELSEIF v_should_insert_bpm_admin_role = 1 THEN
+    INSERT INTO system_role (
+      name, code, sort, category_id, data_scope, data_scope_dept_ids,
+      status, type, remark, creator, create_time, updater, update_time,
+      deleted, tenant_id
+    )
+    VALUES (
+      'BPM管理员', 'bpm_admin', 910311, v_menu_category_id, 1, '',
+      0, 2, '审批中心流程管理菜单及 BPM 配置维护权限', 'codex', NOW(), 'codex', NOW(),
+      b'0', 1
+    );
+    SET v_bpm_admin_role_id = LAST_INSERT_ID();
+  END IF;
 
   UPDATE system_role
      SET name = 'BPM管理员',

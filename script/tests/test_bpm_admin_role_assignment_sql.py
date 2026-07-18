@@ -26,8 +26,6 @@ def test_migration_declares_metadata_role_and_fail_fast_guards() -> None:
     assert "SIGNAL SQLSTATE '45000'" in text
 
     for required_guard in [
-        "Role id 910311 is already occupied by another role",
-        "bpm_admin role already exists with a different id",
         "Missing enabled tenant 1 admin user",
         "Missing tenant 1 approval_center_entry role",
         "Missing tenant 1 approval_admin role",
@@ -36,6 +34,20 @@ def test_migration_declares_metadata_role_and_fail_fast_guards() -> None:
         "BPM workflow management menu is not under approval center",
     ]:
         assert required_guard in text
+
+
+def test_bpm_admin_role_id_is_resolved_by_business_key_not_hardcoded_id() -> None:
+    text = read_sql()
+
+    assert "DECLARE v_preferred_bpm_admin_role_id BIGINT DEFAULT 910311;" in text
+    assert "DECLARE v_bpm_admin_role_id BIGINT DEFAULT NULL;" in text
+    assert "WHERE code = 'bpm_admin'" in text
+    assert "ORDER BY deleted ASC, id" in text
+    assert "SET v_bpm_admin_role_id = v_preferred_bpm_admin_role_id;" in text
+    assert "LAST_INSERT_ID()" in text
+    assert "Role id 910311 is already occupied by another role" not in text
+    assert "bpm_admin role already exists with a different id" not in text
+    assert "DECLARE v_bpm_admin_role_id BIGINT DEFAULT 910311;" not in text
 
 
 def test_bpm_admin_receives_workflow_management_and_form_center_menus() -> None:
