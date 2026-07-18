@@ -119,6 +119,45 @@ class DccApprovalTaskAdapterTest {
     }
 
     @Test
+    void pageTodoSkipsFormActionBusinessKeyFromSharedBpmProcess() {
+        Task formTask = mock(Task.class);
+        when(formTask.getProcessInstanceId()).thenReturn("pi-form-action");
+
+        Task dccTask = mock(Task.class);
+        when(dccTask.getId()).thenReturn("task-dcc");
+        when(dccTask.getName()).thenReturn("文控审核");
+        when(dccTask.getTaskDefinitionKey()).thenReturn("DOC_CONTROL_REVIEW");
+        when(dccTask.getProcessInstanceId()).thenReturn("pi-dcc");
+        when(dccTask.getCreateTime()).thenReturn(new Date(1782180000000L));
+
+        when(bpmTaskService.getTaskTodoPage(eq(100L), any(BpmTaskPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(formTask, dccTask), 2L));
+
+        ProcessInstance formProcess = mock(ProcessInstance.class);
+        when(formProcess.getBusinessKey()).thenReturn("FORM_ACTION:FCI-122-1784320139265");
+        ProcessInstance dccProcess = mock(ProcessInstance.class);
+        when(dccProcess.getBusinessKey()).thenReturn("6001");
+        when(dccProcess.getStartUserId()).thenReturn("501");
+        when(processInstanceService.getProcessInstanceMap(Set.of("pi-form-action", "pi-dcc")))
+                .thenReturn(Map.of("pi-form-action", formProcess, "pi-dcc", dccProcess));
+
+        DccControlledFileRespVO file = new DccControlledFileRespVO();
+        file.setId(6001L);
+        file.setTitle("DCC-SOP-001");
+        file.setFileNumber("SOP-001");
+        file.setStatus("PENDING_DOC_CONTROL_REVIEW");
+        when(workflowService.getControlledFile(6001L)).thenReturn(file);
+
+        PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.DCC, null, 1, 10));
+
+        assertEquals(1L, page.getTotal());
+        assertEquals(1, page.getList().size());
+        assertEquals("6001", page.getList().get(0).getBusinessKey());
+        assertEquals("DCC-SOP-001", page.getList().get(0).getBusinessTitle());
+    }
+
+    @Test
     void pageDoneUsesDeletedControlledFileSnapshotForHistoricalSummary() {
         HistoricTaskInstance task = mock(HistoricTaskInstance.class);
         when(task.getId()).thenReturn("historic-task-1");
@@ -214,6 +253,49 @@ class DccApprovalTaskAdapterTest {
         assertEquals("DELETED", summary.getBusinessStatus());
         assertEquals(Boolean.TRUE, summary.getBusinessDeleted());
         assertEquals("/dcc/controlled-file/detail/6009", summary.getDetailRoute());
+    }
+
+    @Test
+    void pageDoneSkipsFormActionBusinessKeyFromSharedBpmProcess() {
+        HistoricTaskInstance formTask = mock(HistoricTaskInstance.class);
+        when(formTask.getProcessInstanceId()).thenReturn("historic-pi-form-action");
+
+        HistoricTaskInstance dccTask = mock(HistoricTaskInstance.class);
+        when(dccTask.getId()).thenReturn("historic-task-dcc");
+        when(dccTask.getName()).thenReturn("文控审核");
+        when(dccTask.getTaskDefinitionKey()).thenReturn("DOC_CONTROL_REVIEW");
+        when(dccTask.getProcessInstanceId()).thenReturn("historic-pi-dcc");
+        when(dccTask.getCreateTime()).thenReturn(new Date(1782180000000L));
+        when(dccTask.getEndTime()).thenReturn(new Date(1782180300000L));
+        when(dccTask.getTaskLocalVariables()).thenReturn(Map.of("TASK_STATUS", 2));
+
+        when(bpmTaskService.getTaskDonePage(eq(100L), any(BpmTaskPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(formTask, dccTask), 2L));
+
+        HistoricProcessInstance formProcess = mock(HistoricProcessInstance.class);
+        when(formProcess.getBusinessKey()).thenReturn("FORM_ACTION:FCI-122-1784320139265");
+        HistoricProcessInstance dccProcess = mock(HistoricProcessInstance.class);
+        when(dccProcess.getBusinessKey()).thenReturn("6002");
+        when(dccProcess.getStartUserId()).thenReturn("501");
+        when(processInstanceService.getHistoricProcessInstanceMap(Set.of("historic-pi-form-action", "historic-pi-dcc")))
+                .thenReturn(Map.of("historic-pi-form-action", formProcess, "historic-pi-dcc", dccProcess));
+
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(6002L)
+                .title("历史文控文件")
+                .fileNumber("DCC-6002")
+                .status("APPROVED")
+                .processInstanceId("historic-pi-dcc")
+                .build();
+        when(controlledFileMapper.selectByIdIncludingDeleted(6002L)).thenReturn(file);
+
+        PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.DONE, ApprovalModuleCode.DCC, null, 1, 10));
+
+        assertEquals(1L, page.getTotal());
+        assertEquals(1, page.getList().size());
+        assertEquals("6002", page.getList().get(0).getBusinessKey());
+        assertEquals("历史文控文件", page.getList().get(0).getBusinessTitle());
     }
 
     @Test
