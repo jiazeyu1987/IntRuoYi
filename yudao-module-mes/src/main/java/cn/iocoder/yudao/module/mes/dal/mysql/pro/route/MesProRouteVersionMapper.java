@@ -13,10 +13,13 @@ import java.util.List;
 @Mapper
 public interface MesProRouteVersionMapper extends BaseMapperX<MesProRouteVersionDO> {
 
+    String STATUS_ACTIVE = "ACTIVE";
+
     default MesProRouteVersionDO selectActiveByRouteId(Long routeId) {
         return selectOne(new LambdaQueryWrapperX<MesProRouteVersionDO>()
                 .eq(MesProRouteVersionDO::getRouteId, routeId)
-                .eq(MesProRouteVersionDO::getActive, Boolean.TRUE));
+                .eq(MesProRouteVersionDO::getActive, Boolean.TRUE)
+                .eq(MesProRouteVersionDO::getLifecycleStatus, STATUS_ACTIVE));
     }
 
     default MesProRouteVersionDO selectByRouteIdAndVersionNo(Long routeId, String versionNo) {

@@ -100,6 +100,17 @@ class MesProRouteVersionLifecycleSchemaTest {
         assertHasFields(MesProRouteScheduleConfigDO.class, "routeVersionId", "routeProcessId");
     }
 
+    @Test
+    void scheduleRuntimeSelectsOnlyActiveLifecycleRouteVersionAsLatestApprovedReference() throws Exception {
+        Path projectDir = findProjectDir();
+        String mapperSource = read(projectDir,
+                "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/mysql/pro/route/MesProRouteVersionMapper.java");
+
+        assertTrue(mapperSource.contains("MesProRouteVersionDO::getLifecycleStatus")
+                        && mapperSource.contains("STATUS_ACTIVE"),
+                "排产运行态解析路线版本时必须同时要求 active=true 和 lifecycleStatus=ACTIVE");
+    }
+
     private static void assertSchemaContainsColumns(String schema, String tableName, String... columns) {
         assertTrue(schemaContainsToken(schema, tableName), "Missing table reference in schema: " + tableName);
         for (String column : columns) {

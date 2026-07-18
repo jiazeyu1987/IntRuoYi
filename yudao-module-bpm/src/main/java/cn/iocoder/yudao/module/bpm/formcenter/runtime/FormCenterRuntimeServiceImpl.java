@@ -488,8 +488,41 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
                 .bpmProcessKey(policyDO.getBpmProcessKey())
                 .effectExecutorCode(policyDO.getEffectExecutorCode())
                 .status(policyDO.getStatus())
-                .slots(JsonUtils.parseArray(policyDO.getSlotsJson(), FormPolicySlot.class))
+                .slots(resolveLatestPublishedSlots(policyDO.getTenantId(),
+                        JsonUtils.parseArray(policyDO.getSlotsJson(), FormPolicySlot.class)))
                 .build();
+    }
+
+    private List<FormPolicySlot> resolveLatestPublishedSlots(Long tenantId, List<FormPolicySlot> slots) {
+        return slots.stream()
+                .map(slot -> resolveLatestPublishedSlot(tenantId, slot))
+                .toList();
+    }
+
+    private FormPolicySlot resolveLatestPublishedSlot(Long tenantId, FormPolicySlot slot) {
+        FormTemplateVersionRef ref = slot.getTemplateVersionRef();
+        Long templateId = parseTemplateId(slot, ref);
+        FormTemplateVersionDO latestVersion = templateVersionMapper.selectLatestPublishedByTemplateId(tenantId, templateId);
+        if (latestVersion == null) {
+            throw new FormCenterException(FormCenterErrorCode.TEMPLATE_SOURCE_INVALID,
+                    "Latest published template version not found: " + templateId);
+        }
+        return new FormPolicySlot(slot.getSlotCode(), slot.isRequired(),
+                FormTemplateVersionRef.of(latestVersion.getId(), String.valueOf(latestVersion.getTemplateId()),
+                        latestVersion.getVersionNo(), latestVersion.getTemplateName()));
+    }
+
+    private Long parseTemplateId(FormPolicySlot slot, FormTemplateVersionRef ref) {
+        if (ref == null || ref.getTemplateCode() == null || ref.getTemplateCode().isBlank()) {
+            throw new FormCenterException(FormCenterErrorCode.TEMPLATE_SOURCE_INVALID,
+                    "Form policy slot must carry template identity: " + slot.getSlotCode());
+        }
+        try {
+            return Long.valueOf(ref.getTemplateCode());
+        } catch (NumberFormatException ex) {
+            throw new FormCenterException(FormCenterErrorCode.TEMPLATE_SOURCE_INVALID,
+                    "Form policy slot template identity is invalid: " + slot.getSlotCode());
+        }
     }
 
     private FormCenterTemplateRespVO toTemplateResp(FormTemplateVersionDO version) {

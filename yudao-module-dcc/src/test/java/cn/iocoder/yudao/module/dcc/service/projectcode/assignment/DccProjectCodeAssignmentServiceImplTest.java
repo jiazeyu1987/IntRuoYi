@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.service.projectcode.assignment;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.assignment.DccProjectCodeAssignmentCreateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.assignment.DccProjectCodeAssignmentRevokeReqVO;
@@ -129,9 +130,55 @@ class DccProjectCodeAssignmentServiceImplTest extends BaseMockitoUnitTest {
                 PROJECT_CODE_ASSIGNMENT_INACTIVE);
 
         when(assignmentMapper.selectById(9102L)).thenReturn(activeAssignment().id(9102L).build());
-        when(assignmentFileMapper.selectByAssignmentIdAndFileId(9102L, 901L)).thenReturn(null);
         assertServiceException(() -> assignmentService.assertMetadataUpdateAllowed(123L, 901L, 9102L),
                 PROJECT_CODE_ASSIGNMENT_FILE_SCOPE_INVALID);
+    }
+
+    @Test
+    void assertMetadataUpdateAllowed_resolvesLatestApprovedFileByMasterIdentity() {
+        DccControlledFileDO latestFile = controlledFile(901L, 700L, "ACTIVE");
+        when(assignmentMapper.selectById(9100L)).thenReturn(activeAssignment().build());
+        when(controlledFileMapper.selectById(901L)).thenReturn(latestFile);
+        when(controlledFileMapper.selectLatestApprovedByMasterId(700L)).thenReturn(latestFile);
+        when(assignmentFileMapper.selectByAssignmentIdAndMasterId(9100L, 700L))
+                .thenReturn(assignmentFile(8000L, 9100L, 900L, 700L));
+
+        DccProjectCodeAssignmentAuthorization authorization =
+                assignmentService.assertMetadataUpdateAllowed(123L, 901L, 9100L);
+
+        assertEquals(9100L, authorization.assignmentId());
+        assertEquals(3000L, authorization.projectCodeId());
+        verify(assignmentFileMapper).selectByAssignmentIdAndMasterId(9100L, 700L);
+    }
+
+    @Test
+    void assertMetadataUpdateAllowed_rejectsOldRevisionWhenNewApprovedFileExists() {
+        DccControlledFileDO oldFile = controlledFile(900L, 700L, "SUPERSEDED");
+        DccControlledFileDO latestFile = controlledFile(901L, 700L, "ACTIVE");
+        when(assignmentMapper.selectById(9100L)).thenReturn(activeAssignment().build());
+        when(controlledFileMapper.selectById(900L)).thenReturn(oldFile);
+        when(controlledFileMapper.selectLatestApprovedByMasterId(700L)).thenReturn(latestFile);
+
+        assertServiceException(() -> assignmentService.assertMetadataUpdateAllowed(123L, 900L, 9100L),
+                PROJECT_CODE_ASSIGNMENT_FILE_SCOPE_INVALID);
+    }
+
+    @Test
+    void markAssignmentFileChanged_updatesAssignmentSnapshotByLatestFileMasterIdentity() {
+        DccControlledFileDO latestFile = controlledFile(901L, 700L, "ACTIVE");
+        when(controlledFileMapper.selectById(901L)).thenReturn(latestFile);
+        when(controlledFileMapper.selectLatestApprovedByMasterId(700L)).thenReturn(latestFile);
+        when(assignmentFileMapper.selectByAssignmentIdAndMasterId(9100L, 700L))
+                .thenReturn(assignmentFile(8000L, 9100L, 900L, 700L));
+        when(assignmentMapper.selectById(9100L)).thenReturn(activeAssignment().build());
+
+        assignmentService.markAssignmentFileChanged(9100L, 901L, 2);
+
+        ArgumentCaptor<DccProjectCodeAssignmentFileDO> fileCaptor =
+                ArgumentCaptor.forClass(DccProjectCodeAssignmentFileDO.class);
+        verify(assignmentFileMapper).updateById(fileCaptor.capture());
+        assertEquals(8000L, fileCaptor.getValue().getId());
+        assertEquals(2, fileCaptor.getValue().getChangedFieldCount());
     }
 
     @Test
@@ -142,6 +189,25 @@ class DccProjectCodeAssignmentServiceImplTest extends BaseMockitoUnitTest {
         assertServiceException(() -> assignmentService.getAssignmentFilePage(456L, 9100L,
                 new cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.assignment.DccProjectCodeAssignmentFilePageReqVO()),
                 CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED);
+    }
+
+    @Test
+    void getAssignmentFilePage_resolvesLatestApprovedFileByMasterIdentityForDisplay() {
+        DccControlledFileDO latestFile = controlledFile(901L, 700L, "ACTIVE");
+        var reqVO = new cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.assignment.DccProjectCodeAssignmentFilePageReqVO();
+        when(assignmentMapper.selectById(9100L)).thenReturn(activeAssignment().build());
+        when(permissionApi.hasAnyRoles(99L, "doc_control")).thenReturn(true);
+        when(assignmentFileMapper.selectPage(9100L, reqVO)).thenReturn(new PageResult<>(
+                List.of(assignmentFile(8000L, 9100L, 900L, 700L)), 1L));
+        when(controlledFileMapper.selectLatestApprovedByMasterId(700L)).thenReturn(latestFile);
+
+        var pageResult = assignmentService.getAssignmentFilePage(99L, 9100L, reqVO);
+
+        assertEquals(1, pageResult.getList().size());
+        assertEquals(901L, pageResult.getList().get(0).getId());
+        assertEquals("DOC-901", pageResult.getList().get(0).getFileNumber());
+        assertEquals(9100L, pageResult.getList().get(0).getMetadataEditAssignmentId());
+        verify(controlledFileMapper).selectLatestApprovedByMasterId(700L);
     }
 
     @Test
@@ -172,16 +238,34 @@ class DccProjectCodeAssignmentServiceImplTest extends BaseMockitoUnitTest {
     }
 
     private DccControlledFileDO controlledFile(Long id) {
+        return controlledFile(id, 700L, "ACTIVE");
+    }
+
+    private DccControlledFileDO controlledFile(Long id, Long masterId, String status) {
         return DccControlledFileDO.builder()
                 .id(id)
-                .masterId(700L)
+                .masterId(masterId)
                 .fileName("FILE-" + id)
                 .fileNumber("DOC-" + id)
                 .categoryId(11L)
                 .directoryId(31L)
+                .status(status)
                 .fileTypeLevel1("技术文件")
                 .fileTypeLevel2("DMR")
                 .fileTypeLevel3("生产记录")
+                .build();
+    }
+
+    private DccProjectCodeAssignmentFileDO assignmentFile(Long id, Long assignmentId, Long controlledFileId,
+                                                          Long masterId) {
+        return DccProjectCodeAssignmentFileDO.builder()
+                .id(id)
+                .assignmentId(assignmentId)
+                .projectCodeId(3000L)
+                .controlledFileId(controlledFileId)
+                .masterId(masterId)
+                .changed(Boolean.FALSE)
+                .changedFieldCount(0)
                 .build();
     }
 

@@ -102,6 +102,19 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
         return selectList(DccControlledFileDO::getMasterId, masterId);
     }
 
+    default DccControlledFileDO selectLatestApprovedByMasterId(Long masterId) {
+        if (masterId == null) {
+            return null;
+        }
+        return selectOne(new LambdaQueryWrapperX<DccControlledFileDO>()
+                .eq(DccControlledFileDO::getMasterId, masterId)
+                .in(DccControlledFileDO::getStatus, List.of(
+                        DccControlledFileStatusEnum.ACTIVE.getStatus(),
+                        DccControlledFileStatusEnum.APPROVED.getStatus()))
+                .orderByDesc(DccControlledFileDO::getId)
+                .last("LIMIT 1"));
+    }
+
     default long selectCountByReferencedFileId(Long fileId) {
         if (fileId == null) {
             return 0L;

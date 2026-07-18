@@ -24,4 +24,13 @@ public interface FormTemplateVersionMapper extends BaseMapperX<FormTemplateVersi
                 .eq("version_no", versionNo));
     }
 
+    default FormTemplateVersionDO selectLatestPublishedByTemplateId(Long tenantId, Long templateId) {
+        return selectOne(new QueryWrapperX<FormTemplateVersionDO>()
+                .eq("tenant_id", tenantId)
+                .eq("template_id", templateId)
+                .eq("status", "PUBLISHED")
+                .orderByDesc("id")
+                .last("LIMIT 1"));
+    }
+
 }

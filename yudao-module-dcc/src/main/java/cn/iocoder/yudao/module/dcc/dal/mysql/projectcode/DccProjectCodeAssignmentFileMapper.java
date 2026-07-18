@@ -23,6 +23,12 @@ public interface DccProjectCodeAssignmentFileMapper extends BaseMapperX<DccProje
                 .eq(DccProjectCodeAssignmentFileDO::getControlledFileId, controlledFileId));
     }
 
+    default DccProjectCodeAssignmentFileDO selectByAssignmentIdAndMasterId(Long assignmentId, Long masterId) {
+        return selectOne(new LambdaQueryWrapperX<DccProjectCodeAssignmentFileDO>()
+                .eq(DccProjectCodeAssignmentFileDO::getAssignmentId, assignmentId)
+                .eq(DccProjectCodeAssignmentFileDO::getMasterId, masterId));
+    }
+
     default List<DccProjectCodeAssignmentFileDO> selectListByAssignmentId(Long assignmentId) {
         return selectList(new LambdaQueryWrapperX<DccProjectCodeAssignmentFileDO>()
                 .eq(DccProjectCodeAssignmentFileDO::getAssignmentId, assignmentId)
@@ -35,36 +41,57 @@ public interface DccProjectCodeAssignmentFileMapper extends BaseMapperX<DccProje
     }
 
     @Select("""
-            SELECT DISTINCT assignment_file.controlled_file_id
+            SELECT DISTINCT latest_file.id
             FROM dcc_project_code_assignment_file assignment_file
             JOIN dcc_project_code_assignment assignment
               ON assignment.id = assignment_file.assignment_id
+            JOIN (
+                SELECT master_id,
+                       MAX(id) AS latest_file_id
+                FROM dcc_controlled_file
+                WHERE deleted = 0
+                  AND status IN ('ACTIVE', 'APPROVED')
+                  AND master_id IS NOT NULL
+                GROUP BY master_id
+            ) latest
+              ON latest.master_id = assignment_file.master_id
+            JOIN dcc_controlled_file latest_file
+              ON latest_file.id = latest.latest_file_id
             WHERE assignment_file.deleted = 0
               AND assignment.deleted = 0
               AND assignment.assignee_user_id = #{assigneeUserId}
               AND assignment.status = 'ACTIVE'
               AND (assignment.expire_time IS NULL OR assignment.expire_time > #{now})
-              AND assignment_file.controlled_file_id IS NOT NULL
-            ORDER BY assignment_file.controlled_file_id
+              AND assignment_file.master_id IS NOT NULL
+            ORDER BY latest_file.id
             """)
     List<Long> selectActiveControlledFileIdsByAssigneeUserId(@Param("assigneeUserId") Long assigneeUserId,
                                                              @Param("now") LocalDateTime now);
 
     @Select("""
-            SELECT DISTINCT controlled_file.directory_id
+            SELECT DISTINCT latest_file.directory_id
             FROM dcc_project_code_assignment_file assignment_file
             JOIN dcc_project_code_assignment assignment
               ON assignment.id = assignment_file.assignment_id
-            JOIN dcc_controlled_file controlled_file
-              ON controlled_file.id = assignment_file.controlled_file_id
+            JOIN (
+                SELECT master_id,
+                       MAX(id) AS latest_file_id
+                FROM dcc_controlled_file
+                WHERE deleted = 0
+                  AND status IN ('ACTIVE', 'APPROVED')
+                  AND master_id IS NOT NULL
+                GROUP BY master_id
+            ) latest
+              ON latest.master_id = assignment_file.master_id
+            JOIN dcc_controlled_file latest_file
+              ON latest_file.id = latest.latest_file_id
             WHERE assignment_file.deleted = 0
               AND assignment.deleted = 0
-              AND controlled_file.deleted = 0
               AND assignment.assignee_user_id = #{assigneeUserId}
               AND assignment.status = 'ACTIVE'
               AND (assignment.expire_time IS NULL OR assignment.expire_time > #{now})
-              AND controlled_file.directory_id IS NOT NULL
-            ORDER BY controlled_file.directory_id
+              AND latest_file.directory_id IS NOT NULL
+            ORDER BY latest_file.directory_id
             """)
     List<Long> selectActiveDirectoryIdsByAssigneeUserId(@Param("assigneeUserId") Long assigneeUserId,
                                                         @Param("now") LocalDateTime now);

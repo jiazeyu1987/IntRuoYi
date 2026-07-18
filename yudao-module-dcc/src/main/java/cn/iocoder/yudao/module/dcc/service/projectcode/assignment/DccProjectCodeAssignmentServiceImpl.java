@@ -22,7 +22,6 @@ import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMetadataUpdateS
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +30,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -126,13 +126,10 @@ public class DccProjectCodeAssignmentServiceImpl implements DccProjectCodeAssign
                                                                                 DccProjectCodeAssignmentFilePageReqVO reqVO) {
         DccProjectCodeAssignmentDO assignment = validateReadableAssignment(userId, assignmentId);
         PageResult<DccProjectCodeAssignmentFileDO> pageResult = assignmentFileMapper.selectPage(assignmentId, reqVO);
-        List<Long> fileIds = convertList(pageResult.getList(), DccProjectCodeAssignmentFileDO::getControlledFileId);
-        Map<Long, DccControlledFileDO> fileMap = fileIds.isEmpty()
-                ? Map.of()
-                : convertMap(controlledFileMapper.selectBatchIds(fileIds), DccControlledFileDO::getId);
+        Map<Long, DccControlledFileDO> fileMap = selectLatestApprovedFileMapByMasterId(pageResult.getList());
         boolean editable = isDocControl(userId) || isAssignmentActiveForUser(assignment, userId);
         List<DccProjectCodeAssignmentFileRespVO> list = pageResult.getList().stream()
-                .map(item -> toAssignmentFileRespVO(item, fileMap.get(item.getControlledFileId()), editable))
+                .map(item -> toAssignmentFileRespVO(item, fileMap.get(item.getMasterId()), editable))
                 .toList();
         return new PageResult<>(list, pageResult.getTotal());
     }
@@ -172,11 +169,7 @@ public class DccProjectCodeAssignmentServiceImpl implements DccProjectCodeAssign
         if (!isAssignmentActive(assignment)) {
             throw exception(PROJECT_CODE_ASSIGNMENT_INACTIVE);
         }
-        DccProjectCodeAssignmentFileDO assignmentFile =
-                assignmentFileMapper.selectByAssignmentIdAndFileId(assignmentId, fileId);
-        if (assignmentFile == null) {
-            throw exception(PROJECT_CODE_ASSIGNMENT_FILE_SCOPE_INVALID);
-        }
+        resolveCurrentApprovedAssignmentFile(assignmentId, fileId);
         return DccProjectCodeAssignmentAuthorization.assignedUser(assignmentId, assignment.getProjectCodeId());
     }
 
@@ -187,10 +180,7 @@ public class DccProjectCodeAssignmentServiceImpl implements DccProjectCodeAssign
             return;
         }
         DccProjectCodeAssignmentFileDO assignmentFile =
-                assignmentFileMapper.selectByAssignmentIdAndFileId(assignmentId, controlledFileId);
-        if (assignmentFile == null) {
-            throw exception(PROJECT_CODE_ASSIGNMENT_FILE_SCOPE_INVALID);
-        }
+                resolveCurrentApprovedAssignmentFile(assignmentId, controlledFileId);
         boolean alreadyChanged = Boolean.TRUE.equals(assignmentFile.getChanged());
         int totalFileChangedFieldCount = safeInt(assignmentFile.getChangedFieldCount()) + changedFieldCount;
         assignmentFileMapper.updateById(DccProjectCodeAssignmentFileDO.builder()
@@ -204,12 +194,50 @@ public class DccProjectCodeAssignmentServiceImpl implements DccProjectCodeAssign
         if (assignment == null) {
             throw exception(PROJECT_CODE_ASSIGNMENT_NOT_EXISTS);
         }
-        assignmentMapper.update(null, new LambdaUpdateWrapper<DccProjectCodeAssignmentDO>()
-                .eq(DccProjectCodeAssignmentDO::getId, assignmentId)
-                .set(DccProjectCodeAssignmentDO::getChangedFileCount,
-                        safeInt(assignment.getChangedFileCount()) + (alreadyChanged ? 0 : 1))
-                .set(DccProjectCodeAssignmentDO::getChangedFieldCount,
-                        safeInt(assignment.getChangedFieldCount()) + changedFieldCount));
+        assignmentMapper.updateById(DccProjectCodeAssignmentDO.builder()
+                .id(assignmentId)
+                .changedFileCount(safeInt(assignment.getChangedFileCount()) + (alreadyChanged ? 0 : 1))
+                .changedFieldCount(safeInt(assignment.getChangedFieldCount()) + changedFieldCount)
+                .build());
+    }
+
+    private DccProjectCodeAssignmentFileDO resolveCurrentApprovedAssignmentFile(Long assignmentId,
+                                                                                Long controlledFileId) {
+        DccControlledFileDO requestedFile = controlledFileMapper.selectById(controlledFileId);
+        if (requestedFile == null || requestedFile.getMasterId() == null) {
+            throw exception(PROJECT_CODE_ASSIGNMENT_FILE_SCOPE_INVALID);
+        }
+        DccControlledFileDO latestApprovedFile =
+                controlledFileMapper.selectLatestApprovedByMasterId(requestedFile.getMasterId());
+        if (latestApprovedFile == null || !Objects.equals(latestApprovedFile.getId(), controlledFileId)) {
+            throw exception(PROJECT_CODE_ASSIGNMENT_FILE_SCOPE_INVALID);
+        }
+        DccProjectCodeAssignmentFileDO assignmentFile = assignmentFileMapper
+                .selectByAssignmentIdAndMasterId(assignmentId, requestedFile.getMasterId());
+        if (assignmentFile == null) {
+            throw exception(PROJECT_CODE_ASSIGNMENT_FILE_SCOPE_INVALID);
+        }
+        return assignmentFile;
+    }
+
+    private Map<Long, DccControlledFileDO> selectLatestApprovedFileMapByMasterId(
+            List<DccProjectCodeAssignmentFileDO> assignmentFiles) {
+        Map<Long, DccControlledFileDO> fileMap = new LinkedHashMap<>();
+        for (DccProjectCodeAssignmentFileDO assignmentFile : assignmentFiles) {
+            Long masterId = assignmentFile.getMasterId();
+            if (masterId == null) {
+                throw exception(PROJECT_CODE_ASSIGNMENT_FILE_SCOPE_INVALID);
+            }
+            if (fileMap.containsKey(masterId)) {
+                continue;
+            }
+            DccControlledFileDO latestApprovedFile = controlledFileMapper.selectLatestApprovedByMasterId(masterId);
+            if (latestApprovedFile == null) {
+                throw exception(PROJECT_CODE_ASSIGNMENT_FILE_SCOPE_INVALID);
+            }
+            fileMap.put(masterId, latestApprovedFile);
+        }
+        return fileMap;
     }
 
     private DccProjectCodeDO validateProjectCode(Long projectCodeId) {
