@@ -138,15 +138,17 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_DISABLED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_RESOURCE_CAPACITY_REQUIRED;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_NOT_CONFIRMED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_ACTIVE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORKSTATION_PROCESS_MISMATCH;
 
 /**
  * MES 排产工单 Service 实现类
@@ -159,7 +161,16 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
     private static final String CAPACITY_SOURCE_WORKER = "WORKER";
     private static final String CAPACITY_SOURCE_UNCONFIGURED = "UNCONFIGURED";
-    private static final BigDecimal DEFAULT_SHIFT_HOURS = new BigDecimal("10.5");
+    private static final String CAPACITY_SOURCE_MANUAL_OVERRIDE = "MANUAL_OVERRIDE";
+    private static final String CAPACITY_SOURCE_INFINITE_FORMULA = "INFINITE_FORMULA";
+    private static final String RESOURCE_STATUS_NORMAL = "NORMAL";
+    private static final String RESOURCE_STATUS_CAPACITY_MISSING = "CAPACITY_MISSING";
+    private static final String RESOURCE_REASON_NORMAL = "正常";
+    private static final String RESOURCE_REASON_UNCONFIGURED = "资源未配置";
+    private static final String RESOURCE_REASON_SHIFT_HOURS_MISSING = "班次小时未配置";
+    private static final String RESOURCE_REASON_WORKER_CAPACITY_MISSING = "人工单人产能未配置";
+    private static final String RESOURCE_REASON_MACHINE_CAPACITY_MISSING = "设备工序产能未配置";
+    private static final String RESOURCE_REASON_MACHINE_QUANTITY_MISSING = "设备数量未配置";
     private static final String ADMISSION_READY = "READY_TO_ADMIT";
     private static final String ADMISSION_ALREADY = "ALREADY_ADMITTED";
     private static final String ADMISSION_BLOCKED = "BLOCKED";
@@ -520,6 +531,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
     @Override
     public PageResult<MesProScheduleOrderDO> getScheduleOrderPage(MesProScheduleOrderPageReqVO pageReqVO) {
+        normalizeCurrentProcessFilter(pageReqVO);
         if (pageReqVO.getCurrentProcessId() != null) {
             pageReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
         }
@@ -539,6 +551,12 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         List<MesProScheduleOrderDO> filteredList = filterByCurrentProcess(pageResult.getList(), pageReqVO.getCurrentProcessId());
         return new PageResult<>(filteredList, (long) filteredList.size());
+    }
+
+    private void normalizeCurrentProcessFilter(MesProScheduleOrderPageReqVO pageReqVO) {
+        if (pageReqVO.getCurrentProcessId() != null && pageReqVO.getCurrentProcessId() <= 0) {
+            pageReqVO.setCurrentProcessId(null);
+        }
     }
 
     private List<Long> resolveScheduleQuickFilterProductIds(QuickFilter quickFilter) {
@@ -582,11 +600,28 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .stream()
                 .collect(Collectors.groupingBy(MesProScheduleOrderProcessDO::getScheduleOrderId));
         return scheduleOrders.stream()
-                .filter(order -> resolveCurrentProcess(processMap.getOrDefault(order.getId(), Collections.emptyList()))
-                        .map(MesProScheduleOrderProcessDO::getProcessId)
-                        .filter(currentProcessId::equals)
-                        .isPresent())
+                .filter(order -> hasWorkbenchWipProcess(processMap.getOrDefault(order.getId(), Collections.emptyList()),
+                        order, currentProcessId))
                 .toList();
+    }
+
+    private boolean hasWorkbenchWipProcess(List<MesProScheduleOrderProcessDO> processes,
+                                           MesProScheduleOrderDO scheduleOrder,
+                                           Long currentProcessId) {
+        return processes.stream()
+                .filter(this::isProcessWip)
+                .filter(process -> hasResolvableWorkbenchWipIdentity(scheduleOrder, process))
+                .map(process -> routeProcessService.resolveFrozenRouteProcess(
+                        process.getRouteProcessId(), scheduleOrder.getRouteId(), process.getProcessId()).getProcessId())
+                .anyMatch(currentProcessId::equals);
+    }
+
+    private boolean hasResolvableWorkbenchWipIdentity(MesProScheduleOrderDO scheduleOrder,
+                                                       MesProScheduleOrderProcessDO process) {
+        return scheduleOrder != null
+                && scheduleOrder.getRouteId() != null
+                && process != null
+                && process.getRouteProcessId() != null;
     }
 
     @Override
@@ -925,20 +960,11 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                         routeConfigAction(route.getId(), routeProcess.getId(), "维护排产策略"));
             }
         }
-        try {
-            ResourceSnapshotContext resourceContext = buildResourceSnapshotContext(routeProcesses);
-            AdmissionRouteCheck resourceCheck = checkResourceCalculatedCapacity(route, routeProcesses,
-                    scheduleConfigMap, resourceContext);
-            if (resourceCheck != null) {
-                return resourceCheck;
-            }
-        } catch (cn.iocoder.yudao.framework.common.exception.ServiceException ex) {
-            if (ObjUtil.equal(ex.getCode(), PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED.getCode())) {
-                return AdmissionRouteCheck.blocked("BLOCKED_WORKER_QUANTITY_REQUIRED",
-                        "排产资源缺少人员数量配置", "工艺维护",
-                        workstationAction(route.getId(), "维护工作站人员"));
-            }
-            throw ex;
+        ResourceSnapshotContext resourceContext = buildResourceSnapshotContext(routeProcesses);
+        AdmissionRouteCheck resourceCheck = checkResourceCalculatedCapacity(route, routeProcesses,
+                scheduleConfigMap, resourceContext);
+        if (resourceCheck != null) {
+            return resourceCheck;
         }
         return AdmissionRouteCheck.ready();
     }
@@ -1373,6 +1399,13 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         Map<Long, MesProRouteDO> routeMap = CollUtil.isEmpty(routes) ? Collections.emptyMap()
                 : routes.stream().collect(Collectors.toMap(MesProRouteDO::getId, item -> item,
                 (left, right) -> left, LinkedHashMap::new));
+        Set<Long> routeVersionIds = wipProcessesByRouteProcess.keySet().stream()
+                .map(RouteProcessIdentity::routeVersionId)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        List<MesProRouteVersionDO> routeVersions = routeVersionMapper.selectBatchIds(routeVersionIds);
+        Map<Long, MesProRouteVersionDO> routeVersionMap = CollUtil.isEmpty(routeVersions) ? Collections.emptyMap()
+                : routeVersions.stream().collect(Collectors.toMap(MesProRouteVersionDO::getId, item -> item,
+                (left, right) -> left, LinkedHashMap::new));
         Set<Long> routeProcessIds = wipProcessesByRouteProcess.keySet().stream()
                 .map(RouteProcessIdentity::routeProcessId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -1381,6 +1414,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 ? Collections.emptyMap()
                 : currentRouteProcesses.stream().collect(Collectors.toMap(MesProRouteProcessDO::getId, item -> item,
                 (left, right) -> left, LinkedHashMap::new));
+        ResourceSnapshotContext currentResourceContext = buildResourceSnapshotContext(currentRouteProcesses, false);
         Set<Long> currentProcessIds = currentRouteProcesses.stream()
                 .map(MesProRouteProcessDO::getProcessId)
                 .filter(Objects::nonNull)
@@ -1408,7 +1442,14 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                     MesProRouteScheduleConfigDO routeConfig = requireRouteScheduleConfig(
                             key.routeVersionId(), key.routeProcessId(), currentProcess.getId());
                     MesProRouteDO route = routeMap.get(key.routeId());
-                    BigDecimal shiftCapacityTotal = resolveSingleRouteProcessShiftCapacity(processRows);
+                    MesProRouteVersionDO routeVersion = routeVersionMap.get(key.routeVersionId());
+                    if (routeVersion == null) {
+                        throw exception(PRO_ROUTE_VERSION_NOT_EXISTS, key.routeVersionId());
+                    }
+                    ResourceSnapshot capacitySnapshot = resolveCurrentRouteProcessCapacitySnapshot(routeConfig,
+                            currentRouteProcess, currentResourceContext, false);
+                    BigDecimal shiftCapacityTotal = normalizeQuantity(capacitySnapshot.shiftCapacityTotal());
+                    String capacitySource = resolveCurrentRouteProcessCapacitySource(routeConfig, capacitySnapshot);
                     BigDecimal unfinishedDemandQuantity = sumProcessQuantity(processRows,
                             MesProScheduleOrderProcessDO::getRemainingQuantity);
                     LocalDateTime estimatedStartTime = estimateStartTime(processRows);
@@ -1424,12 +1465,18 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                             .routeCode(route == null ? null : route.getCode())
                             .routeName(route == null ? null : route.getName())
                             .routeVersionId(key.routeVersionId())
+                            .routeVersionNo(routeVersion.getVersionNo())
+                            .routeVersionStatus(routeVersion.getLifecycleStatus())
                             .routeProcessId(key.routeProcessId())
                             .processId(currentProcess.getId())
                             .processCode(currentProcess.getCode())
                             .processName(currentProcess.getName())
                             .wipOrderCount((long) scheduleOrderIds.size())
                             .shiftCapacityTotal(shiftCapacityTotal)
+                            .capacityMode(routeConfig.getCapacityMode())
+                            .capacitySource(capacitySource)
+                            .resourceStatus(resolveCurrentRouteProcessResourceStatus(routeConfig, capacitySnapshot))
+                            .resourceStatusReason(resolveCurrentRouteProcessResourceStatusReason(routeConfig, capacitySnapshot))
                             .shiftStatus(nightShiftEnabled ? "夜班" : "白班")
                             .nightShiftEnabled(nightShiftEnabled)
                             .plannedStartDate(resolveProcessPlannedStartDate(processRows))
@@ -1654,13 +1701,49 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return result;
     }
 
-    private BigDecimal resolveSingleRouteProcessShiftCapacity(List<MesProScheduleOrderProcessDO> processes) {
-        return processes.stream()
-                .map(MesProScheduleOrderProcessDO::getShiftCapacityTotal)
-                .filter(Objects::nonNull)
-                .map(this::normalizeQuantity)
-                .findFirst()
-                .orElse(BigDecimal.ZERO.setScale(6));
+    private ResourceSnapshot resolveCurrentRouteProcessCapacitySnapshot(MesProRouteScheduleConfigDO routeConfig,
+                                                                        MesProRouteProcessDO currentRouteProcess,
+                                                                        ResourceSnapshotContext currentResourceContext) {
+        return resolveCurrentRouteProcessCapacitySnapshot(routeConfig, currentRouteProcess, currentResourceContext, true);
+    }
+
+    private ResourceSnapshot resolveCurrentRouteProcessCapacitySnapshot(MesProRouteScheduleConfigDO routeConfig,
+                                                                        MesProRouteProcessDO currentRouteProcess,
+                                                                        ResourceSnapshotContext currentResourceContext,
+                                                                        boolean failFastOnMissingResource) {
+        ResourceSnapshot resourceSnapshot = currentResourceContext.snapshotByRouteProcessId()
+                .getOrDefault(currentRouteProcess.getId(), ResourceSnapshot.unconfigured(currentRouteProcess.getId()));
+        if (failFastOnMissingResource && isResourceCalculated(routeConfig) && !hasPositiveResourceCapacity(resourceSnapshot)) {
+            throw exception(PRO_SCHEDULE_ORDER_RESOURCE_CAPACITY_REQUIRED, currentRouteProcess.getId());
+        }
+        return applyScheduleConfig(resourceSnapshot, routeConfig);
+    }
+
+    private String resolveCurrentRouteProcessCapacitySource(MesProRouteScheduleConfigDO routeConfig,
+                                                           ResourceSnapshot capacitySnapshot) {
+        if (MesProScheduleCapacityModeEnum.isManualOverrideLike(routeConfig.getCapacityMode())) {
+            return CAPACITY_SOURCE_MANUAL_OVERRIDE;
+        }
+        if (MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(routeConfig.getCapacityMode())) {
+            return CAPACITY_SOURCE_INFINITE_FORMULA;
+        }
+        return capacitySnapshot.capacitySource();
+    }
+
+    private String resolveCurrentRouteProcessResourceStatus(MesProRouteScheduleConfigDO routeConfig,
+                                                            ResourceSnapshot capacitySnapshot) {
+        if (!isResourceCalculated(routeConfig)) {
+            return RESOURCE_STATUS_NORMAL;
+        }
+        return capacitySnapshot.resourceStatus();
+    }
+
+    private String resolveCurrentRouteProcessResourceStatusReason(MesProRouteScheduleConfigDO routeConfig,
+                                                                  ResourceSnapshot capacitySnapshot) {
+        if (!isResourceCalculated(routeConfig)) {
+            return RESOURCE_REASON_NORMAL;
+        }
+        return capacitySnapshot.resourceStatusReason();
     }
 
     private BigDecimal sumProcessQuantity(List<MesProScheduleOrderProcessDO> processes,
@@ -2457,45 +2540,65 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         payload.put("calendarRuleId", scheduleConfig.getCalendarRuleId());
         if (MesProScheduleCapacityModeEnum.isManualOverrideLike(scheduleConfig.getCapacityMode())) {
             BigDecimal hourlyCapacity = nullToZero(scheduleConfig.getHourlyCapacity());
-            BigDecimal shiftCapacity = hourlyCapacity.multiply(resourceSnapshot.shiftHours);
+            BigDecimal shiftHours = resourceSnapshot.shiftHours;
+            BigDecimal shiftCapacity = shiftHours == null ? null : hourlyCapacity.multiply(shiftHours);
             payload.put("hourlyCapacityTotal", hourlyCapacity);
             payload.put("shiftCapacityTotal", shiftCapacity);
-            return new ResourceSnapshot(resourceSnapshot.capacitySource, hourlyCapacity, resourceSnapshot.shiftHours,
-                    shiftCapacity, payload);
+            return new ResourceSnapshot(resourceSnapshot.capacitySource, hourlyCapacity, shiftHours,
+                    shiftCapacity, resourceSnapshot.resourceStatus, resourceSnapshot.resourceStatusReason, payload);
         }
         if (MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(scheduleConfig.getCapacityMode())) {
             payload.put("infiniteDurationQuantityFactor", scheduleConfig.getInfiniteDurationQuantityFactor());
             payload.put("infiniteDurationBaseMinutes", scheduleConfig.getInfiniteDurationBaseMinutes());
             return new ResourceSnapshot(resourceSnapshot.capacitySource, resourceSnapshot.hourlyCapacityTotal,
-                    resourceSnapshot.shiftHours, resourceSnapshot.shiftCapacityTotal, payload);
+                    resourceSnapshot.shiftHours, resourceSnapshot.shiftCapacityTotal,
+                    resourceSnapshot.resourceStatus, resourceSnapshot.resourceStatusReason, payload);
         }
         if (MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode().equals(scheduleConfig.getCapacityMode())) {
             payload.put("hourlyCapacityTotal", resourceSnapshot.hourlyCapacityTotal);
             payload.put("shiftCapacityTotal", resourceSnapshot.shiftCapacityTotal);
             return new ResourceSnapshot(resourceSnapshot.capacitySource, resourceSnapshot.hourlyCapacityTotal,
-                    resourceSnapshot.shiftHours, resourceSnapshot.shiftCapacityTotal, payload);
+                    resourceSnapshot.shiftHours, resourceSnapshot.shiftCapacityTotal,
+                    resourceSnapshot.resourceStatus, resourceSnapshot.resourceStatusReason, payload);
         }
         throw new IllegalStateException("未知排产产能模式，routeScheduleConfigId=" + scheduleConfig.getId());
     }
 
+    private BigDecimal requireSnapshotShiftHours(ResourceSnapshot resourceSnapshot) {
+        if (resourceSnapshot.shiftHours != null && resourceSnapshot.shiftHours.compareTo(BigDecimal.ZERO) > 0) {
+            return resourceSnapshot.shiftHours;
+        }
+        Object routeProcessId = resourceSnapshot.payload.get("routeProcessId");
+        Long routeProcessIdValue = routeProcessId instanceof Number ? ((Number) routeProcessId).longValue() : null;
+        throw exception(PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED, routeProcessIdValue, null);
+    }
+
     private ResourceSnapshotContext buildResourceSnapshotContext(List<MesProRouteProcessDO> routeProcesses) {
+        return buildResourceSnapshotContext(routeProcesses, true);
+    }
+
+    private ResourceSnapshotContext buildResourceSnapshotContext(List<MesProRouteProcessDO> routeProcesses,
+                                                                boolean failFastOnMissingResource) {
         List<Long> processIds = routeProcesses.stream().map(MesProRouteProcessDO::getProcessId)
                 .filter(Objects::nonNull).distinct().toList();
         if (processIds.isEmpty()) {
             return ResourceSnapshotContext.empty();
         }
         Map<Long, Long> processIdentityMap = routeProcessService.getProcessIdentityMap(processIds);
-        List<MesMdWorkstationDO> workstations =
-                workstationMapper.selectListByProcessIds(new ArrayList<>(processIdentityMap.keySet()));
+        Set<Long> boundWorkstationIds = routeProcesses.stream()
+                .map(MesProRouteProcessDO::getWorkstationId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        List<MesMdWorkstationDO> workstations = boundWorkstationIds.isEmpty()
+                ? Collections.emptyList() : workstationMapper.selectBatchIds(boundWorkstationIds);
+        Map<Long, MesMdWorkstationDO> workstationById = workstations.stream()
+                .collect(Collectors.toMap(MesMdWorkstationDO::getId, workstation -> workstation, (a, b) -> a, LinkedHashMap::new));
         workstations.forEach(workstation -> {
             Long currentProcessId = processIdentityMap.get(workstation.getProcessId());
             if (currentProcessId != null) {
                 workstation.setProcessId(currentProcessId);
             }
         });
-        Map<Long, List<MesMdWorkstationDO>> workstationsByProcessId = workstations.stream()
-                .sorted(Comparator.comparing(MesMdWorkstationDO::getId, Comparator.nullsLast(Long::compareTo)))
-                .collect(Collectors.groupingBy(MesMdWorkstationDO::getProcessId, LinkedHashMap::new, Collectors.toList()));
         List<Long> workstationIds = workstations.stream().map(MesMdWorkstationDO::getId).filter(Objects::nonNull).toList();
         List<MesMdWorkstationMachineDO> machineBindings = CollUtil.isEmpty(workstationIds)
                 ? Collections.emptyList()
@@ -2522,9 +2625,20 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
         Map<Long, ResourceSnapshot> snapshotMap = new LinkedHashMap<>();
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            List<MesMdWorkstationDO> boundWorkstations = Collections.emptyList();
+            if (routeProcess.getWorkstationId() != null) {
+                MesMdWorkstationDO boundWorkstation = workstationById.get(routeProcess.getWorkstationId());
+                if (boundWorkstation != null) {
+                    if (!Objects.equals(boundWorkstation.getProcessId(), routeProcess.getProcessId())) {
+                        throw exception(PRO_WORKSTATION_PROCESS_MISMATCH);
+                    }
+                    boundWorkstations = List.of(boundWorkstation);
+                }
+            }
             snapshotMap.put(routeProcess.getId(), buildResourceSnapshot(routeProcess,
-                    workstationsByProcessId.getOrDefault(routeProcess.getProcessId(), Collections.emptyList()),
-                    machinesByWorkstationId, workersByWorkstationId, machineryMap, machineryProcessMap));
+                    boundWorkstations,
+                    machinesByWorkstationId, workersByWorkstationId, machineryMap, machineryProcessMap,
+                    failFastOnMissingResource));
         }
         return new ResourceSnapshotContext(snapshotMap);
     }
@@ -2534,7 +2648,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                                                    Map<Long, List<MesMdWorkstationMachineDO>> machinesByWorkstationId,
                                                    Map<Long, List<MesMdWorkstationWorkerDO>> workersByWorkstationId,
                                                    Map<Long, MesDvMachineryDO> machineryMap,
-                                                   Map<String, MesDvMachineryProcessDO> machineryProcessMap) {
+                                                   Map<String, MesDvMachineryProcessDO> machineryProcessMap,
+                                                   boolean failFastOnMissingResource) {
         if (workstations.isEmpty()) {
             return ResourceSnapshot.unconfigured(routeProcess.getId());
         }
@@ -2543,23 +2658,36 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         BigDecimal shiftHours = null;
         boolean hasMachine = false;
         boolean hasWorker = false;
+        boolean hasShiftHoursMissing = false;
+        boolean hasWorkerQuantityMissing = false;
+        boolean hasWorkerCapacityMissing = false;
+        boolean hasMachineCapacityMissing = false;
+        boolean hasMachineQuantityMissing = false;
         for (MesMdWorkstationDO workstation : workstations) {
             List<MesMdWorkstationMachineDO> machines =
                     machinesByWorkstationId.getOrDefault(workstation.getId(), Collections.emptyList());
             if (!machines.isEmpty()) {
                 hasMachine = true;
-                BigDecimal workstationShiftHours = requireShiftHours(workstation, routeProcess);
-                if (shiftHours == null) {
+                BigDecimal workstationShiftHours = resolveSnapshotShiftHours(workstation, routeProcess,
+                        failFastOnMissingResource);
+                if (workstationShiftHours == null) {
+                    hasShiftHoursMissing = true;
+                } else if (shiftHours == null) {
                     shiftHours = workstationShiftHours;
                 }
                 for (MesMdWorkstationMachineDO machine : machines) {
                     MesDvMachineryDO machinery = machineryMap.get(machine.getMachineryId());
                     MesDvMachineryProcessDO machineryProcess = machineryProcessMap.get(
                             buildMachineryProcessKey(machine.getMachineryId(), routeProcess.getProcessId()));
-                    BigDecimal standardHourly = machineryProcess == null ? BigDecimal.ZERO
-                            : nullToZero(machineryProcess.getStandardHourlyCapacity());
+                    BigDecimal standardHourly = machineryProcess == null ? null : machineryProcess.getStandardHourlyCapacity();
+                    if (!positiveResourceValue(standardHourly)) {
+                        hasMachineCapacityMissing = true;
+                    }
+                    if (machine.getQuantity() == null || machine.getQuantity() <= 0) {
+                        hasMachineQuantityMissing = true;
+                    }
                     BigDecimal quantity = BigDecimal.valueOf(machine.getQuantity() == null ? 0 : machine.getQuantity());
-                    BigDecimal hourly = standardHourly.multiply(quantity);
+                    BigDecimal hourly = nullToZero(standardHourly).multiply(quantity);
                     hourlyTotal = hourlyTotal.add(hourly);
                     Map<String, Object> resource = baseResourcePayload("MACHINE", workstation);
                     resource.put("workstationMachineId", machine.getId());
@@ -2575,13 +2703,21 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 continue;
             }
             hasWorker = true;
-            BigDecimal workstationShiftHours = requireShiftHours(workstation, routeProcess);
-            shiftHours = workstationShiftHours;
+            BigDecimal workstationShiftHours = resolveSnapshotShiftHours(workstation, routeProcess,
+                    failFastOnMissingResource);
+            if (workstationShiftHours == null) {
+                hasShiftHoursMissing = true;
+            } else {
+                shiftHours = workstationShiftHours;
+            }
             MesMdWorkstationWorkerDO worker = workersByWorkstationId.getOrDefault(workstation.getId(), Collections.emptyList())
                     .stream()
                     .min(Comparator.comparing(MesMdWorkstationWorkerDO::getId, Comparator.nullsLast(Long::compareTo)))
                     .orElse(null);
             Integer workerQuantity = resolveSnapshotWorkerQuantity(worker);
+            if (!positiveResourceValue(workstation.getSingleStandardHourlyCapacity())) {
+                hasWorkerCapacityMissing = true;
+            }
             BigDecimal singleHourly = nullToZero(workstation.getSingleStandardHourlyCapacity());
             BigDecimal hourly = singleHourly;
             hourlyTotal = hourlyTotal.add(hourly);
@@ -2593,9 +2729,18 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             resource.put("hourlyCapacity", hourly);
             resources.add(resource);
         }
-        shiftHours = resolveShiftHours(shiftHours);
+        if (shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0) {
+            if (failFastOnMissingResource) {
+                throw exception(PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED, routeProcess.getId(), null);
+            }
+            hasShiftHoursMissing = true;
+        }
         String capacitySource = hasMachine ? CAPACITY_SOURCE_MACHINE : hasWorker ? CAPACITY_SOURCE_WORKER : CAPACITY_SOURCE_UNCONFIGURED;
-        BigDecimal shiftCapacity = hourlyTotal.multiply(shiftHours);
+        BigDecimal shiftCapacity = shiftHours == null ? BigDecimal.ZERO : hourlyTotal.multiply(shiftHours);
+        String resourceStatusReason = resolveSnapshotResourceStatusReason(capacitySource, hasShiftHoursMissing,
+                hasWorkerCapacityMissing, hasMachineCapacityMissing, hasMachineQuantityMissing);
+        String resourceStatus = RESOURCE_REASON_NORMAL.equals(resourceStatusReason)
+                ? RESOURCE_STATUS_NORMAL : RESOURCE_STATUS_CAPACITY_MISSING;
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("routeProcessId", routeProcess.getId());
         payload.put("processId", routeProcess.getProcessId());
@@ -2603,17 +2748,59 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         payload.put("hourlyCapacityTotal", hourlyTotal);
         payload.put("shiftHours", shiftHours);
         payload.put("shiftCapacityTotal", shiftCapacity);
+        payload.put("resourceStatus", resourceStatus);
+        payload.put("resourceStatusReason", resourceStatusReason);
         payload.put("resources", resources);
-        return new ResourceSnapshot(capacitySource, hourlyTotal, shiftHours, shiftCapacity, payload);
+        return new ResourceSnapshot(capacitySource, hourlyTotal, shiftHours, shiftCapacity,
+                resourceStatus, resourceStatusReason, payload);
+    }
+
+    private BigDecimal resolveSnapshotShiftHours(MesMdWorkstationDO workstation, MesProRouteProcessDO routeProcess,
+                                                 boolean failFastOnMissingResource) {
+        BigDecimal shiftHours = workstation.getShiftHours();
+        if (shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0) {
+            if (failFastOnMissingResource) {
+                throw exception(PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED, routeProcess.getId(), workstation.getId());
+            }
+            return null;
+        }
+        return shiftHours;
+    }
+
+    private Integer resolveSnapshotWorkerQuantity(MesMdWorkstationWorkerDO worker) {
+        if (worker == null || worker.getQuantity() == null || worker.getQuantity() <= 0) {
+            return 0;
+        }
+        return worker.getQuantity();
+    }
+
+    private String resolveSnapshotResourceStatusReason(String capacitySource,
+                                                       boolean hasShiftHoursMissing,
+                                                       boolean hasWorkerCapacityMissing,
+                                                       boolean hasMachineCapacityMissing,
+                                                       boolean hasMachineQuantityMissing) {
+        if (CAPACITY_SOURCE_UNCONFIGURED.equals(capacitySource)) {
+            return RESOURCE_REASON_UNCONFIGURED;
+        }
+        if (hasShiftHoursMissing) {
+            return RESOURCE_REASON_SHIFT_HOURS_MISSING;
+        }
+        if (hasWorkerCapacityMissing) {
+            return RESOURCE_REASON_WORKER_CAPACITY_MISSING;
+        }
+        if (hasMachineCapacityMissing) {
+            return RESOURCE_REASON_MACHINE_CAPACITY_MISSING;
+        }
+        if (hasMachineQuantityMissing) {
+            return RESOURCE_REASON_MACHINE_QUANTITY_MISSING;
+        }
+        return RESOURCE_REASON_NORMAL;
     }
 
     private BigDecimal requireShiftHours(MesMdWorkstationDO workstation, MesProRouteProcessDO routeProcess) {
-        return resolveShiftHours(workstation.getShiftHours());
-    }
-
-    private BigDecimal resolveShiftHours(BigDecimal shiftHours) {
+        BigDecimal shiftHours = workstation.getShiftHours();
         if (shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0) {
-            return DEFAULT_SHIFT_HOURS;
+            throw exception(PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED, routeProcess.getId(), workstation.getId());
         }
         return shiftHours;
     }
@@ -2663,13 +2850,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 && snapshot.hourlyCapacityTotal.compareTo(BigDecimal.ZERO) > 0;
     }
 
-    private Integer resolveSnapshotWorkerQuantity(MesMdWorkstationWorkerDO worker) {
-        if (worker == null || worker.getQuantity() == null || worker.getQuantity() <= 0) {
-            return 0;
-        }
-        return worker.getQuantity();
-    }
-
     private Map<String, Object> baseResourcePayload(String resourceType, MesMdWorkstationDO workstation) {
         Map<String, Object> resource = new LinkedHashMap<>();
         resource.put("resourceType", resourceType);
@@ -2693,6 +2873,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
     private BigDecimal nullToZero(BigDecimal value) {
         return value == null ? BigDecimal.ZERO : value;
+    }
+
+    private boolean positiveResourceValue(BigDecimal value) {
+        return value != null && value.compareTo(BigDecimal.ZERO) > 0;
     }
 
     private String buildCapacitySnapshot(ResourceSnapshotContext context) {
@@ -2721,17 +2905,20 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private record ResourceSnapshot(String capacitySource, BigDecimal hourlyCapacityTotal, BigDecimal shiftHours,
-                                    BigDecimal shiftCapacityTotal, Map<String, Object> payload) {
+                                    BigDecimal shiftCapacityTotal, String resourceStatus,
+                                    String resourceStatusReason, Map<String, Object> payload) {
         private static ResourceSnapshot unconfigured(Long routeProcessId) {
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("routeProcessId", routeProcessId);
             payload.put("capacitySource", CAPACITY_SOURCE_UNCONFIGURED);
             payload.put("hourlyCapacityTotal", BigDecimal.ZERO);
-            payload.put("shiftHours", DEFAULT_SHIFT_HOURS);
+            payload.put("shiftHours", null);
             payload.put("shiftCapacityTotal", BigDecimal.ZERO);
+            payload.put("resourceStatus", RESOURCE_STATUS_CAPACITY_MISSING);
+            payload.put("resourceStatusReason", RESOURCE_REASON_UNCONFIGURED);
             payload.put("resources", List.of());
-            return new ResourceSnapshot(CAPACITY_SOURCE_UNCONFIGURED, BigDecimal.ZERO, DEFAULT_SHIFT_HOURS,
-                    BigDecimal.ZERO, payload);
+            return new ResourceSnapshot(CAPACITY_SOURCE_UNCONFIGURED, BigDecimal.ZERO, null,
+                    BigDecimal.ZERO, RESOURCE_STATUS_CAPACITY_MISSING, RESOURCE_REASON_UNCONFIGURED, payload);
         }
     }
 

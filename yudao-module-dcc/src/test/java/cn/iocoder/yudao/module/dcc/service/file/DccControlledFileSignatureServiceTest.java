@@ -52,6 +52,8 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileSignatureEvidenceService signatureEvidenceService;
     @Mock
+    private DccElectronicSignatureImageService signatureImageService;
+    @Mock
     private DeptService deptService;
     @Mock
     private PostService postService;
@@ -100,6 +102,10 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         assertEquals("DCC电子签名授权启用；系统角色/岗位快照已记录", evidenceCaptor.getValue().getAuthorizationBasis());
         assertEquals("PASSWORD", evidenceCaptor.getValue().getAuthenticationMethod());
         assertEquals("looks good", evidenceCaptor.getValue().getReasonText());
+        assertEquals(501L, evidenceCaptor.getValue().getSignatureImageId());
+        assertEquals(3, evidenceCaptor.getValue().getSignatureImageVersionNo());
+        assertEquals(1501L, evidenceCaptor.getValue().getSignatureImageFileId());
+        assertEquals("image-sha256", evidenceCaptor.getValue().getSignatureImageSha256());
 
         ArgumentCaptor<DccControlledFileSignatureDO> signatureCaptor = ArgumentCaptor.forClass(DccControlledFileSignatureDO.class);
         verify(signatureMapper).insert(signatureCaptor.capture());
@@ -125,7 +131,13 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         assertEquals("looks good", signatureCaptor.getValue().getComment());
         assertTrue(Boolean.TRUE.equals(signatureCaptor.getValue().getPasswordVerified()));
         assertEquals("0e7b12ca44fe", signatureCaptor.getValue().getSourceFileHash());
+        assertEquals(501L, signatureCaptor.getValue().getSignatureImageId());
+        assertEquals(3, signatureCaptor.getValue().getSignatureImageVersionNo());
+        assertEquals(1501L, signatureCaptor.getValue().getSignatureImageFileId());
+        assertEquals("image-sha256", signatureCaptor.getValue().getSignatureImageSha256());
+        assertEquals("VALID", signatureCaptor.getValue().getSignatureImageVerifiedStatus());
         assertEquals("VALID", signatureCaptor.getValue().getEvidenceStatus());
+        verify(signatureImageService).markReferenced(501L);
     }
 
     @Test
@@ -348,7 +360,16 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
                 .sourceFileHashAlgorithm("SHA-256")
                 .sourceFileHashStatus("BOUND")
                 .controlledCopyHashStatus("NOT_APPLICABLE")
-                .evidencePayloadVersion("v2")
+                .signatureImageId(501L)
+                .signatureImageVersionNo(3)
+                .signatureImageFileId(1501L)
+                .signatureImageFileUrl("https://example.com/signature.png")
+                .signatureImageSha256("image-sha256")
+                .signatureImageContentType("image/png")
+                .signatureImageFileSize(2048L)
+                .signatureImageStatusSnapshot("ACTIVE")
+                .signatureImageVerifiedStatus("VALID")
+                .evidencePayloadVersion("v3-image")
                 .evidenceKeyVersion("dcc-signature-2026-05")
                 .evidenceHash("6f2c91ab03d4aabb")
                 .evidenceHashAlgorithm("HMAC_SHA256")
@@ -385,5 +406,21 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         when(postService.getPostList(Set.of(30L))).thenReturn(List.of(post));
         when(permissionService.getUserRoleIdListByUserId(99L)).thenReturn(Set.of(40L));
         when(roleService.getRoleList(Set.of(40L))).thenReturn(List.of(role));
+        when(signatureImageService.requireActiveSnapshot(99L)).thenReturn(signatureImageSnapshot());
+    }
+
+    private static DccElectronicSignatureImageSnapshot signatureImageSnapshot() {
+        return DccElectronicSignatureImageSnapshot.builder()
+                .imageId(501L)
+                .versionNo(3)
+                .fileId(1501L)
+                .fileUrl("https://example.com/signature.png")
+                .fileName("signature.png")
+                .contentType("image/png")
+                .fileSize(2048L)
+                .sha256("image-sha256")
+                .imageStatus("ACTIVE")
+                .verifiedStatus("VALID")
+                .build();
     }
 }

@@ -230,7 +230,8 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
             }
             return routeVersion;
         }
-        return null;
+        throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
+                routeVersion.getId(), routeVersion.getLifecycleStatus());
     }
 
     private Map<String, Object> buildCandidateFlowGraphSnapshot(MesProRouteProcessFlowSaveReqVO reqVO,

@@ -1361,7 +1361,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 String reviewSourceName = signature.getString("reviewSourceName");
                 MesProEdhrProcessFormPermissionRuleDO configuredRule = processFormPermissionRuleMapper
                         .selectEnabledSignatureRule(execution.getRouteProcessId(),
-                                execution.getBatchRecordReportId(), signatureCellKey);
+                                execution.getBatchRecordReportId(), signatureCellKey,
+                                execution.getBatchRecordVersionId());
                 if (configuredRule != null) {
                     reviewSourceType = configuredRule.getCandidateSourceType();
                     List<Long> configuredSourceIds = parseRuleSourceIds(signatureCellKey,
@@ -2246,7 +2247,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     }
 
     private MesProRouteProcessDO requireRouteProcess(Long routeProcessId, Long routeId, Long processId) {
-        return routeProcessService.resolveCurrentRouteProcess(routeProcessId, routeId, processId);
+        return routeProcessService.resolveFrozenRouteProcess(routeProcessId, routeId, processId);
     }
 
     private String requireRequestedBatchRecordReportId(String requestedBatchRecordReportId) {
@@ -2328,7 +2329,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         if (execution == null || execution.getRouteProcessId() == null) {
             return null;
         }
-        return routeProcessService.resolveCurrentRouteProcess(
+        return routeProcessService.resolveFrozenRouteProcess(
                 execution.getRouteProcessId(), execution.getRouteId(), null);
     }
 

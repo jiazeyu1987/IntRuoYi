@@ -39,6 +39,12 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
     private static final String DONE_SOURCE = "BPM_TASK_DONE";
     private static final String BATCH_RECORD_VERSION_APPROVAL_BUSINESS_TYPE =
             "BATCH_RECORD_VERSION_APPROVAL";
+    private static final String EDHR_BATCH_EXECUTION_VOID_BUSINESS_TYPE =
+            "EDHR_BATCH_EXECUTION_VOID";
+    private static final String BATCH_RECORD_VERSION_DETAIL_ROUTE =
+            "/mes/pro/batch-record-form-list";
+    private static final String EDHR_RECORD_CHANGE_DETAIL_ROUTE =
+            "/mes/pro/feedback/edhr-change";
     private static final Set<ApprovalTaskViewType> SUPPORTED_VIEWS = Set.of(
             ApprovalTaskViewType.TODO,
             ApprovalTaskViewType.DONE,
@@ -191,13 +197,15 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
         Map<String, String> detailQuery = new LinkedHashMap<>();
         detailQuery.put("id", task.getProcessInstanceId());
         detailQuery.put("taskId", task.getId());
+        Map<String, Object> variables = task.getProcessVariables();
+        Map<String, String> decisionDetailQuery = buildDecisionDetailQuery(variables, task.getProcessInstanceId());
         return ApprovalTaskSummary.builder()
                 .id("BPM:" + TODO_SOURCE + ":" + task.getId())
                 .moduleCode(ApprovalModuleCode.BPM)
                 .sourceTaskType(TODO_SOURCE)
                 .sourceTaskId(task.getId())
                 .businessKey(task.getProcessInstanceId())
-                .businessTitle(resolveBusinessTitle(task.getName(), task.getProcessVariables()))
+                .businessTitle(resolveBusinessTitle(task.getName(), variables))
                 .businessStatus("TODO")
                 .currentNodeCode(task.getTaskDefinitionKey())
                 .currentNodeName(task.getName())
@@ -206,6 +214,8 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
                 .requiresSignature(Boolean.TRUE)
                 .detailRoute("/bpm/process-instance/detail")
                 .detailQuery(detailQuery)
+                .decisionDetailRoute(resolveDecisionDetailRoute(variables))
+                .decisionDetailQuery(decisionDetailQuery)
                 .availableActions(TODO_ACTIONS)
                 .capabilities(CAPABILITIES)
                 .build();
@@ -216,6 +226,8 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
         Map<String, String> detailQuery = new LinkedHashMap<>();
         detailQuery.put("id", task.getProcessInstanceId());
         detailQuery.put("taskId", task.getId());
+        Map<String, Object> variables = task.getProcessVariables();
+        Map<String, String> decisionDetailQuery = buildDecisionDetailQuery(variables, task.getProcessInstanceId());
         ApprovalTaskReviewResult approvalResult = ApprovalTaskResultSupport.fromBpmTaskStatus(
                 FlowableUtils.getTaskStatus(task), "BPM done " + task.getId());
         return ApprovalTaskSummary.builder()
@@ -224,7 +236,7 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
                 .sourceTaskType(DONE_SOURCE)
                 .sourceTaskId(task.getId())
                 .businessKey(task.getProcessInstanceId())
-                .businessTitle(resolveBusinessTitle(task.getName(), task.getProcessVariables()))
+                .businessTitle(resolveBusinessTitle(task.getName(), variables))
                 .businessStatus("DONE")
                 .currentNodeCode(task.getTaskDefinitionKey())
                 .currentNodeName(task.getName())
@@ -237,6 +249,8 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
                 .requiresSignature(Boolean.TRUE)
                 .detailRoute("/bpm/process-instance/detail")
                 .detailQuery(detailQuery)
+                .decisionDetailRoute(resolveDecisionDetailRoute(variables))
+                .decisionDetailQuery(decisionDetailQuery)
                 .availableActions(DETAIL_ACTIONS)
                 .capabilities(CAPABILITIES)
                 .build();
@@ -334,6 +348,63 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
             title.append(' ').append(versionNo);
         }
         return title.toString();
+    }
+
+    private static String resolveDecisionDetailRoute(Map<String, Object> variables) {
+        if (variables == null || variables.isEmpty()) {
+            return null;
+        }
+        String businessType = asText(variables.get("businessType"));
+        if (Objects.equals(BATCH_RECORD_VERSION_APPROVAL_BUSINESS_TYPE, businessType)) {
+            return BATCH_RECORD_VERSION_DETAIL_ROUTE;
+        }
+        if (Objects.equals(EDHR_BATCH_EXECUTION_VOID_BUSINESS_TYPE, businessType)) {
+            return EDHR_RECORD_CHANGE_DETAIL_ROUTE;
+        }
+        return null;
+    }
+
+    private static Map<String, String> buildDecisionDetailQuery(Map<String, Object> variables,
+                                                                String processInstanceId) {
+        Map<String, String> query = new LinkedHashMap<>();
+        if (variables == null || variables.isEmpty()) {
+            return query;
+        }
+        String businessType = asText(variables.get("businessType"));
+        if (Objects.equals(BATCH_RECORD_VERSION_APPROVAL_BUSINESS_TYPE, businessType)) {
+            putIfPresent(query, "businessType", businessType);
+            putIfPresent(query, "batchRecordDefinitionId", variables.get("batchRecordDefinitionId"));
+            putIfPresent(query, "batchRecordVersionId", variables.get("batchRecordVersionId"));
+            putIfPresent(query, "versionNo", variables.get("versionNo"));
+            putIfPresent(query, "sourceVersionId", variables.get("sourceVersionId"));
+            putIfPresent(query, "sourceVersionNo", variables.get("sourceVersionNo"));
+            putIfPresent(query, "routeId", variables.get("routeId"));
+            putIfPresent(query, "sourceRouteId", variables.get("sourceRouteId"));
+            putIfPresent(query, "processInstanceId", processInstanceId);
+            return query;
+        }
+        if (Objects.equals(EDHR_BATCH_EXECUTION_VOID_BUSINESS_TYPE, businessType)) {
+            putIfPresent(query, "businessType", businessType);
+            putIfPresent(query, "changeType", "VOID");
+            putIfPresent(query, "targetScope", "BATCH");
+            putIfPresent(query, "batchExecutionId", variables.get("batchExecutionId"));
+            putIfPresent(query, "batchExecutionCode", variables.get("batchExecutionCode"));
+            putIfPresent(query, "workOrderId", variables.get("workOrderId"));
+            putIfPresent(query, "workOrderCode", variables.get("workOrderCode"));
+            putIfPresent(query, "batchCode", variables.get("batchCode"));
+            putIfPresent(query, "reasonCategory", variables.get("reasonCategory"));
+            putIfPresent(query, "reasonText", variables.get("reasonText"));
+            putIfPresent(query, "processInstanceId", processInstanceId);
+        }
+        return query;
+    }
+
+    private static void putIfPresent(Map<String, String> query, String key, Object value) {
+        String text = asText(value);
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        query.put(key, text.trim());
     }
 
     private static String asText(Object value) {

@@ -2854,7 +2854,7 @@ CREATE TABLE IF NOT EXISTS "mes_pro_route_schedule_config" (
     "route_version_id" bigint NOT NULL,
     "item_id" bigint DEFAULT NULL,
     "route_process_id" bigint NOT NULL,
-    "capacity_mode" varchar(32) NOT NULL DEFAULT 'MANUAL_OVERRIDE',
+    "capacity_mode" varchar(32) NOT NULL DEFAULT 'RESOURCE_CALCULATED',
     "hourly_capacity" decimal(18,6) DEFAULT NULL,
     "infinite_duration_quantity_factor" decimal(18,6) DEFAULT NULL,
     "infinite_duration_base_minutes" decimal(18,6) DEFAULT NULL,

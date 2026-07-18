@@ -99,18 +99,30 @@ class MesMdWorkstationControllerCapacityViewTest {
                         .todayCapacity(new BigDecimal("750"))
                         .build()));
         when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any()))
-                .thenReturn(List.of(MesMdWorkstationMachineDO.builder()
-                        .id(301L)
-                        .workstationId(2L)
-                        .machineryId(401L)
-                        .quantity(2)
-                        .build()));
+                .thenReturn(List.of(
+                        MesMdWorkstationMachineDO.builder()
+                                .id(301L)
+                                .workstationId(2L)
+                                .machineryId(401L)
+                                .quantity(2)
+                                .build(),
+                        MesMdWorkstationMachineDO.builder()
+                                .id(302L)
+                                .workstationId(2L)
+                                .machineryId(402L)
+                                .quantity(1)
+                                .build()));
         when(machineryService.getMachineryMap(any()))
                 .thenReturn(Map.of(401L, MesDvMachineryDO.builder()
                         .id(401L)
                         .code("EQ-01")
                         .name("裁切机")
-                        .build()));
+                        .build(),
+                        402L, MesDvMachineryDO.builder()
+                                .id(402L)
+                                .code("EQ-02")
+                                .name("封口机")
+                                .build()));
 
         CommonResult<PageResult<MesMdWorkstationRespVO>> response = controller.getWorkstationPage(reqVO);
 
@@ -120,7 +132,8 @@ class MesMdWorkstationControllerCapacityViewTest {
         assertEquals("工序A", vo.getProcessName());
         assertEquals(3, vo.getConfiguredWorkerCount());
         assertEquals(2, vo.getCurrentWorkerCount());
-        assertEquals("EQ-01 / 裁切机 ×2", vo.getMachinerySummary());
+        assertEquals(2, vo.getMachineryCount());
+        assertEquals("EQ-01 / 裁切机 ×2；EQ-02 / 封口机 ×1", vo.getMachinerySummary());
         assertEquals(0, vo.getMachineryStandardHourlyCapacity().compareTo(new BigDecimal("100")));
         assertEquals(0, vo.getTodayCapacity().compareTo(new BigDecimal("750")));
         verify(workstationCapacityService).getCapacityMetricsUsingShiftHours(any());

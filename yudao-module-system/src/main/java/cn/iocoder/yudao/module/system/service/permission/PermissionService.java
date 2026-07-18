@@ -85,6 +85,14 @@ public interface PermissionService {
     Set<Long> getRoleMenuListByRoleId(Collection<Long> roleIds);
 
     /**
+     * 获得用户因业务权益动态拥有的菜单编号集合。
+     *
+     * @param userId 用户编号
+     * @return 菜单编号集合
+     */
+    Set<Long> getDynamicMenuListByUserId(Long userId);
+
+    /**
      * 获得拥有指定菜单的角色编号数组，从缓存中获取
      *
      * @param menuId 菜单编号

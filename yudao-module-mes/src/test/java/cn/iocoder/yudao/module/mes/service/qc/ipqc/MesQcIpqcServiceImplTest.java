@@ -593,4 +593,64 @@ public class MesQcIpqcServiceImplTest extends BaseDbUnitTest {
         assertEquals("FB-001", ipqc.getSourceDocCode());
     }
 
+    @Test
+    public void createIpqc_fromFeedbackSource_shouldUseFeedbackFrozenProcessWithoutCurrentRouteRemap() {
+        Long workstationId = randomLongId();
+        Long workOrderId = randomLongId();
+        Long productId = randomLongId();
+        Long feedbackId = randomLongId();
+        Long sourceLineId = randomLongId();
+        Long templateId = randomLongId();
+        Long legacyWorkstationProcessId = randomLongId();
+        Long frozenFeedbackProcessId = randomLongId();
+        Long routeId = randomLongId();
+
+        MesQcIpqcSaveReqVO reqVO = new MesQcIpqcSaveReqVO();
+        reqVO.setCode("IPQC-FROZEN-FB-001");
+        reqVO.setWorkstationId(workstationId);
+        reqVO.setWorkOrderId(workOrderId);
+        reqVO.setInspectorUserId(randomLongId());
+        reqVO.setSourceDocType(MesBizTypeConstants.PRO_FEEDBACK);
+        reqVO.setSourceDocId(feedbackId);
+        reqVO.setSourceLineId(sourceLineId);
+
+        MesMdWorkstationDO workstation = new MesMdWorkstationDO();
+        workstation.setId(workstationId);
+        workstation.setProcessId(legacyWorkstationProcessId);
+        when(workstationService.validateWorkstationExists(workstationId)).thenReturn(workstation);
+        MesProWorkOrderDO workOrder = new MesProWorkOrderDO();
+        workOrder.setId(workOrderId);
+        workOrder.setProductId(productId);
+        when(workOrderService.validateWorkOrderExists(workOrderId)).thenReturn(workOrder);
+        when(workOrderService.validateWorkOrderConfirmed(workOrderId)).thenReturn(workOrder);
+        MesQcTemplateItemDO templateItem = new MesQcTemplateItemDO();
+        templateItem.setTemplateId(templateId);
+        when(templateItemService.getRequiredTemplateByItemIdAndType(eq(productId), anyInt())).thenReturn(templateItem);
+        MesProFeedbackDO feedback = new MesProFeedbackDO();
+        feedback.setId(feedbackId);
+        feedback.setCode("FB-FROZEN-001");
+        feedback.setProcessId(frozenFeedbackProcessId);
+        when(feedbackService.validateFeedbackExists(feedbackId)).thenReturn(feedback);
+        MesWmProductProduceLineDO line = new MesWmProductProduceLineDO();
+        line.setId(sourceLineId);
+        line.setFeedbackId(feedbackId);
+        line.setQualityStatus(MesWmQualityStatusEnum.PENDING.getStatus());
+        when(productProduceLineService.validateProductProduceLineExists(sourceLineId)).thenReturn(line);
+        MesProRouteProductDO routeProduct = new MesProRouteProductDO();
+        routeProduct.setRouteId(routeId);
+        when(routeProductService.getRouteProductByItemId(productId)).thenReturn(routeProduct);
+        when(routeProcessService.resolveCurrentRouteProcess(null, routeId, legacyWorkstationProcessId))
+                .thenReturn(MesProRouteProcessDO.builder()
+                        .routeId(routeId)
+                        .processId(randomLongId())
+                        .build());
+
+        Long ipqcId = ipqcService.createIpqc(reqVO);
+
+        MesQcIpqcDO ipqc = ipqcMapper.selectById(ipqcId);
+        assertEquals(frozenFeedbackProcessId, ipqc.getProcessId());
+        verify(routeProcessService, never())
+                .resolveCurrentRouteProcess(null, routeId, legacyWorkstationProcessId);
+    }
+
 }

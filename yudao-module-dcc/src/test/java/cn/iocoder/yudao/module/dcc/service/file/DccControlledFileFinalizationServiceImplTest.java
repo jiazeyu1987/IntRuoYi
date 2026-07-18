@@ -62,6 +62,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PDF_CONVERSION_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_GENERATION_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_RETRY_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_INVALID;
@@ -113,6 +114,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private DccPdfStampService pdfStampService;
     @Mock
+    private DccDocumentPdfConversionService pdfConversionService;
+    @Mock
     private AdminUserApi adminUserApi;
     @Mock
     private NotifyMessageSendApi notifyMessageSendApi;
@@ -122,6 +125,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     private DccControlledFileQueryService queryService;
     @Mock
     private DccControlledFileCategoryPermissionSupport permissionSupport;
+    @Mock
+    private DccObsoleteFileStorageService obsoleteFileStorageService;
 
     private DccControlledFileMessageDeliveryService messageDeliveryService;
     @InjectMocks
@@ -448,8 +453,15 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void handleProcessInstanceStatusChanged_nonPdfSourcePublishesOriginalWithoutStamp() throws Exception {
+    void handleProcessInstanceStatusChanged_nonPdfSourceConvertsToPdfBeforeStamping() throws Exception {
         DccControlledFileDO file = buildFinalizingFile(990L, 790L, 19L, 190L);
+        FileDO sourceFile = FileDO.builder()
+                .id(190L)
+                .configId(1L)
+                .path("dcc/original/spec.docx")
+                .name("Spec.docx")
+                .type("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                .build();
         when(controlledFileMapper.selectById(990L)).thenReturn(file, file);
         when(controlledFileMasterMapper.selectById(790L)).thenReturn(DccControlledFileMasterDO.builder()
                 .id(790L)
@@ -459,12 +471,19 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
                 .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
                 .build());
         when(categoryMapper.selectById(19L)).thenReturn(category(19L, false, false));
-        when(fileMapper.selectById(190L)).thenReturn(FileDO.builder()
-                .id(190L)
+        when(fileMapper.selectById(190L)).thenReturn(sourceFile);
+        byte[] convertedPdf = "%PDF-converted".getBytes();
+        when(pdfConversionService.convertToPdf(sourceFile)).thenReturn(new DccConvertedPdf("Spec.pdf", convertedPdf));
+        when(pdfStampService.stamp(convertedPdf)).thenReturn("stamped-converted-pdf".getBytes());
+        when(fileService.createFile("stamped-converted-pdf".getBytes(), "Spec.pdf", "dcc/stamped", "application/pdf"))
+                .thenReturn("https://example.com/dcc/stamped/Spec.pdf");
+        when(fileMapper.selectFirstOne(any(), eq("https://example.com/dcc/stamped/Spec.pdf"))).thenReturn(FileDO.builder()
+                .id(690L)
                 .configId(1L)
-                .path("dcc/original/spec.docx")
-                .name("Spec.docx")
-                .type("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                .path("dcc/stamped/Spec.pdf")
+                .name("Spec.pdf")
+                .type("application/pdf")
+                .url("https://example.com/dcc/stamped/Spec.pdf")
                 .build());
 
         finalizationService.handleProcessInstanceStatusChanged(approveEvent(990L));
@@ -472,10 +491,45 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
         verify(controlledFileMapper).updateById(fileCaptor.capture());
         assertEquals(DccControlledFileStatusEnum.ACTIVE.getStatus(), fileCaptor.getValue().getStatus());
-        assertEquals(190L, fileCaptor.getValue().getPublishedFileId());
-        assertEquals(null, fileCaptor.getValue().getStampedFileId());
+        assertEquals(690L, fileCaptor.getValue().getPublishedFileId());
+        assertEquals(690L, fileCaptor.getValue().getStampedFileId());
+        verify(pdfConversionService).convertToPdf(sourceFile);
+        verify(pdfStampService).stamp(convertedPdf);
+    }
+
+    @Test
+    void handleProcessInstanceStatusChanged_nonPdfConversionFailureMarksFinalizationFailed() throws Exception {
+        DccControlledFileDO file = buildFinalizingFile(994L, 794L, 23L, 194L);
+        FileDO sourceFile = FileDO.builder()
+                .id(194L)
+                .configId(1L)
+                .path("dcc/original/spec.docx")
+                .name("Spec.docx")
+                .type("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                .build();
+        when(controlledFileMapper.selectById(994L)).thenReturn(file, file);
+        when(controlledFileMasterMapper.selectById(794L)).thenReturn(DccControlledFileMasterDO.builder()
+                .id(794L)
+                .categoryId(23L)
+                .fileName("Spec.docx")
+                .fileNumber("Spec")
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build());
+        when(categoryMapper.selectById(23L)).thenReturn(category(23L, false, false));
+        when(fileMapper.selectById(194L)).thenReturn(sourceFile);
+        when(pdfConversionService.convertToPdf(sourceFile)).thenThrow(
+                new ServiceException(CONTROLLED_FILE_PDF_CONVERSION_FAILED.getCode(), "OnlyOffice conversion failed"));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> finalizationService.handleProcessInstanceStatusChanged(approveEvent(994L)));
+        assertEquals(CONTROLLED_FILE_PDF_CONVERSION_FAILED.getCode(), exception.getCode());
+        assertEquals("OnlyOffice conversion failed", exception.getMessage());
+
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper, org.mockito.Mockito.times(1)).updateById(fileCaptor.capture());
+        assertEquals(DccControlledFileStatusEnum.FINALIZATION_FAILED.getStatus(), fileCaptor.getValue().getStatus());
+        assertEquals("OnlyOffice conversion failed", fileCaptor.getValue().getFinalizationError());
         verify(pdfStampService, never()).stamp(any());
-        verify(fileService, never()).createFile(any(), any(), any(), any());
     }
 
     @Test
@@ -564,6 +618,68 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void handleProcessInstanceStatusChanged_trainingRequiredUsesSavedSingleFileDistributionPlan() throws Exception {
+        DccControlledFileDO file = buildFinalizingFile(909L, 709L, 18L, 109L);
+        when(controlledFileMapper.selectById(909L)).thenReturn(file, file);
+        when(controlledFileMasterMapper.selectById(709L)).thenReturn(DccControlledFileMasterDO.builder()
+                .id(709L).categoryId(18L).fileName("SOP-009").fileNumber("FI-009").build());
+        when(categoryMapper.selectById(18L)).thenReturn(category(18L, true, true));
+        when(distributionMapper.selectListByControlledFileId(909L)).thenReturn(List.of(
+                DccControlledFileDistributionDO.builder()
+                        .id(2200L)
+                        .controlledFileId(909L)
+                        .departmentId(300L)
+                        .distributionMedium(DccDistributionMediumEnum.PUBLIC_FOLDER.getCode())
+                        .status(DccControlledFileDistributionStatusEnum.PENDING.getCode())
+                        .build(),
+                DccControlledFileDistributionDO.builder()
+                        .id(2201L)
+                        .controlledFileId(909L)
+                        .departmentId(301L)
+                        .distributionMedium(DccDistributionMediumEnum.PAPER.getCode())
+                        .status(DccControlledFileDistributionStatusEnum.PENDING.getCode())
+                        .build()));
+        when(distributionRecipientMapper.selectListByDistributionId(2200L)).thenReturn(List.of(
+                DccControlledFileDistributionRecipientDO.builder()
+                        .id(3100L)
+                        .distributionId(2200L)
+                        .userId(501L)
+                        .build(),
+                DccControlledFileDistributionRecipientDO.builder()
+                        .id(3101L)
+                        .distributionId(2200L)
+                        .userId(502L)
+                        .build()));
+        when(adminUserApi.getUserListByDeptIds(List.of(301L))).thenReturn(List.of(
+                new AdminUserRespDTO().setId(601L).setDeptId(301L)));
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class)))
+                .thenReturn(8401L, 8402L, 8403L);
+        stubStampedArtifact(109L, 609L);
+
+        finalizationService.handleProcessInstanceStatusChanged(approveEvent(909L));
+
+        verify(distributionRuleMapper, never()).selectList(
+                org.mockito.ArgumentMatchers.<SFunction<DccFileCategoryDistributionRuleDO, ?>>any(), eq(18L));
+        verify(distributionMapper, never()).insert(any(DccControlledFileDistributionDO.class));
+        verify(distributionRecipientMapper, never()).insert(any(DccControlledFileDistributionRecipientDO.class));
+        ArgumentCaptor<DccControlledFileTrainingAssignmentDO> assignmentCaptor =
+                ArgumentCaptor.forClass(DccControlledFileTrainingAssignmentDO.class);
+        verify(trainingAssignmentMapper, org.mockito.Mockito.times(3)).insert(assignmentCaptor.capture());
+        assertEquals(List.of(501L, 502L, 601L),
+                assignmentCaptor.getAllValues().stream().map(DccControlledFileTrainingAssignmentDO::getUserId).toList());
+
+        ArgumentCaptor<DccControlledFileTrainingProgressDO> progressCaptor =
+                ArgumentCaptor.forClass(DccControlledFileTrainingProgressDO.class);
+        verify(trainingProgressMapper, org.mockito.Mockito.times(3)).insert(progressCaptor.capture());
+        assertEquals(List.of(501L, 502L, 601L),
+                progressCaptor.getAllValues().stream().map(DccControlledFileTrainingProgressDO::getUserId).toList());
+
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).updateById(fileCaptor.capture());
+        assertEquals(DccControlledFileStatusEnum.TRAINING_IN_PROGRESS.getStatus(), fileCaptor.getValue().getStatus());
+    }
+
+    @Test
     void releaseManualDistribution_readyTrainingGatedRevision_createsFormalDistributionAndActivatesRevision() {
         DccControlledFileDO file = buildFinalizingFile(907L, 707L, 17L, 107L);
         file.setStatus(DccControlledFileStatusEnum.PENDING_MANUAL_DISTRIBUTION.getStatus());
@@ -626,6 +742,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
                 Long.valueOf(907L).equals(updated.getId())
                         && DccControlledFileStatusEnum.ACTIVE.getStatus().equals(updated.getStatus())
                         && Long.valueOf(107L).equals(updated.getPublishedFileId())));
+        verify(obsoleteFileStorageService).moveControlledFileArtifactsToObsoleteFolder(
+                org.mockito.ArgumentMatchers.argThat(previous -> Long.valueOf(804L).equals(previous.getId())));
 
         ArgumentCaptor<DccControlledFileMasterDO> masterCaptor = ArgumentCaptor.forClass(DccControlledFileMasterDO.class);
         verify(controlledFileMasterMapper).updateById(masterCaptor.capture());

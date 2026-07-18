@@ -50,6 +50,12 @@ public class MesProProcessRespVO {
     @Schema(description = "所属工艺路线列表")
     private List<RouteSimpleRespVO> routeList;
 
+    @Schema(description = "多工艺路线排产产能是否不一致", example = "true")
+    private Boolean routeCapacityConflict;
+
+    @Schema(description = "多工艺路线排产产能不一致提示", example = "多条工艺路线的排产产能不一致，请进入工艺流程使用覆盖产能处理。")
+    private String routeCapacityConflictMessage;
+
     @Schema(description = "工作站名称，多个以顿号拼接", example = "WS-A 一号工作站")
     private String workstationNames;
 
@@ -93,11 +99,17 @@ public class MesProProcessRespVO {
         @Schema(description = "工艺路线编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "101")
         private Long id;
 
+        @Schema(description = "路线工序编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1001")
+        private Long routeProcessId;
+
         @Schema(description = "工艺路线编码", requiredMode = Schema.RequiredMode.REQUIRED, example = "ROUTE-PUMP")
         private String code;
 
         @Schema(description = "工艺路线名称", requiredMode = Schema.RequiredMode.REQUIRED, example = "压力泵")
         private String name;
+
+        @Schema(description = "该路线工序排产班次产能", example = "315.000000")
+        private BigDecimal shiftCapacity;
 
     }
 

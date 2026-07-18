@@ -34,6 +34,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -108,15 +109,15 @@ public class AuthController {
         }
 
         // 1.2 获得角色列表
-        Set<Long> roleIds = permissionService.getUserRoleIdListByUserId(getLoginUserId());
-        if (CollUtil.isEmpty(roleIds)) {
-            return success(AuthConvert.INSTANCE.convert(user, Collections.emptyList(), Collections.emptyList()));
-        }
-        List<RoleDO> roles = roleService.getRoleList(roleIds);
+        Long loginUserId = getLoginUserId();
+        Set<Long> roleIds = permissionService.getUserRoleIdListByUserId(loginUserId);
+        List<RoleDO> roles = CollUtil.isEmpty(roleIds) ? Collections.emptyList() : roleService.getRoleList(roleIds);
         roles.removeIf(role -> !CommonStatusEnum.ENABLE.getStatus().equals(role.getStatus())); // 移除禁用的角色
 
         // 1.3 获得菜单列表
-        Set<Long> menuIds = permissionService.getRoleMenuListByRoleId(convertSet(roles, RoleDO::getId));
+        Set<Long> menuIds = new LinkedHashSet<>();
+        menuIds.addAll(permissionService.getRoleMenuListByRoleId(convertSet(roles, RoleDO::getId)));
+        menuIds.addAll(permissionService.getDynamicMenuListByUserId(loginUserId));
         List<MenuDO> permissionMenuList = menuService.getMenuList(menuIds).stream()
                 .filter(menu -> CommonStatusEnum.ENABLE.getStatus().equals(menu.getStatus()))
                 .collect(Collectors.toList());

@@ -56,6 +56,8 @@ public class PermissionServiceTest extends BaseDbUnitTest {
     private DeptService deptService;
     @MockitoBean
     private AdminUserService userService;
+    @MockitoBean
+    private SystemEntitlementService systemEntitlementService;
 
     @Test
     public void testHasAnyPermissions_superAdmin() {
@@ -101,6 +103,24 @@ public class PermissionServiceTest extends BaseDbUnitTest {
 
             // 调用，并断言
             assertTrue(permissionService.hasAnyPermissions(userId, roles));
+        }
+    }
+
+    @Test
+    public void testHasAnyPermissions_dynamicEntitlementWithoutStaticRole() {
+        try (MockedStatic<SpringUtil> springUtilMockedStatic = mockStatic(SpringUtil.class)) {
+            springUtilMockedStatic.when(() -> SpringUtil.getBean(eq(PermissionServiceImpl.class)))
+                    .thenReturn(permissionService);
+
+            Long userId = 200L;
+            String allowedPermission = "mes:pro-edhr-batch-execution:update";
+            String forbiddenPermission = "mes:pro-edhr-batch-execution:create";
+            when(roleService.getRoleListFromCache(eq(Set.of()))).thenReturn(new java.util.ArrayList<>());
+            when(systemEntitlementService.hasAnyPermission(eq(userId), eq(allowedPermission))).thenReturn(true);
+            when(systemEntitlementService.hasAnyPermission(eq(userId), eq(forbiddenPermission))).thenReturn(false);
+
+            assertTrue(permissionService.hasAnyPermissions(userId, allowedPermission));
+            assertFalse(permissionService.hasAnyPermissions(userId, forbiddenPermission));
         }
     }
 

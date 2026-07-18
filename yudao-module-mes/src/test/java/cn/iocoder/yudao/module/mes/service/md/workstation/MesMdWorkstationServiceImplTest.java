@@ -63,7 +63,7 @@ class MesMdWorkstationServiceImplTest extends BaseDbUnitTest {
     private MesProRouteProcessService routeProcessService;
 
     @Test
-    void createWorkstation_persistSingleStandardHourlyCapacity() {
+    void createWorkstation_persistCapacityFields() {
         MesMdWorkstationSaveReqVO reqVO = new MesMdWorkstationSaveReqVO();
         reqVO.setCode("WS-CAP-01");
         reqVO.setName("产能测试工位");
@@ -74,6 +74,7 @@ class MesMdWorkstationServiceImplTest extends BaseDbUnitTest {
         reqVO.setLocationId(31L);
         reqVO.setAreaId(32L);
         reqVO.setSingleStandardHourlyCapacity(new BigDecimal("16.5"));
+        reqVO.setShiftHours(new BigDecimal("7.5"));
         reqVO.setStatus(CommonStatusEnum.ENABLE.getStatus());
         reqVO.setRemark("capacity");
 
@@ -90,7 +91,53 @@ class MesMdWorkstationServiceImplTest extends BaseDbUnitTest {
         MesMdWorkstationDO workstation = workstationMapper.selectById(id);
         assertNotNull(workstation);
         assertEquals(0, workstation.getSingleStandardHourlyCapacity().compareTo(new BigDecimal("16.5")));
+        assertEquals(0, workstation.getShiftHours().compareTo(new BigDecimal("7.5")));
         verify(barcodeService).autoGenerateBarcode(any(), any(), any(), any());
+    }
+
+    @Test
+    void updateWorkstation_persistShiftHours() {
+        MesMdWorkstationDO existing = MesMdWorkstationDO.builder()
+                .code("WS-CAP-02")
+                .name("产能测试工位2")
+                .address("车间1")
+                .workshopId(10L)
+                .processId(20L)
+                .warehouseId(30L)
+                .locationId(31L)
+                .areaId(32L)
+                .singleStandardHourlyCapacity(new BigDecimal("12"))
+                .shiftHours(new BigDecimal("8"))
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        workstationMapper.insert(existing);
+
+        MesMdWorkstationSaveReqVO reqVO = new MesMdWorkstationSaveReqVO();
+        reqVO.setId(existing.getId());
+        reqVO.setCode("WS-CAP-02");
+        reqVO.setName("产能测试工位2");
+        reqVO.setAddress("车间1");
+        reqVO.setWorkshopId(10L);
+        reqVO.setProcessId(20L);
+        reqVO.setWarehouseId(30L);
+        reqVO.setLocationId(31L);
+        reqVO.setAreaId(32L);
+        reqVO.setSingleStandardHourlyCapacity(new BigDecimal("12"));
+        reqVO.setShiftHours(new BigDecimal("6.5"));
+        reqVO.setStatus(CommonStatusEnum.ENABLE.getStatus());
+
+        when(workshopService.getWorkshop(10L)).thenReturn(MesMdWorkshopDO.builder().id(10L).build());
+        doNothing().when(processService).validateProcessExistsAndEnable(20L);
+        when(warehouseService.validateWarehouseExists(30L)).thenReturn(MesWmWarehouseDO.builder().id(30L).build());
+        when(locationService.validateWarehouseLocationExists(31L))
+                .thenReturn(MesWmWarehouseLocationDO.builder().id(31L).warehouseId(30L).build());
+        when(areaService.validateWarehouseAreaExists(32L))
+                .thenReturn(MesWmWarehouseAreaDO.builder().id(32L).locationId(31L).build());
+
+        workstationService.updateWorkstation(reqVO);
+
+        MesMdWorkstationDO workstation = workstationMapper.selectById(existing.getId());
+        assertEquals(0, workstation.getShiftHours().compareTo(new BigDecimal("6.5")));
     }
 
     @Test

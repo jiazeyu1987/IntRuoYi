@@ -5,6 +5,7 @@ import cn.hutool.core.io.IORuntimeException;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.AbstractFileClient;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
@@ -51,6 +52,18 @@ public class LocalFileClient extends AbstractFileClient<LocalFileClientConfig> {
         FileUtil.mkParentDirs(filePath);
         Files.copy(content, Path.of(filePath), StandardCopyOption.REPLACE_EXISTING);
         return super.formatFileUrl(config.getDomain(), path);
+    }
+
+    @Override
+    public String move(String sourcePath, String targetPath, String type) throws Exception {
+        Path source = Path.of(getFilePath(sourcePath));
+        if (!Files.exists(source)) {
+            throw new FileNotFoundException("待移动文件不存在：" + sourcePath);
+        }
+        Path target = Path.of(getFilePath(targetPath));
+        FileUtil.mkParentDirs(target.toFile());
+        Files.move(source, target);
+        return super.formatFileUrl(config.getDomain(), targetPath);
     }
 
     @Override

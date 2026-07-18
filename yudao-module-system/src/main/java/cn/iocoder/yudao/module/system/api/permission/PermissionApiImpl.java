@@ -1,7 +1,11 @@
 package cn.iocoder.yudao.module.system.api.permission;
 
 import cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO;
+import cn.iocoder.yudao.module.system.api.permission.dto.SystemEntitlementRevokeReqDTO;
+import cn.iocoder.yudao.module.system.api.permission.dto.SystemEntitlementSyncReqDTO;
 import cn.iocoder.yudao.module.system.service.permission.PermissionService;
+import cn.iocoder.yudao.module.system.service.permission.SystemEntitlementService;
+import cn.iocoder.yudao.module.system.service.permission.bo.SystemEntitlementSyncCommand;
 import org.springframework.stereotype.Service;
 
 import jakarta.annotation.Resource;
@@ -18,6 +22,8 @@ public class PermissionApiImpl implements PermissionApi {
 
     @Resource
     private PermissionService permissionService;
+    @Resource
+    private SystemEntitlementService entitlementService;
 
     @Override
     public Set<Long> getUserRoleIdListByRoleIds(Collection<Long> roleIds) {
@@ -42,6 +48,27 @@ public class PermissionApiImpl implements PermissionApi {
     @Override
     public boolean hasAnyRolesOrSuperAdmin(Long userId, String... roles) {
         return permissionService.hasAnyRolesOrSuperAdmin(userId, roles);
+    }
+
+    @Override
+    public void syncEntitlementClaims(SystemEntitlementSyncReqDTO reqDTO) {
+        entitlementService.syncClaims(SystemEntitlementSyncCommand.builder()
+                .tenantId(reqDTO.getTenantId())
+                .sourceType(reqDTO.getSourceType())
+                .sourceKey(reqDTO.getSourceKey())
+                .sourceVersion(reqDTO.getSourceVersion())
+                .sourceDigest(reqDTO.getSourceDigest())
+                .policyCode(reqDTO.getPolicyCode())
+                .resolvedUserIds(reqDTO.getResolvedUserIds())
+                .operatorUserId(reqDTO.getOperatorUserId())
+                .operatorUsername(reqDTO.getOperatorUsername())
+                .build());
+    }
+
+    @Override
+    public void revokeEntitlementSource(SystemEntitlementRevokeReqDTO reqDTO) {
+        entitlementService.revokeEntitlementSource(reqDTO.getTenantId(), reqDTO.getSourceType(), reqDTO.getSourceKey(),
+                reqDTO.getPolicyCode(), reqDTO.getOperatorUserId(), reqDTO.getOperatorUsername());
     }
 
     @Override

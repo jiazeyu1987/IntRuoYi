@@ -334,7 +334,7 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
             throw exception(PRO_SCHEDULER_WORKBENCH_POLICY_SETTINGS_INVALID);
         }
         if (MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode().equals(reqVO.getDefaultScheduleCapacityMode())) {
-            if (!positiveInteger(reqVO.getDefaultFiniteHourlyCapacity())) {
+            if (!positive(reqVO.getDefaultFiniteHourlyCapacity())) {
                 throw exception(PRO_SCHEDULER_WORKBENCH_POLICY_SETTINGS_INVALID);
             }
         } else if (MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(reqVO.getDefaultScheduleCapacityMode())

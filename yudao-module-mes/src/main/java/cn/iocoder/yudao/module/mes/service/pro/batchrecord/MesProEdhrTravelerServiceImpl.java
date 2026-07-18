@@ -211,7 +211,7 @@ public class MesProEdhrTravelerServiceImpl implements MesProEdhrTravelerService 
             throw exception(PRO_EDHR_TRAVELER_ROUTE_PROCESS_NOT_EXISTS);
         }
         MesProRouteProcessDO routeProcess =
-                routeProcessService.resolveCurrentRouteProcess(routeProcessId, batchRouteId, null);
+                routeProcessService.resolveFrozenRouteProcess(routeProcessId, batchRouteId, null);
         if (routeProcess == null) {
             throw exception(PRO_EDHR_TRAVELER_ROUTE_PROCESS_NOT_EXISTS);
         }

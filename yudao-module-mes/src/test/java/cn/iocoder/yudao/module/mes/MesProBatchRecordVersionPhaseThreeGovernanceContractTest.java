@@ -148,6 +148,17 @@ class MesProBatchRecordVersionPhaseThreeGovernanceContractTest {
         }
     }
 
+    @Test
+    void processFormPermissionRuleUniqueKeyIsVersionScoped() throws Exception {
+        Path projectDir = findProjectDir();
+        String runtimeSchema = normalizeSchema(readRuntimeSchema(projectDir));
+        String testSchema = normalizeSchema(Files.readString(projectDir.resolve(TEST_SCHEMA_FILE),
+                StandardCharsets.UTF_8));
+
+        assertVersionScopedProcessFormPermissionRuleUnique(runtimeSchema, "runtime schema");
+        assertVersionScopedProcessFormPermissionRuleUnique(testSchema, "test schema");
+    }
+
     private static void assertEndpoint(Class<?> controllerType, String methodName, Class<?> annotationType, String path) {
         Method method = assertMethodByName(controllerType, methodName);
         Object annotation = method.getAnnotation(annotationType.asSubclass(java.lang.annotation.Annotation.class));
@@ -191,6 +202,17 @@ class MesProBatchRecordVersionPhaseThreeGovernanceContractTest {
             assertTrue(schemaContainsToken(schema, column),
                     "Missing column " + tableName + "." + column);
         }
+    }
+
+    private static void assertVersionScopedProcessFormPermissionRuleUnique(String schema, String sourceName) {
+        assertTrue(Pattern.compile("uk_mes_pro_edhr_process_form_rule[^\\n;]*batch_record_version_id",
+                        Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema).find(),
+                sourceName + " unique key uk_mes_pro_edhr_process_form_rule must include batch_record_version_id");
+    }
+
+    private static String normalizeSchema(String schema) {
+        return schema == null ? "" : schema.replace("`", "")
+                .replace("\"", "").replace("\r", "\n");
     }
 
     private static boolean schemaContainsToken(String schema, String token) {

@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_process_form_permission_rule` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '编号',
   `route_process_id` bigint NOT NULL COMMENT '工艺路线工序编号',
   `batch_record_report_id` varchar(128) NOT NULL COMMENT '批记录表单编号',
+  `batch_record_definition_id` bigint DEFAULT NULL COMMENT '批记录定义ID',
+  `batch_record_version_id` bigint DEFAULT NULL COMMENT '批记录版本ID',
   `rule_type` varchar(32) NOT NULL COMMENT '规则类型：FILL/SIGNATURE',
   `signature_cell_key` varchar(128) NOT NULL DEFAULT '' COMMENT '签名单元格 Key，填写规则为空',
   `signature_role` varchar(32) DEFAULT NULL COMMENT '签名角色：APPROVAL/APPROVE/REVIEW',
@@ -21,8 +23,8 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_process_form_permission_rule` (
   `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
   `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT '租户编号',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_mes_pro_edhr_process_form_rule` (`tenant_id`, `route_process_id`, `batch_record_report_id`, `rule_type`, `signature_cell_key`, `deleted`),
-  KEY `idx_mes_pro_edhr_process_form_rule_route_report` (`tenant_id`, `route_process_id`, `batch_record_report_id`)
+  UNIQUE KEY `uk_mes_pro_edhr_process_form_rule` (`tenant_id`, `route_process_id`, `batch_record_report_id`, `batch_record_version_id`, `rule_type`, `signature_cell_key`, `deleted`),
+  KEY `idx_mes_pro_edhr_process_form_rule_route_report` (`tenant_id`, `route_process_id`, `batch_record_report_id`, `batch_record_version_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='eDHR 工序表单权限规则';
 
 DROP PROCEDURE IF EXISTS ensure_mes_edhr_process_form_permission_rule_permissions;

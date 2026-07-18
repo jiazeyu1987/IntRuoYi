@@ -32,6 +32,9 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineSer
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationWorkerService;
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONArray;
+import com.alibaba.fastjson.JSONObject;
 import jakarta.annotation.Resource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -52,7 +55,6 @@ import java.util.stream.Collectors;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMultiMap;
-import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED;
@@ -61,14 +63,17 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCH
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_NIGHT_SHIFT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_STALE;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE;
 
 @Service
 @Validated
 public class MesProRouteScheduleConfigServiceImpl implements MesProRouteScheduleConfigService {
 
+    private static final String SNAPSHOT_CONFIGS_KEY = "configSnapshots";
+    private static final String SCHEDULE_CONFIGS_KEY = "scheduleConfigs";
     private static final String NIGHT_SHIFT_MARK = "DAY_AND_NIGHT";
-    private static final BigDecimal DEFAULT_SHIFT_HOURS = new BigDecimal("10.5");
     private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
     private static final String CAPACITY_SOURCE_WORKER = "WORKER";
     private static final String CAPACITY_SOURCE_UNCONFIGURED = "UNCONFIGURED";
@@ -108,10 +113,7 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long saveConfig(MesProRouteScheduleConfigSaveReqVO reqVO) {
-        MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(reqVO.getRouteVersionId());
-        if (routeVersion == null) {
-            throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
-        }
+        MesProRouteVersionDO routeVersion = requireDraftCandidateVersion(reqVO.getRouteVersionId());
         MesProRouteProcessDO routeProcess = routeProcessService.resolveCurrentRouteProcess(
                 reqVO.getRouteProcessId(), routeVersion.getRouteId(), null);
         if (routeProcess == null || !routeVersion.getRouteId().equals(routeProcess.getRouteId())) {
@@ -119,32 +121,25 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         }
         validateNightShiftExplicit(reqVO);
         validateCapacity(reqVO);
-        if (isDraftCandidate(routeVersion)) {
-            rejectLegacyFiniteHourlyWriteAfterMigration(reqVO, null);
-            routeCandidateConfigService.saveConfigSnapshot(routeVersion.getId(), "scheduleConfigs",
-                    buildScheduleConfigSnapshot(reqVO, routeVersion, routeProcess));
-            return routeVersion.getId();
-        }
-        validateActiveRouteVersion(routeVersion, reqVO.getRouteVersionId());
+        rejectLegacyFiniteHourlyWriteAfterMigration(reqVO, null);
+        routeCandidateConfigService.saveConfigSnapshot(routeVersion.getId(), SCHEDULE_CONFIGS_KEY,
+                buildMergedScheduleConfigSnapshot(reqVO, routeVersion, routeProcess));
+        return routeVersion.getId();
+    }
 
-        MesProRouteScheduleConfigDO config = BeanUtils.toBean(reqVO, MesProRouteScheduleConfigDO.class);
-        config.setItemId(null);
-        config.setRouteProcessId(routeProcess.getId());
-        // Ignore caller-provided ids so create/update semantics are decided only by the
-        // current tenant's routeVersionId + routeProcessId mapping.
-        config.setId(null);
-        MesProRouteScheduleConfigDO existing = findCurrentConfig(
-                routeVersion, routeProcess.getId());
-        if (existing == null) {
-            throw exception(PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED,
-                    reqVO.getRouteVersionId(), reqVO.getRouteProcessId());
+    private MesProRouteVersionDO requireDraftCandidateVersion(Long routeVersionId) {
+        if (routeVersionId == null) {
+            throw exception(PRO_ROUTE_VERSION_NOT_EXISTS, routeVersionId);
         }
-        rejectLegacyFiniteHourlyWriteAfterMigration(reqVO, existing);
-        normalizeConfig(config, existing);
-        config.setId(existing.getId());
-        routeScheduleConfigMapper.updateById(config);
-        syncActiveWipSnapshots(config, routeVersion.getRouteId());
-        return existing.getId();
+        MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(routeVersionId);
+        if (routeVersion == null) {
+            throw exception(PRO_ROUTE_VERSION_NOT_EXISTS, routeVersionId);
+        }
+        if (isDraftCandidate(routeVersion)) {
+            return routeVersion;
+        }
+        throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
+                routeVersion.getId(), routeVersion.getLifecycleStatus());
     }
 
     private boolean isDraftCandidate(MesProRouteVersionDO routeVersion) {
@@ -152,32 +147,38 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
                 && MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(routeVersion.getLifecycleStatus());
     }
 
-    private Map<String, Object> buildScheduleConfigSnapshot(MesProRouteScheduleConfigSaveReqVO reqVO,
-                                                            MesProRouteVersionDO routeVersion,
-                                                            MesProRouteProcessDO routeProcess) {
-        Map<String, Object> config = new LinkedHashMap<>();
-        config.put("routeVersionId", routeVersion.getId());
-        config.put("routeId", routeVersion.getRouteId());
-        config.put("routeProcessId", routeProcess.getId());
-        config.put("capacityMode", reqVO.getCapacityMode());
-        config.put("hourlyCapacity", reqVO.getHourlyCapacity());
-        config.put("infiniteDurationQuantityFactor", reqVO.getInfiniteDurationQuantityFactor());
-        config.put("infiniteDurationBaseMinutes", reqVO.getInfiniteDurationBaseMinutes());
-        config.put("nightShiftEnabled", reqVO.getNightShiftEnabled());
-        config.put("calendarRuleId", reqVO.getCalendarRuleId());
-        config.put("configVersion", reqVO.getConfigVersion());
-        config.put("remark", reqVO.getRemark());
-        Map<String, Object> keyed = new LinkedHashMap<>();
-        keyed.put(String.valueOf(routeProcess.getId()), config);
-        return keyed;
+    private JSONObject buildMergedScheduleConfigSnapshot(MesProRouteScheduleConfigSaveReqVO reqVO,
+                                                         MesProRouteVersionDO routeVersion,
+                                                         MesProRouteProcessDO routeProcess) {
+        JSONObject configs = resolveCandidateScheduleConfigMap(routeVersion);
+        String routeProcessKey = String.valueOf(routeProcess.getId());
+        MesProRouteScheduleConfigDO existing = configs.containsKey(routeProcessKey)
+                ? toScheduleConfigDO(routeVersion, configs.getJSONObject(routeProcessKey)) : null;
+        MesProRouteScheduleConfigDO config = BeanUtils.toBean(reqVO, MesProRouteScheduleConfigDO.class);
+        config.setItemId(null);
+        config.setRouteVersionId(routeVersion.getId());
+        config.setRouteProcessId(routeProcess.getId());
+        config.setId(existing == null ? null : existing.getId());
+        normalizeConfig(config, existing);
+        configs.put(routeProcessKey, buildScheduleConfigSnapshot(config, routeVersion.getRouteId()));
+        return configs;
     }
 
-    private void validateActiveRouteVersion(MesProRouteVersionDO routeVersion, Long expectedRouteVersionId) {
-        MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(routeVersion.getRouteId());
-        Long activeRouteVersionId = activeRouteVersion == null ? null : activeRouteVersion.getId();
-        if (!Objects.equals(activeRouteVersionId, expectedRouteVersionId)) {
-            throw exception(PRO_ROUTE_VERSION_STALE, routeVersion.getRouteId(), expectedRouteVersionId, activeRouteVersionId);
-        }
+    private JSONObject buildScheduleConfigSnapshot(MesProRouteScheduleConfigDO config, Long routeId) {
+        JSONObject snapshot = new JSONObject(true);
+        snapshot.put("id", config.getId());
+        snapshot.put("routeVersionId", config.getRouteVersionId());
+        snapshot.put("routeId", routeId);
+        snapshot.put("routeProcessId", config.getRouteProcessId());
+        snapshot.put("capacityMode", config.getCapacityMode());
+        snapshot.put("hourlyCapacity", config.getHourlyCapacity());
+        snapshot.put("infiniteDurationQuantityFactor", config.getInfiniteDurationQuantityFactor());
+        snapshot.put("infiniteDurationBaseMinutes", config.getInfiniteDurationBaseMinutes());
+        snapshot.put("nightShiftEnabled", config.getNightShiftEnabled());
+        snapshot.put("calendarRuleId", config.getCalendarRuleId());
+        snapshot.put("configVersion", config.getConfigVersion());
+        snapshot.put("remark", config.getRemark());
+        return snapshot;
     }
 
     private MesProRouteScheduleConfigDO findCurrentConfig(MesProRouteVersionDO routeVersion,
@@ -240,7 +241,7 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
                                                 MesProRouteScheduleConfigDO config,
                                                 MesProRouteProcessDO routeProcess,
                                                 MesProScheduleOrderProcessDO process) {
-        BigDecimal shiftHours = resolveShiftHours(process.getShiftHours());
+        BigDecimal shiftHours = requireShiftHours(process.getShiftHours(), routeProcess.getProcessId());
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("routeScheduleConfigId", config.getId());
         payload.put("routeProcessId", routeProcess.getId());
@@ -302,6 +303,9 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         if (routeVersion == null) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
         }
+        if (isDraftCandidate(routeVersion)) {
+            return normalizeConfigRouteProcessIds(routeVersion, getCandidateScheduleConfigList(routeVersion));
+        }
         return normalizeConfigRouteProcessIds(routeVersion,
                 routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId));
     }
@@ -312,15 +316,16 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         if (routeVersion == null) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
         }
-        List<MesProRouteScheduleConfigDO> configs = normalizeConfigRouteProcessIds(routeVersion,
-                routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId));
+        List<MesProRouteScheduleConfigDO> configs = isDraftCandidate(routeVersion)
+                ? normalizeConfigRouteProcessIds(routeVersion, getCandidateScheduleConfigList(routeVersion))
+                : normalizeConfigRouteProcessIds(routeVersion,
+                        routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId));
         Map<Long, BigDecimal> shiftHoursMap = loadShiftHoursMap(routeVersion.getRouteId());
         return BeanUtils.toBean(configs, MesProRouteScheduleConfigRespVO.class, vo -> {
-            BigDecimal shiftHours = shiftHoursMap.get(vo.getRouteProcessId());
-            shiftHours = resolveShiftHours(shiftHours);
+            BigDecimal shiftHours = normalizeShiftHours(shiftHoursMap.get(vo.getRouteProcessId()));
             vo.setShiftHours(shiftHours);
             if (MesProScheduleCapacityModeEnum.isManualOverrideLike(vo.getCapacityMode())
-                    && vo.getHourlyCapacity() != null) {
+                    && vo.getHourlyCapacity() != null && shiftHours != null) {
                 vo.setStandardShiftCapacity(vo.getHourlyCapacity().multiply(shiftHours));
             }
         });
@@ -336,13 +341,24 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         preview.setRouteProcessId(routeProcess.getId());
         preview.setProcessId(routeProcess.getProcessId());
 
-        List<MesMdWorkstationDO> workstations = workstationService.getWorkstationListByProcessIds(
-                Set.of(routeProcess.getProcessId()));
-        if (workstations == null || workstations.isEmpty()) {
+        if (routeProcess.getWorkstationId() == null) {
             preview.setCapacitySource(CAPACITY_SOURCE_UNCONFIGURED);
-            addIssue(preview, null, "BLOCKED_NO_WORKSTATION", "No workstation configured", null, null);
+            addIssue(preview, null, "BLOCKED_NO_WORKSTATION", "Route process has no bound workstation", null, null);
             return preview;
         }
+        MesMdWorkstationDO workstation = workstationService.getWorkstation(routeProcess.getWorkstationId());
+        if (workstation == null) {
+            preview.setCapacitySource(CAPACITY_SOURCE_UNCONFIGURED);
+            addIssue(preview, null, "BLOCKED_NO_WORKSTATION", "Bound workstation missing", null, null);
+            return preview;
+        }
+        if (!Objects.equals(workstation.getProcessId(), routeProcess.getProcessId())) {
+            preview.setCapacitySource(CAPACITY_SOURCE_UNCONFIGURED);
+            addIssue(preview, null, "BLOCKED_WORKSTATION_PROCESS_MISMATCH",
+                    "Bound workstation process mismatch", null, null);
+            return preview;
+        }
+        List<MesMdWorkstationDO> workstations = List.of(workstation);
 
         List<Long> workstationIds = workstations.stream()
                 .map(MesMdWorkstationDO::getId)
@@ -372,23 +388,23 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         BigDecimal resourceCapacityHourly = BigDecimal.ZERO;
         boolean hasMachine = false;
         boolean hasWorker = false;
-        for (MesMdWorkstationDO workstation : workstations.stream()
+        for (MesMdWorkstationDO boundWorkstation : workstations.stream()
                 .sorted(Comparator.comparing(MesMdWorkstationDO::getId, Comparator.nullsLast(Long::compareTo)))
                 .toList()) {
             MesProRouteResourceCapacityPreviewRespVO.WorkstationRow row = new MesProRouteResourceCapacityPreviewRespVO.WorkstationRow();
-            row.setWorkstationId(workstation.getId());
-            row.setWorkstationCode(workstation.getCode());
-            row.setWorkstationName(workstation.getName());
-            row.setProductionLineId(workstation.getProductionLineId());
-            MesMdProductionLineDO productionLine = workstation.getProductionLineId() == null
-                    ? null : productionLineMap.get(workstation.getProductionLineId());
+            row.setWorkstationId(boundWorkstation.getId());
+            row.setWorkstationCode(boundWorkstation.getCode());
+            row.setWorkstationName(boundWorkstation.getName());
+            row.setProductionLineId(boundWorkstation.getProductionLineId());
+            MesMdProductionLineDO productionLine = boundWorkstation.getProductionLineId() == null
+                    ? null : productionLineMap.get(boundWorkstation.getProductionLineId());
             row.setProductionLineName(productionLine == null ? null : productionLine.getName());
-            row.setShiftHours(resolveShiftHours(workstation.getShiftHours()));
-            if (workstation.getProductionLineId() == null || productionLine == null) {
+            row.setShiftHours(requireShiftHours(boundWorkstation.getShiftHours(), routeProcess.getProcessId()));
+            if (boundWorkstation.getProductionLineId() == null || productionLine == null) {
                 addIssue(preview, row, "BLOCKED_NO_LINE", "Production line missing", null, null);
             }
 
-            List<MesMdWorkstationMachineDO> machines = machineMap.getOrDefault(workstation.getId(), Collections.emptyList());
+            List<MesMdWorkstationMachineDO> machines = machineMap.getOrDefault(boundWorkstation.getId(), Collections.emptyList());
             if (!machines.isEmpty()) {
                 hasMachine = true;
                 row.setResourceType(CAPACITY_SOURCE_MACHINE);
@@ -428,16 +444,16 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
             } else {
                 hasWorker = true;
                 row.setResourceType(CAPACITY_SOURCE_WORKER);
-                int workerQuantity = workerMap.getOrDefault(workstation.getId(), Collections.emptyList()).stream()
+                int workerQuantity = workerMap.getOrDefault(boundWorkstation.getId(), Collections.emptyList()).stream()
                         .map(MesMdWorkstationWorkerDO::getQuantity)
                         .filter(Objects::nonNull)
                         .reduce(0, Integer::sum);
                 row.setWorkerQuantity(workerQuantity);
-                row.setSingleStandardHourlyCapacity(workstation.getSingleStandardHourlyCapacity());
-                if (!positive(workstation.getSingleStandardHourlyCapacity())) {
+                row.setSingleStandardHourlyCapacity(boundWorkstation.getSingleStandardHourlyCapacity());
+                if (!positive(boundWorkstation.getSingleStandardHourlyCapacity())) {
                     addIssue(preview, row, "BLOCKED_NO_WORKER_CAPACITY", "Worker capacity missing", null, null);
                 } else {
-                    BigDecimal workerCapacity = workstation.getSingleStandardHourlyCapacity();
+                    BigDecimal workerCapacity = boundWorkstation.getSingleStandardHourlyCapacity();
                     row.setHourlyCapacity(workerCapacity);
                     resourceCapacityHourly = resourceCapacityHourly.add(workerCapacity);
                 }
@@ -503,6 +519,112 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
     private String buildMachineryProcessKey(Long machineryId, Long processId) {
         return machineryId + ":" + processId;
     }
+
+    private List<MesProRouteScheduleConfigDO> getCandidateScheduleConfigList(MesProRouteVersionDO routeVersion) {
+        List<MesProRouteScheduleConfigDO> configs = new ArrayList<>();
+        for (Object value : resolveCandidateScheduleConfigMap(routeVersion).values()) {
+            configs.add(toScheduleConfigDO(routeVersion, toScheduleConfigJson(value, routeVersion)));
+        }
+        return configs;
+    }
+
+    private JSONObject resolveCandidateScheduleConfigMap(MesProRouteVersionDO routeVersion) {
+        Object snapshot = resolveCandidateConfigSnapshot(routeVersion, SCHEDULE_CONFIGS_KEY);
+        JSONObject result = new JSONObject(true);
+        if (snapshot instanceof JSONObject configsByRouteProcessId) {
+            for (Map.Entry<String, Object> entry : configsByRouteProcessId.entrySet()) {
+                JSONObject config = toScheduleConfigJson(entry.getValue(), routeVersion);
+                if (config.getLong("routeProcessId") == null) {
+                    config.put("routeProcessId", parseRouteProcessIdKey(entry.getKey(), routeVersion));
+                }
+                Long currentRouteProcessId = resolveCurrentRouteProcessId(routeVersion, config.getLong("routeProcessId"));
+                config.put("routeProcessId", currentRouteProcessId);
+                result.put(String.valueOf(currentRouteProcessId), config);
+            }
+            return result;
+        }
+        if (snapshot instanceof JSONArray configs) {
+            for (Object value : configs) {
+                JSONObject config = toScheduleConfigJson(value, routeVersion);
+                Long currentRouteProcessId = resolveCurrentRouteProcessId(routeVersion, config.getLong("routeProcessId"));
+                config.put("routeProcessId", currentRouteProcessId);
+                result.put(String.valueOf(currentRouteProcessId), config);
+            }
+            return result;
+        }
+        throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+    }
+
+    private Long resolveCurrentRouteProcessId(MesProRouteVersionDO routeVersion, Long routeProcessId) {
+        if (routeProcessId == null) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+        }
+        MesProRouteProcessDO currentRouteProcess = routeProcessService.resolveCurrentRouteProcess(
+                routeProcessId, routeVersion.getRouteId(), null);
+        if (currentRouteProcess == null || !Objects.equals(routeVersion.getRouteId(), currentRouteProcess.getRouteId())) {
+            throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
+        }
+        return currentRouteProcess.getId();
+    }
+
+    private Object resolveCandidateConfigSnapshot(MesProRouteVersionDO routeVersion, String configKey) {
+        if (routeVersion == null || StrUtil.isBlank(routeVersion.getRouteSnapshotJson())) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE,
+                    routeVersion == null ? null : routeVersion.getId());
+        }
+        JSONObject snapshot = JSON.parseObject(routeVersion.getRouteSnapshotJson());
+        if (snapshot == null || snapshot.isEmpty()) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+        }
+        JSONObject configSnapshots = snapshot.getJSONObject(SNAPSHOT_CONFIGS_KEY);
+        if (configSnapshots == null || !configSnapshots.containsKey(configKey)) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+        }
+        return configSnapshots.get(configKey);
+    }
+
+    private JSONObject toScheduleConfigJson(Object value, MesProRouteVersionDO routeVersion) {
+        if (value instanceof JSONObject jsonObject) {
+            return jsonObject;
+        }
+        JSONObject jsonObject = JSON.parseObject(JSON.toJSONString(value));
+        if (jsonObject == null) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+        }
+        return jsonObject;
+    }
+
+    private Long parseRouteProcessIdKey(String key, MesProRouteVersionDO routeVersion) {
+        try {
+            return Long.valueOf(key);
+        } catch (RuntimeException ex) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+        }
+    }
+
+    private MesProRouteScheduleConfigDO toScheduleConfigDO(MesProRouteVersionDO routeVersion,
+                                                           JSONObject config) {
+        Long routeProcessId = config.getLong("routeProcessId");
+        if (routeProcessId == null) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+        }
+        return MesProRouteScheduleConfigDO.builder()
+                .id(config.getLong("id"))
+                .routeVersionId(routeVersion.getId())
+                .itemId(config.getLong("itemId"))
+                .routeProcessId(routeProcessId)
+                .capacityMode(config.getString("capacityMode"))
+                .hourlyCapacity(config.getBigDecimal("hourlyCapacity"))
+                .infiniteDurationQuantityFactor(config.getBigDecimal("infiniteDurationQuantityFactor"))
+                .infiniteDurationBaseMinutes(config.getBigDecimal("infiniteDurationBaseMinutes"))
+                .nightShiftEnabled(config.getBoolean("nightShiftEnabled"))
+                .calendarRuleId(config.getLong("calendarRuleId"))
+                .configVersion(config.getString("configVersion"))
+                .copiedFromConfigId(config.getLong("copiedFromConfigId"))
+                .remark(config.getString("remark"))
+                .build();
+    }
+
     private List<MesProRouteScheduleConfigDO> normalizeConfigRouteProcessIds(
             MesProRouteVersionDO routeVersion, List<MesProRouteScheduleConfigDO> configs) {
         for (MesProRouteScheduleConfigDO config : configs) {
@@ -614,18 +736,25 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         if (routeProcesses == null || routeProcesses.isEmpty()) {
             return Collections.emptyMap();
         }
-        List<MesMdWorkstationDO> workstations = workstationService.getWorkstationListByProcessIds(
-                convertSet(routeProcesses, MesProRouteProcessDO::getProcessId));
-        Map<Long, List<MesMdWorkstationDO>> workstationMap = new LinkedHashMap<>();
-        for (MesMdWorkstationDO workstation : workstations) {
-            workstationMap.computeIfAbsent(workstation.getProcessId(), key -> new java.util.ArrayList<>())
-                    .add(workstation);
+        Set<Long> workstationIds = routeProcesses.stream()
+                .map(MesProRouteProcessDO::getWorkstationId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
+        Map<Long, MesMdWorkstationDO> workstationMap = workstationIds.isEmpty()
+                ? Collections.emptyMap()
+                : convertMap(workstationService.getWorkstationList(workstationIds), MesMdWorkstationDO::getId);
+        Map<Long, List<MesMdWorkstationDO>> workstationsByRouteProcessId = new LinkedHashMap<>();
+        for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            MesMdWorkstationDO workstation = routeProcess.getWorkstationId() == null
+                    ? null : workstationMap.get(routeProcess.getWorkstationId());
+            workstationsByRouteProcessId.put(routeProcess.getId(),
+                    workstation == null ? Collections.emptyList() : List.of(workstation));
         }
         Map<Long, BigDecimal> result = new LinkedHashMap<>();
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             result.put(routeProcess.getId(), resolveProcessShiftHours(
                     routeProcess.getProcessId(),
-                    workstationMap.getOrDefault(routeProcess.getProcessId(), Collections.emptyList())));
+                    workstationsByRouteProcessId.getOrDefault(routeProcess.getId(), Collections.emptyList())));
         }
         return result;
     }
@@ -644,14 +773,18 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
                 throw exception(PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED, processId);
             }
         }
-        return resolveShiftHours(shiftHours);
+        return normalizeShiftHours(shiftHours);
     }
 
-    private BigDecimal resolveShiftHours(BigDecimal shiftHours) {
+    private BigDecimal requireShiftHours(BigDecimal shiftHours, Long processId) {
         if (shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0) {
-            return DEFAULT_SHIFT_HOURS;
+            throw exception(PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED, processId);
         }
         return shiftHours;
+    }
+
+    private BigDecimal normalizeShiftHours(BigDecimal shiftHours) {
+        return shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0 ? null : shiftHours;
     }
 
     private String appendNightShiftMark(String remark) {

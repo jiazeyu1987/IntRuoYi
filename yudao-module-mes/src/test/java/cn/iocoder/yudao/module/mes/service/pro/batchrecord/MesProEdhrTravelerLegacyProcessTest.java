@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -78,14 +79,12 @@ class MesProEdhrTravelerLegacyProcessTest {
     }
 
     @Test
-    void generate_shouldNormalizeHistoricalRouteProcessAndTemplateProcessIdentity() {
+    void generate_shouldKeepFrozenHistoricalRouteProcessAndTemplateProcessIdentity() {
         when(templateMapper.selectById(TEMPLATE_ID)).thenReturn(activeTemplate(HISTORICAL_PROCESS_ID));
         when(batchExecutionMapper.selectById(BATCH_EXECUTION_ID)).thenReturn(batchExecution());
-        when(routeProcessService.resolveCurrentRouteProcess(HISTORICAL_ROUTE_PROCESS_ID, ROUTE_ID, null))
-                .thenReturn(currentRouteProcess());
-        when(processMapper.selectById(CURRENT_PROCESS_ID)).thenReturn(currentProcess());
-        when(routeProcessService.getProcessIdentityMap(List.of(CURRENT_PROCESS_ID)))
-                .thenReturn(Map.of(HISTORICAL_PROCESS_ID, CURRENT_PROCESS_ID, CURRENT_PROCESS_ID, CURRENT_PROCESS_ID));
+        when(routeProcessService.resolveFrozenRouteProcess(HISTORICAL_ROUTE_PROCESS_ID, ROUTE_ID, null))
+                .thenReturn(frozenRouteProcess());
+        when(processMapper.selectById(HISTORICAL_PROCESS_ID)).thenReturn(historicalProcess());
         when(instanceMapper.selectByBusinessKeyHash(anyString())).thenReturn(null);
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -102,8 +101,9 @@ class MesProEdhrTravelerLegacyProcessTest {
         ArgumentCaptor<MesProEdhrTravelerInstanceDO> travelerCaptor =
                 ArgumentCaptor.forClass(MesProEdhrTravelerInstanceDO.class);
         verify(instanceMapper).insert(travelerCaptor.capture());
-        assertEquals(CURRENT_ROUTE_PROCESS_ID, travelerCaptor.getValue().getRouteProcessId());
-        assertEquals(CURRENT_PROCESS_ID, travelerCaptor.getValue().getProcessId());
+        assertEquals(HISTORICAL_ROUTE_PROCESS_ID, travelerCaptor.getValue().getRouteProcessId());
+        assertEquals(HISTORICAL_PROCESS_ID, travelerCaptor.getValue().getProcessId());
+        verify(routeProcessService, never()).resolveCurrentRouteProcess(HISTORICAL_ROUTE_PROCESS_ID, ROUTE_ID, null);
 
         ArgumentCaptor<MesProEdhrTravelerEventDO> eventCaptor =
                 ArgumentCaptor.forClass(MesProEdhrTravelerEventDO.class);
@@ -167,11 +167,28 @@ class MesProEdhrTravelerLegacyProcessTest {
                 .build();
     }
 
+    private MesProRouteProcessDO frozenRouteProcess() {
+        return MesProRouteProcessDO.builder()
+                .id(HISTORICAL_ROUTE_PROCESS_ID)
+                .routeId(ROUTE_ID)
+                .processId(HISTORICAL_PROCESS_ID)
+                .sort(1)
+                .build();
+    }
+
     private MesProProcessDO currentProcess() {
         return MesProProcessDO.builder()
                 .id(CURRENT_PROCESS_ID)
                 .code("P-A")
                 .name("Process A")
+                .build();
+    }
+
+    private MesProProcessDO historicalProcess() {
+        return MesProProcessDO.builder()
+                .id(HISTORICAL_PROCESS_ID)
+                .code("P-H")
+                .name("Historical Process")
                 .build();
     }
 }

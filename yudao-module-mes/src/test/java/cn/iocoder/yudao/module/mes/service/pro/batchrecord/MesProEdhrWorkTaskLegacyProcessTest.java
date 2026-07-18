@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
@@ -32,6 +33,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -45,6 +47,7 @@ class MesProEdhrWorkTaskLegacyProcessTest {
     private static final Long CURRENT_ROUTE_PROCESS_ID = 8500L;
     private static final Long HISTORICAL_PROCESS_ID = 9400L;
     private static final Long CURRENT_PROCESS_ID = 9500L;
+    private static final Long BATCH_RECORD_VERSION_ID = 9600L;
 
     private MesProEdhrWorkTaskServiceImpl service;
 
@@ -91,21 +94,17 @@ class MesProEdhrWorkTaskLegacyProcessTest {
     }
 
     @Test
-    void createInitialFillTask_shouldUseCurrentRouteProcessAssignmentRuleForHistoricalTask() {
+    void createInitialFillTask_shouldUseFrozenRouteProcessAssignmentRuleForHistoricalTask() {
         MesProEdhrBatchExecutionDO batch = batch();
         MesProEdhrBatchExecutionTaskDO batchTask = batchTask();
-        MesProRouteProcessDO currentRouteProcess = currentRouteProcess();
-        MesProEdhrWorkTaskAssignmentRuleDO currentRule = assignmentRule();
+        MesProRouteProcessDO frozenRouteProcess = frozenRouteProcess();
+        MesProEdhrWorkTaskAssignmentRuleDO frozenRule = assignmentRule();
         when(batchTaskMapper.selectListByBatchExecutionId(BATCH_EXECUTION_ID)).thenReturn(List.of(batchTask));
-        when(routeProcessService.resolveCurrentRouteProcess(
-                HISTORICAL_ROUTE_PROCESS_ID, ROUTE_ID, HISTORICAL_PROCESS_ID)).thenReturn(currentRouteProcess);
-        when(routeProcessService.resolveCurrentRouteProcess(
-                CURRENT_ROUTE_PROCESS_ID, ROUTE_ID, CURRENT_PROCESS_ID)).thenReturn(currentRouteProcess);
-        when(processFormPermissionRuleMapper.selectEnabledFillRule(CURRENT_ROUTE_PROCESS_ID, "RPT-LEGACY"))
-                .thenReturn(null);
+        when(routeProcessService.resolveFrozenRouteProcess(
+                HISTORICAL_ROUTE_PROCESS_ID, ROUTE_ID, HISTORICAL_PROCESS_ID)).thenReturn(frozenRouteProcess);
         when(assignmentRuleMapper.selectEnabledByRouteProcessAndType(
-                CURRENT_ROUTE_PROCESS_ID, MesProEdhrWorkTaskService.TASK_TYPE_FILL)).thenReturn(currentRule);
-        when(candidateResolver.resolveAssignmentRule(currentRule))
+                HISTORICAL_ROUTE_PROCESS_ID, MesProEdhrWorkTaskService.TASK_TYPE_FILL)).thenReturn(frozenRule);
+        when(candidateResolver.resolveAssignmentRule(frozenRule))
                 .thenReturn(new MesProEdhrCandidateResolver.MesProEdhrCandidateContract(
                         "USER", 88L, "88"));
         when(adminUserApi.getUser(88L)).thenReturn(adminUser(88L));
@@ -123,27 +122,66 @@ class MesProEdhrWorkTaskLegacyProcessTest {
             service.createInitialFillTask(batch);
         }
 
-        verify(routeProcessService).resolveCurrentRouteProcess(
+        verify(routeProcessService, atLeastOnce()).resolveFrozenRouteProcess(
+                HISTORICAL_ROUTE_PROCESS_ID, ROUTE_ID, HISTORICAL_PROCESS_ID);
+        verify(routeProcessService, never()).resolveCurrentRouteProcess(
                 HISTORICAL_ROUTE_PROCESS_ID, ROUTE_ID, HISTORICAL_PROCESS_ID);
         verify(assignmentRuleMapper, atLeastOnce()).selectEnabledByRouteProcessAndType(
-                CURRENT_ROUTE_PROCESS_ID, MesProEdhrWorkTaskService.TASK_TYPE_FILL);
-        assertEquals(CURRENT_ROUTE_PROCESS_ID, insertedTask().getRouteProcessId());
-        assertEquals(CURRENT_PROCESS_ID, insertedTask().getProcessId());
+                HISTORICAL_ROUTE_PROCESS_ID, MesProEdhrWorkTaskService.TASK_TYPE_FILL);
+        assertEquals(HISTORICAL_ROUTE_PROCESS_ID, insertedTask().getRouteProcessId());
+        assertEquals(HISTORICAL_PROCESS_ID, insertedTask().getProcessId());
     }
 
     @Test
-    void calculateDueTime_shouldUseCurrentRouteProcessRuleForHistoricalWorkTask() throws Exception {
+    void createInitialFillTask_shouldUseFrozenBatchRecordVersionPermissionRule() {
+        MesProEdhrBatchExecutionDO batch = batch();
         MesProEdhrBatchExecutionTaskDO batchTask = batchTask();
-        MesProRouteProcessDO currentRouteProcess = currentRouteProcess();
-        MesProEdhrWorkTaskAssignmentRuleDO currentRule = assignmentRule();
+        MesProRouteProcessDO frozenRouteProcess = frozenRouteProcess();
+        MesProEdhrProcessFormPermissionRuleDO frozenVersionRule = processFormPermissionRule();
+        when(batchTaskMapper.selectListByBatchExecutionId(BATCH_EXECUTION_ID)).thenReturn(List.of(batchTask));
         when(batchTaskMapper.selectById(BATCH_TASK_ID)).thenReturn(batchTask);
-        when(routeProcessService.resolveCurrentRouteProcess(
-                HISTORICAL_ROUTE_PROCESS_ID, ROUTE_ID, HISTORICAL_PROCESS_ID)).thenReturn(currentRouteProcess);
-        when(processFormPermissionRuleMapper.selectEnabledFillRule(CURRENT_ROUTE_PROCESS_ID, "RPT-LEGACY"))
-                .thenReturn(null);
+        when(routeProcessService.resolveFrozenRouteProcess(
+                HISTORICAL_ROUTE_PROCESS_ID, ROUTE_ID, HISTORICAL_PROCESS_ID)).thenReturn(frozenRouteProcess);
+        when(processFormPermissionRuleMapper.selectEnabledFillRuleForRouteOrReport(
+                HISTORICAL_ROUTE_PROCESS_ID, "RPT-LEGACY", BATCH_RECORD_VERSION_ID))
+                .thenReturn(frozenVersionRule);
+        when(candidateResolver.resolveProcessFormRule(frozenVersionRule))
+                .thenReturn(new MesProEdhrCandidateResolver.MesProEdhrCandidateContract(
+                        "USER", null, "99"));
+        when(workTaskMapper.insert(org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskDO.class)))
+                .thenAnswer(invocation -> {
+                    MesProEdhrWorkTaskDO task = invocation.getArgument(0, MesProEdhrWorkTaskDO.class);
+                    task.setId(9901L);
+                    return 1;
+                });
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(501L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+
+            service.createInitialFillTask(batch);
+        }
+
+        verify(processFormPermissionRuleMapper, atLeastOnce()).selectEnabledFillRuleForRouteOrReport(
+                HISTORICAL_ROUTE_PROCESS_ID, "RPT-LEGACY", BATCH_RECORD_VERSION_ID);
+        verify(processFormPermissionRuleMapper, never()).selectEnabledFillRuleForRouteOrReport(
+                HISTORICAL_ROUTE_PROCESS_ID, "RPT-LEGACY");
+        verify(assignmentRuleMapper, never()).selectEnabledByRouteProcessAndType(
+                HISTORICAL_ROUTE_PROCESS_ID, MesProEdhrWorkTaskService.TASK_TYPE_FILL);
+        assertEquals(99L, insertedTask().getAssigneeUserId());
+    }
+
+    @Test
+    void calculateDueTime_shouldUseFrozenRouteProcessRuleForHistoricalWorkTask() throws Exception {
+        MesProEdhrBatchExecutionTaskDO batchTask = batchTask();
+        MesProRouteProcessDO frozenRouteProcess = frozenRouteProcess();
+        MesProEdhrWorkTaskAssignmentRuleDO frozenRule = assignmentRule();
+        when(batchTaskMapper.selectById(BATCH_TASK_ID)).thenReturn(batchTask);
+        when(routeProcessService.resolveFrozenRouteProcess(
+                HISTORICAL_ROUTE_PROCESS_ID, ROUTE_ID, HISTORICAL_PROCESS_ID)).thenReturn(frozenRouteProcess);
         when(assignmentRuleMapper.selectEnabledByRouteProcessAndType(
-                CURRENT_ROUTE_PROCESS_ID, MesProEdhrWorkTaskService.TASK_TYPE_FILL)).thenReturn(currentRule);
-        when(candidateResolver.resolveAssignmentRule(currentRule))
+                HISTORICAL_ROUTE_PROCESS_ID, MesProEdhrWorkTaskService.TASK_TYPE_FILL)).thenReturn(frozenRule);
+        when(candidateResolver.resolveAssignmentRule(frozenRule))
                 .thenReturn(new MesProEdhrCandidateResolver.MesProEdhrCandidateContract(
                         "USER", 88L, "88"));
         Method method = MesProEdhrWorkTaskServiceImpl.class.getDeclaredMethod(
@@ -157,7 +195,9 @@ class MesProEdhrWorkTaskLegacyProcessTest {
                 .setProcessId(HISTORICAL_PROCESS_ID));
 
         verify(assignmentRuleMapper).selectEnabledByRouteProcessAndType(
-                CURRENT_ROUTE_PROCESS_ID, MesProEdhrWorkTaskService.TASK_TYPE_FILL);
+                HISTORICAL_ROUTE_PROCESS_ID, MesProEdhrWorkTaskService.TASK_TYPE_FILL);
+        verify(routeProcessService, never()).resolveCurrentRouteProcess(
+                HISTORICAL_ROUTE_PROCESS_ID, ROUTE_ID, HISTORICAL_PROCESS_ID);
     }
 
     private MesProEdhrWorkTaskDO insertedTask() {
@@ -188,17 +228,18 @@ class MesProEdhrWorkTaskLegacyProcessTest {
                 .setProcessId(HISTORICAL_PROCESS_ID)
                 .setProcessName("旧工序报表")
                 .setBatchRecordReportId("RPT-LEGACY")
+                .setBatchRecordVersionId(BATCH_RECORD_VERSION_ID)
                 .setBatchRecordSort(0)
                 .setExecutionMode("SEQUENTIAL")
                 .setRequiredFlag(true)
                 .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING);
     }
 
-    private MesProRouteProcessDO currentRouteProcess() {
+    private MesProRouteProcessDO frozenRouteProcess() {
         return MesProRouteProcessDO.builder()
-                .id(CURRENT_ROUTE_PROCESS_ID)
+                .id(HISTORICAL_ROUTE_PROCESS_ID)
                 .routeId(ROUTE_ID)
-                .processId(CURRENT_PROCESS_ID)
+                .processId(HISTORICAL_PROCESS_ID)
                 .sort(10)
                 .build();
     }
@@ -206,12 +247,27 @@ class MesProEdhrWorkTaskLegacyProcessTest {
     private MesProEdhrWorkTaskAssignmentRuleDO assignmentRule() {
         return new MesProEdhrWorkTaskAssignmentRuleDO()
                 .setId(9100L)
-                .setRouteProcessId(CURRENT_ROUTE_PROCESS_ID)
+                .setRouteProcessId(HISTORICAL_ROUTE_PROCESS_ID)
                 .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_FILL)
                 .setCandidateSourceType("USER")
                 .setCandidateSourceId(88L)
                 .setAssigneeUserId(88L)
                 .setDueMinutes(120)
+                .setEnabled(true);
+    }
+
+    private MesProEdhrProcessFormPermissionRuleDO processFormPermissionRule() {
+        return new MesProEdhrProcessFormPermissionRuleDO()
+                .setId(9200L)
+                .setRouteProcessId(HISTORICAL_ROUTE_PROCESS_ID)
+                .setBatchRecordReportId("RPT-LEGACY")
+                .setBatchRecordVersionId(BATCH_RECORD_VERSION_ID)
+                .setRuleType("FILL")
+                .setSignatureCellKey("")
+                .setCandidateSourceType("USER")
+                .setCandidateSourceIds("99")
+                .setCompletionPolicy("ANY_ONE")
+                .setDueMinutes(45)
                 .setEnabled(true);
     }
 

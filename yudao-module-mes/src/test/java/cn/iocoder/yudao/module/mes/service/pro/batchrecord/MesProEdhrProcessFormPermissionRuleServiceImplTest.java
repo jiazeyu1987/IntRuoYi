@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
@@ -19,35 +20,44 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.api.permission.dto.SystemEntitlementSyncReqDTO;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import javax.sql.DataSource;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_CANDIDATE_EMPTY;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_ROUTE_BINDING_MISSING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @Import({MesProEdhrProcessFormPermissionRuleServiceImpl.class, MesProEdhrPermissionScopeServiceImpl.class})
@@ -67,6 +77,8 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     private MesProEdhrPermissionScopeMapper permissionScopeMapper;
     @Resource
     private MesProEdhrPermissionRuleMapper permissionRuleMapper;
+    @Resource
+    private MesProBatchRecordReportMapper batchRecordReportMapper;
     @Resource
     private DataSource dataSource;
 
@@ -279,6 +291,95 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     }
 
     @Test
+    void saveRule_syncsRouteLevelFillerEntitlementWithStableSourceKey() {
+        insertRouteBatchRecord(8821L, 5821L, "REPORT-ENT-ROUTE", null, 88001L, 88002L);
+        when(adminUserApi.getUserList(List.of(501L, 502L))).thenReturn(List.of(
+                adminUser(501L, "limin", CommonStatusEnum.ENABLE.getStatus()),
+                adminUser(502L, "jiazeyu", CommonStatusEnum.ENABLE.getStatus())));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+            processFormPermissionRuleService.saveRule(
+                    new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+                            .setRouteProcessId(5821L)
+                            .setBatchRecordReportId("REPORT-ENT-ROUTE")
+                            .setFillRule(candidateRule("USERS", List.of(501L, 502L), "ANY_ONE", 120,
+                                    true, "路线级填写人")));
+        }
+
+        ArgumentCaptor<SystemEntitlementSyncReqDTO> captor =
+                ArgumentCaptor.forClass(SystemEntitlementSyncReqDTO.class);
+        verify(permissionApi).syncEntitlementClaims(captor.capture());
+        SystemEntitlementSyncReqDTO request = captor.getValue();
+        assertEquals(122L, request.getTenantId());
+        assertEquals("EDHR_PROCESS_FORM_FILLER", request.getSourceType());
+        assertEquals("ROUTE|5821|REPORT-ENT-ROUTE|88002", request.getSourceKey());
+        assertEquals("88002", request.getSourceVersion());
+        assertEquals("MES_EDHR_FILLER_MINIMAL", request.getPolicyCode());
+        assertEquals(Set.of(501L, 502L), request.getResolvedUserIds());
+        assertEquals(113L, request.getOperatorUserId());
+        assertEquals("aoteman", request.getOperatorUsername());
+        assertTrue(request.getSourceDigest().contains("candidateSourceType=USERS"));
+        assertTrue(request.getSourceDigest().contains("candidateSourceIds=[501, 502]"));
+        assertTrue(request.getSourceDigest().contains("completionPolicy=ANY_ONE"));
+    }
+
+    @Test
+    void saveRuleByReport_syncsFormLevelFillerEntitlementWithStableSourceKey() {
+        insertRouteBatchRecord(8822L, 5822L, "REPORT-ENT-FORM", null, 89001L, 89002L);
+        when(adminUserApi.getUserList(List.of(503L))).thenReturn(List.of(
+                adminUser(503L, "表单填写人", CommonStatusEnum.ENABLE.getStatus())));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+            processFormPermissionRuleService.saveRuleByReport(
+                    new MesProEdhrBatchRecordFormPermissionRuleSaveReqVO()
+                            .setBatchRecordReportId("REPORT-ENT-FORM")
+                            .setFillRule(candidateRule("USERS", List.of(503L), "ANY_ONE", null,
+                                    true, "表单级填写人")));
+        }
+
+        ArgumentCaptor<SystemEntitlementSyncReqDTO> captor =
+                ArgumentCaptor.forClass(SystemEntitlementSyncReqDTO.class);
+        verify(permissionApi).syncEntitlementClaims(captor.capture());
+        SystemEntitlementSyncReqDTO request = captor.getValue();
+        assertEquals(122L, request.getTenantId());
+        assertEquals("EDHR_PROCESS_FORM_FILLER", request.getSourceType());
+        assertEquals("FORM|REPORT-ENT-FORM|89002", request.getSourceKey());
+        assertEquals("89002", request.getSourceVersion());
+        assertEquals("MES_EDHR_FILLER_MINIMAL", request.getPolicyCode());
+        assertEquals(Set.of(503L), request.getResolvedUserIds());
+        assertEquals(113L, request.getOperatorUserId());
+        assertEquals("aoteman", request.getOperatorUsername());
+    }
+
+    @Test
+    void saveRule_rollsBackBusinessRuleWhenEntitlementSyncFails() {
+        insertRouteBatchRecord(8823L, 5823L, "REPORT-ENT-ROLLBACK", null, 89101L, 89102L);
+        when(adminUserApi.getUserList(List.of(504L))).thenReturn(List.of(
+                adminUser(504L, "回滚填写人", CommonStatusEnum.ENABLE.getStatus())));
+        doThrow(new IllegalStateException("entitlement policy missing"))
+                .when(permissionApi).syncEntitlementClaims(any(SystemEntitlementSyncReqDTO.class));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+            assertThrows(IllegalStateException.class, () -> processFormPermissionRuleService.saveRule(
+                    new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+                            .setRouteProcessId(5823L)
+                            .setBatchRecordReportId("REPORT-ENT-ROLLBACK")
+                            .setFillRule(candidateRule("USER", List.of(504L), "ANY_ONE", 120,
+                                    true, "同步失败回滚"))));
+        }
+
+        assertTrue(processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
+                5823L, "REPORT-ENT-ROLLBACK").isEmpty());
+        assertNull(routeFlowProcessBatchRecordMapper.selectById(8823L).getPermissionScopeId());
+    }
+
+    @Test
     void saveRule_defaultsMissingDueMinutesToUnlimited() {
         insertRouteBatchRecord(8804L, 5401L, "REPORT-030", null);
         when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(
@@ -317,48 +418,40 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     }
 
     @Test
-    void saveRule_acceptsRouteBatchRecordWhenLegacyBatchFlowConfigDisabled() {
+    void saveRule_rejectsRouteBatchRecordWhenBatchFlowConfigDisabled() {
         insertRouteBatchRecord(8806L, 5601L, "REPORT-050", null, false, true);
         when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(
                 adminUser(101L, "生产填写", CommonStatusEnum.ENABLE.getStatus())));
 
-        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
-            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
-            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
-            processFormPermissionRuleService.saveRule(
-                    new MesProEdhrProcessFormPermissionRuleSaveReqVO()
-                            .setRouteProcessId(5601L)
-                            .setBatchRecordReportId("REPORT-050")
-                            .setFillRule(candidateRule("USER", List.of(101L), "ANY_ONE", 120,
-                                    true, "生产")));
-        }
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> processFormPermissionRuleService.saveRule(
+                        new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+                                .setRouteProcessId(5601L)
+                                .setBatchRecordReportId("REPORT-050")
+                                .setFillRule(candidateRule("USER", List.of(101L), "ANY_ONE", 120,
+                                        true, "生产"))));
 
-        assertEquals(1, processFormPermissionRuleMapper
-                .selectListByRouteProcessAndReport(5601L, "REPORT-050").size());
+        assertEquals(PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_ROUTE_BINDING_MISSING.getCode(), exception.getCode());
+        assertTrue(processFormPermissionRuleMapper
+                .selectListByRouteProcessAndReport(5601L, "REPORT-050").isEmpty());
     }
 
     @Test
-    void getRule_resolvesHistoricalRouteProcessBinding() {
+    void getRule_shouldNotRemapCurrentRouteProcessToHistoricalBinding() {
         Long routeId = 8807L;
         Long historicalRouteProcessId = 5699L;
         Long currentRouteProcessId = 5701L;
         Long permissionScopeId = 9907L;
         insertRouteBatchRecord(routeId, historicalRouteProcessId, "REPORT-060", permissionScopeId);
-        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
-                .id(currentRouteProcessId)
-                .routeId(routeId)
-                .processId(6701L)
-                .build();
-        when(routeProcessService.resolveCurrentRouteProcess(currentRouteProcessId, null, null))
-                .thenReturn(currentRouteProcess);
-        when(routeProcessService.resolveCurrentRouteProcess(historicalRouteProcessId, routeId, null))
-                .thenReturn(currentRouteProcess);
 
         MesProEdhrProcessFormPermissionRuleRespVO result =
                 processFormPermissionRuleService.getRule(currentRouteProcessId, "REPORT-060");
 
         assertEquals(currentRouteProcessId, result.getRouteProcessId());
-        assertEquals(permissionScopeId, result.getPermissionScopeId());
+        assertNull(result.getPermissionScopeId());
+        assertEquals(0, result.getAffectedRouteBindingCount());
+        verify(routeProcessService, never()).resolveCurrentRouteProcess(currentRouteProcessId, null, null);
+        verify(routeProcessService, never()).resolveCurrentRouteProcess(historicalRouteProcessId, routeId, null);
     }
 
     @Test
@@ -470,6 +563,79 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     }
 
     @Test
+    void getRuleByReport_returnsVersionedFormLevelRuleCopiedDuringImportUpgrade() {
+        insertRouteBatchRecord(8816L, 5816L, "REPORT-FORM-UPGRADE-V12", null,
+                77001L, 77012L);
+        processFormPermissionRuleMapper.insert(new MesProEdhrProcessFormPermissionRuleDO()
+                .setRouteProcessId(0L)
+                .setBatchRecordReportId("REPORT-FORM-UPGRADE-V12")
+                .setBatchRecordDefinitionId(77001L)
+                .setBatchRecordVersionId(77012L)
+                .setRuleType("FILL")
+                .setSignatureCellKey("")
+                .setCandidateSourceType("USERS")
+                .setCandidateSourceIds("403")
+                .setCompletionPolicy("ANY_ONE")
+                .setDueMinutes(Integer.MAX_VALUE)
+                .setEnabled(true)
+                .setRemark("V12 升版复制填写人"));
+        when(adminUserApi.getUserList(List.of(403L))).thenReturn(List.of(
+                adminUser(403L, "升版填写人", CommonStatusEnum.ENABLE.getStatus())));
+
+        MesProEdhrProcessFormPermissionRuleRespVO result =
+                processFormPermissionRuleService.getRuleByReport("REPORT-FORM-UPGRADE-V12");
+
+        assertEquals("CONFIGURED", result.getFillRuleStatus());
+        assertEquals(1, result.getAffectedRouteBindingCount());
+        assertEquals(List.of(403L), result.getFillRule().getCandidateSourceIds());
+        assertEquals("升版填写人", result.getFillRule().getCandidateUsers().get(0).getDisplayName());
+    }
+
+    @Test
+    void getRuleByReport_returnsVersionedFormLevelRuleForExtraFormUpgradeWithoutRouteBinding() {
+        batchRecordReportMapper.insert(new MesProBatchRecordReportDO()
+                .setSampleKey("LOSS-UPGRADE-V12")
+                .setBatchRecordName("球囊扩张压力泵")
+                .setProductName("球囊扩张压力泵")
+                .setFormSlotType("LOSS")
+                .setRouteKey("LOSS")
+                .setBatchRecordDefinitionId(77002L)
+                .setBatchRecordVersionId(77022L)
+                .setSourceFileName("loss-v12.doc")
+                .setSourceFileSha256("loss-v12-sha")
+                .setSourceTableIndex(1)
+                .setTableTitle("损耗单")
+                .setReportId("REPORT-LOSS-UPGRADE-V12")
+                .setReportCode("LOSS_UPGRADE_V12")
+                .setReportName("损耗单")
+                .setReportCategoryId("category-loss")
+                .setLastImportTime(LocalDateTime.now()));
+        processFormPermissionRuleMapper.insert(new MesProEdhrProcessFormPermissionRuleDO()
+                .setRouteProcessId(0L)
+                .setBatchRecordReportId("REPORT-LOSS-UPGRADE-V12")
+                .setBatchRecordDefinitionId(77002L)
+                .setBatchRecordVersionId(77022L)
+                .setRuleType("FILL")
+                .setSignatureCellKey("")
+                .setCandidateSourceType("USERS")
+                .setCandidateSourceIds("404")
+                .setCompletionPolicy("ANY_ONE")
+                .setDueMinutes(Integer.MAX_VALUE)
+                .setEnabled(true)
+                .setRemark("损耗单升版复制填写人"));
+        when(adminUserApi.getUserList(List.of(404L))).thenReturn(List.of(
+                adminUser(404L, "损耗单填写人", CommonStatusEnum.ENABLE.getStatus())));
+
+        MesProEdhrProcessFormPermissionRuleRespVO result =
+                processFormPermissionRuleService.getRuleByReport("REPORT-LOSS-UPGRADE-V12");
+
+        assertEquals("CONFIGURED", result.getFillRuleStatus());
+        assertEquals(0, result.getAffectedRouteBindingCount());
+        assertEquals(List.of(404L), result.getFillRule().getCandidateSourceIds());
+        assertEquals("损耗单填写人", result.getFillRule().getCandidateUsers().get(0).getDisplayName());
+    }
+
+    @Test
     void getRule_returnsFormLevelFillRuleWhenRouteBindingHasNoRouteSpecificRule() {
         insertRouteBatchRecord(8815L, 5815L, "REPORT-FORM-FALLBACK", 9915L);
         processFormPermissionRuleMapper.insert(new MesProEdhrProcessFormPermissionRuleDO()
@@ -492,6 +658,34 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         assertEquals("CONFIGURED", result.getFillRuleStatus());
         assertEquals(1, result.getAffectedRouteBindingCount());
         assertEquals("表单级回显填写人", result.getFillRule().getCandidateUsers().get(0).getDisplayName());
+    }
+
+    @Test
+    void mapper_shouldResolveFillAndSignatureRulesByFrozenBatchRecordVersion() {
+        Long routeProcessId = 5915L;
+        String reportId = "REPORT-VERSIONED-RULE";
+        processFormPermissionRuleMapper.insert(permissionRule(routeProcessId, reportId, 7701L,
+                "FILL", "", "USER", "701", "V1 fill"));
+        processFormPermissionRuleMapper.insert(permissionRule(routeProcessId, reportId, 7702L,
+                "FILL", "", "USER", "702", "V2 fill"));
+        processFormPermissionRuleMapper.insert(permissionRule(routeProcessId, reportId, 7701L,
+                "SIGNATURE", "R1C1", "USER", "801", "V1 signature"));
+        processFormPermissionRuleMapper.insert(permissionRule(routeProcessId, reportId, 7702L,
+                "SIGNATURE", "R1C1", "USER", "802", "V2 signature"));
+
+        MesProEdhrProcessFormPermissionRuleDO fillRule =
+                processFormPermissionRuleMapper.selectEnabledFillRuleForRouteOrReport(
+                        routeProcessId, reportId, 7701L);
+        MesProEdhrProcessFormPermissionRuleDO signatureRule =
+                processFormPermissionRuleMapper.selectEnabledSignatureRule(
+                        routeProcessId, reportId, "R1C1", 7701L);
+
+        assertEquals("701", fillRule.getCandidateSourceIds());
+        assertEquals("801", signatureRule.getCandidateSourceIds());
+        assertNull(processFormPermissionRuleMapper.selectEnabledFillRuleForRouteOrReport(
+                routeProcessId, reportId, 7799L));
+        assertNull(processFormPermissionRuleMapper.selectEnabledSignatureRule(
+                routeProcessId, reportId, "R1C1", 7799L));
     }
 
     private MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule candidateRule(String sourceType,
@@ -524,6 +718,29 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         user.setNickname(nickname);
         user.setStatus(status);
         return user;
+    }
+
+    private MesProEdhrProcessFormPermissionRuleDO permissionRule(Long routeProcessId,
+                                                                 String reportId,
+                                                                 Long batchRecordVersionId,
+                                                                 String ruleType,
+                                                                 String signatureCellKey,
+                                                                 String candidateSourceType,
+                                                                 String candidateSourceIds,
+                                                                 String remark) {
+        return new MesProEdhrProcessFormPermissionRuleDO()
+                .setRouteProcessId(routeProcessId)
+                .setBatchRecordReportId(reportId)
+                .setBatchRecordVersionId(batchRecordVersionId)
+                .setRuleType(ruleType)
+                .setSignatureCellKey(signatureCellKey)
+                .setSignatureRole("REVIEW")
+                .setCandidateSourceType(candidateSourceType)
+                .setCandidateSourceIds(candidateSourceIds)
+                .setCompletionPolicy("ANY_ONE")
+                .setDueMinutes(30)
+                .setEnabled(true)
+                .setRemark(remark);
     }
 
     private void insertRouteBatchRecord(Long id, Long routeProcessId, String reportId, Long permissionScopeId) {

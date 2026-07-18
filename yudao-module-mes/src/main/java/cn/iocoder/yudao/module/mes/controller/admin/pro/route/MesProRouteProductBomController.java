@@ -61,10 +61,14 @@ public class MesProRouteProductBomController {
 
     @DeleteMapping("/delete")
     @Operation(summary = "删除工艺路线产品 BOM")
-    @Parameter(name = "id", description = "编号", required = true)
+    @Parameters({
+            @Parameter(name = "id", description = "编号", required = true),
+            @Parameter(name = "routeVersionId", description = "路线版本编号", required = true)
+    })
     @PreAuthorize("@ss.hasPermission('mes:pro-route:update')")
-    public CommonResult<Boolean> deleteRouteProductBom(@RequestParam("id") Long id) {
-        routeProductBomService.deleteRouteProductBom(id);
+    public CommonResult<Boolean> deleteRouteProductBom(@RequestParam("id") Long id,
+                                                       @RequestParam("routeVersionId") Long routeVersionId) {
+        routeProductBomService.deleteRouteProductBom(id, routeVersionId);
         return success(true);
     }
 

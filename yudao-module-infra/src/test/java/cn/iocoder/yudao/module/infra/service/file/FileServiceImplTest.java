@@ -285,6 +285,46 @@ public class FileServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testMoveFile_successMovesStorageObjectAndUpdatesRow() throws Exception {
+        FileDO dbFile = randomPojo(FileDO.class, o -> o.setConfigId(10L)
+                .setName("SOP-001.pdf")
+                .setPath("dcc/stamped/SOP-001.pdf")
+                .setUrl("https://old.example.com/SOP-001.pdf")
+                .setType("application/pdf"));
+        fileMapper.insert(dbFile);
+        FileClient client = mock(FileClient.class);
+        when(fileConfigService.getFileClient(eq(10L))).thenReturn(client);
+        when(client.move(eq("dcc/stamped/SOP-001.pdf"),
+                eq("dcc/stamped/作废文件/" + dbFile.getId() + "/SOP-001.pdf"),
+                eq("application/pdf"))).thenReturn("https://new.example.com/SOP-001.pdf");
+
+        FileDO result = fileService.moveFile(dbFile.getId(),
+                "dcc/stamped/作废文件/" + dbFile.getId() + "/SOP-001.pdf");
+
+        assertEquals("dcc/stamped/作废文件/" + dbFile.getId() + "/SOP-001.pdf", result.getPath());
+        assertEquals("https://new.example.com/SOP-001.pdf", result.getUrl());
+        FileDO updated = fileMapper.selectById(dbFile.getId());
+        assertEquals(result.getPath(), updated.getPath());
+        assertEquals(result.getUrl(), updated.getUrl());
+        verify(client).move(eq("dcc/stamped/SOP-001.pdf"),
+                eq("dcc/stamped/作废文件/" + dbFile.getId() + "/SOP-001.pdf"),
+                eq("application/pdf"));
+    }
+
+    @Test
+    public void testMoveFile_whenProtectedShowroomMedia_failFastBeforeStorageMove() {
+        FileDO dbFile = randomPojo(FileDO.class, o -> o.setConfigId(28L)
+                .setPath("showroom/product/cover/product-001.png"));
+        fileMapper.insert(dbFile);
+
+        assertServiceException(() -> fileService.moveFile(dbFile.getId(),
+                        "showroom/product/cover/作废文件/" + dbFile.getId() + "/product-001.png"),
+                FILE_PROTECTED_SHOWROOM_MEDIA, dbFile.getId());
+        assertEquals("showroom/product/cover/product-001.png", fileMapper.selectById(dbFile.getId()).getPath());
+        verify(fileConfigService, never()).getFileClient(any());
+    }
+
+    @Test
     public void testDeleteFileList_whenMultipleFiles_deletesStorageConcurrentlyAndDeletesRows() throws Exception {
         FileDO first = randomPojo(FileDO.class, o -> o.setConfigId(10L).setPath("bulk/a.pdf"));
         FileDO second = randomPojo(FileDO.class, o -> o.setConfigId(10L).setPath("bulk/b.pdf"));
@@ -528,6 +568,34 @@ public class FileServiceImplTest extends BaseDbUnitTest {
 
         assertThrows(UnsupportedOperationException.class,
                 () -> client.getContentWithStorageRetention("archive/eDHR.pdf", buildRetentionPolicy()));
+    }
+
+    @Test
+    public void testFileClientDefaultMove_unsupportedFailFast() {
+        FileClient client = new FileClient() {
+
+            @Override
+            public Long getId() {
+                return 20L;
+            }
+
+            @Override
+            public String upload(byte[] content, String path, String type) {
+                return path;
+            }
+
+            @Override
+            public void delete(String path) {
+            }
+
+            @Override
+            public byte[] getContent(String path) {
+                return new byte[0];
+            }
+        };
+
+        assertThrows(UnsupportedOperationException.class,
+                () -> client.move("archive/current.pdf", "archive/作废文件/current.pdf", "application/pdf"));
     }
 
     @Test

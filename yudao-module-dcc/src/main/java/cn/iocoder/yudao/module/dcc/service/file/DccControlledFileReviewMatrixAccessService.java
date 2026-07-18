@@ -367,7 +367,12 @@ public class DccControlledFileReviewMatrixAccessService {
         if (userIds == null || userIds.isEmpty()) {
             return Collections.emptyMap();
         }
-        List<AdminUserRespDTO> users = adminUserApi.getUserList(userIds);
+        List<Long> orderedUserIds = userIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .sorted()
+                .toList();
+        List<AdminUserRespDTO> users = adminUserApi.getUserList(orderedUserIds);
         if (users == null) {
             return Collections.emptyMap();
         }

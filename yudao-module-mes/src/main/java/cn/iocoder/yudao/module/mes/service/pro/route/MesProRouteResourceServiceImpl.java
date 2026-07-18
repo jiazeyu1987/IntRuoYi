@@ -51,8 +51,7 @@ import java.util.stream.Collectors;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMultiMap;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.MD_WORKSTATION_MACHINE_NOT_EXISTS;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.MD_WORKSTATION_WORKER_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_RESOURCE_READONLY;
 
 @Service
 @Validated
@@ -62,8 +61,6 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
     public static final String RESOURCE_TYPE_WORKER = "WORKER";
     public static final String RESOURCE_TYPE_UNCONFIGURED = "UNCONFIGURED";
 
-    private static final BigDecimal DEFAULT_EFFECTIVE_HOURS = BigDecimal.valueOf(8);
-    private static final BigDecimal DEFAULT_SHIFT_HOURS = new BigDecimal("10.5");
     @Resource
     private MesProRouteProductMapper routeProductMapper;
     @Resource
@@ -176,89 +173,7 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void saveResource(MesProRouteResourceSaveReqVO saveReqVO) {
-        if (RESOURCE_TYPE_MACHINE.equals(saveReqVO.getResourceType())) {
-            saveMachineResource(saveReqVO);
-            return;
-        }
-        if (RESOURCE_TYPE_WORKER.equals(saveReqVO.getResourceType())) {
-            saveWorkerResource(saveReqVO);
-            return;
-        }
-        throw new IllegalArgumentException("Unsupported resourceType: " + saveReqVO.getResourceType());
-    }
-
-    private void saveMachineResource(MesProRouteResourceSaveReqVO saveReqVO) {
-        MesMdWorkstationMachineDO binding = workstationMachineMapper.selectById(saveReqVO.getWorkstationMachineId());
-        if (binding == null) {
-            throw exception(MD_WORKSTATION_MACHINE_NOT_EXISTS);
-        }
-        if (saveReqVO.getMachineryQuantity() != null) {
-            workstationMachineMapper.updateById(MesMdWorkstationMachineDO.builder()
-                    .id(binding.getId())
-                    .quantity(saveReqVO.getMachineryQuantity())
-                    .build());
-        }
-        if (saveReqVO.getMachineryStandardHourlyCapacity() != null) {
-            MesMdWorkstationDO workstation = workstationService.validateWorkstationExists(binding.getWorkstationId());
-            BigDecimal shiftHours = resolveShiftHours(workstation.getShiftHours());
-            machineryProcessMapper.updateCapacityByMachineryIdAndProcessId(binding.getMachineryId(),
-                    workstation.getProcessId(), saveReqVO.getMachineryStandardHourlyCapacity(),
-                    saveReqVO.getMachineryStandardHourlyCapacity().multiply(shiftHours)
-                            .setScale(2, RoundingMode.HALF_UP));
-        }
-    }
-
-    private void saveWorkerResource(MesProRouteResourceSaveReqVO saveReqVO) {
-        MesMdWorkstationWorkerDO worker = saveReqVO.getWorkstationWorkerId() == null
-                ? resolveWorkerByWorkstationId(saveReqVO.getWorkstationId())
-                : workstationWorkerMapper.selectById(saveReqVO.getWorkstationWorkerId());
-        if (saveReqVO.getWorkstationWorkerId() != null && worker == null) {
-            throw exception(MD_WORKSTATION_WORKER_NOT_EXISTS);
-        }
-        if (worker == null) {
-            if (saveReqVO.getWorkstationId() == null) {
-                throw new IllegalArgumentException("Missing workstationId for worker resource creation");
-            }
-            if (saveReqVO.getWorkerQuantity() == null) {
-                throw new IllegalArgumentException("Missing workerQuantity for worker resource creation");
-            }
-            workstationWorkerMapper.insert(MesMdWorkstationWorkerDO.builder()
-                    .workstationId(saveReqVO.getWorkstationId())
-                    .postId(saveReqVO.getPostId())
-                    .quantity(saveReqVO.getWorkerQuantity())
-                    .remark(saveReqVO.getRemark())
-                    .build());
-            updateWorkerCapacity(saveReqVO.getWorkstationId(), saveReqVO);
-            return;
-        }
-        if (saveReqVO.getWorkerQuantity() != null) {
-            workstationWorkerMapper.updateById(MesMdWorkstationWorkerDO.builder()
-                    .id(worker.getId())
-                    .quantity(saveReqVO.getWorkerQuantity())
-                    .build());
-        }
-        Long workstationId = saveReqVO.getWorkstationId() == null
-                ? worker.getWorkstationId() : saveReqVO.getWorkstationId();
-        updateWorkerCapacity(workstationId, saveReqVO);
-    }
-
-    private MesMdWorkstationWorkerDO resolveWorkerByWorkstationId(Long workstationId) {
-        if (workstationId == null) {
-            return null;
-        }
-        return workstationWorkerMapper.selectListByWorkstationId(workstationId).stream()
-                .min(Comparator.comparing(MesMdWorkstationWorkerDO::getId, Comparator.nullsLast(Long::compareTo)))
-                .orElse(null);
-    }
-
-    private void updateWorkerCapacity(Long workstationId, MesProRouteResourceSaveReqVO saveReqVO) {
-        if (saveReqVO.getSingleStandardHourlyCapacity() == null && saveReqVO.getShiftHours() == null) {
-            return;
-        }
-        if (workstationId == null) {
-            throw new IllegalArgumentException("Missing workstationId for worker capacity update");
-        }
-        workstationMapper.updateWorkerCapacity(workstationId, saveReqVO.getSingleStandardHourlyCapacity(), saveReqVO.getShiftHours());
+        throw exception(PRO_ROUTE_RESOURCE_READONLY);
     }
 
     private MesProRouteResourceRespVO buildUnconfiguredRow(MesProRouteProductDO routeProduct,
@@ -297,11 +212,11 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
         row.setResourceType(RESOURCE_TYPE_WORKER);
         row.setWorkstationWorkerId(worker == null ? null : worker.getId());
         row.setPostId(worker == null ? null : worker.getPostId());
-        row.setWorkerQuantity(workerQuantity == null || workerQuantity <= 0 ? 0 : workerQuantity);
+        row.setWorkerQuantity(workerQuantity);
         row.setSingleStandardHourlyCapacity(workstation.getSingleStandardHourlyCapacity());
         row.setBudgetHourlyCapacity(hourlyCapacity);
-        row.setBudgetDailyCapacity(hourlyCapacity.multiply(DEFAULT_EFFECTIVE_HOURS));
-        row.setCapacitySource(workstation.getSingleStandardHourlyCapacity() == null ? "人工小时产能缺失" : "人工小时产能");
+        row.setBudgetDailyCapacity(calculateDailyCapacity(hourlyCapacity, workstation.getShiftHours()));
+        row.setCapacitySource(resolveWorkerCapacitySource(workstation));
         return row;
     }
 
@@ -334,9 +249,36 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
         row.setMachineryQuantity(machineBinding.getQuantity());
         row.setMachineryStandardHourlyCapacity(standardHourlyCapacity);
         row.setBudgetHourlyCapacity(machineHourlyCapacity);
-        row.setBudgetDailyCapacity(machineHourlyCapacity.multiply(DEFAULT_EFFECTIVE_HOURS));
-        row.setCapacitySource(machineryProcess == null ? "设备工序产能缺失" : "设备工序产能");
+        row.setBudgetDailyCapacity(calculateDailyCapacity(machineHourlyCapacity, workstation.getShiftHours()));
+        row.setCapacitySource(resolveMachineCapacitySource(machineryProcess, workstation));
         return row;
+    }
+
+    private BigDecimal calculateDailyCapacity(BigDecimal hourlyCapacity, BigDecimal shiftHours) {
+        if (hourlyCapacity == null || shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0) {
+            return null;
+        }
+        return hourlyCapacity.multiply(shiftHours);
+    }
+
+    private String resolveWorkerCapacitySource(MesMdWorkstationDO workstation) {
+        if (workstation.getSingleStandardHourlyCapacity() == null) {
+            return "人工小时产能缺失";
+        }
+        if (workstation.getShiftHours() == null || workstation.getShiftHours().compareTo(BigDecimal.ZERO) <= 0) {
+            return "班次小时缺失";
+        }
+        return "人工小时产能";
+    }
+
+    private String resolveMachineCapacitySource(MesDvMachineryProcessDO machineryProcess, MesMdWorkstationDO workstation) {
+        if (machineryProcess == null) {
+            return "设备工序产能缺失";
+        }
+        if (workstation.getShiftHours() == null || workstation.getShiftHours().compareTo(BigDecimal.ZERO) <= 0) {
+            return "班次小时缺失";
+        }
+        return "设备工序产能";
     }
 
     private MesProRouteResourceRespVO buildBaseRow(MesProRouteProductDO routeProduct,
@@ -364,13 +306,6 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
         row.setWorkstationId(workstation.getId());
         row.setWorkstationCode(workstation.getCode());
         row.setWorkstationName(workstation.getName());
-    }
-
-    private BigDecimal resolveShiftHours(BigDecimal shiftHours) {
-        if (shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0) {
-            return DEFAULT_SHIFT_HOURS;
-        }
-        return shiftHours;
     }
 
     private Map<String, MesDvMachineryProcessDO> buildMachineryProcessMap(List<MesDvMachineryProcessDO> rows) {

@@ -128,7 +128,7 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
 
     @BeforeEach
     void stubCurrentRouteProcessIdentity() {
-        lenient().when(routeProcessService.resolveCurrentRouteProcess(anyLong(), anyLong(), isNull()))
+        lenient().when(routeProcessService.resolveFrozenRouteProcess(anyLong(), anyLong(), isNull()))
                 .thenAnswer(invocation -> MesProRouteProcessDO.builder()
                         .id(invocation.getArgument(0))
                         .routeId(invocation.getArgument(1))
@@ -136,21 +136,22 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void resolveCurrentRouteProcessId_shouldNormalizeHistoricalIdentity() {
-        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
-                .id(1002L)
+    void resolveFrozenRouteProcessId_shouldKeepHistoricalIdentity() {
+        MesProRouteProcessDO frozenRouteProcess = MesProRouteProcessDO.builder()
+                .id(1001L)
                 .routeId(ROUTE_ID)
                 .processId(2002L)
                 .build();
-        when(routeProcessService.resolveCurrentRouteProcess(1001L, ROUTE_ID, null))
-                .thenReturn(currentRouteProcess);
+        when(routeProcessService.resolveFrozenRouteProcess(1001L, ROUTE_ID, null))
+                .thenReturn(frozenRouteProcess);
         MesProEdhrRehearsalReadinessServiceImpl target =
                 AopTestUtils.getTargetObject((MesProEdhrRehearsalReadinessServiceImpl) readinessService);
 
         Long result = ReflectionTestUtils.invokeMethod(
-                target, "resolveCurrentRouteProcessId", ROUTE_ID, 1001L);
+                target, "resolveFrozenRouteProcessId", ROUTE_ID, 1001L);
 
-        assertEquals(1002L, result);
+        assertEquals(1001L, result);
+        verify(routeProcessService, never()).resolveCurrentRouteProcess(1001L, ROUTE_ID, null);
     }
 
     @Test
@@ -242,7 +243,6 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         assertHasBlocker(result, "SIGNATURE_AUTH_MISSING", "archiver");
         assertHasBlocker(result, "BPM_START_USER_DENIED", "executor");
         assertHasBlocker(result, "BPM_NOTIFY_TEMPLATE_MISSING", "bpm");
-        assertHasBlocker(result, "PERMISSION_SCOPE_MISSING", "route");
         assertEquals(0L, permissionScopeMapper.selectCount());
         verify(signatureAuthorizationService, never()).updateAuthorization(APPROVER_ID, true);
     }
@@ -417,6 +417,7 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     @Test
     void preflight_ignoresLegacyDisabledBatchFlowWhenRouteBatchRecordsExist() {
         seedHappyPathMenusSignaturesAndTemplate();
+        insertArchiveAssignmentRule(ARCHIVER_ID);
         MesProRouteFlowConfigDO flowConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(ROUTE_ID, "BATCH");
         flowConfig.setEnabled(Boolean.FALSE);
         routeFlowConfigMapper.updateById(flowConfig);
@@ -430,6 +431,27 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
 
         assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_PASS, result.getOverallStatus(),
                 () -> "unexpected blockers: " + result.getItems());
+    }
+
+    @Test
+    void preflight_allowsBatchRecordWithoutPermissionScopeWhenBindingAndFillRuleExist() {
+        seedHappyPathMenusAndSignatures();
+        insertArchiveAssignmentRule(ARCHIVER_ID);
+        insertRouteRecord(8001L, null);
+        insertReport("RPT-1");
+        insertProcessFormFillRule(9901L, 9001L, String.valueOf(EXECUTOR_ID));
+        when(jimuReportGateway.getReportJson("RPT-1")).thenReturn(reviewedReportJson());
+        seedBpmStartAllowed();
+
+        MesProEdhrRehearsalReadinessResult result = readinessService.check(new MesProEdhrRehearsalReadinessCommand()
+                .setRouteId(ROUTE_ID)
+                .setExecutorUserId(EXECUTOR_ID)
+                .setApproverUserId(APPROVER_ID)
+                .setArchiverUserId(ARCHIVER_ID));
+
+        assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_PASS, result.getOverallStatus(),
+                () -> "unexpected blockers: " + result.getItems());
+        verify(permissionScopeService, never()).evaluate(any(MesProEdhrPermissionEvaluateCommand.class));
     }
 
     @Test

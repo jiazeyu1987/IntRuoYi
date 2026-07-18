@@ -107,6 +107,72 @@ class BpmNativeApprovalTaskProviderTest {
     }
 
     @Test
+    void pageTodoMapsBatchRecordVersionVariablesToDecisionDetailRoute() {
+        Task task = mock(Task.class);
+        when(task.getId()).thenReturn("task-batch-version-detail");
+        when(task.getName()).thenReturn("批记录升版审核");
+        when(task.getTaskDefinitionKey()).thenReturn("batchRecordVersionApprove");
+        when(task.getProcessInstanceId()).thenReturn("pi-batch-version-detail");
+        when(task.getCreateTime()).thenReturn(new Date(1782180000000L));
+        when(task.getProcessVariables()).thenReturn(Map.of(
+                "businessType", "BATCH_RECORD_VERSION_APPROVAL",
+                "batchRecordDefinitionId", 501L,
+                "batchRecordName", "PTCA球囊扩张导管",
+                "batchRecordVersionId", 9001L,
+                "versionNo", "V5.0",
+                "sourceVersionId", 8001L,
+                "sourceVersionNo", "V4.0"));
+        when(taskService.getTaskTodoPage(eq(100L), any(BpmTaskPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(task), 1L));
+
+        ApprovalTaskSummary summary = provider.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.BPM, "PTCA", 1, 10)).getList().get(0);
+
+        assertEquals("/bpm/process-instance/detail", summary.getDetailRoute());
+        assertEquals("pi-batch-version-detail", summary.getDetailQuery().get("id"));
+        assertEquals("/mes/pro/batch-record-form-list", summary.getDecisionDetailRoute());
+        assertEquals("BATCH_RECORD_VERSION_APPROVAL", summary.getDecisionDetailQuery().get("businessType"));
+        assertEquals("9001", summary.getDecisionDetailQuery().get("batchRecordVersionId"));
+        assertEquals("V5.0", summary.getDecisionDetailQuery().get("versionNo"));
+        assertEquals("8001", summary.getDecisionDetailQuery().get("sourceVersionId"));
+        assertEquals("V4.0", summary.getDecisionDetailQuery().get("sourceVersionNo"));
+        assertEquals("pi-batch-version-detail", summary.getDecisionDetailQuery().get("processInstanceId"));
+    }
+
+    @Test
+    void pageTodoMapsEdhrBatchVoidVariablesToDecisionDetailRoute() {
+        Task task = mock(Task.class);
+        when(task.getId()).thenReturn("task-void-detail");
+        when(task.getName()).thenReturn("作废审核");
+        when(task.getTaskDefinitionKey()).thenReturn("batchExecutionVoidApprove");
+        when(task.getProcessInstanceId()).thenReturn("pi-void-detail");
+        when(task.getCreateTime()).thenReturn(new Date(1782180000000L));
+        when(task.getProcessVariables()).thenReturn(Map.of(
+                "businessType", "EDHR_BATCH_EXECUTION_VOID",
+                "batchExecutionId", 7001L,
+                "batchExecutionCode", "EDHRB-1783609501380",
+                "workOrderId", 6001L,
+                "workOrderCode", "WO-20260717",
+                "batchCode", "BATCH-VOID-001",
+                "reasonCategory", "QUALITY_REVIEW",
+                "reasonText", "质量复核要求作废"));
+        when(taskService.getTaskTodoPage(eq(100L), any(BpmTaskPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(task), 1L));
+
+        ApprovalTaskSummary summary = provider.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.BPM, "作废", 1, 10)).getList().get(0);
+
+        assertEquals("/mes/pro/feedback/edhr-change", summary.getDecisionDetailRoute());
+        assertEquals("EDHR_BATCH_EXECUTION_VOID", summary.getDecisionDetailQuery().get("businessType"));
+        assertEquals("VOID", summary.getDecisionDetailQuery().get("changeType"));
+        assertEquals("7001", summary.getDecisionDetailQuery().get("batchExecutionId"));
+        assertEquals("EDHRB-1783609501380", summary.getDecisionDetailQuery().get("batchExecutionCode"));
+        assertEquals("WO-20260717", summary.getDecisionDetailQuery().get("workOrderCode"));
+        assertEquals("BATCH-VOID-001", summary.getDecisionDetailQuery().get("batchCode"));
+        assertEquals("pi-void-detail", summary.getDecisionDetailQuery().get("processInstanceId"));
+    }
+
+    @Test
     void reviewApprovesNativeBpmTodoTaskThroughTaskService() {
         provider.review(ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.BPM,
                 "BPM_TASK_TODO", "task-approve-100", "pi-approve-100", "pi-approve-100",

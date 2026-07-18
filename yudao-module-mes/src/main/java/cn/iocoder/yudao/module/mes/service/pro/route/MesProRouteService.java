@@ -45,6 +45,15 @@ public interface MesProRouteService {
     void maintainRouteVersionAfterProcessChange(Long routeId);
 
     /**
+     * 基于当前正式配置表构建完整路线版本快照。
+     *
+     * @param routeId 工艺路线编号
+     * @param routeVersionId 路线版本编号
+     * @return 完整路线快照 JSON
+     */
+    String buildCurrentRouteSnapshotJson(Long routeId, Long routeVersionId);
+
+    /**
      * 为指定路线工序补齐默认智能排产用途和默认排产策略。
      *
      * @param routeId 工艺路线编号

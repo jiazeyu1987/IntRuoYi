@@ -102,6 +102,7 @@ class DccCategoryTrainingRuleAdminServiceImplTest extends BaseDbUnitTest {
                 .source("LOCAL")
                 .remark(code)
                 .description(code + "-DESC")
+                .lifecycleStage("PLAN")
                 .distributionRequired(distributionRequired)
                 .trainingRequired(trainingRequired)
                 .build();

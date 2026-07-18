@@ -44,6 +44,9 @@ public class MesProRouteProcessRespVO {
     @Schema(description = "直接前置工序")
     private MesProRouteProcessRelationRespVO predecessor;
 
+    @Schema(description = "直接前置工序列表")
+    private List<MesProRouteProcessRelationRespVO> predecessors;
+
     @Schema(description = "直接后续工序")
     private List<MesProRouteProcessRelationRespVO> successors;
 

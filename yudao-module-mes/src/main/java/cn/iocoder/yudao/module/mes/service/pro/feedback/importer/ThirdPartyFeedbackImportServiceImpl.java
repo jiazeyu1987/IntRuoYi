@@ -886,24 +886,11 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                 routeFlowConfig, scheduleOrder.getRouteId(), MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())) {
             return false;
         }
-        Long currentRouteProcessId = routeProcessService.resolveCurrentRouteProcess(
+        Long frozenRouteProcessId = routeProcessService.resolveFrozenRouteProcess(
                 scheduleOrderProcess.getRouteProcessId(), scheduleOrder.getRouteId(),
                 scheduleOrderProcess.getProcessId()).getId();
         MesProRouteFlowProcessConfigDO processConfig = routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(
-                currentRouteProcessId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
-        if (processConfig == null) {
-            processConfig = routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
-                            scheduleOrder.getRouteId(), MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).stream()
-                    .filter(config -> MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
-                            routeFlowConfig, config, scheduleOrder.getRouteId(),
-                            MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
-                    .filter(config -> config.getRouteProcessId() != null)
-                    .filter(config -> Objects.equals(currentRouteProcessId,
-                            routeProcessService.resolveCurrentRouteProcess(
-                                    config.getRouteProcessId(), scheduleOrder.getRouteId(), null).getId()))
-                    .findFirst()
-                    .orElse(null);
-        }
+                frozenRouteProcessId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
         return MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
                 routeFlowConfig, processConfig, scheduleOrder.getRouteId(),
                 MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())

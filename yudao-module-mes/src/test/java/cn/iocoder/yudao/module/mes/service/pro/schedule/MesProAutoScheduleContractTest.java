@@ -409,7 +409,7 @@ class MesProAutoScheduleContractTest {
     private MesProAutoSchedulePreviewReqVO buildReq() {
         MesProAutoSchedulePreviewReqVO reqVO = new MesProAutoSchedulePreviewReqVO();
         reqVO.setStartTime(LocalDateTime.of(2026, 5, 14, 8, 0));
-        reqVO.setCapacityMode("PLANNED");
+        reqVO.setRuntimeCapacityBasis("PLANNED");
         reqVO.setPreserveManualLockedTasks(true);
         return reqVO;
     }
@@ -426,7 +426,7 @@ class MesProAutoScheduleContractTest {
     private MesProAutoScheduleReplanReqVO buildReplanReq() {
         MesProAutoScheduleReplanReqVO reqVO = new MesProAutoScheduleReplanReqVO();
         reqVO.setStartTime(LocalDateTime.of(2026, 5, 14, 8, 0));
-        reqVO.setCapacityMode("PLANNED");
+        reqVO.setRuntimeCapacityBasis("PLANNED");
         reqVO.setPreserveManualLockedTasks(true);
         return reqVO;
     }

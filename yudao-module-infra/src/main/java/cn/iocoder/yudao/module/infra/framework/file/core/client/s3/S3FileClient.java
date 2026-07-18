@@ -19,6 +19,7 @@ import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectLegalHoldRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectLegalHoldResponse;
@@ -41,13 +42,17 @@ import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignReques
 
 import java.io.InputStream;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * 基于 S3 协议的文件客户端，实现 MinIO、阿里云、腾讯云、七牛云、华为云等云服务
@@ -174,6 +179,18 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
     }
 
     @Override
+    public String move(String sourcePath, String targetPath, String type) {
+        CopyObjectRequest copyRequest = CopyObjectRequest.builder()
+                .bucket(config.getBucket())
+                .copySource(buildCopySource(sourcePath))
+                .key(targetPath)
+                .build();
+        client.copyObject(copyRequest);
+        delete(sourcePath);
+        return presignGetUrl(targetPath, null);
+    }
+
+    @Override
     public void delete(String path) {
         DeleteObjectRequest deleteRequest = DeleteObjectRequest.builder()
                 .bucket(config.getBucket())
@@ -202,6 +219,16 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
         S3FileClient freshClient = new S3FileClient(getId(), clonedConfig);
         freshClient.init();
         return freshClient.getContent(path);
+    }
+
+    private String buildCopySource(String sourcePath) {
+        return config.getBucket() + "/" + encodeS3ObjectKey(sourcePath);
+    }
+
+    private String encodeS3ObjectKey(String sourcePath) {
+        return Arrays.stream(sourcePath.split("/", -1))
+                .map(segment -> URLEncoder.encode(segment, StandardCharsets.UTF_8).replace("+", "%20"))
+                .collect(Collectors.joining("/"));
     }
 
     @Override

@@ -12,4 +12,8 @@ public class MesProRouteProductBindFromWorkOrdersReqVO {
     @NotNull(message = "工艺路线编号不能为空")
     private Long routeId;
 
+    @Schema(description = "路线版本编号；传入 DRAFT 候选版本时仅写候选快照", requiredMode = Schema.RequiredMode.REQUIRED, example = "100")
+    @NotNull(message = "路线版本编号不能为空")
+    private Long routeVersionId;
+
 }

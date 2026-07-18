@@ -6,7 +6,6 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesP
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowConfigService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.Parameters;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
@@ -14,7 +13,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -59,22 +57,6 @@ public class MesProRouteFlowConfigController {
     public CommonResult<Boolean> saveRouteFlowBatchRecordConfig(@Valid @RequestBody MesProRouteFlowConfigSaveReqVO saveReqVO) {
         saveReqVO.setUseType("BATCH");
         routeFlowConfigService.saveRouteFlowConfig(saveReqVO);
-        return success(true);
-    }
-
-    @PutMapping("/enabled")
-    @Operation(summary = "更新工艺流程启用状态")
-    @Parameters({
-            @Parameter(name = "routeId", description = "工艺路线编号", required = true),
-            @Parameter(name = "useType", description = "用途类型：SCHEDULE/BATCH", required = true),
-            @Parameter(name = "enabled", description = "是否启用", required = true)
-    })
-    @PreAuthorize("(#p1 == 'SCHEDULE' and @ss.hasPermission('mes:pro-route:schedule-config:update'))"
-            + " or (#p1 == 'BATCH' and @ss.hasPermission('mes:pro-route:batch-record-config:update'))")
-    public CommonResult<Boolean> updateRouteFlowConfigEnabled(@RequestParam("routeId") Long routeId,
-                                                              @RequestParam("useType") String useType,
-                                                              @RequestParam("enabled") Boolean enabled) {
-        routeFlowConfigService.updateRouteFlowConfigEnabled(routeId, useType, enabled);
         return success(true);
     }
 

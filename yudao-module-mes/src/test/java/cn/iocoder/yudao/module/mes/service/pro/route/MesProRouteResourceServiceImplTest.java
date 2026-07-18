@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourcePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourceRespVO;
@@ -41,6 +42,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_RESOURCE_READONLY;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -97,9 +99,11 @@ class MesProRouteResourceServiceImplTest {
                 101L, MesProProcessDO.builder().id(101L).code("P101").name("吹球囊成型").build(),
                 102L, MesProProcessDO.builder().id(102L).code("P102").name("穿显影环").build()));
         when(workstationService.getWorkstationListByProcessIds(List.of(101L, 102L))).thenReturn(List.of(
-                MesMdWorkstationDO.builder().id(301L).code("WS-1").name("吹球囊成型").processId(101L).build(),
+                MesMdWorkstationDO.builder().id(301L).code("WS-1").name("吹球囊成型").processId(101L)
+                        .shiftHours(new BigDecimal("8")).build(),
                 MesMdWorkstationDO.builder().id(302L).code("WS-2").name("穿显影环").processId(102L)
-                        .singleStandardHourlyCapacity(new BigDecimal("70.48")).build()));
+                        .singleStandardHourlyCapacity(new BigDecimal("70.48"))
+                        .shiftHours(new BigDecimal("7.50")).build()));
         when(workstationMachineService.getWorkstationMachineListByWorkstationIds(List.of(301L, 302L))).thenReturn(List.of(
                 MesMdWorkstationMachineDO.builder().id(401L).workstationId(301L).machineryId(501L).quantity(2).build()));
         when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(List.of(301L, 302L))).thenReturn(List.of(
@@ -131,6 +135,7 @@ class MesProRouteResourceServiceImplTest {
         assertEquals(5, workerRow.getWorkerQuantity());
         assertEquals(0, workerRow.getSingleStandardHourlyCapacity().compareTo(new BigDecimal("70.48")));
         assertEquals(0, workerRow.getBudgetHourlyCapacity().compareTo(new BigDecimal("70.48")));
+        assertEquals(0, workerRow.getBudgetDailyCapacity().compareTo(new BigDecimal("528.600")));
     }
 
     @Test
@@ -164,85 +169,24 @@ class MesProRouteResourceServiceImplTest {
         assertEquals("MACHINE", row.getResourceType());
         assertNull(row.getMachineryStandardHourlyCapacity());
         assertEquals(0, row.getBudgetHourlyCapacity().compareTo(BigDecimal.ZERO));
+        assertNull(row.getBudgetDailyCapacity());
         assertEquals("设备工序产能缺失", row.getCapacitySource());
     }
 
     @Test
-    void saveResource_updatesMachineQuantityAndMachineProcessCapacityTogether() {
-        when(workstationMachineMapper.selectById(401L)).thenReturn(MesMdWorkstationMachineDO.builder()
-                .id(401L).workstationId(301L).machineryId(501L).quantity(2).build());
-        when(workstationService.validateWorkstationExists(301L)).thenReturn(MesMdWorkstationDO.builder()
-                .id(301L).processId(101L).build());
-
-        routeResourceService.saveResource(MesProRouteResourceSaveReqVO.builder()
-                .resourceType("MACHINE")
-                .workstationMachineId(401L)
-                .machineryQuantity(3)
-                .machineryStandardHourlyCapacity(new BigDecimal("25"))
-                .build());
-
-        ArgumentCaptor<MesMdWorkstationMachineDO> machineCaptor = ArgumentCaptor.forClass(MesMdWorkstationMachineDO.class);
-        verify(workstationMachineMapper).updateById(machineCaptor.capture());
-        assertEquals(401L, machineCaptor.getValue().getId());
-        assertEquals(3, machineCaptor.getValue().getQuantity());
-        verify(machineryProcessMapper).updateCapacityByMachineryIdAndProcessId(501L, 101L,
-                new BigDecimal("25"), new BigDecimal("262.50"));
-    }
-
-    @Test
-    void saveResource_updatesExistingWorkerQuantity() {
-        when(workstationWorkerMapper.selectById(601L)).thenReturn(MesMdWorkstationWorkerDO.builder()
-                .id(601L).workstationId(302L).quantity(5).build());
-
-        routeResourceService.saveResource(MesProRouteResourceSaveReqVO.builder()
-                .resourceType("WORKER")
-                .workstationWorkerId(601L)
-                .singleStandardHourlyCapacity(new BigDecimal("80.25"))
-                .shiftHours(new BigDecimal("8.00"))
-                .workerQuantity(6)
-                .build());
-
-        ArgumentCaptor<MesMdWorkstationWorkerDO> workerCaptor = ArgumentCaptor.forClass(MesMdWorkstationWorkerDO.class);
-        verify(workstationWorkerMapper).updateById(workerCaptor.capture());
-        assertEquals(601L, workerCaptor.getValue().getId());
-        assertEquals(6, workerCaptor.getValue().getQuantity());
-        verify(workstationMapper).updateWorkerCapacity(302L, new BigDecimal("80.25"), new BigDecimal("8.00"));
-    }
-
-    @Test
-    void saveResource_updatesExistingWorkerByWorkstationIdWhenBindingIdMissing() {
-        when(workstationWorkerMapper.selectListByWorkstationId(302L)).thenReturn(List.of(
-                MesMdWorkstationWorkerDO.builder().id(601L).workstationId(302L).quantity(5).build()));
-
-        routeResourceService.saveResource(MesProRouteResourceSaveReqVO.builder()
-                .resourceType("WORKER")
-                .workstationId(302L)
-                .singleStandardHourlyCapacity(new BigDecimal("72.50"))
-                .shiftHours(new BigDecimal("7.50"))
-                .workerQuantity(4)
-                .build());
-
-        ArgumentCaptor<MesMdWorkstationWorkerDO> workerCaptor = ArgumentCaptor.forClass(MesMdWorkstationWorkerDO.class);
-        verify(workstationWorkerMapper).updateById(workerCaptor.capture());
-        assertEquals(601L, workerCaptor.getValue().getId());
-        assertEquals(4, workerCaptor.getValue().getQuantity());
-        verify(workstationWorkerMapper, never()).insert(any(MesMdWorkstationWorkerDO.class));
-        verify(workstationMapper).updateWorkerCapacity(302L, new BigDecimal("72.50"), new BigDecimal("7.50"));
-    }
-
-    @Test
-    void saveResource_shouldRejectNewWorkerResourceWhenWorkerQuantityMissing() {
-        when(workstationWorkerMapper.selectListByWorkstationId(302L)).thenReturn(List.of());
-
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> routeResourceService.saveResource(MesProRouteResourceSaveReqVO.builder()
+    void saveResource_shouldRejectRouteOwnedResourceWrites() {
+        ServiceException exception = assertThrows(ServiceException.class, () ->
+                routeResourceService.saveResource(MesProRouteResourceSaveReqVO.builder()
                         .resourceType("WORKER")
                         .workstationId(302L)
                         .singleStandardHourlyCapacity(new BigDecimal("72.50"))
                         .shiftHours(new BigDecimal("7.50"))
+                        .workerQuantity(4)
                         .build()));
 
-        assertEquals("Missing workerQuantity for worker resource creation", ex.getMessage());
-        verify(workstationWorkerMapper, never()).insert(any(MesMdWorkstationWorkerDO.class));
+        assertEquals(PRO_ROUTE_RESOURCE_READONLY.getCode(), exception.getCode());
+        verify(workstationMapper, never()).updateWorkerCapacity(any(), any(), any());
+        verify(workstationWorkerMapper, never()).updateById(any(MesMdWorkstationWorkerDO.class));
+        verify(workstationMachineMapper, never()).updateById(any(MesMdWorkstationMachineDO.class));
     }
 }

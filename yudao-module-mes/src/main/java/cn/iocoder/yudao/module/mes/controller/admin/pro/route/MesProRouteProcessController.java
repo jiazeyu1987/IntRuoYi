@@ -65,6 +65,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -73,6 +74,7 @@ import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMultiMap;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_HOURLY_CAPACITY_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED;
 
 @Tag(name = "管理后台 - MES 工艺路线工序")
 @RestController
@@ -83,12 +85,13 @@ public class MesProRouteProcessController {
     private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
     private static final String CAPACITY_SOURCE_WORKER = "WORKER";
     private static final String CAPACITY_SOURCE_UNCONFIGURED = "UNCONFIGURED";
-    private static final BigDecimal DEFAULT_SHIFT_HOURS = new BigDecimal("10.5");
     private static final String RESOURCE_STATUS_NORMAL = "NORMAL";
     private static final String RESOURCE_STATUS_REPAIR = "REPAIR";
     private static final String RESOURCE_STATUS_CAPACITY_MISSING = "CAPACITY_MISSING";
     private static final String RESOURCE_STATUS_UNCONFIGURED = "UNCONFIGURED";
     private static final String RESOURCE_STATUS_ADJUSTED = "ADJUSTED";
+    private static final String RESOURCE_REASON_SHIFT_HOURS_MISSING = "班次小时未配置";
+    private static final String RESOURCE_REASON_SHIFT_HOURS_CONFLICT = "班次小时配置不一致";
 
     @Resource
     private MesProRouteProcessService routeProcessService;
@@ -204,7 +207,10 @@ public class MesProRouteProcessController {
         return BeanUtils.toBean(list, MesProRouteProcessBaseRespVO.class, vo -> {
             MapUtils.findAndThen(processMap, vo.getProcessId(),
                     process -> vo.setProcessCode(process.getCode()).setProcessName(process.getName()));
-            vo.setPredecessor(relationMaps.predecessors().get(vo.getId()));
+            List<MesProRouteProcessRelationRespVO> predecessors =
+                    relationMaps.predecessors().getOrDefault(vo.getId(), Collections.emptyList());
+            vo.setPredecessors(predecessors);
+            vo.setPredecessor(predecessors.size() == 1 ? predecessors.get(0) : null);
             vo.setSuccessors(relationMaps.successors().getOrDefault(vo.getId(), Collections.emptyList()));
         });
     }
@@ -216,19 +222,51 @@ public class MesProRouteProcessController {
             return Collections.emptyList();
         }
         Long routeId = routeIdHint != null ? routeIdHint : list.get(0).getRouteId();
-        Set<Long> routeProcessIds = convertSet(list, MesProRouteProcessDO::getProcessId);
-        Set<Long> processIds = new LinkedHashSet<>(routeProcessIds);
+        Set<Long> processIds = convertSet(list, MesProRouteProcessDO::getProcessId);
         Map<Long, MesProProcessDO> processMap = convertMap(
                 processService.getProcessList(new ArrayList<>(processIds)), MesProProcessDO::getId);
         RouteProcessRelationMaps relationMaps = buildRouteProcessRelationMaps(list, processMap);
-        List<MesMdWorkstationDO> workstations = workstationService.getWorkstationListByProcessIds(routeProcessIds);
-        Map<Long, List<MesMdWorkstationDO>> workstationListMap = convertMultiMap(
-                workstations, MesMdWorkstationDO::getProcessId);
-        Map<Long, MesMdWorkstationDO> workstationMap = convertMap(
-                workstations,
-                MesMdWorkstationDO::getProcessId,
-                workstation -> workstation,
-                (existing, current) -> existing.getId() <= current.getId() ? existing : current);
+        List<MesMdWorkstationDO> processWorkstations =
+                workstationService.getWorkstationListByProcessIds(new ArrayList<>(processIds));
+        List<MesMdWorkstationDO> workstations = CollUtil.isEmpty(processWorkstations)
+                ? new ArrayList<>() : new ArrayList<>(processWorkstations);
+        Set<Long> explicitWorkstationIds = list.stream()
+                .map(MesProRouteProcessDO::getWorkstationId)
+                .filter(Objects::nonNull)
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        if (CollUtil.isNotEmpty(explicitWorkstationIds)) {
+            Map<Long, MesMdWorkstationDO> loadedWorkstationMap = convertMap(workstations, MesMdWorkstationDO::getId);
+            Set<Long> missingWorkstationIds = explicitWorkstationIds.stream()
+                    .filter(id -> !loadedWorkstationMap.containsKey(id))
+                    .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+            if (CollUtil.isNotEmpty(missingWorkstationIds)) {
+                List<MesMdWorkstationDO> explicitWorkstations = workstationService.getWorkstationList(missingWorkstationIds);
+                if (CollUtil.isNotEmpty(explicitWorkstations)) {
+                    workstations.addAll(explicitWorkstations);
+                }
+            }
+        }
+        Map<Long, MesMdWorkstationDO> workstationById = convertMap(workstations, MesMdWorkstationDO::getId);
+        Map<Long, List<MesMdWorkstationDO>> workstationListMap =
+                convertMultiMap(workstations, MesMdWorkstationDO::getProcessId);
+        Map<Long, MesProRouteProcessDO> routeProcessMap = convertMap(list, MesProRouteProcessDO::getId);
+        for (MesProRouteProcessDO routeProcess : list) {
+            if (routeProcess.getWorkstationId() == null) {
+                continue;
+            }
+            MesMdWorkstationDO workstation = workstationById.get(routeProcess.getWorkstationId());
+            if (workstation == null) {
+                throw new IllegalStateException(String.format(Locale.ROOT,
+                        "路线工序绑定的工作站不存在: routeProcessId=%s, workstationId=%s",
+                        routeProcess.getId(), routeProcess.getWorkstationId()));
+            }
+            if (!Objects.equals(workstation.getProcessId(), routeProcess.getProcessId())) {
+                throw new IllegalStateException(String.format(Locale.ROOT,
+                        "路线工序绑定的工作站工序不一致: routeProcessId=%s, processId=%s, workstationId=%s, workstationProcessId=%s",
+                        routeProcess.getId(), routeProcess.getProcessId(),
+                        workstation.getId(), workstation.getProcessId()));
+            }
+        }
         Set<String> batchRecordReportIds = new LinkedHashSet<>();
         list.stream()
                 .map(MesProRouteProcessDO::getBatchRecordReportId)
@@ -240,14 +278,16 @@ public class MesProRouteProcessController {
         Map<Long, List<MesProScheduleResourceAdjustmentDO>> adjustmentMap = convertMultiMap(
                 scheduleResourceAdjustmentService.getAdjustmentList(routeId, calendarDate),
                 MesProScheduleResourceAdjustmentDO::getRouteProcessId);
-        Map<Long, List<MesProScheduleResourceAdjustmentDO>> processAdjustmentMap = new LinkedHashMap<>();
+        Map<Long, List<MesMdWorkstationDO>> routeProcessWorkstationMap = new LinkedHashMap<>();
         for (MesProRouteProcessDO routeProcess : list) {
-            processAdjustmentMap.put(routeProcess.getProcessId(),
-                    adjustmentMap.getOrDefault(routeProcess.getId(), Collections.emptyList()));
+            routeProcessWorkstationMap.put(routeProcess.getId(),
+                    resolveRouteProcessWorkstations(routeProcess,
+                            workstationListMap.getOrDefault(routeProcess.getProcessId(), Collections.emptyList()),
+                            workstationById));
         }
         Map<Long, MesProRouteScheduleConfigDO> routeScheduleConfigMap = loadRouteScheduleConfigMap(routeId);
         Map<Long, List<MesProRouteProcessMachineryRespVO>> machineryListMap =
-                buildMachineryListMap(workstations, processAdjustmentMap);
+                buildMachineryListMap(routeProcessWorkstationMap, routeProcessMap, adjustmentMap);
         Map<Long, List<MesMdWorkstationWorkerDO>> workerBindingMap = buildWorkerBindingMap(workstations);
         return BeanUtils.toBean(list, MesProRouteProcessRespVO.class, vo -> {
             MapUtils.findAndThen(processMap, vo.getProcessId(),
@@ -257,22 +297,27 @@ public class MesProRouteProcessController {
                             .setProcessAttention(process.getAttention())
                             .setProcessStatus(process.getStatus())
                             .setProcessManualShiftCapacity(process.getManualShiftCapacity()));
-            vo.setPredecessor(relationMaps.predecessors().get(vo.getId()));
+            List<MesProRouteProcessRelationRespVO> predecessors =
+                    relationMaps.predecessors().getOrDefault(vo.getId(), Collections.emptyList());
+            vo.setPredecessors(predecessors);
+            vo.setPredecessor(predecessors.size() == 1 ? predecessors.get(0) : null);
             vo.setSuccessors(relationMaps.successors().getOrDefault(vo.getId(), Collections.emptyList()));
-            MapUtils.findAndThen(workstationMap, vo.getProcessId(),
-                    workstation -> vo.setWorkstationId(workstation.getId())
-                            .setWorkstationCode(workstation.getCode())
-                            .setWorkstationName(workstation.getName()));
+            List<MesMdWorkstationDO> processWorkstationList =
+                    routeProcessWorkstationMap.getOrDefault(vo.getId(), Collections.emptyList());
+            MesMdWorkstationDO primaryWorkstation = resolvePrimaryWorkstation(routeProcessMap.get(vo.getId()),
+                    processWorkstationList, workstationById);
+            if (primaryWorkstation != null) {
+                vo.setWorkstationId(primaryWorkstation.getId())
+                        .setWorkstationCode(primaryWorkstation.getCode())
+                        .setWorkstationName(primaryWorkstation.getName());
+            }
             List<MesProRouteProcessMachineryRespVO> machineryList =
-                    machineryListMap.getOrDefault(vo.getProcessId(), Collections.emptyList());
+                    machineryListMap.getOrDefault(vo.getId(), Collections.emptyList());
             vo.setMachineryList(machineryList);
             vo.setMachineryQuantityTotal(machineryList.stream()
                     .mapToInt(MesProRouteProcessMachineryRespVO::getQuantity)
                     .sum());
-            List<MesMdWorkstationDO> processWorkstations =
-                    workstationListMap.getOrDefault(vo.getProcessId(), Collections.emptyList());
-            MesMdWorkstationDO primaryWorkstation = workstationMap.get(vo.getProcessId());
-            fillCapacitySummary(vo, processWorkstations, primaryWorkstation, machineryList, workerBindingMap,
+            fillCapacitySummary(vo, processWorkstationList, primaryWorkstation, machineryList, workerBindingMap,
                     adjustmentMap.getOrDefault(vo.getId(), Collections.emptyList()));
             applyScheduleConfigCapacity(vo, routeScheduleConfigMap.get(vo.getId()));
             MapUtils.findAndThen(batchRecordReportMap, vo.getBatchRecordReportId(),
@@ -281,12 +326,36 @@ public class MesProRouteProcessController {
         });
     }
 
+    private MesMdWorkstationDO resolvePrimaryWorkstation(MesProRouteProcessDO routeProcess,
+                                                         List<MesMdWorkstationDO> processWorkstations,
+                                                         Map<Long, MesMdWorkstationDO> workstationById) {
+        if (routeProcess != null && routeProcess.getWorkstationId() != null) {
+            return workstationById.get(routeProcess.getWorkstationId());
+        }
+        if (CollUtil.isEmpty(processWorkstations)) {
+            return null;
+        }
+        return processWorkstations.stream()
+                .min(Comparator.comparing(MesMdWorkstationDO::getId, Comparator.nullsLast(Long::compareTo)))
+                .orElse(null);
+    }
+
+    private List<MesMdWorkstationDO> resolveRouteProcessWorkstations(MesProRouteProcessDO routeProcess,
+                                                                     List<MesMdWorkstationDO> processWorkstations,
+                                                                     Map<Long, MesMdWorkstationDO> workstationById) {
+        if (routeProcess != null && routeProcess.getWorkstationId() != null) {
+            MesMdWorkstationDO workstation = workstationById.get(routeProcess.getWorkstationId());
+            return workstation == null ? Collections.emptyList() : List.of(workstation);
+        }
+        return processWorkstations;
+    }
+
     private RouteProcessRelationMaps buildRouteProcessRelationMaps(
             List<MesProRouteProcessDO> routeProcesses,
             Map<Long, MesProProcessDO> processMap) {
         Map<Long, MesProRouteProcessDO> routeProcessMap = convertMap(
                 routeProcesses, MesProRouteProcessDO::getId);
-        Map<Long, MesProRouteProcessRelationRespVO> predecessors = new LinkedHashMap<>();
+        Map<Long, List<MesProRouteProcessRelationRespVO>> predecessors = new LinkedHashMap<>();
         Map<Long, List<MesProRouteProcessRelationRespVO>> successors = new LinkedHashMap<>();
         Long routeId = routeProcesses.get(0).getRouteId();
         List<MesProRouteProcessFlowEdgeDO> edges = routeProcessFlowEdgeMapper.selectListByRouteId(routeId);
@@ -294,17 +363,11 @@ public class MesProRouteProcessController {
             MesProRouteProcessDO source = routeProcessMap.get(edge.getSourceRouteProcessId());
             MesProRouteProcessDO target = routeProcessMap.get(edge.getTargetRouteProcessId());
             if (source == null || target == null) {
-                throw new IllegalStateException(String.format(Locale.ROOT,
-                        "工艺路线流转关系引用不存在的路线工序: routeId=%s, source=%s, target=%s",
-                        routeId, edge.getSourceRouteProcessId(), edge.getTargetRouteProcessId()));
+                // The flow graph endpoint reports invalid edges; this row list renders current route-process relations only.
+                continue;
             }
-            MesProRouteProcessRelationRespVO previous = predecessors.putIfAbsent(
-                    target.getId(), toRouteProcessRelation(source, processMap));
-            if (previous != null) {
-                throw new IllegalStateException(String.format(Locale.ROOT,
-                        "工艺路线工序存在多个入口: routeId=%s, routeProcessId=%s",
-                        routeId, target.getId()));
-            }
+            predecessors.computeIfAbsent(target.getId(), key -> new ArrayList<>())
+                    .add(toRouteProcessRelation(source, processMap));
             successors.computeIfAbsent(source.getId(), key -> new ArrayList<>())
                     .add(toRouteProcessRelation(target, processMap));
         }
@@ -326,7 +389,7 @@ public class MesProRouteProcessController {
     }
 
     private record RouteProcessRelationMaps(
-            Map<Long, MesProRouteProcessRelationRespVO> predecessors,
+            Map<Long, List<MesProRouteProcessRelationRespVO>> predecessors,
             Map<Long, List<MesProRouteProcessRelationRespVO>> successors) {
     }
 
@@ -351,7 +414,7 @@ public class MesProRouteProcessController {
         if (config == null) {
             return;
         }
-        if (!MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(config.getCapacityMode())) {
+        if (!MesProScheduleCapacityModeEnum.isManualOverrideLike(config.getCapacityMode())) {
             return;
         }
         if (config.getHourlyCapacity() == null || config.getHourlyCapacity().compareTo(BigDecimal.ZERO) <= 0) {
@@ -359,7 +422,9 @@ public class MesProRouteProcessController {
         }
         if (vo.getShiftHours() == null) {
             vo.setResourceStatus(RESOURCE_STATUS_CAPACITY_MISSING);
-            vo.setResourceStatusReason("班次小时未配置");
+            if (!RESOURCE_REASON_SHIFT_HOURS_CONFLICT.equals(vo.getResourceStatusReason())) {
+                vo.setResourceStatusReason(RESOURCE_REASON_SHIFT_HOURS_MISSING);
+            }
             return;
         }
         vo.setProcessHourlyCapacityTotal(config.getHourlyCapacity());
@@ -382,9 +447,10 @@ public class MesProRouteProcessController {
                                      List<MesProRouteProcessMachineryRespVO> machineryList,
                                      Map<Long, List<MesMdWorkstationWorkerDO>> workerBindingMap,
                                      List<MesProScheduleResourceAdjustmentDO> adjustments) {
-        BigDecimal shiftHours = resolveProcessShiftHours(workstations, adjustments);
-        vo.setShiftHours(shiftHours);
         if (CollUtil.isNotEmpty(machineryList)) {
+            ShiftHoursResolution shiftHoursResolution = resolveProcessShiftHours(workstations, adjustments);
+            BigDecimal shiftHours = shiftHoursResolution.shiftHours();
+            vo.setShiftHours(shiftHours);
             BigDecimal hourlyCapacity = BigDecimal.ZERO;
             BigDecimal todayHourlyCapacity = BigDecimal.ZERO;
             int todayAvailableQuantity = 0;
@@ -418,9 +484,12 @@ public class MesProRouteProcessController {
             vo.setTodayAvailableResourceQuantityTotal(todayAvailableQuantity);
             vo.setTodayHourlyCapacityTotal(todayHourlyCapacity);
             vo.setTodayShiftCapacityTotal(multiplyByShiftHours(todayHourlyCapacity, shiftHours));
-            if (shiftHours == null) {
+            if (shiftHoursResolution.conflict()) {
                 vo.setResourceStatus(RESOURCE_STATUS_CAPACITY_MISSING);
-                vo.setResourceStatusReason("班次小时未配置");
+                vo.setResourceStatusReason(RESOURCE_REASON_SHIFT_HOURS_CONFLICT);
+            } else if (shiftHours == null) {
+                vo.setResourceStatus(RESOURCE_STATUS_CAPACITY_MISSING);
+                vo.setResourceStatusReason(RESOURCE_REASON_SHIFT_HOURS_MISSING);
             } else if (hasAdjustment) {
                 vo.setResourceStatus(RESOURCE_STATUS_ADJUSTED);
                 vo.setResourceStatusReason(String.join("；", statusReasons));
@@ -438,14 +507,18 @@ public class MesProRouteProcessController {
         }
 
         if (CollUtil.isNotEmpty(workstations)) {
+            ShiftHoursResolution shiftHoursResolution = resolveProcessShiftHours(workstations, adjustments);
+            BigDecimal shiftHours = shiftHoursResolution.shiftHours();
+            vo.setShiftHours(shiftHours);
             BigDecimal hourlyCapacity = BigDecimal.ZERO;
             int workerQuantityTotal = 0;
             BigDecimal workerSingleHourlyCapacity = null;
             boolean hasCapacityMissing = false;
             MesProScheduleResourceAdjustmentDO workerAdjustment = resolveWorkerAdjustment(adjustments);
             for (MesMdWorkstationDO workstation : workstations) {
-                int workstationWorkerQuantity = resolveWorkerQuantity(workstation,
+                WorkerQuantityResolution workerQuantityResolution = resolveWorkerQuantity(
                         workerBindingMap.getOrDefault(workstation.getId(), Collections.emptyList()));
+                int workstationWorkerQuantity = workerQuantityResolution.quantity();
                 if (workerAdjustment != null && workerAdjustment.getWorkerQuantityOverride() != null) {
                     workstationWorkerQuantity = workerAdjustment.getWorkerQuantityOverride();
                 }
@@ -472,9 +545,12 @@ public class MesProRouteProcessController {
             vo.setTodayAvailableResourceQuantityTotal(workerQuantityTotal);
             vo.setTodayHourlyCapacityTotal(hourlyCapacity);
             vo.setTodayShiftCapacityTotal(multiplyByShiftHours(hourlyCapacity, shiftHours));
-            if (shiftHours == null) {
+            if (shiftHoursResolution.conflict()) {
                 vo.setResourceStatus(RESOURCE_STATUS_CAPACITY_MISSING);
-                vo.setResourceStatusReason("班次小时未配置");
+                vo.setResourceStatusReason(RESOURCE_REASON_SHIFT_HOURS_CONFLICT);
+            } else if (shiftHours == null) {
+                vo.setResourceStatus(RESOURCE_STATUS_CAPACITY_MISSING);
+                vo.setResourceStatusReason(RESOURCE_REASON_SHIFT_HOURS_MISSING);
             } else if (hasCapacityMissing) {
                 vo.setResourceStatus(RESOURCE_STATUS_CAPACITY_MISSING);
                 vo.setResourceStatusReason("人工小时产能未配置");
@@ -499,11 +575,11 @@ public class MesProRouteProcessController {
         vo.setResourceStatusReason("资源未配置");
     }
 
-    private BigDecimal resolveProcessShiftHours(List<MesMdWorkstationDO> workstations,
-                                               List<MesProScheduleResourceAdjustmentDO> adjustments) {
+    private ShiftHoursResolution resolveProcessShiftHours(List<MesMdWorkstationDO> workstations,
+                                                          List<MesProScheduleResourceAdjustmentDO> adjustments) {
         MesProScheduleResourceAdjustmentDO workerAdjustment = resolveWorkerAdjustment(adjustments);
         if (workerAdjustment != null && workerAdjustment.getShiftHoursOverride() != null) {
-            return workerAdjustment.getShiftHoursOverride();
+            return new ShiftHoursResolution(normalizeShiftHours(workerAdjustment.getShiftHoursOverride()), false);
         }
         BigDecimal shiftHours = null;
         for (MesMdWorkstationDO workstation : workstations) {
@@ -515,11 +591,16 @@ public class MesProRouteProcessController {
                 continue;
             }
             if (shiftHours.compareTo(workstation.getShiftHours()) != 0) {
-                throw new IllegalStateException("Workstation shift hours conflict: processId="
-                        + workstation.getProcessId());
+                return new ShiftHoursResolution(null, true);
             }
         }
-        return resolveShiftHours(shiftHours);
+        return new ShiftHoursResolution(normalizeShiftHours(shiftHours), false);
+    }
+
+    private record ShiftHoursResolution(BigDecimal shiftHours, boolean conflict) {
+    }
+
+    private record WorkerQuantityResolution(int quantity, boolean missing) {
     }
 
     private BigDecimal multiplyByShiftHours(BigDecimal hourlyCapacity, BigDecimal shiftHours) {
@@ -529,11 +610,8 @@ public class MesProRouteProcessController {
         return hourlyCapacity.multiply(shiftHours);
     }
 
-    private BigDecimal resolveShiftHours(BigDecimal shiftHours) {
-        if (shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0) {
-            return DEFAULT_SHIFT_HOURS;
-        }
-        return shiftHours;
+    private BigDecimal normalizeShiftHours(BigDecimal shiftHours) {
+        return shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0 ? null : shiftHours;
     }
 
     private Long resolvePrimaryWorkstationWorkerId(MesMdWorkstationDO primaryWorkstation,
@@ -547,23 +625,39 @@ public class MesProRouteProcessController {
                 .orElse(null);
     }
 
-    private int resolveWorkerQuantity(MesMdWorkstationDO workstation, List<MesMdWorkstationWorkerDO> workers) {
+    private WorkerQuantityResolution resolveWorkerQuantity(List<MesMdWorkstationWorkerDO> workers) {
         if (CollUtil.isEmpty(workers)) {
-            return 0;
+            return new WorkerQuantityResolution(0, true);
         }
         int workerQuantityTotal = 0;
+        boolean missing = false;
         for (MesMdWorkstationWorkerDO worker : workers) {
             if (worker.getQuantity() == null || worker.getQuantity() <= 0) {
+                missing = true;
                 continue;
             }
             workerQuantityTotal += worker.getQuantity();
         }
-        return workerQuantityTotal;
+        return new WorkerQuantityResolution(workerQuantityTotal, missing);
     }
 
     private Map<Long, List<MesProRouteProcessMachineryRespVO>> buildMachineryListMap(
-            List<MesMdWorkstationDO> workstations,
+            Map<Long, List<MesMdWorkstationDO>> routeProcessWorkstationMap,
+            Map<Long, MesProRouteProcessDO> routeProcessMap,
             Map<Long, List<MesProScheduleResourceAdjustmentDO>> adjustmentMap) {
+        if (CollUtil.isEmpty(routeProcessWorkstationMap)) {
+            return Collections.emptyMap();
+        }
+        List<MesMdWorkstationDO> workstations = routeProcessWorkstationMap.values().stream()
+                .flatMap(List::stream)
+                .collect(java.util.stream.Collectors.toMap(
+                        MesMdWorkstationDO::getId,
+                        workstation -> workstation,
+                        (first, second) -> first,
+                        LinkedHashMap::new))
+                .values()
+                .stream()
+                .toList();
         if (CollUtil.isEmpty(workstations)) {
             return Collections.emptyMap();
         }
@@ -584,14 +678,20 @@ public class MesProRouteProcessController {
         Map<Long, MesDvRepairDO> activeRepairMap = buildActiveRepairMap(machineryIds);
 
         Map<Long, List<MesProRouteProcessMachineryRespVO>> result = new LinkedHashMap<>();
-        for (MesMdWorkstationDO workstation : workstations) {
-            List<MesMdWorkstationMachineDO> workstationMachines =
-                    machineBindingMap.getOrDefault(workstation.getId(), Collections.emptyList());
-            for (MesMdWorkstationMachineDO machineBinding : workstationMachines) {
-                MesProRouteProcessMachineryRespVO machinery = buildMachineryRespVO(
-                        workstation, machineBinding, machineryMap, machineryProcessMap, activeRepairMap,
-                        adjustmentMap.getOrDefault(workstation.getProcessId(), Collections.emptyList()));
-                result.computeIfAbsent(workstation.getProcessId(), key -> new ArrayList<>()).add(machinery);
+        for (Map.Entry<Long, List<MesMdWorkstationDO>> entry : routeProcessWorkstationMap.entrySet()) {
+            MesProRouteProcessDO routeProcess = routeProcessMap.get(entry.getKey());
+            if (routeProcess == null) {
+                continue;
+            }
+            for (MesMdWorkstationDO workstation : entry.getValue()) {
+                List<MesMdWorkstationMachineDO> workstationMachines =
+                        machineBindingMap.getOrDefault(workstation.getId(), Collections.emptyList());
+                for (MesMdWorkstationMachineDO machineBinding : workstationMachines) {
+                    MesProRouteProcessMachineryRespVO machinery = buildMachineryRespVO(
+                            workstation, machineBinding, machineryMap, machineryProcessMap, activeRepairMap,
+                            adjustmentMap.getOrDefault(routeProcess.getId(), Collections.emptyList()));
+                    result.computeIfAbsent(routeProcess.getId(), key -> new ArrayList<>()).add(machinery);
+                }
             }
         }
         result.values().forEach(machineryList -> machineryList.sort(machineryComparator()));
@@ -649,7 +749,7 @@ public class MesProRouteProcessController {
         }
         vo.setAvailableHourlyCapacityTotal(standardHourlyCapacity == null ? null
                 : standardHourlyCapacity.multiply(BigDecimal.valueOf(availableQuantity)));
-        BigDecimal shiftHours = resolveShiftHours(workstation.getShiftHours());
+        BigDecimal shiftHours = normalizeShiftHours(workstation.getShiftHours());
         vo.setAvailableShiftCapacityTotal(multiplyByShiftHours(vo.getAvailableHourlyCapacityTotal(), shiftHours));
         return vo;
     }

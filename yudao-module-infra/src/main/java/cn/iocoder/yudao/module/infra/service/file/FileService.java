@@ -137,6 +137,15 @@ public interface FileService {
     FileDO getFile(Long id);
 
     /**
+     * 移动文件，并更新文件记录中的路径和访问地址。
+     *
+     * @param id         文件编号
+     * @param targetPath 目标相对路径
+     * @return 移动后的文件记录
+     */
+    FileDO moveFile(Long id, String targetPath);
+
+    /**
      * 删除文件
      *
      * @param id 编号

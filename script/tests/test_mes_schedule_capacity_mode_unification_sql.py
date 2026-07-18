@@ -2,6 +2,7 @@ from pathlib import Path
 
 
 MIGRATION = Path("sql/mysql/20260715_mes_schedule_capacity_mode_unification.sql")
+DEFAULT_MODE_MIGRATION = Path("sql/mysql/20260717_mes_route_schedule_config_default_resource_mode.sql")
 FULL_SCHEMA = Path("sql/mysql/ruoyi-vue-pro.sql")
 TEST_SCHEMA = Path("yudao-module-mes/src/test/resources/sql/create_tables.sql")
 
@@ -47,3 +48,21 @@ def test_capacity_mode_values_are_documented_in_schema_comments():
         assert "RESOURCE_CALCULATED" in schema
         assert "MANUAL_OVERRIDE" in schema
         assert "INFINITE_FORMULA" in schema
+
+
+def test_route_schedule_config_schema_defaults_to_resource_calculated():
+    for schema_path in (FULL_SCHEMA, TEST_SCHEMA):
+        schema = read(schema_path)
+        assert "DEFAULT 'RESOURCE_CALCULATED'" in schema
+        assert "DEFAULT 'MANUAL_OVERRIDE'" not in schema
+
+
+def test_default_resource_mode_migration_updates_capacity_mode_default_only():
+    sql = read(DEFAULT_MODE_MIGRATION)
+
+    assert sql.startswith("-- release-migration:")
+    assert "riskLevel=low" in sql
+    assert "ALTER TABLE `mes_pro_route_schedule_config`" in sql
+    assert "DEFAULT 'RESOURCE_CALCULATED'" in sql
+    assert "产能覆盖每小时产能" in sql
+    assert "UPDATE `mes_pro_route_schedule_config`" not in sql

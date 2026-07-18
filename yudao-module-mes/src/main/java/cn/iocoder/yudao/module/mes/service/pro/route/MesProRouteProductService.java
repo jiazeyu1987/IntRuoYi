@@ -28,12 +28,12 @@ public interface MesProRouteProductService {
     /**
      * 从生产订单预览补齐工艺路线产品
      */
-    MesProRouteProductBindFromWorkOrdersRespVO previewBindFromWorkOrders(Long routeId);
+    MesProRouteProductBindFromWorkOrdersRespVO previewBindFromWorkOrders(Long routeId, Long routeVersionId);
 
     /**
      * 从生产订单补齐工艺路线产品
      */
-    MesProRouteProductBindFromWorkOrdersRespVO bindFromWorkOrders(Long routeId);
+    MesProRouteProductBindFromWorkOrdersRespVO bindFromWorkOrders(Long routeId, Long routeVersionId);
 
     /**
      * 更新工艺路线产品
@@ -43,7 +43,7 @@ public interface MesProRouteProductService {
     /**
      * 删除工艺路线产品
      */
-    void deleteRouteProduct(Long id);
+    void deleteRouteProduct(Long id, Long routeVersionId);
 
     /**
      * 获得工艺路线产品

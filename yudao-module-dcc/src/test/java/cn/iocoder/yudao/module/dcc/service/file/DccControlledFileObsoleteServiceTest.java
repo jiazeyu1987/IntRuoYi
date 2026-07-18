@@ -62,6 +62,8 @@ class DccControlledFileObsoleteServiceTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Mock
+    private DccObsoleteFileStorageService obsoleteFileStorageService;
+    @Mock
     private NotifyMessageSendApi notifyMessageSendApi;
 
     private DccControlledFileMessageDeliveryService messageDeliveryService;
@@ -122,6 +124,8 @@ class DccControlledFileObsoleteServiceTest extends BaseMockitoUnitTest {
         assertEquals(DccControlledFileMasterStatusEnum.OBSOLETE_CHAIN.getCode(), masterCaptor.getValue().getStatus());
 
         verify(obsoleteAuditMapper).insert(org.mockito.ArgumentMatchers.any(DccControlledFileObsoleteAuditDO.class));
+        verify(obsoleteFileStorageService).moveControlledFileArtifactsToObsoleteFolder(
+                org.mockito.ArgumentMatchers.argThat(file -> Long.valueOf(900L).equals(file.getId())));
         verify(messageJobMapper, times(2)).insert(org.mockito.ArgumentMatchers.any(DccControlledFileMessageJobDO.class));
         verify(messageJobMapper, times(2)).updateById(org.mockito.ArgumentMatchers.any(DccControlledFileMessageJobDO.class));
         ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =

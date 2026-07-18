@@ -47,6 +47,9 @@ public class MesMdWorkstationRespVO {
     @ExcelProperty("绑定设备")
     private String machinerySummary;
 
+    @Schema(description = "绑定设备个数", example = "2")
+    private Integer machineryCount;
+
     @Schema(description = "产线编号", example = "1")
     private Long productionLineId;
 

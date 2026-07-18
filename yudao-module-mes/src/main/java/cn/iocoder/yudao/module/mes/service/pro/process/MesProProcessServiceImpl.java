@@ -268,14 +268,19 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         Map<Long, MesProProcessRespVO> respMap = respList.stream()
                 .collect(Collectors.toMap(MesProProcessRespVO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
         Map<Long, List<MesProProcessMachineryRespVO>> machineryMap = buildMachineryRespMap(respMap.keySet());
-        Map<Long, List<MesProProcessRespVO.RouteSimpleRespVO>> routeMap = buildRouteRespMap(respMap.keySet());
+        Map<Long, BigDecimal> defaultShiftCapacityMap = buildDefaultShiftCapacityMap(respList, machineryMap);
+        Map<Long, List<MesProProcessRespVO.RouteSimpleRespVO>> routeMap =
+                buildRouteRespMap(respMap.keySet(), routeId, defaultShiftCapacityMap);
         Map<Long, WorkstationSummary> workstationSummaryMap = buildWorkstationSummaryMap(respMap.keySet(), routeId);
         Map<Long, BatchRecordSummary> batchRecordSummaryMap =
                 buildBatchRecordSummaryMap(respMap.keySet(), routeId);
         Map<Long, ScheduleConfigSummary> scheduleConfigSummaryMap =
                 buildScheduleConfigSummaryMap(respMap.keySet(), routeId);
         for (MesProProcessRespVO respVO : respList) {
-            respVO.setRouteList(routeMap.getOrDefault(respVO.getId(), Collections.emptyList()));
+            List<MesProProcessRespVO.RouteSimpleRespVO> routeList =
+                    routeMap.getOrDefault(respVO.getId(), Collections.emptyList());
+            respVO.setRouteList(routeList);
+            applyRouteCapacityConflict(respVO, routeList, routeId);
             WorkstationSummary workstationSummary = workstationSummaryMap.get(respVO.getId());
             if (workstationSummary != null) {
                 respVO.setWorkstationNames(workstationSummary.workstationNames());
@@ -303,11 +308,11 @@ public class MesProProcessServiceImpl implements MesProProcessService {
             List<MesProProcessMachineryRespVO> machineryList = machineryMap.getOrDefault(respVO.getId(), Collections.emptyList());
             if (CollUtil.isNotEmpty(machineryList)) {
                 respVO.setMachineryQuantityTotal(machineryList.size());
-                respVO.setAvailableShiftCapacityTotal(sumAvailableShiftCapacity(machineryList));
+                respVO.setAvailableShiftCapacityTotal(defaultShiftCapacityMap.get(respVO.getId()));
                 respVO.setCapacitySource(CAPACITY_SOURCE_MACHINE);
             } else if (respVO.getManualShiftCapacity() != null) {
                 respVO.setMachineryQuantityTotal(null);
-                respVO.setAvailableShiftCapacityTotal(respVO.getManualShiftCapacity());
+                respVO.setAvailableShiftCapacityTotal(defaultShiftCapacityMap.get(respVO.getId()));
                 respVO.setCapacitySource(CAPACITY_SOURCE_WORKER);
             } else {
                 respVO.setMachineryQuantityTotal(null);
@@ -323,12 +328,32 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         return buildMachineryRespMap(Set.of(processId)).getOrDefault(processId, Collections.emptyList());
     }
 
+    private Map<Long, BigDecimal> buildDefaultShiftCapacityMap(Collection<MesProProcessRespVO> respList,
+                                                               Map<Long, List<MesProProcessMachineryRespVO>> machineryMap) {
+        if (CollUtil.isEmpty(respList)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, BigDecimal> result = new LinkedHashMap<>();
+        for (MesProProcessRespVO respVO : respList) {
+            List<MesProProcessMachineryRespVO> machineryList =
+                    machineryMap.getOrDefault(respVO.getId(), Collections.emptyList());
+            if (CollUtil.isNotEmpty(machineryList)) {
+                result.put(respVO.getId(), sumAvailableShiftCapacity(machineryList));
+            } else if (respVO.getManualShiftCapacity() != null) {
+                result.put(respVO.getId(), respVO.getManualShiftCapacity());
+            }
+        }
+        return result;
+    }
+
     @Override
     public List<MesProProcessDO> getProcessListByStatus(Integer status) {
         return processMapper.selectListByStatus(status);
     }
 
-    private Map<Long, List<MesProProcessRespVO.RouteSimpleRespVO>> buildRouteRespMap(Collection<Long> processIds) {
+    private Map<Long, List<MesProProcessRespVO.RouteSimpleRespVO>> buildRouteRespMap(Collection<Long> processIds,
+                                                                                     Long capacityRouteId,
+                                                                                     Map<Long, BigDecimal> defaultShiftCapacityByProcessId) {
         if (CollUtil.isEmpty(processIds)) {
             return Collections.emptyMap();
         }
@@ -344,6 +369,16 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         Map<Long, MesProRouteDO> routeMap = CollUtil.isEmpty(routeIds) ? Collections.emptyMap()
                 : routeMapper.selectBatchIds(routeIds).stream()
                 .collect(Collectors.toMap(MesProRouteDO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
+        List<MesProRouteProcessDO> capacityRouteProcesses = capacityRouteId == null ? routeProcesses
+                : routeProcesses.stream()
+                .filter(routeProcess -> capacityRouteId.equals(routeProcess.getRouteId()))
+                .toList();
+        Set<Long> capacityRouteProcessIds = capacityRouteProcesses.stream()
+                .map(MesProRouteProcessDO::getId)
+                .filter(ObjUtil::isNotNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, BigDecimal> shiftCapacityByRouteProcessId =
+                buildShiftCapacityByRouteProcessId(capacityRouteProcesses, capacityRouteProcessIds);
         Map<Long, List<MesProProcessRespVO.RouteSimpleRespVO>> result = new LinkedHashMap<>();
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             Long processId = routeProcess.getProcessId();
@@ -354,11 +389,43 @@ public class MesProProcessServiceImpl implements MesProProcessService {
             }
             MesProProcessRespVO.RouteSimpleRespVO routeRespVO = new MesProProcessRespVO.RouteSimpleRespVO();
             routeRespVO.setId(route.getId());
+            routeRespVO.setRouteProcessId(routeProcess.getId());
             routeRespVO.setCode(route.getCode());
             routeRespVO.setName(route.getName());
+            routeRespVO.setShiftCapacity(shiftCapacityByRouteProcessId.getOrDefault(routeProcess.getId(),
+                    defaultShiftCapacityByProcessId.get(processId)));
             result.computeIfAbsent(processId, key -> new ArrayList<>()).add(routeRespVO);
         }
         return result;
+    }
+
+    private void applyRouteCapacityConflict(MesProProcessRespVO respVO,
+                                            List<MesProProcessRespVO.RouteSimpleRespVO> routeList,
+                                            Long routeId) {
+        if (routeId != null || CollUtil.isEmpty(routeList) || routeList.size() < 2) {
+            respVO.setRouteCapacityConflict(Boolean.FALSE);
+            respVO.setRouteCapacityConflictMessage(null);
+            return;
+        }
+        BigDecimal firstCapacity = null;
+        for (MesProProcessRespVO.RouteSimpleRespVO route : routeList) {
+            BigDecimal shiftCapacity = route.getShiftCapacity();
+            if (shiftCapacity == null) {
+                continue;
+            }
+            if (firstCapacity == null) {
+                firstCapacity = shiftCapacity;
+                continue;
+            }
+            if (firstCapacity.compareTo(shiftCapacity) != 0) {
+                respVO.setRouteCapacityConflict(Boolean.TRUE);
+                respVO.setRouteCapacityConflictMessage(
+                        "多条工艺路线的排产产能不一致，请进入工艺流程使用覆盖产能处理。");
+                return;
+            }
+        }
+        respVO.setRouteCapacityConflict(Boolean.FALSE);
+        respVO.setRouteCapacityConflictMessage(null);
     }
 
     private Map<Long, WorkstationSummary> buildWorkstationSummaryMap(Collection<Long> processIds, Long routeId) {

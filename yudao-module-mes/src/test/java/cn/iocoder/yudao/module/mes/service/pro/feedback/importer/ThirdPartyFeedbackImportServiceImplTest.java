@@ -122,6 +122,13 @@ class ThirdPartyFeedbackImportServiceImplTest {
                         .routeId(invocation.getArgument(1))
                         .processId(invocation.getArgument(2))
                         .build());
+        lenient().when(routeProcessService.resolveFrozenRouteProcess(
+                        anyLong(), nullable(Long.class), nullable(Long.class)))
+                .thenAnswer(invocation -> MesProRouteProcessDO.builder()
+                        .id(invocation.getArgument(0))
+                        .routeId(invocation.getArgument(1))
+                        .processId(invocation.getArgument(2))
+                        .build());
         lenient().when(routeProcessService.getProcessIdentityMap(any()))
                 .thenAnswer(invocation -> {
                     java.util.Collection<Long> processIds = invocation.getArgument(0);
@@ -135,7 +142,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
     private MesProFeedbackMapper feedbackMapper;
 
     @Test
-    void isEnabledScheduleRouteProcess_shouldUseHistoricalProcessConfig() {
+    void isEnabledScheduleRouteProcess_shouldUseFrozenScheduleProcessConfigWithoutCurrentRemap() {
         MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
                 .id(10L)
                 .routeId(20L)
@@ -146,10 +153,10 @@ class ThirdPartyFeedbackImportServiceImplTest {
                 .routeProcessId(99L)
                 .processId(1000L)
                 .build();
-        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
-                .id(100L)
+        MesProRouteProcessDO frozenRouteProcess = MesProRouteProcessDO.builder()
+                .id(99L)
                 .routeId(20L)
-                .processId(1001L)
+                .processId(1000L)
                 .build();
         MesProRouteFlowConfigDO flowConfig = MesProRouteFlowConfigDO.builder()
                 .id(800L)
@@ -167,19 +174,18 @@ class ThirdPartyFeedbackImportServiceImplTest {
                 .build();
         when(routeFlowConfigMapper.selectByRouteIdAndUseType(
                 20L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(flowConfig);
-        when(routeProcessService.resolveCurrentRouteProcess(99L, 20L, 1000L))
-                .thenReturn(currentRouteProcess);
+        when(routeProcessService.resolveFrozenRouteProcess(99L, 20L, 1000L))
+                .thenReturn(frozenRouteProcess);
         when(routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(
-                100L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(null);
-        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
-                20L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(List.of(historicalConfig));
-        when(routeProcessService.resolveCurrentRouteProcess(99L, 20L, null))
-                .thenReturn(currentRouteProcess);
+                99L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(historicalConfig);
 
         Boolean result = ReflectionTestUtils.invokeMethod(service,
                 "isEnabledScheduleRouteProcess", scheduleOrder, scheduleProcess);
 
         assertEquals(Boolean.TRUE, result);
+        verify(routeProcessService, never()).resolveCurrentRouteProcess(99L, 20L, 1000L);
+        verify(routeFlowProcessConfigMapper, never()).selectListByRouteIdAndUseType(
+                20L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
     }
 
     @Spy

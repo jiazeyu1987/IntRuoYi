@@ -58,6 +58,8 @@ public class PermissionServiceImpl implements PermissionService {
     private DeptService deptService;
     @Resource
     private AdminUserService userService;
+    @Resource
+    private SystemEntitlementService systemEntitlementService;
 
     @Override
     public boolean hasAnyPermissions(Long userId, String... permissions) {
@@ -66,20 +68,27 @@ public class PermissionServiceImpl implements PermissionService {
             return true;
         }
 
-        // 获得当前登录的角色。如果为空，说明没有权限
+        // 情况一：动态权益优先判断。无静态角色的责任型用户也可能拥有最小入口权限。
+        for (String permission : permissions) {
+            if (systemEntitlementService.hasAnyPermission(userId, permission)) {
+                return true;
+            }
+        }
+
+        // 获得当前登录的角色。如果为空，说明没有静态角色权限
         List<RoleDO> roles = getEnableUserRoleListByUserIdFromCache(userId);
         if (CollUtil.isEmpty(roles)) {
             return false;
         }
 
-        // 情况一：遍历判断每个权限，如果有一满足，说明有权限
+        // 情况二：遍历判断每个权限，如果有一满足，说明有权限
         for (String permission : permissions) {
             if (hasAnyPermission(roles, permission)) {
                 return true;
             }
         }
 
-        // 情况二：如果是超管，也说明有权限
+        // 情况三：如果是超管，也说明有权限
         return roleService.hasAnySuperAdmin(convertSet(roles, RoleDO::getId));
     }
 
@@ -209,6 +218,11 @@ public class PermissionServiceImpl implements PermissionService {
         }
         // 如果是非管理员的情况下，获得拥有的菜单编号
         return convertSet(roleMenuMapper.selectListByRoleId(roleIds), RoleMenuDO::getMenuId);
+    }
+
+    @Override
+    public Set<Long> getDynamicMenuListByUserId(Long userId) {
+        return systemEntitlementService.getActiveMenuIdsByUserId(userId);
     }
 
     @Override

@@ -618,6 +618,15 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (firstTask == null) {
             return;
         }
+        MesProRouteProcessDO currentRouteProcess = resolveFrozenRouteProcess(batch == null ? null : batch.getRouteId(),
+                firstTask.getRouteProcessId(), firstTask.getProcessId());
+        MesProEdhrProcessFormPermissionRuleDO processFormRule = findProcessFormFillRule(currentRouteProcess, firstTask);
+        MesProEdhrWorkTaskAssignmentRuleDO rule = processFormRule == null
+                ? findRule(currentRouteProcess, TASK_TYPE_FILL) : null;
+        if ((processFormRule == null || !hasProcessFormCandidateSource(processFormRule))
+                && (rule == null || !hasCandidateSource(rule))) {
+            return;
+        }
         createFillTask(batch, firstTask, null, null);
     }
 
@@ -1110,7 +1119,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
 
     private void createFillTask(MesProEdhrBatchExecutionDO batch, MesProEdhrBatchExecutionTaskDO batchTask,
                                 Long sourceUserId, String requiredSignatureCellKey) {
-        MesProRouteProcessDO currentRouteProcess = resolveCurrentRouteProcess(batch == null ? null : batch.getRouteId(),
+        MesProRouteProcessDO currentRouteProcess = resolveFrozenRouteProcess(batch == null ? null : batch.getRouteId(),
                 batchTask == null ? null : batchTask.getRouteProcessId(),
                 batchTask == null ? null : batchTask.getProcessId());
         MesProEdhrProcessFormPermissionRuleDO processFormRule = findProcessFormFillRule(currentRouteProcess, batchTask);
@@ -1286,7 +1295,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
 
     private MesProEdhrWorkTaskAssignmentRuleDO findRule(Long routeId, Long routeProcessId, Long processId,
                                                         String taskType) {
-        return findRule(resolveCurrentRouteProcess(routeId, routeProcessId, processId), taskType);
+        return findRule(resolveFrozenRouteProcess(routeId, routeProcessId, processId), taskType);
     }
 
     private MesProEdhrWorkTaskAssignmentRuleDO findRule(MesProRouteProcessDO currentRouteProcess, String taskType) {
@@ -1298,7 +1307,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
 
     private MesProEdhrProcessFormPermissionRuleDO findProcessFormFillRule(Long routeId,
                                                                           MesProEdhrBatchExecutionTaskDO batchTask) {
-        return findProcessFormFillRule(resolveCurrentRouteProcess(routeId,
+        return findProcessFormFillRule(resolveFrozenRouteProcess(routeId,
                 batchTask == null ? null : batchTask.getRouteProcessId(),
                 batchTask == null ? null : batchTask.getProcessId()), batchTask);
     }
@@ -1310,17 +1319,18 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
             return null;
         }
         return processFormPermissionRuleMapper.selectEnabledFillRuleForRouteOrReport(
-                currentRouteProcess.getId(), batchTask.getBatchRecordReportId());
+                currentRouteProcess.getId(), batchTask.getBatchRecordReportId(),
+                batchTask.getBatchRecordVersionId());
     }
 
-    private MesProRouteProcessDO resolveCurrentRouteProcess(Long routeId, Long routeProcessId, Long processId) {
+    private MesProRouteProcessDO resolveFrozenRouteProcess(Long routeId, Long routeProcessId, Long processId) {
         if (routeProcessId == null && processId == null) {
             return null;
         }
         if (routeId == null) {
             return null;
         }
-        return routeProcessService.resolveCurrentRouteProcess(routeProcessId, routeId, processId);
+        return routeProcessService.resolveFrozenRouteProcess(routeProcessId, routeId, processId);
     }
 
     private boolean hasProcessFormCandidateSource(MesProEdhrProcessFormPermissionRuleDO rule) {

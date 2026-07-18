@@ -81,11 +81,11 @@ public class MesProEdhrBatchTaskVisibilityService {
         if (historicalWorkTasks.stream().anyMatch(workTask -> isAssignedOrCandidate(workTask, currentUserId))) {
             return true;
         }
-        MesProRouteProcessDO currentRouteProcess = resolveCurrentRouteProcess(batch, task);
-        if (currentRouteProcess != null && currentRouteProcess.getId() != null) {
+        MesProRouteProcessDO frozenRouteProcess = resolveFrozenRouteProcess(batch, task);
+        if (frozenRouteProcess != null && frozenRouteProcess.getId() != null) {
             MesProEdhrWorkTaskAssignmentRuleDO fillRule =
                     assignmentRuleMapper.selectEnabledByRouteProcessAndType(
-                            currentRouteProcess.getId(), WORK_TASK_TYPE_FILL);
+                            frozenRouteProcess.getId(), WORK_TASK_TYPE_FILL);
             if (matchesRule(fillRule, currentUserId)) {
                 return true;
             }
@@ -142,13 +142,13 @@ public class MesProEdhrBatchTaskVisibilityService {
                 + ", sourceType=" + sourceType);
     }
 
-    private MesProRouteProcessDO resolveCurrentRouteProcess(MesProEdhrBatchExecutionDO batch,
-                                                            MesProEdhrBatchExecutionTaskDO task) {
+    private MesProRouteProcessDO resolveFrozenRouteProcess(MesProEdhrBatchExecutionDO batch,
+                                                           MesProEdhrBatchExecutionTaskDO task) {
         if (batch == null || batch.getRouteId() == null || task == null
                 || (task.getRouteProcessId() == null && task.getProcessId() == null)) {
             return null;
         }
-        return routeProcessService.resolveCurrentRouteProcess(
+        return routeProcessService.resolveFrozenRouteProcess(
                 task.getRouteProcessId(), batch.getRouteId(), task.getProcessId());
     }
 

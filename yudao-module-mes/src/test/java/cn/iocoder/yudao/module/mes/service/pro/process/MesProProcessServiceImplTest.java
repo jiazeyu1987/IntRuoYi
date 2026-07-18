@@ -49,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doReturn;
@@ -854,6 +855,132 @@ class MesProProcessServiceImplTest {
         assertEquals(new BigDecimal("1.250000"), row.getProductionQuantityFactor());
         assertEquals(new BigDecimal("315.000000"), row.getShiftCapacity());
         verify(routeScheduleConfigService, never()).getConfigRespListByRouteVersionId(951010L);
+    }
+
+    @Test
+    void getProcessPageWithCapacity_shouldMarkCapacityConflictAcrossMultipleRoutes() {
+        MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
+        MesProProcessDO process = MesProProcessDO.builder()
+                .id(70L)
+                .code("PROC-MULTI-CAPACITY")
+                .name("多路线产能工序")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        when(processMapper.selectPage(reqVO)).thenReturn(new PageResult<>(List.of(process), 1L));
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(970001L).routeId(970000L).processId(70L).sort(1).build(),
+                MesProRouteProcessDO.builder().id(971001L).routeId(971000L).processId(70L).sort(2).build()
+        ));
+        when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                MesProRouteDO.builder().id(970000L).code("RT-CAP-A").name("产能路线 A").build(),
+                MesProRouteDO.builder().id(971000L).code("RT-CAP-B").name("产能路线 B").build()
+        ));
+        doReturn(List.of()).when(routeFlowProcessConfigMapper).selectListByRouteProcessIdsAndUseType(
+                anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH"));
+        doReturn(List.of(
+                MesProRouteFlowProcessConfigDO.builder()
+                        .routeId(970000L)
+                        .routeProcessId(970001L)
+                        .useType("SCHEDULE")
+                        .enabled(true)
+                        .productionQuantityFactor(new BigDecimal("1.000000"))
+                        .build(),
+                MesProRouteFlowProcessConfigDO.builder()
+                        .routeId(971000L)
+                        .routeProcessId(971001L)
+                        .useType("SCHEDULE")
+                        .enabled(true)
+                        .productionQuantityFactor(new BigDecimal("1.000000"))
+                        .build()
+        )).when(routeFlowProcessConfigMapper).selectListByRouteProcessIdsAndUseType(
+                anyCollection(), org.mockito.ArgumentMatchers.eq("SCHEDULE"));
+        when(routeVersionMapper.selectListByRouteIds(anyCollection())).thenReturn(List.of(
+                MesProRouteVersionDO.builder().id(970010L).routeId(970000L).active(Boolean.TRUE).build(),
+                MesProRouteVersionDO.builder().id(971010L).routeId(971000L).active(Boolean.TRUE).build()
+        ));
+        MesProRouteScheduleConfigRespVO firstConfig = new MesProRouteScheduleConfigRespVO();
+        firstConfig.setRouteProcessId(970001L);
+        firstConfig.setStandardShiftCapacity(new BigDecimal("300.000000"));
+        MesProRouteScheduleConfigRespVO secondConfig = new MesProRouteScheduleConfigRespVO();
+        secondConfig.setRouteProcessId(971001L);
+        secondConfig.setStandardShiftCapacity(new BigDecimal("420.000000"));
+        when(routeScheduleConfigService.getConfigRespListByRouteVersionId(970010L))
+                .thenReturn(List.of(firstConfig));
+        when(routeScheduleConfigService.getConfigRespListByRouteVersionId(971010L))
+                .thenReturn(List.of(secondConfig));
+
+        PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
+
+        MesProProcessRespVO row = result.getList().get(0);
+        assertEquals(2, row.getRouteList().size());
+        assertEquals(970001L, row.getRouteList().get(0).getRouteProcessId());
+        assertEquals(new BigDecimal("300.000000"), row.getRouteList().get(0).getShiftCapacity());
+        assertEquals(971001L, row.getRouteList().get(1).getRouteProcessId());
+        assertEquals(new BigDecimal("420.000000"), row.getRouteList().get(1).getShiftCapacity());
+        assertEquals(Boolean.TRUE, row.getRouteCapacityConflict());
+        assertTrue(row.getRouteCapacityConflictMessage().contains("覆盖产能"));
+    }
+
+    @Test
+    void getProcessPageWithCapacity_shouldCompareRouteOverrideAgainstProcessDefaultCapacity() {
+        MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
+        MesProProcessDO process = MesProProcessDO.builder()
+                .id(80L)
+                .code("PROC-DEFAULT-OVERRIDE")
+                .name("默认共用产能工序")
+                .manualShiftCapacity(new BigDecimal("300.000000"))
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        when(processMapper.selectPage(reqVO)).thenReturn(new PageResult<>(List.of(process), 1L));
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(980001L).routeId(980000L).processId(80L).sort(1).build(),
+                MesProRouteProcessDO.builder().id(981001L).routeId(981000L).processId(80L).sort(2).build()
+        ));
+        when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                MesProRouteDO.builder().id(980000L).code("RT-DEFAULT").name("默认路线").build(),
+                MesProRouteDO.builder().id(981000L).code("RT-OVERRIDE").name("覆盖路线").build()
+        ));
+        doReturn(List.of()).when(routeFlowProcessConfigMapper).selectListByRouteProcessIdsAndUseType(
+                anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH"));
+        doReturn(List.of(
+                MesProRouteFlowProcessConfigDO.builder()
+                        .routeId(980000L)
+                        .routeProcessId(980001L)
+                        .useType("SCHEDULE")
+                        .enabled(true)
+                        .productionQuantityFactor(new BigDecimal("1.000000"))
+                        .build(),
+                MesProRouteFlowProcessConfigDO.builder()
+                        .routeId(981000L)
+                        .routeProcessId(981001L)
+                        .useType("SCHEDULE")
+                        .enabled(true)
+                        .productionQuantityFactor(new BigDecimal("1.000000"))
+                        .build()
+        )).when(routeFlowProcessConfigMapper).selectListByRouteProcessIdsAndUseType(
+                anyCollection(), org.mockito.ArgumentMatchers.eq("SCHEDULE"));
+        when(routeVersionMapper.selectListByRouteIds(anyCollection())).thenReturn(List.of(
+                MesProRouteVersionDO.builder().id(980010L).routeId(980000L).active(Boolean.TRUE).build(),
+                MesProRouteVersionDO.builder().id(981010L).routeId(981000L).active(Boolean.TRUE).build()
+        ));
+        MesProRouteScheduleConfigRespVO overrideConfig = new MesProRouteScheduleConfigRespVO();
+        overrideConfig.setRouteProcessId(981001L);
+        overrideConfig.setStandardShiftCapacity(new BigDecimal("420.000000"));
+        when(routeScheduleConfigService.getConfigRespListByRouteVersionId(980010L))
+                .thenReturn(List.of());
+        when(routeScheduleConfigService.getConfigRespListByRouteVersionId(981010L))
+                .thenReturn(List.of(overrideConfig));
+
+        PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
+
+        MesProProcessRespVO row = result.getList().get(0);
+        assertEquals(2, row.getRouteList().size());
+        assertEquals(new BigDecimal("300.000000"), row.getRouteList().get(0).getShiftCapacity());
+        assertEquals(new BigDecimal("420.000000"), row.getRouteList().get(1).getShiftCapacity());
+        assertEquals(Boolean.TRUE, row.getRouteCapacityConflict());
+        assertTrue(row.getRouteCapacityConflictMessage().contains("覆盖产能"));
     }
 
     private MesProProcessSaveReqVO baseReq(String productName, String code, String name) {

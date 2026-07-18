@@ -310,6 +310,7 @@ public class DccControlledFileViewMatrixAccessService {
         }
         return userIds.stream()
                 .filter(Objects::nonNull)
+                .sorted()
                 .map(userId -> toSubject(rule, scopeType, userId, null,
                         SCOPE_MANAGER_AND_ABOVE.equals(scopeType)
                                 ? "当前查看矩阵通过主管角色解析"

@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowBoundaryEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowLayoutDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
@@ -24,6 +25,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowBou
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowLayoutMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import com.alibaba.fastjson.JSONArray;
@@ -48,6 +50,7 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
     private static final String SNAPSHOT_CONFIGS_KEY = "configSnapshots";
     private static final String FLOW_GRAPH_KEY = "flowGraph";
     private static final String PRODUCTS_KEY = "products";
+    private static final String PRODUCT_BOMS_KEY = "productBoms";
     private static final String SCHEDULE_CONFIGS_KEY = "scheduleConfigs";
     private static final String BATCH_USE_CONFIGS_KEY = "batchUseConfigs";
     private static final String SCHEDULE_USE_CONFIGS_KEY = "scheduleUseConfigs";
@@ -66,6 +69,8 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
     private MesProRouteProcessFlowLayoutMapper flowLayoutMapper;
     @Resource
     private MesProRouteProductMapper routeProductMapper;
+    @Resource
+    private MesProRouteProductBomMapper routeProductBomMapper;
     @Resource
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Resource
@@ -93,6 +98,7 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
         projectBoundaryEdges(routeId, flowGraph, routeProcesses);
         projectLayouts(routeId, flowGraph, routeProcesses);
         projectProducts(routeId, configSnapshots.get(PRODUCTS_KEY));
+        projectProductBoms(routeId, configSnapshots.get(PRODUCT_BOMS_KEY));
         projectScheduleConfigs(candidate.getId(), configSnapshots.get(SCHEDULE_CONFIGS_KEY), routeProcesses);
         projectUseConfigs(routeId, BATCH_USE_TYPE, configSnapshots.getJSONArray(BATCH_USE_CONFIGS_KEY), routeProcesses);
         projectUseConfigs(routeId, SCHEDULE_USE_TYPE, configSnapshots.getJSONArray(SCHEDULE_USE_CONFIGS_KEY), routeProcesses);
@@ -279,6 +285,39 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
                 .productionTime(product.getBigDecimal("productionTime"))
                 .timeUnitType(product.getString("timeUnitType"))
                 .remark(product.getString("remark"))
+                .build());
+    }
+
+    private void projectProductBoms(Long routeId, Object productBomSnapshot) {
+        if (productBomSnapshot == null) {
+            return;
+        }
+        routeProductBomMapper.deleteByRouteId(routeId);
+        if (productBomSnapshot instanceof JSONObject bomsByKey) {
+            for (Object value : bomsByKey.values()) {
+                insertProductBomSnapshot(routeId, (JSONObject) value);
+            }
+            return;
+        }
+        for (Object value : (JSONArray) productBomSnapshot) {
+            insertProductBomSnapshot(routeId, (JSONObject) value);
+        }
+    }
+
+    private void insertProductBomSnapshot(Long routeId, JSONObject bom) {
+        Long processId = bom.getLong("processId");
+        Long productId = bom.getLong("productId");
+        Long itemId = bom.getLong("itemId");
+        if (processId == null || productId == null || itemId == null) {
+            throw new IllegalArgumentException("product bom process/product/item id is required");
+        }
+        routeProductBomMapper.insert(MesProRouteProductBomDO.builder()
+                .routeId(routeId)
+                .processId(processId)
+                .productId(productId)
+                .itemId(itemId)
+                .quantity(bom.getBigDecimal("quantity"))
+                .remark(bom.getString("remark"))
                 .build());
     }
 

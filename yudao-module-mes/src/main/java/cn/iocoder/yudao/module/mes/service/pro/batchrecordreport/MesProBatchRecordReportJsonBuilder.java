@@ -130,6 +130,8 @@ public class MesProBatchRecordReportJsonBuilder {
         int renderedColumnCount = resolveRenderedColumnCount(renderedColumnWidthMap, effectiveColumnCount);
         int dataRectWidth = resolveRenderedTableWidth(renderedColumnWidthMap, renderedColumnCount);
         FillFormLayoutSpec fillFormLayoutSpec = resolveFillFormLayoutSpec(placedCells, renderedColumnWidthMap);
+        SequenceNumberColumnPlan sequenceNumberColumnPlan = resolveSequenceNumberColumnPlan(placedCells, cellsByRow,
+                occupiedColumnsByRow, rowTypes, renderedColumnCount, parsedTable.getRowCount());
         Map<Integer, List<CoveredBlankSpan>> coveredBlankSpansByRow =
                 resolveCoveredBlankSpansByRow(parsedTable, cellsByRow, rowTypes, renderedColumnCount);
         boolean authoritativeSourceGrid = Boolean.TRUE.equals(parsedTable.getPreserveSourceGrid())
@@ -194,10 +196,13 @@ public class MesProBatchRecordReportJsonBuilder {
                     compactRowHeightFloor = Math.max(compactRowHeightFloor,
                             MesProBatchRecordReportShapeRules.resolveCompactFillRowHeightFloor(fillFormLayoutSpec.height()));
                 }
-                if (shouldUseVisibleFillFormControl(cell.cell(), rowType, sourceRow, effectiveWidth,
-                        fillFormLayoutSpec.compact())
+                boolean staticSequenceNumberCell =
+                        sequenceNumberColumnPlan.placedCellText(rowIndex, cell.columnIndex()) != null;
+                if ((!staticSequenceNumberCell && shouldUseVisibleFillFormControl(cell.cell(), rowType, sourceRow, effectiveWidth,
+                        fillFormLayoutSpec.compact()))
                         || (sharedOverviewLikeTable && preferSourceRowHeight
                         && !isRecognizedCheckboxChoiceCell(cell.cell())
+                        && !staticSequenceNumberCell
                         && shouldRenderFillForm(cell.cell(), rowType, sourceRow, effectiveWidth))) {
                     visibleFillControlRowHeightFloor = Math.max(visibleFillControlRowHeightFloor,
                             fillFormLayoutSpec.height());
@@ -205,7 +210,8 @@ public class MesProBatchRecordReportJsonBuilder {
 
                 JSONObject cellObject = buildCellObject(cell.cell(), styles, styleIndexes, reportCode,
                         rowIndex, cell.columnIndex(), parsedTable.getRowCount(), effectiveColumnCount,
-                        sourceRow, sectionRow, effectiveWidth, fillFormLayoutSpec.compact(), rowType);
+                        sourceRow, sectionRow, effectiveWidth, fillFormLayoutSpec.compact(), rowType,
+                        sequenceNumberColumnPlan);
                 if (cell.cell().getRowSpan() > 1 || cell.cell().getColSpan() > 1) {
                     cellObject.put("merge", List.of(cell.cell().getRowSpan() - 1, cell.cell().getColSpan() - 1));
                     merges.add(toMergeRange(rowIndex, cell.columnIndex(),
@@ -216,7 +222,7 @@ public class MesProBatchRecordReportJsonBuilder {
             }
             fillBlankCells(parsedTable, rowIndex, renderedColumnCount, occupiedColumnsByRow, cellsObject, styles, styleIndexes,
                     reportCode, sectionRow, renderedColumnWidthMap, fillFormLayoutSpec.compact(), rowType,
-                    coveredBlankSpansByRow.getOrDefault(rowIndex, List.of()));
+                    coveredBlankSpansByRow.getOrDefault(rowIndex, List.of()), sequenceNumberColumnPlan);
             applyDefaultSignatureMarkers(cellsObject);
             rowObject.put("cells", cellsObject);
             int rowHeightFloor = Math.max(compactRowHeightFloor,
@@ -382,30 +388,22 @@ public class MesProBatchRecordReportJsonBuilder {
                                                                             String text) {
         if (MesProBatchRecordFillablePatternSupport.hasTrailingUnderlineFillable(text)) {
             String labelText = MesProBatchRecordFillablePatternSupport.removeTrailingUnderline(text);
-            if (!MesProBatchRecordCellRuleSupport.hasMultipleUncheckedCheckboxChoiceLabels(labelText)) {
-                return List.of();
+            if (MesProBatchRecordCellRuleSupport.hasMultipleUncheckedCheckboxChoiceLabels(labelText)) {
+                return MesProBatchRecordFillablePatternSupport.splitTrailingUnderlineFillable(
+                        text,
+                        Math.max(sourceCell.getWidthPx(), MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX),
+                        sourceCell.getHeightPx(),
+                        MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT);
             }
-            return MesProBatchRecordFillablePatternSupport.splitTrailingUnderlineFillable(
+        }
+        if (MesProBatchRecordFillablePatternSupport.hasInlineUnderlineFillable(text)) {
+            return MesProBatchRecordFillablePatternSupport.splitInlineUnderlineFillables(
                     text,
                     Math.max(sourceCell.getWidthPx(), MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX),
                     sourceCell.getHeightPx(),
                     MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT);
         }
-        List<String> labels = MesProBatchRecordCellRuleSupport.splitUncheckedCheckboxChoiceLabels(text);
-        if (labels.size() <= 1 || Math.max(sourceCell.getColSpan(), 1) < labels.size()) {
-            return List.of();
-        }
-        int labelWidth = Math.max(MesProBatchRecordReportShapeRules.CHECKLIST_CHOICE_COLUMN_WIDTH_FLOOR_PX,
-                sourceCell.getWidthPx() / labels.size());
-        return labels.stream()
-                .map(label -> MesProBatchRecordParsedCell.builder()
-                        .text(label)
-                        .widthPx(labelWidth)
-                        .heightPx(sourceCell.getHeightPx())
-                        .horizontalAlign("center")
-                        .verticalAlign("middle")
-                        .build())
-                .toList();
+        return List.of();
     }
 
     private int[] distributeColSpans(int totalColSpan, int partCount) {
@@ -900,18 +898,180 @@ public class MesProBatchRecordReportJsonBuilder {
         return occupiedByRow;
     }
 
+    private SequenceNumberColumnPlan resolveSequenceNumberColumnPlan(List<PlacedCell> placedCells,
+                                                                     Map<Integer, List<PlacedCell>> cellsByRow,
+                                                                     Map<Integer, boolean[]> occupiedColumnsByRow,
+                                                                     List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes,
+                                                                     int columnCount,
+                                                                     int rowCount) {
+        Map<Integer, Integer> headerRowsByColumn = new HashMap<>();
+        for (PlacedCell cell : placedCells) {
+            if (!isSequenceNumberHeaderCell(cell.cell())) {
+                continue;
+            }
+            for (int offset = 0; offset < Math.max(1, cell.cell().getColSpan()); offset++) {
+                int columnIndex = cell.columnIndex() + offset;
+                if (columnIndex >= 0 && columnIndex < columnCount) {
+                    headerRowsByColumn.merge(columnIndex, cell.rowIndex(), Math::max);
+                }
+            }
+        }
+        if (headerRowsByColumn.isEmpty()) {
+            return SequenceNumberColumnPlan.none();
+        }
+
+        List<Integer> sequenceColumns = new ArrayList<>(headerRowsByColumn.keySet());
+        sequenceColumns.sort(Integer::compareTo);
+        Set<Integer> sequenceColumnSet = new HashSet<>(sequenceColumns);
+        Map<CellRef, String> placedCellValues = new HashMap<>();
+        Map<CellRef, String> syntheticCellValues = new HashMap<>();
+        Map<Integer, Integer> nextValueByColumn = new HashMap<>();
+        for (Integer columnIndex : sequenceColumns) {
+            nextValueByColumn.put(columnIndex, 1);
+        }
+
+        for (int rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+            MesProBatchRecordSharedRowTypeRules.RowType rowType = rowTypeAt(rowTypes, rowIndex);
+            for (Integer columnIndex : sequenceColumns) {
+                int headerRowIndex = headerRowsByColumn.get(columnIndex);
+                if (rowIndex <= headerRowIndex || !isSequenceNumberDataRow(rowType)) {
+                    continue;
+                }
+                List<PlacedCell> rowCells = cellsByRow.getOrDefault(rowIndex, List.of());
+                if (!hasSequenceNumberRowContext(rowCells, sequenceColumnSet, columnIndex)) {
+                    continue;
+                }
+                PlacedCell sequenceCell = findPlacedCellStartingAt(rowCells, columnIndex);
+                if (sequenceCell != null) {
+                    if (!isSequenceNumberValueCell(sequenceCell.cell())) {
+                        continue;
+                    }
+                    String explicitValue = normalizeSequenceNumberValue(sequenceCell.cell().getText());
+                    int nextValue = nextValueByColumn.getOrDefault(columnIndex, 1);
+                    String displayValue = explicitValue.isBlank() ? String.valueOf(nextValue) : explicitValue;
+                    placedCellValues.put(new CellRef(rowIndex, columnIndex), displayValue);
+                    nextValueByColumn.put(columnIndex, resolveNextSequenceNumber(nextValue, explicitValue));
+                    continue;
+                }
+                if (!isColumnOccupied(occupiedColumnsByRow, rowIndex, columnIndex)) {
+                    int nextValue = nextValueByColumn.getOrDefault(columnIndex, 1);
+                    syntheticCellValues.put(new CellRef(rowIndex, columnIndex), String.valueOf(nextValue));
+                    nextValueByColumn.put(columnIndex, nextValue + 1);
+                }
+            }
+        }
+        return new SequenceNumberColumnPlan(sequenceColumnSet, placedCellValues, syntheticCellValues);
+    }
+
+    private boolean isSequenceNumberHeaderCell(MesProBatchRecordParsedCell cell) {
+        return cell != null && "序号".equals(compactText(cell.getText()));
+    }
+
+    private boolean isSequenceNumberDataRow(MesProBatchRecordSharedRowTypeRules.RowType rowType) {
+        return rowType == null
+                || rowType == MesProBatchRecordSharedRowTypeRules.RowType.FIELD
+                || rowType == MesProBatchRecordSharedRowTypeRules.RowType.DETAIL_DATA
+                || rowType == MesProBatchRecordSharedRowTypeRules.RowType.TABLE_HEADER;
+    }
+
+    private boolean hasSequenceNumberRowContext(List<PlacedCell> rowCells,
+                                                Set<Integer> sequenceColumns,
+                                                int sequenceColumnIndex) {
+        for (PlacedCell cell : rowCells) {
+            if (cell == null || cell.cell() == null) {
+                continue;
+            }
+            if (spansAnyColumn(cell, sequenceColumns) || cell.columnIndex() == sequenceColumnIndex) {
+                continue;
+            }
+            String text = MesProBatchRecordReportShapeRules.normalizeRecognizedText(cell.cell().getText());
+            if (!text.isBlank() && !isSequenceNumberHeaderCell(cell.cell())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean spansAnyColumn(PlacedCell cell, Set<Integer> columns) {
+        int startColumn = cell.columnIndex();
+        int endColumn = startColumn + Math.max(1, cell.cell().getColSpan()) - 1;
+        for (Integer columnIndex : columns) {
+            if (columnIndex >= startColumn && columnIndex <= endColumn) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private PlacedCell findPlacedCellStartingAt(List<PlacedCell> rowCells, int columnIndex) {
+        for (PlacedCell cell : rowCells) {
+            if (cell.columnIndex() == columnIndex) {
+                return cell;
+            }
+        }
+        return null;
+    }
+
+    private boolean isSequenceNumberValueCell(MesProBatchRecordParsedCell cell) {
+        if (cell == null || cell.isDiagonalSlash() || cell.isVisualBlank()) {
+            return false;
+        }
+        String compact = compactText(cell.getText());
+        return compact.isBlank()
+                || compact.matches("\\d+[、.．)）]?")
+                || compact.matches("[一二三四五六七八九十]+[、.．)）]?");
+    }
+
+    private String normalizeSequenceNumberValue(String text) {
+        String compact = compactText(text);
+        if (!isSequenceNumberText(compact)) {
+            return "";
+        }
+        return compact;
+    }
+
+    private boolean isSequenceNumberText(String compactText) {
+        return compactText != null
+                && (compactText.matches("\\d+[、.．)）]?")
+                || compactText.matches("[一二三四五六七八九十]+[、.．)）]?"));
+    }
+
+    private int resolveNextSequenceNumber(int currentValue, String explicitValue) {
+        if (explicitValue != null && explicitValue.matches("\\d+[、.．)）]?")) {
+            String digits = explicitValue.replaceAll("[^0-9]", "");
+            if (!digits.isBlank()) {
+                return Math.max(currentValue + 1, Integer.parseInt(digits) + 1);
+            }
+        }
+        return currentValue + 1;
+    }
+
+    private boolean isColumnOccupied(Map<Integer, boolean[]> occupiedColumnsByRow, int rowIndex, int columnIndex) {
+        boolean[] occupiedColumns = occupiedColumnsByRow.get(rowIndex);
+        return occupiedColumns != null
+                && columnIndex >= 0
+                && columnIndex < occupiedColumns.length
+                && occupiedColumns[columnIndex];
+    }
+
     private JSONObject buildCellObject(MesProBatchRecordParsedCell cell, JSONArray styles,
                                        Map<String, Integer> styleIndexes, String reportCode,
                                        int rowIndex, int columnIndex, int rowCount, int columnCount,
                                        List<MesProBatchRecordParsedCell> sourceRow, boolean sectionRow,
                                        int effectiveWidth, boolean compactFillLayout,
-                                       MesProBatchRecordSharedRowTypeRules.RowType rowType) {
+                                       MesProBatchRecordSharedRowTypeRules.RowType rowType,
+                                       SequenceNumberColumnPlan sequenceNumberColumnPlan) {
         JSONObject cellObject = new JSONObject(true);
-        String visibleText = resolveVisibleText(cell);
+        String sequenceText = sequenceNumberColumnPlan.placedCellText(rowIndex, columnIndex);
+        String visibleText = sequenceText == null ? resolveVisibleText(cell) : sequenceText;
         cellObject.put("style", resolveStyleIndex(cell, styles, styleIndexes, rowIndex, columnIndex, rowCount, columnCount,
                 sourceRow, sectionRow, resolveTextColor(visibleText)));
         if (cell.isDiagonalSlash()) {
             cellObject.put("edhrDiagonalSlash", true);
+        }
+        if (sequenceText != null) {
+            cellObject.put("text", normalizeRenderableText(sequenceText));
+            return cellObject;
         }
         boolean renderFillForm = shouldRenderFillForm(cell, rowType, sourceRow, effectiveWidth);
         if (renderFillForm) {
@@ -959,7 +1119,8 @@ public class MesProBatchRecordReportJsonBuilder {
                                 String reportCode, boolean sectionRow, Map<Integer, Integer> columnWidthMap,
                                 boolean compactFillLayout,
                                 MesProBatchRecordSharedRowTypeRules.RowType rowType,
-                                List<CoveredBlankSpan> coveredBlankSpans) {
+                                List<CoveredBlankSpan> coveredBlankSpans,
+                                SequenceNumberColumnPlan sequenceNumberColumnPlan) {
         int columnCount = effectiveColumnCount;
         boolean[] occupied = occupiedColumnsByRow.getOrDefault(rowIndex, new boolean[columnCount]);
         boolean populatedRow = hasVisibleContentRow(occupied, cellsObject);
@@ -1006,11 +1167,15 @@ public class MesProBatchRecordReportJsonBuilder {
                     sourceRow,
                     sectionRow, null);
             JSONObject blankObject = new JSONObject(true);
-            blankObject.put("text", populatedRow
+            String sequenceText = sequenceNumberColumnPlan.syntheticCellText(rowIndex, columnIndex);
+            blankObject.put("text", sequenceText != null
+                    ? sequenceText
+                    : populatedRow
                     ? ""
                     : MesProBatchRecordReportShapeRules.normalizePaddingText());
             blankObject.put("style", blankStyle);
-            if (allowAutoFillBlanks && columnIndex >= firstContentColumn && columnIndex <= lastContentColumn) {
+            if (sequenceText == null
+                    && allowAutoFillBlanks && columnIndex >= firstContentColumn && columnIndex <= lastContentColumn) {
                 int effectiveWidth = resolveEffectiveCellWidth(columnWidthMap, columnIndex, 1);
                 blankObject.put("fillForm",
                         buildFillForm(blankCell, reportCode, rowIndex, columnIndex, effectiveWidth,
@@ -1260,23 +1425,28 @@ public class MesProBatchRecordReportJsonBuilder {
             if (isRepeatedEquipmentMatrixRow(sourceRow) && !isStandaloneCheckboxChoiceCell(cell, sourceRow)) {
                 return false;
             }
-            return rowType != MesProBatchRecordSharedRowTypeRules.RowType.TITLE
-                    && rowType != MesProBatchRecordSharedRowTypeRules.RowType.SUMMARY
-                    && rowType != MesProBatchRecordSharedRowTypeRules.RowType.FOOTER;
+            return isEditableRowType(rowType);
+        }
+        if (isNarrativePromptBlankArea(cell, effectiveWidth)) {
+            return isEditableRowType(rowType);
         }
         if (!MesProBatchRecordReportShapeRules.isFillable(cell)) {
             return false;
         }
         if (cell.isFillable()) {
-            return rowType != MesProBatchRecordSharedRowTypeRules.RowType.TITLE
-                    && rowType != MesProBatchRecordSharedRowTypeRules.RowType.SUMMARY
-                    && rowType != MesProBatchRecordSharedRowTypeRules.RowType.FOOTER;
+            return isEditableRowType(rowType);
         }
         if (rowType == MesProBatchRecordSharedRowTypeRules.RowType.LONG_DESCRIPTION
                 && isWideBlankNarrativeArea(cell, effectiveWidth)) {
             return true;
         }
         return shouldAutoFillBlankCells(rowType, sourceRow);
+    }
+
+    private boolean isEditableRowType(MesProBatchRecordSharedRowTypeRules.RowType rowType) {
+        return rowType != MesProBatchRecordSharedRowTypeRules.RowType.TITLE
+                && rowType != MesProBatchRecordSharedRowTypeRules.RowType.SUMMARY
+                && rowType != MesProBatchRecordSharedRowTypeRules.RowType.FOOTER;
     }
 
     private boolean isRecognizedCheckboxChoiceCell(MesProBatchRecordParsedCell cell) {
@@ -1371,7 +1541,7 @@ public class MesProBatchRecordReportJsonBuilder {
         if (text == null || text.isBlank() || "/".equals(text)) {
             return false;
         }
-        if (isRecognizedCheckboxChoiceCell(MesProBatchRecordParsedCell.builder().text(text).build())) {
+        if (MesProBatchRecordCellRuleSupport.isCheckboxChoiceText(text)) {
             return false;
         }
         return text.length() <= 32 && !MesProBatchRecordReportShapeRules.isNarrativeText(text);
@@ -1644,18 +1814,7 @@ public class MesProBatchRecordReportJsonBuilder {
     }
 
     private boolean containsBinaryChoiceGlyphPair(String text) {
-        if (text == null || text.isBlank()) {
-            return false;
-        }
-        int checkboxCount = 0;
-        for (int offset = 0; offset < text.length(); ) {
-            int codePoint = text.codePointAt(offset);
-            if (codePoint == '□' || codePoint == '☑' || codePoint == '☒') {
-                checkboxCount++;
-            }
-            offset += Character.charCount(codePoint);
-        }
-        return checkboxCount >= 2;
+        return MesProBatchRecordCellRuleSupport.containsAtLeastTwoCheckboxMarkers(text);
     }
 
     private boolean isDocumentHeaderBlockStart(List<List<MesProBatchRecordParsedCell>> rows, int startRowIndex,
@@ -2016,7 +2175,7 @@ public class MesProBatchRecordReportJsonBuilder {
                 .build();
         JSONObject spacerCellObject = buildCellObject(spacerCell, styles, styleIndexes, reportCode,
                 0, 0, 1, Math.max(columnCount, 1), List.of(), false, spacerCell.getWidthPx(), false,
-                MesProBatchRecordSharedRowTypeRules.RowType.FOOTER);
+                MesProBatchRecordSharedRowTypeRules.RowType.FOOTER, SequenceNumberColumnPlan.none());
         if (columnCount > 1) {
             spacerCellObject.put("merge", List.of(0, columnCount - 1));
         }
@@ -2511,7 +2670,7 @@ public class MesProBatchRecordReportJsonBuilder {
         boolean compactFillCell = compactFillLayout
                 && MesProBatchRecordReportShapeRules.isCompactFillableCell(cell, effectiveWidth);
         boolean checkboxFillCell = MesProBatchRecordReportShapeRules.INPUT_TYPE_CHECKBOX.equals(inputType);
-        Object defaultValue = checkboxFillCell ? Boolean.FALSE : "";
+        Object defaultValue = MesProBatchRecordCellRuleSupport.defaultFillValue(checkboxFillCell ? "BOOLEAN" : "STRING");
         fillForm.put("component", "Input");
         fillForm.put("field", buildFieldName(reportCode, rowIndex, columnIndex));
         fillForm.put("componentFlag", checkboxFillCell
@@ -2531,6 +2690,12 @@ public class MesProBatchRecordReportJsonBuilder {
         fillForm.put("labelText", checkboxFillCell
                 ? MesProBatchRecordCellRuleSupport.normalizeCheckboxChoiceLabel(cell.getText())
                 : "");
+        if (checkboxFillCell) {
+            JSONArray options = resolveCheckboxChoiceOptions(cell);
+            if (!options.isEmpty()) {
+                fillForm.put("options", options);
+            }
+        }
         fillForm.put("pattern", "");
         fillForm.put("patternErrorTip", "");
         fillForm.put("requiredRelevanceCell", "");
@@ -2543,9 +2708,32 @@ public class MesProBatchRecordReportJsonBuilder {
         return fillForm;
     }
 
+    private JSONArray resolveCheckboxChoiceOptions(MesProBatchRecordParsedCell cell) {
+        JSONArray options = new JSONArray();
+        List<String> labels = MesProBatchRecordCellRuleSupport.splitUncheckedCheckboxChoiceLabels(
+                cell == null ? null : cell.getText());
+        if (labels.size() <= 1) {
+            return options;
+        }
+        for (String rawLabel : labels) {
+            String label = MesProBatchRecordCellRuleSupport.normalizeCheckboxChoiceLabel(rawLabel);
+            if (label.isBlank()) {
+                continue;
+            }
+            JSONObject option = new JSONObject(true);
+            option.put("label", label);
+            option.put("value", label);
+            options.add(option);
+        }
+        return options;
+    }
+
     private String resolveFillInputType(MesProBatchRecordParsedCell cell, int effectiveWidth) {
         if (isRecognizedCheckboxChoiceCell(cell)) {
             return MesProBatchRecordReportShapeRules.INPUT_TYPE_CHECKBOX;
+        }
+        if (isNarrativePromptBlankArea(cell, effectiveWidth)) {
+            return MesProBatchRecordReportShapeRules.INPUT_TYPE_TEXTAREA;
         }
         if (isWideBlankNarrativeArea(cell, effectiveWidth)) {
             return MesProBatchRecordReportShapeRules.INPUT_TYPE_TEXTAREA;
@@ -2781,6 +2969,24 @@ public class MesProBatchRecordReportJsonBuilder {
         return effectiveWidth >= 180 && (cell.getColSpan() > 1 || cell.getWidthPx() >= 180);
     }
 
+    private boolean isNarrativePromptBlankArea(MesProBatchRecordParsedCell cell, int effectiveWidth) {
+        if (cell == null || cell.isVisualBlank() || cell.isDiagonalSlash() || cell.isFillable()) {
+            return false;
+        }
+        if (effectiveWidth < 240 && cell.getWidthPx() < 240) {
+            return false;
+        }
+        String text = MesProBatchRecordReportShapeRules.normalizeRecognizedText(cell.getText());
+        if (text.isBlank()) {
+            return false;
+        }
+        String compact = compactText(text);
+        boolean narrativePrefix = compact.startsWith("备注")
+                || compact.startsWith("说明")
+                || compact.startsWith("补充说明");
+        return narrativePrefix && compact.contains("填写") && compact.contains("空白");
+    }
+
     private int resolveEffectiveCellWidth(Map<Integer, Integer> columnWidthMap, int columnIndex, int colSpan) {
         int width = 0;
         for (int offset = 0; offset < Math.max(colSpan, 1); offset++) {
@@ -2843,6 +3049,22 @@ public class MesProBatchRecordReportJsonBuilder {
     }
 
     private record CellRef(int rowIndex, int columnIndex) {
+    }
+
+    private record SequenceNumberColumnPlan(Set<Integer> columns,
+                                            Map<CellRef, String> placedCellValues,
+                                            Map<CellRef, String> syntheticCellValues) {
+        private static SequenceNumberColumnPlan none() {
+            return new SequenceNumberColumnPlan(Set.of(), Map.of(), Map.of());
+        }
+
+        private String placedCellText(int rowIndex, int columnIndex) {
+            return placedCellValues.get(new CellRef(rowIndex, columnIndex));
+        }
+
+        private String syntheticCellText(int rowIndex, int columnIndex) {
+            return syntheticCellValues.get(new CellRef(rowIndex, columnIndex));
+        }
     }
 
     private record PlacedCell(int rowIndex, int columnIndex, MesProBatchRecordParsedCell cell) {

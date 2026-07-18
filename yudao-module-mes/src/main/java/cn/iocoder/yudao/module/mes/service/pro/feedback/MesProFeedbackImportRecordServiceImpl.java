@@ -959,7 +959,7 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
 
     private boolean resolveCheckFlag(Long routeProcessId, Long routeId, Long processId) {
         MesProRouteProcessDO routeProcess =
-                routeProcessService.resolveCurrentRouteProcess(routeProcessId, routeId, processId);
+                routeProcessService.resolveFrozenRouteProcess(routeProcessId, routeId, processId);
         return Boolean.TRUE.equals(routeProcess.getCheckFlag());
     }
 

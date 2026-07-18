@@ -79,6 +79,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private static final String SNAPSHOT_CONFIGS_KEY = "configSnapshots";
     private static final String FLOW_GRAPH_KEY = "flowGraph";
     private static final String PRODUCTS_KEY = "products";
+    private static final String PRODUCT_BOMS_KEY = "productBoms";
     private static final String SCHEDULE_CONFIGS_KEY = "scheduleConfigs";
     private static final String BATCH_USE_CONFIGS_KEY = "batchUseConfigs";
     private static final String SCHEDULE_USE_CONFIGS_KEY = "scheduleUseConfigs";
@@ -517,21 +518,14 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             }
             return;
         }
-        boolean manualOverrideMode = MesProScheduleCapacityModeEnum.isManualOverrideLike(
-                defaults.getDefaultScheduleCapacityMode());
         boolean nightShiftEnabled = Boolean.TRUE.equals(defaults.getDefaultNightShiftEnabled());
         routeScheduleConfigMapper.insert(MesProRouteScheduleConfigDO.builder()
                 .routeVersionId(activeVersion.getId())
                 .routeProcessId(routeProcess.getId())
-                .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode()
-                        .equals(defaults.getDefaultScheduleCapacityMode())
-                        ? MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode()
-                        : defaults.getDefaultScheduleCapacityMode())
-                .hourlyCapacity(manualOverrideMode ? defaults.getDefaultFiniteHourlyCapacity() : null)
-                .infiniteDurationQuantityFactor(manualOverrideMode
-                        ? null : hoursToMinutes(defaults.getDefaultInfiniteDurationQuantityFactorHours()))
-                .infiniteDurationBaseMinutes(manualOverrideMode
-                        ? null : hoursToMinutes(defaults.getDefaultInfiniteDurationBaseHours()))
+                .capacityMode(MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode())
+                .hourlyCapacity(null)
+                .infiniteDurationQuantityFactor(null)
+                .infiniteDurationBaseMinutes(null)
                 .nightShiftEnabled(nightShiftEnabled)
                 .calendarRuleId(resolveDefaultCalendarRuleId(nightShiftEnabled))
                 .configVersion(DEFAULT_SCHEDULE_CONFIG_VERSION)
@@ -714,10 +708,20 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         routeVersionMapper.updateById(update);
     }
 
+    @Override
+    public String buildCurrentRouteSnapshotJson(Long routeId, Long routeVersionId) {
+        MesProRouteDO route = routeMapper.selectById(routeId);
+        if (route == null) {
+            throw exception(PRO_ROUTE_NOT_EXISTS);
+        }
+        return buildRouteSnapshotJson(route, buildCompleteRouteConfigSnapshots(routeId, routeVersionId));
+    }
+
     private JSONObject buildCompleteRouteConfigSnapshots(Long routeId, Long routeVersionId) {
         JSONObject configSnapshots = new JSONObject(true);
         configSnapshots.put(FLOW_GRAPH_KEY, JSON.toJSON(routeProcessFlowService.getGraph(routeId)));
         configSnapshots.put(PRODUCTS_KEY, JSON.toJSON(routeProductMapper.selectListByRouteId(routeId)));
+        configSnapshots.put(PRODUCT_BOMS_KEY, JSON.toJSON(routeProductBomMapper.selectList(routeId, null, null)));
         configSnapshots.put(SCHEDULE_CONFIGS_KEY,
                 JSON.toJSON(routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId)));
         configSnapshots.put(BATCH_USE_CONFIGS_KEY, JSON.toJSON(routeFlowProcessConfigMapper

@@ -23,13 +23,18 @@ class MesProScheduleOrderNoDefaultConfigContractTest {
         String routeResourceService = Files.readString(Path.of("src", "main", "java", "cn", "iocoder", "yudao",
                 "module", "mes", "service", "pro", "route",
                 "MesProRouteResourceServiceImpl.java"), StandardCharsets.UTF_8);
+        String errorCodeConstants = Files.readString(Path.of("src", "main", "java", "cn", "iocoder", "yudao",
+                "module", "mes", "enums", "ErrorCodeConstants.java"), StandardCharsets.UTF_8);
 
-        assertTrue(scheduleOrderService.contains("DEFAULT_SHIFT_HOURS"));
+        assertFalse(scheduleOrderService.contains("DEFAULT_SHIFT_HOURS"));
         assertFalse(scheduleOrderService.contains("DEFAULT_WORKER_QUANTITY"));
-        assertTrue(routeProcessController.contains("DEFAULT_SHIFT_HOURS"));
+        assertFalse(routeProcessController.contains("DEFAULT_SHIFT_HOURS"));
         assertFalse(routeProcessController.contains("DEFAULT_WORKER_QUANTITY"));
-        assertTrue(routeResourceService.contains("DEFAULT_SHIFT_HOURS"));
-        assertFalse(scheduleOrderService.contains("排产资源缺少班次小时"));
-        assertTrue(scheduleOrderService.contains("排产资源缺少人员数量"));
+        assertFalse(routeResourceService.contains("DEFAULT_SHIFT_HOURS"));
+        assertTrue(scheduleOrderService.contains("PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED"));
+        assertTrue(routeProcessController.contains("PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED"));
+        assertTrue(routeResourceService.contains("PRO_ROUTE_RESOURCE_READONLY"));
+        assertTrue(errorCodeConstants.contains("排产资源缺少班次小时"));
+        assertTrue(errorCodeConstants.contains("排产资源缺少人员数量"));
     }
 }

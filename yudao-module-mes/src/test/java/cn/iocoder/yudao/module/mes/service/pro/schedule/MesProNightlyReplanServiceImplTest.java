@@ -68,7 +68,7 @@ class MesProNightlyReplanServiceImplTest {
         MesProAutoScheduleReplanReqVO reqVO = captor.getValue();
         assertEquals(List.of(1001L, 1002L), reqVO.getScheduleOrderIds());
         assertEquals(LocalDateTime.of(2026, 6, 10, 2, 0), reqVO.getStartTime());
-        assertEquals("PLANNED", reqVO.getCapacityMode());
+        assertEquals("PLANNED", reqVO.getRuntimeCapacityBasis());
         assertTrue(reqVO.getPreserveManualLockedTasks());
     }
 

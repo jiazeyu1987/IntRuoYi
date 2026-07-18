@@ -57,6 +57,8 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_MANUAL_RELEASE_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DISTRIBUTION_MEDIUM_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PDF_CONVERSION_CONFIG_MISSING;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PDF_CONVERSION_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_GENERATION_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_RETRY_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_INVALID;
@@ -110,6 +112,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     @Resource
     private DccPdfStampService pdfStampService;
     @Resource
+    private DccDocumentPdfConversionService pdfConversionService;
+    @Resource
     private AdminUserApi adminUserApi;
     @Resource
     private DccControlledFileQueryService queryService;
@@ -117,6 +121,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Resource
     private DccControlledFileMessageDeliveryService messageDeliveryService;
+    @Resource
+    private DccObsoleteFileStorageService obsoleteFileStorageService;
 
     @Override
     public void handleProcessInstanceStatusChanged(BpmProcessInstanceStatusEvent event) {
@@ -182,7 +188,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         if (master == null) {
             throw new IllegalStateException("Controlled file master is missing for manual release");
         }
-        List<ResolvedDistributionPlan> distributionPlans = resolveDistributionPlans(category, false);
+        List<ResolvedDistributionPlan> distributionPlans = resolveDistributionPlans(file, category, false);
         PublishedArtifact publishedArtifact = resolveStampedPublishedArtifact(file, false);
         transactionTemplate.executeWithoutResult(status ->
                 activateRevision(file, master, category, publishedArtifact, distributionPlans));
@@ -258,7 +264,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
             activateRevisionWithoutGovernance(file, master, publishedArtifact);
             return;
         }
-        List<ResolvedDistributionPlan> distributionPlans = resolveDistributionPlans(category, Boolean.TRUE.equals(category.getTrainingRequired()));
+        List<ResolvedDistributionPlan> distributionPlans = resolveDistributionPlans(file, category,
+                Boolean.TRUE.equals(category.getTrainingRequired()));
         if (Boolean.TRUE.equals(category.getTrainingRequired())) {
             prepareTrainingGatedRevision(file, category, publishedArtifact, distributionPlans);
             return;
@@ -278,12 +285,34 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         }
         if (DccControlledFilePreviewKindEnum.resolve(sourceFile.getName(), sourceFile.getType())
                 != DccControlledFilePreviewKindEnum.PDF) {
-            return new PublishedArtifact(sourceFile.getId(), null, null);
+            DccConvertedPdf convertedPdf = pdfConversionService.convertToPdf(sourceFile);
+            return stampAndStorePdf(file, sourceFile, convertedPdf.content(), convertedPdf.fileName(), false);
         }
+        byte[] sourceBytes;
         try {
-            byte[] sourceBytes = fileService.getFileContent(sourceFile.getConfigId(), sourceFile.getPath());
+            sourceBytes = fileService.getFileContent(sourceFile.getConfigId(), sourceFile.getPath());
+        } catch (Exception ex) {
+            if (allowPdfStampFailurePassThrough) {
+                // NAS no-approval transfer imports historical PDFs that may be browser-readable
+                // while still being unstampable by PDFBox. Keep the original PDF active only in
+                // this explicit NAS transfer path instead of failing the whole directory import.
+                log.warn("[resolveStampedPublishedArtifact][fileId({}) sourceFileId({})] "
+                                + "NAS transfer stamp failed, publish original PDF instead. reason={}",
+                        file.getId(), sourceFile.getId(),
+                        StrUtil.blankToDefault(ex.getMessage(), ex.getClass().getSimpleName()));
+                return new PublishedArtifact(sourceFile.getId(), null, null);
+            }
+            throw new ServiceException(CONTROLLED_FILE_STAMP_GENERATION_FAILED.getCode(),
+                    StrUtil.blankToDefault(ex.getMessage(), "Controlled file stamp generation failed"));
+        }
+        return stampAndStorePdf(file, sourceFile, sourceBytes, sourceFile.getName(), allowPdfStampFailurePassThrough);
+    }
+
+    private PublishedArtifact stampAndStorePdf(DccControlledFileDO file, FileDO sourceFile, byte[] sourceBytes,
+                                               String stampedFileName, boolean allowPdfStampFailurePassThrough) {
+        try {
             byte[] stampedBytes = pdfStampService.stamp(sourceBytes);
-            String stampedUrl = fileService.createFile(stampedBytes, sourceFile.getName(), STAMPED_DIRECTORY, sourceFile.getType());
+            String stampedUrl = fileService.createFile(stampedBytes, stampedFileName, STAMPED_DIRECTORY, "application/pdf");
             FileDO stampedFile = fileMapper.selectFirstOne(FileDO::getUrl, stampedUrl);
             if (stampedFile == null) {
                 throw new IllegalStateException("Stamped controlled file is missing after creation");
@@ -295,7 +324,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                 // NAS no-approval transfer imports historical PDFs that may be browser-readable
                 // while still being unstampable by PDFBox. Keep the original PDF active only in
                 // this explicit NAS transfer path instead of failing the whole directory import.
-                log.warn("[resolveStampedPublishedArtifact][fileId({}) sourceFileId({})] "
+                log.warn("[stampAndStorePdf][fileId({}) sourceFileId({})] "
                                 + "NAS transfer stamp failed, publish original PDF instead. reason={}",
                         file.getId(), sourceFile.getId(),
                         StrUtil.blankToDefault(ex.getMessage(), ex.getClass().getSimpleName()));
@@ -372,6 +401,17 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                 .build());
     }
 
+    private List<ResolvedDistributionPlan> resolveDistributionPlans(DccControlledFileDO file,
+                                                                    DccFileCategoryDO category,
+                                                                    boolean resolveRecipientsForPaper) {
+        List<DccControlledFileDistributionDO> existingDistributionPlans =
+                distributionMapper.selectListByControlledFileId(file.getId());
+        if (existingDistributionPlans != null && !existingDistributionPlans.isEmpty()) {
+            return resolveSavedDistributionPlans(existingDistributionPlans, resolveRecipientsForPaper);
+        }
+        return resolveDistributionPlans(category, resolveRecipientsForPaper);
+    }
+
     private List<ResolvedDistributionPlan> resolveDistributionPlans(DccFileCategoryDO category,
                                                                     boolean resolveRecipientsForPaper) {
         if (!Boolean.TRUE.equals(category.getDistributionRequired())) {
@@ -402,6 +442,44 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                     List.copyOf(recipientUserIds)));
         }
         return distributionPlans;
+    }
+
+    private List<ResolvedDistributionPlan> resolveSavedDistributionPlans(
+            List<DccControlledFileDistributionDO> existingDistributionPlans,
+            boolean resolveRecipientsForPaper) {
+        List<ResolvedDistributionPlan> distributionPlans = new java.util.ArrayList<>();
+        for (DccControlledFileDistributionDO distribution : existingDistributionPlans) {
+            if (distribution.getDepartmentId() == null) {
+                throw new IllegalStateException("Distribution department is missing");
+            }
+            String distributionMedium = normalizeDistributionMedium(distribution.getDistributionMedium());
+            List<Long> recipientUserIds = List.of();
+            if (DccDistributionMediumEnum.PUBLIC_FOLDER.getCode().equals(distributionMedium)) {
+                recipientUserIds = resolveSavedElectronicDistributionRecipients(distribution);
+            } else if (resolveRecipientsForPaper) {
+                recipientUserIds = resolveDepartmentUserIds(distribution.getDepartmentId(), "training recipients");
+            }
+            distributionPlans.add(new ResolvedDistributionPlan(
+                    distribution.getDepartmentId(),
+                    distributionMedium,
+                    List.copyOf(recipientUserIds)));
+        }
+        return distributionPlans;
+    }
+
+    private List<Long> resolveSavedElectronicDistributionRecipients(DccControlledFileDistributionDO distribution) {
+        List<DccControlledFileDistributionRecipientDO> recipients =
+                distributionRecipientMapper.selectListByDistributionId(distribution.getId());
+        LinkedHashSet<Long> recipientUserIds = new LinkedHashSet<>();
+        for (DccControlledFileDistributionRecipientDO recipient : recipients) {
+            if (recipient != null && recipient.getUserId() != null) {
+                recipientUserIds.add(recipient.getUserId());
+            }
+        }
+        if (recipientUserIds.isEmpty()) {
+            throw new IllegalStateException("Single-file electronic distribution requires recipients");
+        }
+        return List.copyOf(recipientUserIds);
     }
 
     private void createDistributionRecords(DccControlledFileDO file, DccFileCategoryDO category,
@@ -585,6 +663,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         if (previousActive == null) {
             throw new IllegalStateException("Previous active revision is missing for supersession");
         }
+        obsoleteFileStorageService.moveControlledFileArtifactsToObsoleteFolder(previousActive);
         controlledFileMapper.updateById(DccControlledFileDO.builder()
                 .id(previousActiveId)
                 .status(DccControlledFileStatusEnum.SUPERSEDED.getStatus())
@@ -615,7 +694,9 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
 
     private ServiceException toFinalizationException(String reason, RuntimeException ex) {
         if (ex instanceof ServiceException serviceException
-                && Objects.equals(serviceException.getCode(), CONTROLLED_FILE_STAMP_GENERATION_FAILED.getCode())) {
+                && (Objects.equals(serviceException.getCode(), CONTROLLED_FILE_STAMP_GENERATION_FAILED.getCode())
+                || Objects.equals(serviceException.getCode(), CONTROLLED_FILE_PDF_CONVERSION_CONFIG_MISSING.getCode())
+                || Objects.equals(serviceException.getCode(), CONTROLLED_FILE_PDF_CONVERSION_FAILED.getCode()))) {
             return serviceException;
         }
         return new ServiceException(CONTROLLED_FILE_STAMP_GENERATION_FAILED.getCode(), reason);

@@ -75,15 +75,27 @@ class DccControlledFileSignatureEvidenceServiceTest extends BaseMockitoUnitTest 
                         .signedAt(signedAt)
                         .reasonText("")
                         .controlledCopyHashStatus("NOT_APPLICABLE")
+                        .signatureImageId(501L)
+                        .signatureImageVersionNo(3)
+                        .signatureImageFileId(1501L)
+                        .signatureImageSha256("image-sha256")
+                        .signatureImageContentType("image/png")
+                        .signatureImageFileSize(2048L)
+                        .signatureImageStatusSnapshot("ACTIVE")
+                        .signatureImageVerifiedStatus("VALID")
                         .build());
 
         String sourceHash = sha256Hex("approved source bytes".getBytes(StandardCharsets.UTF_8));
         String signedAtText = OffsetDateTime.of(signedAt, ZoneOffset.ofHours(8)).toString();
-        String expectedPayload = "{\"payloadVersion\":\"v2\",\"hashAlgorithm\":\"HMAC_SHA256\","
+        String expectedPayload = "{\"payloadVersion\":\"v3-image\",\"hashAlgorithm\":\"HMAC_SHA256\","
                 + "\"keyVersion\":\"dcc-signature-2026-05\",\"tenantId\":1,\"controlledFileId\":710088,"
                 + "\"fileNumber\":\"DCC-SOP-001\",\"revisionId\":710088,\"versionNo\":\"A.1\","
                 + "\"sourceFileHash\":\"" + sourceHash + "\",\"controlledCopyHashStatus\":\"NOT_APPLICABLE\","
-                + "\"controlledCopyHash\":\"\",\"processInstanceId\":\"bpm-pi-8001\","
+                + "\"controlledCopyHash\":\"\",\"signatureImageId\":501,\"signatureImageVersionNo\":3,"
+                + "\"signatureImageFileId\":1501,\"signatureImageSha256\":\"image-sha256\","
+                + "\"signatureImageContentType\":\"image/png\",\"signatureImageFileSize\":2048,"
+                + "\"signatureImageStatusSnapshot\":\"ACTIVE\",\"signatureImageVerifiedStatus\":\"VALID\","
+                + "\"processInstanceId\":\"bpm-pi-8001\","
                 + "\"taskId\":\"bpm-task-9001\",\"taskActionResult\":\"APPROVED\","
                 + "\"meaningCode\":\"REVIEW_APPROVE\",\"signerUserId\":101,\"signerUsername\":\"auditor\","
                 + "\"signerNickname\":\"审核员\",\"signerDeptId\":20,\"signerDeptName\":\"质量部\","
@@ -93,7 +105,7 @@ class DccControlledFileSignatureEvidenceServiceTest extends BaseMockitoUnitTest 
                 + "\"authenticationMethod\":\"PASSWORD\","
                 + "\"signedAt\":\"" + signedAtText + "\",\"reasonText\":\"\"}";
 
-        assertEquals("v2", evidence.getEvidencePayloadVersion());
+        assertEquals("v3-image", evidence.getEvidencePayloadVersion());
         assertEquals("HMAC_SHA256", evidence.getEvidenceHashAlgorithm());
         assertEquals("VALID", evidence.getEvidenceStatus());
         assertEquals(710088L, evidence.getRevisionId());
@@ -105,6 +117,11 @@ class DccControlledFileSignatureEvidenceServiceTest extends BaseMockitoUnitTest 
         assertEquals("SHA-256", evidence.getSourceFileHashAlgorithm());
         assertEquals("BOUND", evidence.getSourceFileHashStatus());
         assertEquals("NOT_APPLICABLE", evidence.getControlledCopyHashStatus());
+        assertEquals(501L, evidence.getSignatureImageId());
+        assertEquals(3, evidence.getSignatureImageVersionNo());
+        assertEquals(1501L, evidence.getSignatureImageFileId());
+        assertEquals("image-sha256", evidence.getSignatureImageSha256());
+        assertEquals("VALID", evidence.getSignatureImageVerifiedStatus());
         assertEquals(expectedPayload, evidence.getCanonicalPayload());
         assertEquals(hmacSha256Hex("unit-test-secret", expectedPayload), evidence.getEvidenceHash());
         assertTrue(evidence.getEvidenceHash().matches("[0-9a-f]{64}"));
@@ -149,15 +166,27 @@ class DccControlledFileSignatureEvidenceServiceTest extends BaseMockitoUnitTest 
                         .signedAt(signedAt)
                         .reasonText("")
                         .controlledCopyHashStatus("NOT_APPLICABLE")
+                        .signatureImageId(501L)
+                        .signatureImageVersionNo(3)
+                        .signatureImageFileId(1501L)
+                        .signatureImageSha256("image-sha256")
+                        .signatureImageContentType("image/png")
+                        .signatureImageFileSize(2048L)
+                        .signatureImageStatusSnapshot("ACTIVE")
+                        .signatureImageVerifiedStatus("VALID")
                         .build());
 
         String sourceHash = sha256Hex("approved source bytes".getBytes(StandardCharsets.UTF_8));
         String signedAtText = OffsetDateTime.of(signedAt, ZoneOffset.ofHours(8)).toString();
-        String expectedPayload = "{\"payloadVersion\":\"v2\",\"hashAlgorithm\":\"HMAC_SHA256\","
+        String expectedPayload = "{\"payloadVersion\":\"v3-image\",\"hashAlgorithm\":\"HMAC_SHA256\","
                 + "\"keyVersion\":\"dcc-signature-2026-05\",\"tenantId\":1,\"controlledFileId\":710088,"
                 + "\"fileNumber\":\"DCC-SOP-001\",\"revisionId\":710088,\"versionNo\":\"A.1\","
                 + "\"sourceFileHash\":\"" + sourceHash + "\",\"controlledCopyHashStatus\":\"NOT_APPLICABLE\","
-                + "\"controlledCopyHash\":\"\",\"processInstanceId\":\"bpm-pi-8001\","
+                + "\"controlledCopyHash\":\"\",\"signatureImageId\":501,\"signatureImageVersionNo\":3,"
+                + "\"signatureImageFileId\":1501,\"signatureImageSha256\":\"image-sha256\","
+                + "\"signatureImageContentType\":\"image/png\",\"signatureImageFileSize\":2048,"
+                + "\"signatureImageStatusSnapshot\":\"ACTIVE\",\"signatureImageVerifiedStatus\":\"VALID\","
+                + "\"processInstanceId\":\"bpm-pi-8001\","
                 + "\"taskId\":\"bpm-task-9001\",\"taskActionResult\":\"APPROVED\","
                 + "\"meaningCode\":\"REVIEW_APPROVE\",\"signerUserId\":101,\"signerUsername\":\"auditor\","
                 + "\"signerNickname\":\"审核员\",\"signerDeptId\":null,\"signerDeptName\":\"\","

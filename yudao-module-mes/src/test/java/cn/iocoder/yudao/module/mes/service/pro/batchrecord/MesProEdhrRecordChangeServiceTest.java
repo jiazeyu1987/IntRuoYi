@@ -1,11 +1,14 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
 import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeApproveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeRequestReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionArchiveDO;
@@ -341,6 +344,48 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
         assertEquals("void-process-2", event.getBpmProcessInstanceId());
         assertEquals(ACTOR_ID, event.getApprovedBy());
         assertNotNull(event.getEffectiveAt());
+    }
+
+    @Test
+    void voidBatchExecution_effectiveBatchMovesOutOfExecutionPageAndIntoChangePage() {
+        MesProEdhrBatchExecutionDO batch = insertClosedBatchExecution();
+        when(processInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("void-process-list-routing");
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            changeService.requestVoidBatchExecution(new EdhrRecordChangeRequestReqVO()
+                    .setBatchExecutionId(batch.getId())
+                    .setReasonCategory("ORDER_CANCELLED")
+                    .setReasonText("已作废批次应从批次执行列表迁移到变更与异常列表。")
+                    .setPassword("request-pass"));
+            changeService.handleVoidBatchExecutionApprovalCallback("void-process-list-routing",
+                    "event-approved", "APPROVED", "同意作废", ACTOR_ID);
+        }
+
+        EdhrBatchExecutionPageReqVO batchPageReq = new EdhrBatchExecutionPageReqVO();
+        batchPageReq.setPageNo(1);
+        batchPageReq.setPageSize(10);
+        PageResult<MesProEdhrBatchExecutionDO> batchPage = batchExecutionMapper.selectPage(batchPageReq);
+        assertEquals(0, batchPage.getList().stream()
+                .filter(row -> batch.getId().equals(row.getId()))
+                .count());
+        batchPageReq.setStatus(60);
+        PageResult<MesProEdhrBatchExecutionDO> voidedStatusBatchPage = batchExecutionMapper.selectPage(batchPageReq);
+        assertEquals(0, voidedStatusBatchPage.getList().stream()
+                .filter(row -> batch.getId().equals(row.getId()))
+                .count());
+
+        EdhrRecordChangePageReqVO changePageReq = new EdhrRecordChangePageReqVO();
+        changePageReq.setPageNo(1);
+        changePageReq.setPageSize(10);
+        changePageReq.setChangeType("VOID");
+        changePageReq.setTargetScope("BATCH");
+        PageResult<MesProEdhrRecordChangeEventDO> changePage = changeEventMapper.selectPage(changePageReq);
+        assertEquals(1, changePage.getList().stream()
+                .filter(row -> batch.getId().equals(row.getBatchExecutionId())
+                        && "EFFECTIVE".equals(row.getChangeStatus())
+                        && "60".equals(row.getNewStatus()))
+                .count());
     }
 
     @Test

@@ -29,7 +29,7 @@ class MesProBatchRecordRouteERecognizerTest {
     private static final Path PILOT_SAMPLE = Path.of(
             "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01\uFF08A 1\uFF09\u7403\u56CA\u6269\u5F20\u538B\u529B\u6CF5\u751F\u4EA7\u8BB0\u5F55(1).doc");
     private static final Path LOSS_REPORT_SAMPLE = Path.of(
-            "C:\\Users\\BJB110\\Desktop\\文档\\INT∕RE∕8.3-09（E 1）生产过程损耗报告单--2025.09.30生效(1).doc");
+            "C:\\Users\\BJB110\\Desktop\\文档\\损耗单.doc");
     private static final List<String> EXPECTED_TITLES = List.of(
             "template-01",
             "template-02",

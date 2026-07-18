@@ -14,6 +14,4 @@ public interface MesProRouteFlowConfigService {
 
     void saveRouteFlowConfigForConfigPackageImport(@Valid MesProRouteFlowConfigSaveReqVO saveReqVO);
 
-    void updateRouteFlowConfigEnabled(Long routeId, String useType, Boolean enabled);
-
 }

@@ -87,7 +87,7 @@ class MesProRouteProductBindFromWorkOrdersTest {
         ));
 
         MesProRouteProductBindFromWorkOrdersRespVO result =
-                routeProductService.previewBindFromWorkOrders(routeId);
+                routeProductService.previewBindFromWorkOrders(routeId, null);
 
         assertEquals(routeId, result.getRouteId());
         assertEquals("球囊扩张压力泵", result.getRouteName());
@@ -131,7 +131,7 @@ class MesProRouteProductBindFromWorkOrdersTest {
                 ));
 
         MesProRouteProductBindFromWorkOrdersRespVO result =
-                routeProductService.bindFromWorkOrders(routeId);
+                routeProductService.bindFromWorkOrders(routeId, null);
 
         assertEquals(routeId, result.getRouteId());
         assertEquals("球囊扩张压力泵", result.getRouteName());
@@ -170,7 +170,7 @@ class MesProRouteProductBindFromWorkOrdersTest {
         ));
 
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> routeProductService.bindFromWorkOrders(routeId));
+                () -> routeProductService.bindFromWorkOrders(routeId, null));
 
         assertEquals(ErrorCodeConstants.PRO_ROUTE_PRODUCT_WORK_ORDER_MATCH_EMPTY.getCode(), exception.getCode());
         verify(routeProductMapper, never()).insert(any(MesProRouteProductDO.class));
@@ -190,7 +190,7 @@ class MesProRouteProductBindFromWorkOrdersTest {
                 MesProRouteProductDO.builder().id(300L).routeId(999L).itemId(31L).build()
         ));
 
-        MesProRouteProductBindFromWorkOrdersRespVO result = routeProductService.bindFromWorkOrders(routeId);
+        MesProRouteProductBindFromWorkOrdersRespVO result = routeProductService.bindFromWorkOrders(routeId, null);
 
         assertEquals(1, result.getMatchedCount());
         assertEquals(0, result.getCreatedCount());
@@ -204,6 +204,7 @@ class MesProRouteProductBindFromWorkOrdersTest {
     void controller_shouldExposeBindFromWorkOrdersEndpointContract() {
         MesProRouteProductBindFromWorkOrdersReqVO reqVO = new MesProRouteProductBindFromWorkOrdersReqVO();
         reqVO.setRouteId(103L);
+        reqVO.setRouteVersionId(1003L);
         MesProRouteProductBindFromWorkOrdersRespVO expected =
                 MesProRouteProductBindFromWorkOrdersRespVO.builder()
                         .routeId(103L)
@@ -217,7 +218,7 @@ class MesProRouteProductBindFromWorkOrdersTest {
                         .existingItemCodes(List.of())
                         .conflictItemCodes(List.of())
                         .build();
-        when(controllerRouteProductService.bindFromWorkOrders(103L)).thenReturn(expected);
+        when(controllerRouteProductService.bindFromWorkOrders(103L, 1003L)).thenReturn(expected);
 
         assertEquals(expected, controller.bindFromWorkOrders(reqVO).getData());
     }
@@ -226,6 +227,7 @@ class MesProRouteProductBindFromWorkOrdersTest {
     void controller_shouldExposePreviewBindFromWorkOrdersEndpointContract() {
         MesProRouteProductBindFromWorkOrdersReqVO reqVO = new MesProRouteProductBindFromWorkOrdersReqVO();
         reqVO.setRouteId(104L);
+        reqVO.setRouteVersionId(1004L);
         MesProRouteProductBindFromWorkOrdersRespVO expected =
                 MesProRouteProductBindFromWorkOrdersRespVO.builder()
                         .routeId(104L)
@@ -239,7 +241,7 @@ class MesProRouteProductBindFromWorkOrdersTest {
                         .existingItemCodes(List.of("AW.107.02.01.2010"))
                         .conflictItemCodes(List.of())
                         .build();
-        when(controllerRouteProductService.previewBindFromWorkOrders(104L)).thenReturn(expected);
+        when(controllerRouteProductService.previewBindFromWorkOrders(104L, 1004L)).thenReturn(expected);
 
         assertEquals(expected, controller.previewBindFromWorkOrders(reqVO).getData());
     }

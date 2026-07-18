@@ -429,7 +429,7 @@ class MesProFeedbackImportRecordServiceImplTest {
     }
 
     @Test
-    void attributeImportRecord_shouldCreateFeedbackAndMarkRecordAttributed() {
+    void attributeImportRecord_shouldResolveCheckFlagFromFrozenScheduleRouteProcess() {
         when(importRecordMapper.selectById(1L)).thenReturn(importRecord);
         when(scheduleOrderMapper.selectById(10L)).thenReturn(scheduleOrder);
         when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
@@ -444,8 +444,8 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(adminUserMapper.selectByUsername("aoteman")).thenReturn(AdminUserDO.builder().id(600L).username("aoteman").build());
         when(adminUserMapper.selectListByNicknamesExact(List.of("潘金华")))
                 .thenReturn(List.of(AdminUserDO.builder().id(601L).nickname("潘金华").build()));
-        when(routeProcessService.resolveCurrentRouteProcess(600L, 400L, 2000L))
-                .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
+        when(routeProcessService.resolveFrozenRouteProcess(600L, 400L, 2000L))
+                .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(true).build());
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
         when(feedbackService.createFeedbackWithScheduleSnapshot(any())).thenReturn(700L);
         when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
@@ -461,8 +461,11 @@ class MesProFeedbackImportRecordServiceImplTest {
         ArgumentCaptor<MesProFeedbackSaveReqVO> feedbackReqCaptor = ArgumentCaptor.forClass(MesProFeedbackSaveReqVO.class);
         verify(feedbackService).createFeedbackWithScheduleSnapshot(feedbackReqCaptor.capture());
         assertEquals(new BigDecimal("8"), feedbackReqCaptor.getValue().getFeedbackQuantity());
+        assertEquals(BigDecimal.ZERO, feedbackReqCaptor.getValue().getQualifiedQuantity());
+        assertEquals(new BigDecimal("8"), feedbackReqCaptor.getValue().getUncheckQuantity());
         assertEquals(10L, feedbackReqCaptor.getValue().getScheduleOrderId());
         assertEquals(20L, feedbackReqCaptor.getValue().getScheduleOrderProcessId());
+        verify(routeProcessService, never()).resolveCurrentRouteProcess(600L, 400L, 2000L);
         verify(feedbackService, never()).submitFeedback(700L);
         verify(scheduleOrderProcessMapper).selectById(20L);
         verifyNoMoreInteractions(scheduleOrderProcessMapper);
@@ -498,7 +501,7 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(adminUserMapper.selectByUsername("aoteman")).thenReturn(AdminUserDO.builder().id(600L).username("aoteman").build());
         when(adminUserMapper.selectListByNicknamesExact(List.of("潘金华")))
                 .thenReturn(List.of(AdminUserDO.builder().id(601L).nickname("潘金华").build()));
-        when(routeProcessService.resolveCurrentRouteProcess(600L, 400L, 2000L))
+        when(routeProcessService.resolveFrozenRouteProcess(600L, 400L, 2000L))
                 .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
         when(feedbackService.createFeedbackWithScheduleSnapshot(any())).thenReturn(700L);
@@ -547,7 +550,7 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(adminUserMapper.selectByUsername("aoteman")).thenReturn(AdminUserDO.builder().id(600L).username("aoteman").build());
         when(adminUserMapper.selectListByNicknamesExact(List.of("潘金华")))
                 .thenReturn(List.of(AdminUserDO.builder().id(601L).nickname("潘金华").build()));
-        when(routeProcessService.resolveCurrentRouteProcess(600L, 400L, 2000L))
+        when(routeProcessService.resolveFrozenRouteProcess(600L, 400L, 2000L))
                 .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
         when(feedbackService.createFeedbackWithScheduleSnapshot(any())).thenReturn(700L);
@@ -632,7 +635,7 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(adminUserMapper.selectByUsername("aoteman")).thenReturn(AdminUserDO.builder().id(600L).username("aoteman").build());
         when(adminUserMapper.selectListByNicknamesExact(List.of("潘金华")))
                 .thenReturn(List.of(AdminUserDO.builder().id(601L).nickname("潘金华").build()));
-        when(routeProcessService.resolveCurrentRouteProcess(600L, 400L, 2000L))
+        when(routeProcessService.resolveFrozenRouteProcess(600L, 400L, 2000L))
                 .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
         when(feedbackService.createFeedbackWithScheduleSnapshot(any())).thenReturn(700L);
@@ -696,7 +699,7 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(adminUserMapper.selectByUsername("aoteman")).thenReturn(AdminUserDO.builder().id(600L).username("aoteman").build());
         when(adminUserMapper.selectListByNicknamesExact(List.of("潘金华")))
                 .thenReturn(List.of(AdminUserDO.builder().id(601L).nickname("潘金华").build()));
-        when(routeProcessService.resolveCurrentRouteProcess(600L, 400L, 2000L))
+        when(routeProcessService.resolveFrozenRouteProcess(600L, 400L, 2000L))
                 .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
         when(feedbackService.createFeedbackWithScheduleSnapshot(any())).thenReturn(700L);
@@ -744,7 +747,7 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(adminUserMapper.selectByUsername("aoteman")).thenReturn(AdminUserDO.builder().id(600L).username("aoteman").build());
         when(adminUserMapper.selectListByNicknamesExact(List.of("潘金华")))
                 .thenReturn(List.of(AdminUserDO.builder().id(601L).nickname("潘金华").build()));
-        when(routeProcessService.resolveCurrentRouteProcess(600L, 400L, 2000L))
+        when(routeProcessService.resolveFrozenRouteProcess(600L, 400L, 2000L))
                 .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
         when(feedbackService.createFeedbackWithScheduleSnapshot(any())).thenReturn(700L);
@@ -804,7 +807,7 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(adminUserMapper.selectByUsername("aoteman")).thenReturn(AdminUserDO.builder().id(600L).username("aoteman").build());
         when(adminUserMapper.selectListByNicknamesExact(List.of("潘金华")))
                 .thenReturn(List.of(AdminUserDO.builder().id(601L).nickname("潘金华").build()));
-        when(routeProcessService.resolveCurrentRouteProcess(600L, 400L, 2000L))
+        when(routeProcessService.resolveFrozenRouteProcess(600L, 400L, 2000L))
                 .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
         when(feedbackService.createFeedbackWithScheduleSnapshot(any())).thenReturn(700L);
@@ -836,7 +839,7 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(adminUserMapper.selectByUsername("aoteman")).thenReturn(AdminUserDO.builder().id(600L).username("aoteman").build());
         when(adminUserMapper.selectByUsername("messmokesupervisor"))
                 .thenReturn(AdminUserDO.builder().id(910260L).username("messmokesupervisor").nickname("eDHR矩阵-审批人").build());
-        when(routeProcessService.resolveCurrentRouteProcess(600L, 400L, 2000L))
+        when(routeProcessService.resolveFrozenRouteProcess(600L, 400L, 2000L))
                 .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
         when(feedbackService.createFeedbackWithScheduleSnapshot(any())).thenReturn(700L);

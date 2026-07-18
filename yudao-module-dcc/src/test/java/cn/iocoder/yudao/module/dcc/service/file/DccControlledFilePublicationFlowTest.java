@@ -89,6 +89,8 @@ class DccControlledFilePublicationFlowTest extends BaseMockitoUnitTest {
     @Mock
     private DccPdfStampService pdfStampService;
     @Mock
+    private DccObsoleteFileStorageService obsoleteFileStorageService;
+    @Mock
     private AdminUserApi adminUserApi;
     @Mock
     private PermissionApi permissionApi;
@@ -158,6 +160,7 @@ class DccControlledFilePublicationFlowTest extends BaseMockitoUnitTest {
                 updates.stream().filter(item -> item.getId().equals(800L)).findFirst().orElseThrow().getSupersededByFileId());
         assertEquals(DccControlledFileStatusEnum.ACTIVE.getStatus(),
                 updates.stream().filter(item -> item.getId().equals(900L)).findFirst().orElseThrow().getStatus());
+        verify(obsoleteFileStorageService).moveControlledFileArtifactsToObsoleteFolder(previousActive);
     }
 
     @Test

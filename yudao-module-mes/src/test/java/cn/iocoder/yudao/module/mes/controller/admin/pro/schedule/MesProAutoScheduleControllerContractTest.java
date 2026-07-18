@@ -138,7 +138,7 @@ class MesProAutoScheduleControllerContractTest {
         MesProAutoSchedulePreviewReqVO reqVO = new MesProAutoSchedulePreviewReqVO();
         reqVO.setScheduleOrderIds(List.of(100L));
         reqVO.setStartTime(LocalDateTime.of(2026, 7, 14, 8, 0));
-        reqVO.setCapacityMode("PLANNED");
+        reqVO.setRuntimeCapacityBasis("PLANNED");
         return reqVO;
     }
 
@@ -146,7 +146,7 @@ class MesProAutoScheduleControllerContractTest {
         MesProAutoScheduleReplanReqVO reqVO = new MesProAutoScheduleReplanReqVO();
         reqVO.setScheduleOrderIds(List.of(100L));
         reqVO.setStartTime(LocalDateTime.of(2026, 7, 14, 8, 0));
-        reqVO.setCapacityMode("PLANNED");
+        reqVO.setRuntimeCapacityBasis("PLANNED");
         return reqVO;
     }
 

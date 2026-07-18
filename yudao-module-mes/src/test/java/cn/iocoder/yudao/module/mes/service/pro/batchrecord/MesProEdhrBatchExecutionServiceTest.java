@@ -39,6 +39,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReco
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
@@ -66,6 +67,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskA
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
@@ -197,6 +199,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     private MesProProcessMapper processMapper;
     @Resource
     private MesProBatchRecordReportMapper reportMapper;
+    @Resource
+    private MesProBatchRecordVersionMapper batchRecordVersionMapper;
     @Resource
     private MesProBatchRecordExecutionMapper executionMapper;
     @Resource
@@ -835,6 +839,234 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(List.of("质量填写人"), row.getCurrentProcessQualityFillers().stream()
                 .map(EdhrBatchExecutionRespVO.CurrentProcessFiller::getDisplayName)
                 .toList());
+    }
+
+    @Test
+    void openOrCreate_resolvesLatestApprovedRouteBindingReportAndShowsCurrentFillersToReadonlyViewer() {
+        Fixture fixture = insertRouteFixture(true, true);
+        MesProRouteProcessDO routeProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).stream()
+                .min(Comparator.comparing(MesProRouteProcessDO::getSort))
+                .orElseThrow();
+        MesProRouteFlowProcessBatchRecordDO binding =
+                routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(
+                                List.of(routeProcess.getId()), "BATCH").get(0);
+        Long definitionId = randomLongId();
+        MesProBatchRecordVersionDO oldVersion = insertBatchRecordVersion(definitionId, "V1.0", "APPROVED");
+        MesProBatchRecordVersionDO latestApprovedVersion =
+                insertBatchRecordVersion(definitionId, "V2.0", "APPROVED");
+        MesProBatchRecordVersionDO pendingVersion =
+                insertBatchRecordVersion(definitionId, "V3.0", "PENDING_APPROVAL");
+        MesProBatchRecordReportDO oldReport = reportMapper.selectByReportId(fixture.reportId1());
+        oldReport.setBatchRecordDefinitionId(definitionId);
+        oldReport.setBatchRecordVersionId(oldVersion.getId());
+        oldReport.setFormSlotType("MAIN");
+        oldReport.setSourceTableIndex(2);
+        oldReport.setReportName("粗洗工序生产记录");
+        oldReport.setTableTitle("粗洗工序生产记录");
+        reportMapper.updateById(oldReport);
+        String latestReportId = insertVersionedReport("RPT-LATEST-APPROVED", "粗洗工序生产记录",
+                definitionId, latestApprovedVersion.getId(), 2, "MAIN");
+        String pendingReportId = insertVersionedReport("RPT-PENDING", "粗洗工序生产记录",
+                definitionId, pendingVersion.getId(), 2, "MAIN");
+        binding.setBatchRecordReportId(fixture.reportId1());
+        binding.setBatchRecordDefinitionId(definitionId);
+        binding.setBatchRecordVersionId(oldVersion.getId());
+        routeFlowProcessBatchRecordMapper.updateById(binding);
+        insertCurrentProcessFillRule(0L, latestReportId, "FILL", "USERS", "149");
+        when(adminUserApi.getUserList(List.of(149L))).thenReturn(List.of(
+                adminUser(149L, "黎敏", CommonStatusEnum.ENABLE.getStatus())));
+        when(adminUserApi.getUserMap(any())).thenReturn(Map.of(
+                149L, adminUser(149L, "黎敏", CommonStatusEnum.ENABLE.getStatus())));
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-LATEST-APPROVED-FILLER")
+                .setRouteId(fixture.routeId()));
+
+        EdhrBatchExecutionTaskRespVO routeTask = routeTask(created, 0);
+        assertEquals(latestReportId, routeTask.getBatchRecordReportId());
+        assertEquals(latestApprovedVersion.getId(), routeTask.getBatchRecordVersionId());
+        assertNotEquals(fixture.reportId1(), routeTask.getBatchRecordReportId());
+        assertNotEquals(pendingReportId, routeTask.getBatchRecordReportId());
+        assertEquals(List.of("黎敏"), created.getCurrentProcessProductionFillers().stream()
+                .map(EdhrBatchExecutionRespVO.CurrentProcessFiller::getDisplayName)
+                .toList());
+        assertTrue(routeTask.getAllowedActions() == null
+                || !routeTask.getAllowedActions().contains("OPEN_FORM"));
+    }
+
+    @Test
+    void getDetail_resolvesLatestApprovedRouteBindingReportFromFrozenRouteSnapshot() {
+        Fixture fixture = insertRouteFixture(true, true);
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        MesProRouteDO route = routeMapper.selectById(fixture.routeId());
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(route.getId()).stream()
+                .sorted(Comparator.comparing(MesProRouteProcessDO::getSort))
+                .toList();
+        MesProRouteProcessDO firstRouteProcess = routeProcesses.get(0);
+        MesProRouteFlowProcessBatchRecordDO binding =
+                routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(
+                        List.of(firstRouteProcess.getId()), "BATCH").get(0);
+        Long definitionId = randomLongId();
+        MesProBatchRecordVersionDO oldVersion = insertBatchRecordVersion(definitionId, "V1.0", "APPROVED");
+        MesProBatchRecordVersionDO latestApprovedVersion =
+                insertBatchRecordVersion(definitionId, "V2.0", "APPROVED");
+        MesProBatchRecordReportDO oldReport = reportMapper.selectByReportId(fixture.reportId1());
+        oldReport.setBatchRecordDefinitionId(definitionId);
+        oldReport.setBatchRecordVersionId(oldVersion.getId());
+        oldReport.setFormSlotType("MAIN");
+        oldReport.setSourceTableIndex(3);
+        oldReport.setReportName("粗洗工序生产记录");
+        oldReport.setTableTitle("粗洗工序生产记录");
+        reportMapper.updateById(oldReport);
+        String latestReportId = insertVersionedReport("RPT-FROZEN-LATEST-APPROVED", "粗洗工序生产记录",
+                definitionId, latestApprovedVersion.getId(), 3, "MAIN");
+        binding.setBatchRecordReportId(fixture.reportId1());
+        binding.setBatchRecordDefinitionId(definitionId);
+        binding.setBatchRecordVersionId(oldVersion.getId());
+        binding.setFormSlotType("MAIN");
+        routeFlowProcessBatchRecordMapper.updateById(binding);
+        String frozenRouteSnapshotJson = frozenRouteSnapshotJson(route, routeProcesses);
+        insertCurrentProcessFillRule(0L, latestReportId, "FILL", "USERS", "149");
+        when(adminUserApi.getUserList(List.of(149L))).thenReturn(List.of(
+                adminUser(149L, "黎敏", CommonStatusEnum.ENABLE.getStatus())));
+        when(adminUserApi.getUserMap(any())).thenReturn(Map.of(
+                149L, adminUser(149L, "黎敏", CommonStatusEnum.ENABLE.getStatus())));
+        MesProEdhrBatchExecutionDO legacyBatch = MesProEdhrBatchExecutionDO.builder()
+                .batchExecutionCode("EDHRB-FROZEN-LATEST-REPORT")
+                .workOrderId(workOrder.getId())
+                .workOrderCode(workOrder.getCode())
+                .batchCode("BATCH-FROZEN-LATEST-REPORT")
+                .activeContextKey(workOrder.getId() + "|" + route.getId() + "|BATCH-FROZEN-LATEST-REPORT")
+                .productId(workOrder.getProductId())
+                .productCode(String.valueOf(workOrder.getProductId()))
+                .productName(workOrder.getName())
+                .routeId(route.getId())
+                .routeVersionId(fixture.routeVersionId())
+                .routeVersionNo(fixture.routeVersionNo())
+                .routeSnapshotJson(frozenRouteSnapshotJson)
+                .routeCode(route.getCode())
+                .routeName(route.getName())
+                .status(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CREATED)
+                .taskTotal(4)
+                .taskApprovedCount(0)
+                .blockedCount(0)
+                .build();
+        batchExecutionMapper.insert(legacyBatch);
+        insertLegacySpecialOnlyTasks(legacyBatch.getId());
+
+        EdhrBatchExecutionRespVO detail = batchExecutionService.get(legacyBatch.getId());
+
+        EdhrBatchExecutionTaskRespVO routeTask = routeTask(detail, 0);
+        assertEquals(latestReportId, routeTask.getBatchRecordReportId());
+        assertEquals(latestApprovedVersion.getId(), routeTask.getBatchRecordVersionId());
+        assertEquals(List.of("黎敏"), detail.getCurrentProcessProductionFillers().stream()
+                .map(EdhrBatchExecutionRespVO.CurrentProcessFiller::getDisplayName)
+                .toList());
+        verify(workTaskService).createInitialFillTask(argThat(batch -> Objects.equals(batch.getId(), legacyBatch.getId())));
+    }
+
+    @Test
+    void getDetail_showsLatestCurrentFillersForExistingOldVersionRouteTaskWithoutMigratingTask() {
+        Fixture fixture = insertRouteFixture(true, true);
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        MesProRouteDO route = routeMapper.selectById(fixture.routeId());
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(route.getId()).stream()
+                .sorted(Comparator.comparing(MesProRouteProcessDO::getSort))
+                .toList();
+        MesProRouteProcessDO firstRouteProcess = routeProcesses.get(0);
+        MesProProcessDO firstProcess = processMapper.selectById(firstRouteProcess.getProcessId());
+        MesProRouteFlowProcessBatchRecordDO binding =
+                routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(
+                        List.of(firstRouteProcess.getId()), "BATCH").get(0);
+        Long definitionId = randomLongId();
+        MesProBatchRecordVersionDO oldVersion = insertBatchRecordVersion(definitionId, "V1.0", "APPROVED");
+        MesProBatchRecordVersionDO latestApprovedVersion =
+                insertBatchRecordVersion(definitionId, "V2.0", "APPROVED");
+        MesProBatchRecordReportDO oldReport = reportMapper.selectByReportId(fixture.reportId1());
+        oldReport.setBatchRecordDefinitionId(definitionId);
+        oldReport.setBatchRecordVersionId(oldVersion.getId());
+        oldReport.setFormSlotType("MAIN");
+        oldReport.setSourceTableIndex(4);
+        oldReport.setReportName("粗洗工序生产记录");
+        oldReport.setTableTitle("粗洗工序生产记录");
+        reportMapper.updateById(oldReport);
+        String latestReportId = insertVersionedReport("RPT-EXISTING-OLD-TASK-LATEST", "粗洗工序生产记录",
+                definitionId, latestApprovedVersion.getId(), 4, "MAIN");
+        binding.setBatchRecordReportId(fixture.reportId1());
+        binding.setBatchRecordDefinitionId(definitionId);
+        binding.setBatchRecordVersionId(oldVersion.getId());
+        binding.setFormSlotType("MAIN");
+        routeFlowProcessBatchRecordMapper.updateById(binding);
+        insertCurrentProcessFillRule(0L, latestReportId, "FILL", "USERS", "149");
+        when(adminUserApi.getUserList(List.of(149L))).thenReturn(List.of(
+                adminUser(149L, "黎敏", CommonStatusEnum.ENABLE.getStatus())));
+        when(adminUserApi.getUserMap(any())).thenReturn(Map.of(
+                149L, adminUser(149L, "黎敏", CommonStatusEnum.ENABLE.getStatus())));
+        MesProEdhrBatchExecutionDO legacyBatch = MesProEdhrBatchExecutionDO.builder()
+                .batchExecutionCode("EDHRB-EXISTING-OLD-TASK")
+                .workOrderId(workOrder.getId())
+                .workOrderCode(workOrder.getCode())
+                .batchCode("BATCH-EXISTING-OLD-TASK")
+                .activeContextKey(workOrder.getId() + "|" + route.getId() + "|BATCH-EXISTING-OLD-TASK")
+                .productId(workOrder.getProductId())
+                .productCode(String.valueOf(workOrder.getProductId()))
+                .productName(workOrder.getName())
+                .routeId(route.getId())
+                .routeVersionId(fixture.routeVersionId())
+                .routeVersionNo(fixture.routeVersionNo())
+                .routeSnapshotJson(frozenRouteSnapshotJson(route, routeProcesses))
+                .routeCode(route.getCode())
+                .routeName(route.getName())
+                .status(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CREATED)
+                .taskTotal(5)
+                .taskApprovedCount(0)
+                .blockedCount(0)
+                .build();
+        batchExecutionMapper.insert(legacyBatch);
+        insertLegacySpecialOnlyTasks(legacyBatch.getId());
+        batchTaskMapper.insert(MesProEdhrBatchExecutionTaskDO.builder()
+                .batchExecutionId(legacyBatch.getId())
+                .nodeType(MesProEdhrBatchExecutionServiceImpl.NODE_TYPE_ROUTE_FORM)
+                .routeProcessId(firstRouteProcess.getId())
+                .routeProcessSort(firstRouteProcess.getSort())
+                .processId(firstRouteProcess.getProcessId())
+                .processCode(firstProcess.getCode())
+                .processName(firstProcess.getName())
+                .batchRecordReportId(fixture.reportId1())
+                .batchRecordReportName(oldReport.getReportName())
+                .batchRecordDefinitionId(definitionId)
+                .batchRecordVersionId(oldVersion.getId())
+                .batchRecordSort(1)
+                .executionMode("SEQUENTIAL")
+                .formSlotType("MAIN")
+                .recordCategory("BATCH_RECORD")
+                .validationProfile("CONTROLLED_BATCH")
+                .permissionScopeId(5001L)
+                .routeBindingId(binding.getId())
+                .routeBindingSnapshotHash("2222222222222222222222222222222222222222222222222222222222222222")
+                .requiredPolicy("REQUIRED")
+                .ownerRoleKey("PRODUCTION")
+                .archiveVisibility("FINAL_DHR")
+                .slotConfigSnapshotHash("1111111111111111111111111111111111111111111111111111111111111111")
+                .status(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_DRAFT)
+                .requiredFlag(Boolean.TRUE)
+                .build());
+
+        EdhrBatchExecutionRespVO detail = batchExecutionService.get(legacyBatch.getId());
+
+        assertEquals(fixture.reportId1(), routeTask(detail, 0).getBatchRecordReportId());
+        assertEquals(oldVersion.getId(), routeTask(detail, 0).getBatchRecordVersionId());
+        assertEquals(List.of("黎敏"), detail.getCurrentProcessProductionFillers().stream()
+                .map(EdhrBatchExecutionRespVO.CurrentProcessFiller::getDisplayName)
+                .toList());
+        List<MesProEdhrBatchExecutionTaskDO> persistedRouteTasks =
+                batchTaskMapper.selectListByBatchExecutionId(legacyBatch.getId()).stream()
+                        .filter(task -> MesProEdhrBatchExecutionServiceImpl.NODE_TYPE_ROUTE_FORM.equals(task.getNodeType()))
+                        .toList();
+        assertEquals(1, persistedRouteTasks.size());
+        assertEquals(fixture.reportId1(), persistedRouteTasks.get(0).getBatchRecordReportId());
+        verify(workTaskService, never()).createInitialFillTask(any(MesProEdhrBatchExecutionDO.class));
     }
 
     @Test
@@ -1679,18 +1911,23 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void openOrCreate_rejectsRouteBindingWithoutPermissionScope() {
+    void openOrCreate_rejectsRouteBindingWithInvalidRecordCategoryMetadata() {
         Fixture fixture = insertRouteFixture(false, false);
-        MesProRouteProcessDO routeProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
-        String reportId = insertReport("RPT-RECORD-SCOPE", "记录表权限");
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(fixture.routeId());
+        String reportId = insertReport("RPT-INVALID-ROUTE-BINDING", "无效绑定元数据");
         insertBatchUseConfig(
-                fixture.routeId(), routeProcess.getId(), "SEQUENTIAL", reportId,
-                "ROUTE_FORM", "DEFAULT", null,
+                fixture.routeId(), routeProcesses.get(0).getId(), "SEQUENTIAL", reportId,
+                "ROUTE_FORM", "DEFAULT", 5001L,
+                "2222222222222222222222222222222222222222222222222222222222222222");
+        String secondReportId = insertReport("RPT-VALID-ROUTE-BINDING", "有效绑定元数据");
+        insertBatchUseConfig(
+                fixture.routeId(), routeProcesses.get(1).getId(), "SEQUENTIAL", secondReportId,
+                "BATCH_RECORD", "CONTROLLED_BATCH", 5001L,
                 "2222222222222222222222222222222222222222222222222222222222222222");
 
         assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
                         .setWorkOrderId(fixture.workOrderId())
-                        .setBatchCode("BATCH-RECORD-SCOPE")
+                        .setBatchCode("BATCH-INVALID-ROUTE-BINDING")
                         .setRouteId(fixture.routeId())),
                 PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
     }
@@ -1726,6 +1963,63 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(64, routeTask.getSlotConfigSnapshotHash().length());
         assertEquals(binding.getId(), routeTask.getRouteBindingId());
         assertEquals(2, routeTasks(created).size());
+    }
+
+    @Test
+    void openOrCreate_allowsValidMultiStartMergeRouteGraphWhenBatchBindingsExist() {
+        Fixture fixture = insertRouteFixture(false, false);
+        routeProcessFlowEdgeMapper.deleteByRouteId(fixture.routeId());
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(fixture.routeId());
+        MesProRouteProcessDO firstStart = routeProcesses.get(0);
+        MesProRouteProcessDO secondStart = routeProcesses.get(1);
+        MesProProcessDO thirdProcess = MesProProcessDO.builder()
+                .code("P-MULTI-START-3")
+                .name("第三起点")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        processMapper.insert(thirdProcess);
+        MesProRouteProcessDO thirdStart = MesProRouteProcessDO.builder()
+                .routeId(fixture.routeId())
+                .processId(thirdProcess.getId())
+                .sort(30)
+                .keyFlag(false)
+                .checkFlag(false)
+                .build();
+        routeProcessMapper.insert(thirdStart);
+        MesProProcessDO mergeProcess = MesProProcessDO.builder()
+                .code("P-MULTI-MERGE")
+                .name("汇合工序")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        processMapper.insert(mergeProcess);
+        MesProRouteProcessDO merge = MesProRouteProcessDO.builder()
+                .routeId(fixture.routeId())
+                .processId(mergeProcess.getId())
+                .sort(40)
+                .keyFlag(false)
+                .checkFlag(false)
+                .build();
+        routeProcessMapper.insert(merge);
+        insertRouteFlowEdge(fixture.routeId(), firstStart.getId(), merge.getId(), 1);
+        insertRouteFlowEdge(fixture.routeId(), secondStart.getId(), merge.getId(), 2);
+        insertRouteFlowEdge(fixture.routeId(), thirdStart.getId(), merge.getId(), 3);
+        insertBatchUseConfig(fixture.routeId(), firstStart.getId(), "SEQUENTIAL",
+                insertReport("RPT-MULTI-START-1", "多起点1"));
+        insertBatchUseConfig(fixture.routeId(), secondStart.getId(), "SEQUENTIAL",
+                insertReport("RPT-MULTI-START-2", "多起点2"));
+        insertBatchUseConfig(fixture.routeId(), thirdStart.getId(), "SEQUENTIAL",
+                insertReport("RPT-MULTI-START-3", "多起点3"));
+        insertBatchUseConfig(fixture.routeId(), merge.getId(), "SEQUENTIAL",
+                insertReport("RPT-MULTI-MERGE", "汇合表单"));
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-MULTI-START-MERGE")
+                .setRouteId(fixture.routeId()));
+
+        List<EdhrBatchExecutionTaskRespVO> routeTasks = routeTasks(created);
+        assertEquals(4, routeTasks.size());
+        assertTrue(routeTasks.stream().anyMatch(task -> Objects.equals(task.getRouteProcessId(), merge.getId())));
     }
 
     @Test
@@ -3433,6 +3727,41 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         return reportId;
     }
 
+    private MesProBatchRecordVersionDO insertBatchRecordVersion(Long definitionId, String versionNo, String status) {
+        MesProBatchRecordVersionDO version = MesProBatchRecordVersionDO.builder()
+                .definitionId(definitionId)
+                .versionNo(versionNo)
+                .status(status)
+                .sourceFileName(versionNo + ".doc")
+                .sourceFileSha256("sha-" + definitionId + "-" + versionNo)
+                .approvedAt("APPROVED".equals(status) ? LocalDateTime.now() : null)
+                .build();
+        batchRecordVersionMapper.insert(version);
+        return version;
+    }
+
+    private String insertVersionedReport(String reportId, String name, Long definitionId, Long versionId,
+                                         Integer sourceTableIndex, String formSlotType) {
+        MesProBatchRecordReportDO report = new MesProBatchRecordReportDO();
+        report.setSampleKey("sample-" + reportId);
+        report.setBatchRecordName("压力泵批记录");
+        report.setFormSlotType(formSlotType);
+        report.setRouteKey("A");
+        report.setBatchRecordDefinitionId(definitionId);
+        report.setBatchRecordVersionId(versionId);
+        report.setSourceFileName("source-" + versionId + ".doc");
+        report.setSourceFileSha256("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        report.setSourceTableIndex(sourceTableIndex);
+        report.setTableTitle(name);
+        report.setReportId(reportId);
+        report.setReportCode(reportId);
+        report.setReportName(name);
+        report.setReportCategoryId("cat");
+        report.setLastImportTime(LocalDateTime.now());
+        reportMapper.insert(report);
+        return reportId;
+    }
+
     private MesProTaskDO insertProductionTask(Long workOrderId, Long routeId, Long processId, Long workstationId) {
         MesProTaskDO productionTask = MesProTaskDO.builder()
                 .code("TASK-" + randomLongId())
@@ -3498,6 +3827,17 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                     .reportSort(index + 1)
                     .build());
         }
+    }
+
+    private void insertRouteFlowEdge(Long routeId, Long sourceRouteProcessId, Long targetRouteProcessId, Integer sort) {
+        routeProcessFlowEdgeMapper.insert(MesProRouteProcessFlowEdgeDO.builder()
+                .routeId(routeId)
+                .graphVersion(1L)
+                .sourceRouteProcessId(sourceRouteProcessId)
+                .targetRouteProcessId(targetRouteProcessId)
+                .relationType("NORMAL")
+                .sort(sort)
+                .build());
     }
 
     private void insertBatchUseConfigWithSlots(Long routeId, Long routeProcessId, String executionMode,

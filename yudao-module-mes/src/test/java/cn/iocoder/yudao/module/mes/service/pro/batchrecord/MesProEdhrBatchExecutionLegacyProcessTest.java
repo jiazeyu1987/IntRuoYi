@@ -27,6 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -67,10 +69,16 @@ class MesProEdhrBatchExecutionLegacyProcessTest {
     }
 
     @Test
-    void resolveBatchTaskConfigs_shouldNormalizeHistoricalRouteProcessBinding() {
+    void resolveBatchTaskConfigs_shouldKeepFrozenHistoricalRouteProcessBinding() {
         MesProRouteDO route = MesProRouteDO.builder().id(ROUTE_ID).build();
         MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
                 .id(CURRENT_ROUTE_PROCESS_ID)
+                .routeId(ROUTE_ID)
+                .processId(PROCESS_ID)
+                .sort(10)
+                .build();
+        MesProRouteProcessDO frozenRouteProcess = MesProRouteProcessDO.builder()
+                .id(HISTORICAL_ROUTE_PROCESS_ID)
                 .routeId(ROUTE_ID)
                 .processId(PROCESS_ID)
                 .sort(10)
@@ -112,8 +120,8 @@ class MesProEdhrBatchExecutionLegacyProcessTest {
                         .build());
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(ROUTE_ID, "BATCH"))
                 .thenReturn(List.of(historicalConfig));
-        when(routeProcessService.resolveCurrentRouteProcess(HISTORICAL_ROUTE_PROCESS_ID, ROUTE_ID, null))
-                .thenReturn(currentRouteProcess);
+        when(routeProcessService.resolveFrozenRouteProcess(HISTORICAL_ROUTE_PROCESS_ID, ROUTE_ID, null))
+                .thenReturn(frozenRouteProcess);
         when(routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(
                 anyCollection(), eq("BATCH"))).thenReturn(List.of(historicalRecord));
         when(reportMapper.selectListByReportIds(anyCollection())).thenReturn(List.of(report));
@@ -130,6 +138,7 @@ class MesProEdhrBatchExecutionLegacyProcessTest {
         MesProRouteProcessDO resolvedRouteProcess =
                 (MesProRouteProcessDO) ReflectionTestUtils.getField(taskConfig, "routeProcess");
         assertNotNull(resolvedRouteProcess);
-        assertEquals(CURRENT_ROUTE_PROCESS_ID, resolvedRouteProcess.getId());
+        assertEquals(HISTORICAL_ROUTE_PROCESS_ID, resolvedRouteProcess.getId());
+        verify(routeProcessService, never()).resolveCurrentRouteProcess(HISTORICAL_ROUTE_PROCESS_ID, ROUTE_ID, null);
     }
 }

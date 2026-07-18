@@ -1,7 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourceSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourceRespVO;
@@ -44,7 +43,7 @@ import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PAC
 import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_REFERENCE_MISSING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -190,7 +189,8 @@ class MesProSchedulerWorkbenchRouteConfigPackageServiceTest {
         when(workstationMapper.selectByCode("WS-001"))
                 .thenReturn(MesMdWorkstationDO.builder().id(400L).code("WS-001").build());
         when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(any()))
-                .thenReturn(List.of(MesMdWorkstationWorkerDO.builder().id(401L).workstationId(400L).build()));
+                .thenReturn(List.of(MesMdWorkstationWorkerDO.builder()
+                        .id(401L).workstationId(400L).postId(1800L).build()));
 
         MesProSchedulerWorkbenchRouteConfigImportRespVO respVO =
                 service.importPackage(objectMapper.writeValueAsBytes(payload));
@@ -201,7 +201,7 @@ class MesProSchedulerWorkbenchRouteConfigPackageServiceTest {
                 ArgumentCaptor.forClass(MesProRouteScheduleConfigSaveReqVO.class);
         verify(routeFlowConfigService).saveRouteFlowConfigForConfigPackageImport(useConfigCaptor.capture());
         verify(routeScheduleConfigService).saveConfig(scheduleCaptor.capture());
-        verify(routeResourceService).saveResource(any());
+        verify(routeResourceService, never()).saveResource(any());
         assertEquals(10L, useConfigCaptor.getValue().getRouteId());
         assertEquals("MANUAL_OVERRIDE", scheduleCaptor.getValue().getCapacityMode());
         assertEquals(new BigDecimal("25"), scheduleCaptor.getValue().getHourlyCapacity());
@@ -251,32 +251,15 @@ class MesProSchedulerWorkbenchRouteConfigPackageServiceTest {
                 ArgumentCaptor.forClass(MesProRouteFlowConfigSaveReqVO.class);
         ArgumentCaptor<MesProRouteScheduleConfigSaveReqVO> scheduleCaptor =
                 ArgumentCaptor.forClass(MesProRouteScheduleConfigSaveReqVO.class);
-        ArgumentCaptor<MesProRouteResourceSaveReqVO> resourceCaptor =
-                ArgumentCaptor.forClass(MesProRouteResourceSaveReqVO.class);
         verify(routeFlowConfigService).saveRouteFlowConfigForConfigPackageImport(useConfigCaptor.capture());
         verify(routeScheduleConfigService).saveConfig(scheduleCaptor.capture());
-        verify(routeResourceService, times(2)).saveResource(resourceCaptor.capture());
+        verify(routeResourceService, never()).saveResource(any());
 
         assertEquals(110L, useConfigCaptor.getValue().getRouteId());
         assertEquals(1200L, useConfigCaptor.getValue().getProcessConfigs().get(0).getRouteProcessId());
         assertEquals(null, scheduleCaptor.getValue().getId());
         assertEquals(1010L, scheduleCaptor.getValue().getRouteVersionId());
         assertEquals(1200L, scheduleCaptor.getValue().getRouteProcessId());
-
-        List<MesProRouteResourceSaveReqVO> resources = resourceCaptor.getAllValues();
-        MesProRouteResourceSaveReqVO workerReq = resources.stream()
-                .filter(item -> "WORKER".equals(item.getResourceType()))
-                .findFirst()
-                .orElseThrow();
-        MesProRouteResourceSaveReqVO machineReq = resources.stream()
-                .filter(item -> "MACHINE".equals(item.getResourceType()))
-                .findFirst()
-                .orElseThrow();
-        assertEquals(1400L, workerReq.getWorkstationId());
-        assertEquals(1700L, workerReq.getWorkstationWorkerId());
-        assertEquals(1800L, workerReq.getPostId());
-        assertEquals(1400L, machineReq.getWorkstationId());
-        assertEquals(1600L, machineReq.getWorkstationMachineId());
         assertEquals(1, respVO.getRouteCount());
         assertEquals(1, respVO.getFlowConfigProcessCount());
         assertEquals(1, respVO.getScheduleConfigCount());
@@ -284,7 +267,7 @@ class MesProSchedulerWorkbenchRouteConfigPackageServiceTest {
     }
 
     @Test
-    void importPackage_shouldAllowWorkerBindingCreationWhenTargetPostBindingMissing() throws Exception {
+    void importPackage_shouldFailFastWhenTargetPostBindingMissing() throws Exception {
         MesProSchedulerWorkbenchRouteConfigPackageServiceImpl.RouteConfigPackage payload =
                 new MesProSchedulerWorkbenchRouteConfigPackageServiceImpl.RouteConfigPackage();
         payload.setPackageVersion("scheduler-route-config.v1");
@@ -310,18 +293,13 @@ class MesProSchedulerWorkbenchRouteConfigPackageServiceTest {
         when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(any()))
                 .thenReturn(List.of());
 
-        service.importPackage(objectMapper.writeValueAsBytes(payload));
-
-        ArgumentCaptor<MesProRouteResourceSaveReqVO> resourceCaptor =
-                ArgumentCaptor.forClass(MesProRouteResourceSaveReqVO.class);
-        verify(routeResourceService).saveResource(resourceCaptor.capture());
-        assertEquals(1400L, resourceCaptor.getValue().getWorkstationId());
-        assertEquals(null, resourceCaptor.getValue().getWorkstationWorkerId());
-        assertEquals(1800L, resourceCaptor.getValue().getPostId());
+        assertServiceException(() -> service.importPackage(objectMapper.writeValueAsBytes(payload)),
+                CONFIG_PACKAGE_REFERENCE_MISSING,
+                "工位编码【WS-001】未绑定岗位【1800】");
     }
 
     @Test
-    void importPackage_shouldAllowWorkerBindingCreationWhenSourcePostIdMissing() throws Exception {
+    void importPackage_shouldFailFastWhenWorkerBindingMissingAndSourcePostIdMissing() throws Exception {
         MesProSchedulerWorkbenchRouteConfigPackageServiceImpl.RouteConfigPackage payload =
                 new MesProSchedulerWorkbenchRouteConfigPackageServiceImpl.RouteConfigPackage();
         payload.setPackageVersion("scheduler-route-config.v1");
@@ -347,14 +325,9 @@ class MesProSchedulerWorkbenchRouteConfigPackageServiceTest {
         when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(any()))
                 .thenReturn(List.of());
 
-        service.importPackage(objectMapper.writeValueAsBytes(payload));
-
-        ArgumentCaptor<MesProRouteResourceSaveReqVO> resourceCaptor =
-                ArgumentCaptor.forClass(MesProRouteResourceSaveReqVO.class);
-        verify(routeResourceService).saveResource(resourceCaptor.capture());
-        assertEquals(1400L, resourceCaptor.getValue().getWorkstationId());
-        assertEquals(null, resourceCaptor.getValue().getWorkstationWorkerId());
-        assertEquals(null, resourceCaptor.getValue().getPostId());
+        assertServiceException(() -> service.importPackage(objectMapper.writeValueAsBytes(payload)),
+                CONFIG_PACKAGE_REFERENCE_MISSING,
+                "工位编码【WS-001】未绑定人力资源");
     }
 
     @Test

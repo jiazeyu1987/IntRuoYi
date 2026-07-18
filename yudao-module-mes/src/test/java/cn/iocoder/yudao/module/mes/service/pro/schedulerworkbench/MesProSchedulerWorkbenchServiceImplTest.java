@@ -282,6 +282,21 @@ class MesProSchedulerWorkbenchServiceImplTest {
     }
 
     @Test
+    void savePolicySettings_shouldAcceptDecimalManualOverrideHourlyCapacity() {
+        when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(null);
+
+        MesProSchedulerWorkbenchPolicySettingsRespVO saved = service.savePolicySettings(policySettings("05:00", "06:00",
+                "CREATED_TIME", false, true, true,
+                true, "MANUAL_OVERRIDE", new BigDecimal("12.5"), null, null,
+                false, 4, new BigDecimal("32")));
+
+        assertEquals("MANUAL_OVERRIDE", saved.getDefaultScheduleCapacityMode());
+        assertEquals(new BigDecimal("12.5"), saved.getDefaultFiniteHourlyCapacity());
+        verify(configService).createConfig(argThat((ConfigSaveReqVO create) ->
+                create.getValue().contains("\"defaultFiniteHourlyCapacity\":12.5")));
+    }
+
+    @Test
     void getPolicySettings_shouldMergeDefaultSchedulingFieldsWhenInfraConfigStillUsesLegacyJson() {
         ConfigDO config = new ConfigDO();
         config.setId(9002L);

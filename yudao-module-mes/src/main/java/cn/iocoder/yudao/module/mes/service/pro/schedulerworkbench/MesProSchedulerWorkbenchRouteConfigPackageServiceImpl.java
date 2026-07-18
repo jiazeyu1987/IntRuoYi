@@ -8,7 +8,6 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRoutePage
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourcePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourceRespVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.resource.MesProRouteResourceSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowConfigSaveReqVO;
@@ -147,7 +146,7 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
                 if ("UNCONFIGURED".equals(resource.getResourceType())) {
                     continue;
                 }
-                routeResourceService.saveResource(buildResourceSaveReq(resource, resolvedContext));
+                validateRouteResourceReference(resource, resolvedContext);
                 resourceCount++;
             }
         }
@@ -296,23 +295,20 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         return remark + "; " + LEGACY_FINITE_HOURLY_IMPORT_MARK;
     }
 
-    private MesProRouteResourceSaveReqVO buildResourceSaveReq(MesProRouteResourceRespVO resource,
-                                                              ResolvedRouteContext resolvedContext) {
-        MesProRouteResourceSaveReqVO reqVO = new MesProRouteResourceSaveReqVO();
-        reqVO.setResourceType(resource.getResourceType());
+    private void validateRouteResourceReference(MesProRouteResourceRespVO resource,
+                                                ResolvedRouteContext resolvedContext) {
         Long workstationId = resolvedContext.resolveWorkstationId(resource.getWorkstationCode(), resource.getWorkstationId());
-        reqVO.setWorkstationId(workstationId);
-        reqVO.setWorkstationMachineId(resolvedContext.resolveWorkstationMachineId(resource, workstationId));
-        reqVO.setMachineryQuantity(resource.getMachineryQuantity());
-        reqVO.setMachineryStandardHourlyCapacity(resource.getMachineryStandardHourlyCapacity());
-        ResolvedWorker worker = resolvedContext.resolveWorker(resource, workstationId);
-        reqVO.setWorkstationWorkerId(worker.workerId());
-        reqVO.setPostId(worker.postId());
-        reqVO.setWorkerQuantity(resource.getWorkerQuantity());
-        reqVO.setSingleStandardHourlyCapacity(resource.getSingleStandardHourlyCapacity());
-        reqVO.setShiftHours(resource.getBudgetDailyCapacity());
-        reqVO.setRemark(resource.getCapacitySource());
-        return reqVO;
+        if ("MACHINE".equals(resource.getResourceType())) {
+            resolvedContext.resolveWorkstationMachineId(resource, workstationId);
+            return;
+        }
+        if ("WORKER".equals(resource.getResourceType())) {
+            resolvedContext.resolveWorker(resource, workstationId);
+            return;
+        }
+        throw exception(CONFIG_PACKAGE_CONTENT_INVALID,
+                "路线编码【" + resolvedContext.routeCode() + "】包含不支持的资源类型，resourceType="
+                        + resource.getResourceType());
     }
 
     private ResolvedRouteContext resolveRouteContext(RouteConfigRoutePayload route) {
@@ -470,6 +466,10 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
             return routeVersionId;
         }
 
+        private String routeCode() {
+            return routeCode;
+        }
+
         private Long resolveRouteProcessId(Long sourceRouteProcessId, String processCode, Integer sort) {
             Long targetId = routeProcessIdMap.get(sourceRouteProcessId);
             if (targetId != null) {
@@ -524,13 +524,16 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
                         .filter(item -> ObjUtil.equal(item.getPostId(), resource.getPostId()))
                         .map(item -> new ResolvedWorker(item.getId(), item.getPostId()))
                         .findFirst()
-                        .orElse(new ResolvedWorker(null, resource.getPostId()));
+                        .orElseThrow(() -> exception(CONFIG_PACKAGE_REFERENCE_MISSING,
+                                "工位编码【" + resource.getWorkstationCode() + "】未绑定岗位【"
+                                        + resource.getPostId() + "】"));
             }
             MesMdWorkstationWorkerDO worker = bindings.stream()
                     .min(Comparator.comparing(MesMdWorkstationWorkerDO::getId, Comparator.nullsLast(Long::compareTo)))
                     .orElse(null);
             if (worker == null) {
-                return new ResolvedWorker(null, null);
+                throw exception(CONFIG_PACKAGE_REFERENCE_MISSING,
+                        "工位编码【" + resource.getWorkstationCode() + "】未绑定人力资源");
             }
             return new ResolvedWorker(worker.getId(), worker.getPostId());
         }

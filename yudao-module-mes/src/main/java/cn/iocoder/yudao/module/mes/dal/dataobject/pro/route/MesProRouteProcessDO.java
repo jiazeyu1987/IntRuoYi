@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.dal.dataobject.pro.route;
 
 import cn.iocoder.yudao.framework.mybatis.core.dataobject.BaseDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableId;
@@ -40,6 +41,11 @@ public class MesProRouteProcessDO extends BaseDO {
      * 关联 {@link MesProProcessDO#getId()}
      */
     private Long processId;
+    /**
+     * 绑定工作站编号
+     *
+     * 关联 {@link MesMdWorkstationDO#getId()}
+     */
     private Long workstationId;
     /**
      * 序号

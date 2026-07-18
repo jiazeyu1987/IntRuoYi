@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.system.api.permission;
 
 import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.module.system.api.permission.dto.SystemEntitlementRevokeReqDTO;
+import cn.iocoder.yudao.module.system.api.permission.dto.SystemEntitlementSyncReqDTO;
 
 import java.util.Collection;
 import java.util.Set;
@@ -36,5 +38,19 @@ public interface PermissionApi extends PermissionCommonApi {
      * @return 是否拥有角色或超级管理员角色
      */
     boolean hasAnyRolesOrSuperAdmin(Long userId, String... roles);
+
+    /**
+     * 同步业务责任产生的动态权益声明。
+     *
+     * @param reqDTO 动态权益同步请求
+     */
+    void syncEntitlementClaims(SystemEntitlementSyncReqDTO reqDTO);
+
+    /**
+     * 显式撤销业务责任来源产生的动态权益声明。
+     *
+     * @param reqDTO 动态权益撤销请求
+     */
+    void revokeEntitlementSource(SystemEntitlementRevokeReqDTO reqDTO);
 
 }

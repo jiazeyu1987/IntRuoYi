@@ -3,8 +3,15 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.usermodel.XWPFFooter;
+import org.apache.poi.xwpf.usermodel.XWPFHeader;
+import org.apache.poi.xwpf.usermodel.XWPFParagraph;
+import org.apache.poi.xwpf.usermodel.XWPFRun;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
+import org.apache.poi.xwpf.usermodel.XWPFTableCell;
 import org.apache.poi.xwpf.usermodel.XWPFTableRow;
+import org.apache.poi.xwpf.usermodel.UnderlinePatterns;
+import org.apache.poi.wp.usermodel.HeaderFooterType;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTBorder;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTcBorders;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.STBorder;
@@ -30,6 +37,8 @@ class MesProBatchRecordDocParserTest {
             "D:\\ProjectPackage\\Int\\IntRuoyi\\resource\\\u6279\u8bb0\u5f55\u6a21\u677f.doc");
     private static final Path PRESSURE_PUMP_SAMPLE = Path.of(
             "C:\\Users\\BJB110\\Desktop\\\u6587\u6863\\\u6279\u8bb0\u5f55\u538b\u529b\u6cf5.doc");
+    private static final Path PROCESS_INSPECTION_DOCX_SAMPLE = Path.of(
+            "C:\\Users\\BJB110\\Desktop\\\u6587\u6863\\\u8fc7\u7a0b\u68c0\u9a8c\u8bb0\u5f55.docx");
 
     private static final List<String> EXPECTED_TITLES = List.of(
             "\u4ea7\u54c1\u4fe1\u606f",
@@ -169,6 +178,73 @@ class MesProBatchRecordDocParserTest {
     }
 
     @Test
+    void parseDocx_extractsGenericHeaderAndFooterFrameFromDocumentParts() throws Exception {
+        byte[] bytes = buildDocxWithDocumentFrameSample();
+
+        List<MesProBatchRecordParsedTable> tables = parser.parseDocx(bytes);
+
+        assertEquals(1, tables.size());
+        MesProBatchRecordDocumentFrame documentFrame = tables.get(0).getDocumentFrame();
+        assertFalse(documentFrame.getHeaderRows().isEmpty(), "docx header table rows should be preserved");
+        assertContainsText(documentFrame.getHeaderRows(), "文件标题");
+        assertContainsText(documentFrame.getHeaderRows(), "记录编号");
+        assertContainsText(documentFrame.getHeaderRows(), "DOC-001");
+        assertContainsText(documentFrame.getFooterRows(), "生效日期：2026年02月02日");
+    }
+
+    @Test
+    void parseDocx_preservesRealProcessInspectionDocumentHeaderFrame() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PROCESS_INSPECTION_DOCX_SAMPLE),
+                "process inspection docx sample fixture is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PROCESS_INSPECTION_DOCX_SAMPLE);
+
+        List<MesProBatchRecordParsedTable> tables = parser.parseDocx(bytes);
+
+        assertFalse(tables.isEmpty());
+        MesProBatchRecordDocumentFrame documentFrame = tables.get(0).getDocumentFrame();
+        assertFalse(documentFrame.getHeaderRows().isEmpty(), "real process inspection docx header should be preserved");
+        assertContainsText(documentFrame.getHeaderRows(), "过程检验记录");
+        assertContainsText(documentFrame.getHeaderRows(), "记录编号");
+        assertContainsText(documentFrame.getHeaderRows(), "RE-PQC-IDPR-001-01");
+        assertContainsText(documentFrame.getHeaderRows(), "版本");
+        assertContainsText(documentFrame.getHeaderRows(), "页码");
+        assertContainsText(documentFrame.getHeaderRows(), "1 of 5");
+        assertNotContainsText(documentFrame.getHeaderRows(), "1 of 8");
+
+        MesProBatchRecordParsedTable calibrated =
+                new MesProBatchRecordReportLayoutCalibrator().calibrate(tables.get(0));
+        assertTrue(rowIndexOfText(calibrated.getRows(), "过程检验记录") >= 0,
+                "calibrated recognition should render the docx header before the body table");
+        assertTrue(rowIndexOfText(calibrated.getRows(), "生产批号")
+                        > rowIndexOfText(calibrated.getRows(), "过程检验记录"),
+                "body table should stay after the restored docx header");
+    }
+
+    @Test
+    void parseDocx_preservesDeclaredTableRowHeights() throws Exception {
+        byte[] bytes = buildDocxWithDeclaredRowHeights();
+
+        List<MesProBatchRecordParsedTable> tables = parser.parseDocx(bytes);
+
+        assertEquals(1, tables.size());
+        assertEquals(24, rowHeight(tables.get(0).getRows().get(0)));
+        assertEquals(48, rowHeight(tables.get(0).getRows().get(1)));
+    }
+
+    @Test
+    void parseDocx_preservesUnderlinedBlankRunsAsFillableMarkers() throws Exception {
+        byte[] bytes = buildDocxWithUnderlinedBlankRuns();
+
+        List<MesProBatchRecordParsedTable> tables = parser.parseDocx(bytes);
+
+        assertEquals(1, tables.size());
+        String text = tables.get(0).getRows().get(0).get(0).getText();
+        assertTrue(text.contains("合格数量：___"), "underlined blank runs after labels should survive parsing");
+        assertTrue(text.contains("不合格数量：___"), "multiple underlined blank runs in one cell should be preserved");
+        assertFalse(text.contains("合格数量：；"), "underlined blanks must not collapse into an empty label separator");
+    }
+
+    @Test
     void parseDocx_marksDiagonalBorderCellsAsForbidden() throws Exception {
         byte[] bytes = buildDocxDiagonalSlashSample();
 
@@ -262,12 +338,44 @@ class MesProBatchRecordDocParserTest {
     }
 
     private static void assertContainsText(MesProBatchRecordParsedTable table, String expectedText) {
-        boolean found = table.getRows().stream()
+        assertContainsText(table.getRows(), expectedText);
+    }
+
+    private static void assertContainsText(List<List<MesProBatchRecordParsedCell>> rows, String expectedText) {
+        boolean found = rows.stream()
                 .flatMap(List::stream)
                 .map(MesProBatchRecordParsedCell::getText)
                 .filter(text -> text != null)
                 .anyMatch(text -> text.contains(expectedText));
         assertTrue(found, "missing text: " + expectedText);
+    }
+
+    private static void assertNotContainsText(List<List<MesProBatchRecordParsedCell>> rows, String unexpectedText) {
+        boolean found = rows.stream()
+                .flatMap(List::stream)
+                .map(MesProBatchRecordParsedCell::getText)
+                .filter(text -> text != null)
+                .anyMatch(text -> text.contains(unexpectedText));
+        assertFalse(found, "unexpected text: " + unexpectedText);
+    }
+
+    private static int rowHeight(List<MesProBatchRecordParsedCell> row) {
+        return row.stream()
+                .mapToInt(MesProBatchRecordParsedCell::getHeightPx)
+                .max()
+                .orElse(0);
+    }
+
+    private static int rowIndexOfText(List<List<MesProBatchRecordParsedCell>> rows, String expectedText) {
+        for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+            for (MesProBatchRecordParsedCell cell : rows.get(rowIndex)) {
+                String text = cell.getText();
+                if (text != null && text.contains(expectedText)) {
+                    return rowIndex;
+                }
+            }
+        }
+        return -1;
     }
 
     private static MesProBatchRecordParsedTable tableByTitle(List<MesProBatchRecordParsedTable> tables, String title) {
@@ -295,6 +403,67 @@ class MesProBatchRecordDocParserTest {
             document.write(outputStream);
             return outputStream.toByteArray();
         }
+    }
+
+    private static byte[] buildDocxWithDocumentFrameSample() throws Exception {
+        try (XWPFDocument document = new XWPFDocument();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            XWPFHeader header = document.createHeader(HeaderFooterType.DEFAULT);
+            XWPFTable headerTable = header.createTable(2, 3);
+            headerTable.getRow(0).getCell(0).setText("文件标题");
+            headerTable.getRow(0).getCell(1).setText("记录编号");
+            headerTable.getRow(0).getCell(2).setText("DOC-001");
+            headerTable.getRow(1).getCell(0).setText("版本");
+            headerTable.getRow(1).getCell(1).setText("A/0");
+            headerTable.getRow(1).getCell(2).setText("页码");
+            XWPFFooter footer = document.createFooter(HeaderFooterType.DEFAULT);
+            footer.createParagraph().createRun().setText("生效日期：2026年02月02日");
+
+            XWPFTable bodyTable = document.createTable(2, 2);
+            bodyTable.getRow(0).getCell(0).setText("检验项目");
+            bodyTable.getRow(0).getCell(1).setText("判定");
+            bodyTable.getRow(1).getCell(0).setText("外观");
+            bodyTable.getRow(1).getCell(1).setText("合格");
+
+            document.write(outputStream);
+            return outputStream.toByteArray();
+        }
+    }
+
+    private static byte[] buildDocxWithDeclaredRowHeights() throws Exception {
+        try (XWPFDocument document = new XWPFDocument();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            XWPFTable table = document.createTable(2, 1);
+            table.getRow(0).setHeight(360);
+            table.getRow(0).getCell(0).setText("标准高度行");
+            table.getRow(1).setHeight(720);
+            table.getRow(1).getCell(0).setText("较高明细行");
+            document.write(outputStream);
+            return outputStream.toByteArray();
+        }
+    }
+
+    private static byte[] buildDocxWithUnderlinedBlankRuns() throws Exception {
+        try (XWPFDocument document = new XWPFDocument();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            XWPFTable table = document.createTable(1, 1);
+            XWPFTableCell cell = table.getRow(0).getCell(0);
+            cell.removeParagraph(0);
+            XWPFParagraph paragraph = cell.addParagraph();
+            paragraph.createRun().setText("合格数量：");
+            underlinedBlankRun(paragraph, "        ");
+            paragraph.createRun().setText("；不合格数量：");
+            underlinedBlankRun(paragraph, "        ");
+            paragraph.createRun().setText("；不合格评审报告编号（若有）：");
+            document.write(outputStream);
+            return outputStream.toByteArray();
+        }
+    }
+
+    private static void underlinedBlankRun(XWPFParagraph paragraph, String text) {
+        XWPFRun run = paragraph.createRun();
+        run.setUnderline(UnderlinePatterns.SINGLE);
+        run.setText(text);
     }
 
     private static byte[] buildDocxDiagonalSlashSample() throws Exception {

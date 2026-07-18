@@ -104,14 +104,20 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
     @Override
     public void updateFeedback(MesProFeedbackSaveReqVO updateReqVO) {
         // 1.1 校验存在 + 草稿状态
-        validateFeedbackStatusPrepare(updateReqVO.getId());
+        MesProFeedbackDO existing = validateFeedbackStatusPrepare(updateReqVO.getId());
+        boolean keepExistingScheduleSnapshot = existing.getScheduleOrderId() != null
+                && existing.getScheduleOrderProcessId() != null;
+        if (keepExistingScheduleSnapshot) {
+            updateReqVO.setScheduleOrderId(existing.getScheduleOrderId());
+            updateReqVO.setScheduleOrderProcessId(existing.getScheduleOrderProcessId());
+        }
         // 1.2 校验业务数据
-        MesProTaskDO task = validateFeedbackData(updateReqVO, false);
+        MesProTaskDO task = validateFeedbackData(updateReqVO, keepExistingScheduleSnapshot);
 
         // 2. 更新（自动填充 itemId）
         MesProFeedbackDO updateObj = BeanUtils.toBean(updateReqVO, MesProFeedbackDO.class)
                 .setItemId(task.getItemId());
-        fillScheduleOrderSnapshot(updateObj, false);
+        fillScheduleOrderSnapshot(updateObj, keepExistingScheduleSnapshot);
         feedbackMapper.updateById(updateObj);
     }
 
@@ -365,7 +371,7 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
                 || !Boolean.TRUE.equals(scheduleOrderProcess.getEnabled())) {
             throw exception(PRO_FEEDBACK_ROUTE_PROCESS_INVALID);
         }
-        MesProRouteProcessDO routeProcess = routeProcessService.resolveCurrentRouteProcess(
+        MesProRouteProcessDO routeProcess = routeProcessService.resolveFrozenRouteProcess(
                 scheduleOrderProcess.getRouteProcessId(), scheduleOrder.getRouteId(),
                 scheduleOrderProcess.getProcessId());
 
@@ -375,17 +381,24 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
     }
 
     private MesProRouteProcessDO resolveCurrentRouteProcess(MesProFeedbackDO feedback) {
-        Long routeProcessId = null;
         if (feedback.getScheduleOrderProcessId() != null) {
             MesProScheduleOrderProcessDO scheduleOrderProcess =
                     scheduleOrderProcessMapper.selectById(feedback.getScheduleOrderProcessId());
             if (scheduleOrderProcess == null) {
                 throw exception(PRO_FEEDBACK_ROUTE_PROCESS_INVALID);
             }
-            routeProcessId = scheduleOrderProcess.getRouteProcessId();
+            return routeProcessService.resolveFrozenRouteProcess(
+                    scheduleOrderProcess.getRouteProcessId(), feedback.getRouteId(), feedback.getProcessId());
         }
-        return routeProcessService.resolveCurrentRouteProcess(
-                routeProcessId, feedback.getRouteId(), feedback.getProcessId());
+        if (feedback.getScheduleOrderId() != null) {
+            throw exception(PRO_FEEDBACK_ROUTE_PROCESS_INVALID);
+        }
+        MesProRouteProcessDO routeProcess =
+                routeProcessService.resolveCurrentRouteProcess(null, feedback.getRouteId(), feedback.getProcessId());
+        if (routeProcess == null) {
+            throw exception(PRO_FEEDBACK_ROUTE_PROCESS_INVALID);
+        }
+        return routeProcess;
     }
 
     private void validateTaskRelation(MesProTaskDO task, MesMdWorkstationDO workstation,

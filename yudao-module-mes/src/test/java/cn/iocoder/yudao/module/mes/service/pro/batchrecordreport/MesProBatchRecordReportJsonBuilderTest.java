@@ -24,6 +24,8 @@ class MesProBatchRecordReportJsonBuilderTest {
             "D:\\ProjectPackage\\Int\\IntRuoyi\\resource\\批记录模板.doc");
     private static final Path PRESSURE_PUMP_SAMPLE = Path.of(
             "C:\\Users\\BJB110\\Desktop\\文档\\批记录压力泵.doc");
+    private static final Path PROCESS_INSPECTION_DOCX_SAMPLE = Path.of(
+            "C:\\Users\\BJB110\\Desktop\\文档\\过程检验记录.docx");
     private static final List<String> REPEATED_EQUIPMENT_MATRIX_LABELS = List.of(
             "封口热合机", "热合机", "自动热合机", "□是", "□否");
 
@@ -347,7 +349,7 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
-    void build_shouldRenderMultilineChecklistChoiceCellsAsCheckboxFillForms() {
+    void build_shouldKeepInlineCheckboxChoicesInsideSingleVisualCell() {
         MesProBatchRecordParsedTable source = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(6)
                 .tableTitle("通用工序生产记录")
@@ -399,17 +401,86 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertNotNull(fillForm);
         assertEquals("checkbox", fillForm.getString("componentFlag"));
         assertEquals(Boolean.FALSE, fillForm.get("defaultValue"));
+        assertEquals(2, fillForm.getJSONArray("options").size());
+        assertTrue(hasCheckboxFillFormOption(fillForm, "符合要求"));
+        assertTrue(hasCheckboxFillFormOption(fillForm, "不符合要求"));
         assertNotNull(rule);
         assertEquals("BOOLEAN", rule.getString("valueType"));
         assertEquals("checkbox", rule.getString("componentFlag"));
-        assertEquals(2, countCheckboxFillForms(bodyCells));
-        assertTrue(hasCheckboxFillFormLabel(bodyCells, "不符合要求"));
+        assertEquals(1, countCheckboxFillForms(bodyCells));
+        assertFalse(hasCheckboxFillFormLabel(bodyCells, "不符合要求"),
+                "inline checkbox choices without trailing fillable text must not be split into a narrow table cell");
 
         int equipmentRowIndex = findRenderedRowIndexByText(root, "封口热合机：□A05199");
         JSONObject equipmentCell = findCellByText(root.getJSONObject("rows")
                 .getJSONObject(String.valueOf(equipmentRowIndex))
                 .getJSONObject("cells"), "封口热合机");
         assertTrue(!equipmentCell.containsKey("fillForm"));
+    }
+
+    @Test
+    void build_shouldKeepYesNoCheckboxChoicesInsideSingleVisualCell() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("generic yes no checkbox")
+                .rowCount(2)
+                .columnCount(4)
+                .rows(List.of(
+                        row("项目", "结果", "操作人/日期", "复核人/日期"),
+                        row("清洁卫生", "□是 □否", "", "")
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject cells = root.getJSONObject("rows").getJSONObject("1").getJSONObject("cells");
+        JSONObject checkboxCell = cells.getJSONObject("1");
+        JSONObject fillForm = checkboxCell.getJSONObject("fillForm");
+
+        assertNotNull(fillForm);
+        assertEquals("checkbox", fillForm.getString("componentFlag"));
+        assertEquals(2, fillForm.getJSONArray("options").size());
+        assertTrue(hasCheckboxFillFormOption(fillForm, "是"));
+        assertTrue(hasCheckboxFillFormOption(fillForm, "否"));
+        assertEquals(1, countCheckboxFillForms(cells));
+    }
+
+    @Test
+    void build_shouldKeepRealAssemblyInlineCheckboxChoicesInsideSingleVisualCell() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PRESSURE_PUMP_SAMPLE),
+                "pressure pump source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PRESSURE_PUMP_SAMPLE);
+        MesProBatchRecordRouteBRecognizer recognizer = new MesProBatchRecordRouteBRecognizer();
+        MesProBatchRecordParsedTable parsedTable = recognizer.recognize(
+                        PRESSURE_PUMP_SAMPLE, bytes, PRESSURE_PUMP_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(item -> "组装Ⅰ工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        int checklistRowIndex = findRenderedRowIndexes(root, row -> {
+                    String text = renderedRowText(row);
+                    return text.contains("工作场所") && text.contains("符合要求");
+                })
+                .stream()
+                .findFirst()
+                .orElseThrow();
+        JSONObject cells = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(checklistRowIndex))
+                .getJSONObject("cells");
+        JSONObject checkboxCell = findCellByText(cells, "□符合要求");
+        JSONObject fillForm = checkboxCell.getJSONObject("fillForm");
+
+        assertNotNull(fillForm);
+        assertEquals("checkbox", fillForm.getString("componentFlag"));
+        assertEquals(2, fillForm.getJSONArray("options").size());
+        assertTrue(hasCheckboxFillFormOption(fillForm, "符合要求"));
+        assertTrue(hasCheckboxFillFormOption(fillForm, "不符合要求"));
+        assertEquals(1, countCheckboxFillForms(cells),
+                "real assembly checklist choices must stay inside one visual result cell");
+        assertFalse(hasCheckboxFillFormLabel(cells, "不符合要求"),
+                "real assembly checklist must not render the second choice in a narrow table cell");
     }
 
     @Test
@@ -447,6 +518,166 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertTrue(hasCheckboxFillFormLabel(bodyCells, "不符合要求"));
         assertTrue(hasInputTextFillFormWithBlankPlaceholder(bodyCells),
                 "the trailing underline must remain a writable text area after the second checkbox");
+    }
+
+    @Test
+    void build_shouldExpandInlineUnderlineFillablePromptsIntoTextInputs() {
+        MesProBatchRecordParsedTable source = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(17)
+                .tableTitle("过程检验记录")
+                .rowCount(2)
+                .columnCount(16)
+                .rows(List.of(
+                        List.of(sourceBackedCell("检测结果", 1, 16, 960, 28, false, false, true)),
+                        List.of(sourceBackedCell(
+                                "合格数量：________；不合格数量：________；不合格评审报告编号（若有）：",
+                                1, 16, 960, 36, false, false, false))
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(source, REPORT_CODE));
+        int bodyRowIndex = findRenderedRowIndexes(root, row -> renderedRowText(row).contains("合格数量"))
+                .stream()
+                .findFirst()
+                .orElseThrow();
+        JSONObject bodyCells = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(bodyRowIndex))
+                .getJSONObject("cells");
+
+        assertEquals(3, countInputTextFillForms(bodyCells),
+                "every inline writable blank, including the trailing label blank, should become an input");
+        assertTrue(renderedRowText(root.getJSONObject("rows").getJSONObject(String.valueOf(bodyRowIndex)))
+                .contains("不合格评审报告编号"));
+    }
+
+    @Test
+    void build_shouldRenderNarrativePromptBlankAreaAsTextarea() {
+        MesProBatchRecordParsedTable source = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(18)
+                .tableTitle("过程检验记录")
+                .rowCount(2)
+                .columnCount(16)
+                .rows(List.of(
+                        List.of(sourceBackedCell("过程检验记录", 1, 16, 960, 28, false, false, true)),
+                        List.of(sourceBackedCell("备注：特殊内容（如不合格描述）可填写进下面空白处。",
+                                1, 16, 960, 72, false, false, false))
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(source, REPORT_CODE));
+        int bodyRowIndex = findRenderedRowIndexes(root, row -> renderedRowText(row).contains("特殊内容"))
+                .stream()
+                .findFirst()
+                .orElseThrow();
+        JSONObject bodyCell = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(bodyRowIndex))
+                .getJSONObject("cells")
+                .getJSONObject("0");
+
+        assertEquals("input-textarea", bodyCell.getJSONObject("fillForm").getString("componentFlag"));
+        assertTrue(bodyCell.getString("text").contains("备注"));
+    }
+
+    @Test
+    void build_shouldRecognizeRealProcessInspectionInlineBlankAreasAsTextInputs() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PROCESS_INSPECTION_DOCX_SAMPLE),
+                "process inspection docx sample fixture is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PROCESS_INSPECTION_DOCX_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = calibrator.calibrate(parser.parseDocx(bytes).get(0));
+
+        JSONObject root = JSON.parseObject(builder.build(parsedTable, REPORT_CODE));
+        String renderedText = renderedSheetText(root);
+        int summaryRowIndex = findRenderedRowIndexes(root, row -> renderedRowText(row).contains("合格数量")
+                        && renderedRowText(row).contains("不合格数量")
+                        && renderedRowText(row).contains("不合格评审报告编号"))
+                .stream()
+                .findFirst()
+                .orElseThrow();
+        JSONObject summaryCells = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(summaryRowIndex))
+                .getJSONObject("cells");
+        int remarkRowIndex = findRenderedRowIndexes(root, row -> renderedRowText(row).contains("特殊内容")
+                        && renderedRowText(row).contains("空白处"))
+                .stream()
+                .findFirst()
+                .orElseThrow();
+        JSONObject remarkCells = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(remarkRowIndex))
+                .getJSONObject("cells");
+
+        assertTrue(renderedText.contains("1 of 5"));
+        assertFalse(renderedText.contains("1 of 8"));
+        assertTrue(countInputTextFillForms(summaryCells) >= 3,
+                "real process inspection footer summary blanks should be writable text inputs");
+        assertTrue(hasTextareaFillForm(remarkCells),
+                "real process inspection remark blank area should be a writable textarea");
+    }
+
+    @Test
+    void build_shouldKeepSequenceNumberColumnAsStaticNumbers() {
+        MesProBatchRecordParsedTable source = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(17)
+                .tableTitle("过程检验记录")
+                .rowCount(5)
+                .columnCount(6)
+                .rows(List.of(
+                        List.of(
+                                sourceBackedCell("序号", 1, 1, 54, 28, false, false, true),
+                                sourceBackedCell("检验日期", 1, 1, 78, 28, false, false, true),
+                                sourceBackedCell("检验项目", 1, 1, 86, 28, false, false, true),
+                                sourceBackedCell("检测数量pcs", 1, 1, 92, 28, false, false, true),
+                                sourceBackedCell("检测结果", 1, 1, 180, 28, false, false, true),
+                                sourceBackedCell("检验设备", 1, 1, 86, 28, false, false, true)
+                        ),
+                        List.of(
+                                sourceBackedCell("", 1, 1, 54, 36, false, false, false),
+                                sourceBackedCell("", 1, 1, 78, 36, true, false, false),
+                                sourceBackedCell("清洗", 1, 1, 86, 36, false, false, false),
+                                sourceBackedCell("抽检", 1, 1, 92, 36, false, false, true),
+                                sourceBackedCell("□符合要求  □不符合要求____", 1, 1, 180, 36, false, false, false),
+                                sourceBackedCell("目测", 1, 1, 86, 36, false, false, false)
+                        ),
+                        List.of(
+                                sourceBackedCell("", 1, 1, 54, 36, false, false, false),
+                                sourceBackedCell("", 1, 1, 78, 36, true, false, false),
+                                sourceBackedCell("精洗", 1, 1, 86, 36, false, false, false),
+                                sourceBackedCell("抽检", 1, 1, 92, 36, false, false, true),
+                                sourceBackedCell("□符合要求  □不符合要求____", 1, 1, 180, 36, false, false, false),
+                                sourceBackedCell("目测", 1, 1, 86, 36, false, false, false)
+                        ),
+                        List.of(
+                                sourceBackedCell("", 2, 1, 54, 72, false, false, false),
+                                sourceBackedCell("", 2, 1, 78, 72, true, false, false),
+                                sourceBackedCell("组装I", 2, 1, 86, 72, false, false, true),
+                                sourceBackedCell("首检", 1, 1, 92, 36, false, false, true),
+                                sourceBackedCell("□符合要求  □不符合要求____", 1, 1, 180, 36, false, false, false),
+                                sourceBackedCell("目测", 2, 1, 86, 72, false, false, false)
+                        ),
+                        List.of(
+                                sourceBackedCell("抽检", 1, 1, 92, 36, false, false, true),
+                                sourceBackedCell("□符合要求  □不符合要求____", 1, 1, 180, 36, false, false, false)
+                        )
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(source, REPORT_CODE));
+        JSONObject row1Cells = root.getJSONObject("rows").getJSONObject("1").getJSONObject("cells");
+        JSONObject row2Cells = root.getJSONObject("rows").getJSONObject("2").getJSONObject("cells");
+        JSONObject row3Cells = root.getJSONObject("rows").getJSONObject("3").getJSONObject("cells");
+
+        JSONObject sequence1 = row1Cells.getJSONObject("0");
+        JSONObject sequence2 = row2Cells.getJSONObject("0");
+        JSONObject sequence3 = row3Cells.getJSONObject("0");
+
+        assertEquals("1", sequence1.getString("text"));
+        assertEquals("2", sequence2.getString("text"));
+        assertEquals("3", sequence3.getString("text"));
+        assertFalse(sequence1.containsKey("fillForm"));
+        assertFalse(sequence2.containsKey("fillForm"));
+        assertFalse(sequence3.containsKey("fillForm"));
+        assertEquals(1, sequence3.getJSONArray("merge").getIntValue(0));
+        assertNotNull(row1Cells.getJSONObject("1").getJSONObject("fillForm"),
+                "ordinary blank cells outside the sequence column must remain fillable");
     }
 
     @Test
@@ -3021,6 +3252,33 @@ class MesProBatchRecordReportJsonBuilderTest {
         return count;
     }
 
+    private static int countInputTextFillForms(JSONObject cells) {
+        int count = 0;
+        for (String cellKey : cells.keySet()) {
+            if ("len".equals(cellKey)) {
+                continue;
+            }
+            JSONObject fillForm = cells.getJSONObject(cellKey).getJSONObject("fillForm");
+            if (fillForm != null && "input-text".equals(fillForm.getString("componentFlag"))) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static boolean hasTextareaFillForm(JSONObject cells) {
+        for (String cellKey : cells.keySet()) {
+            if ("len".equals(cellKey)) {
+                continue;
+            }
+            JSONObject fillForm = cells.getJSONObject(cellKey).getJSONObject("fillForm");
+            if (fillForm != null && "input-textarea".equals(fillForm.getString("componentFlag"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean hasCheckboxFillFormLabel(JSONObject cells, String labelText) {
         for (String cellKey : cells.keySet()) {
             if ("len".equals(cellKey)) {
@@ -3030,6 +3288,20 @@ class MesProBatchRecordReportJsonBuilderTest {
             if (fillForm != null
                     && "checkbox".equals(fillForm.getString("componentFlag"))
                     && labelText.equals(fillForm.getString("labelText"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasCheckboxFillFormOption(JSONObject fillForm, String labelText) {
+        JSONArray options = fillForm.getJSONArray("options");
+        if (options == null) {
+            return false;
+        }
+        for (int index = 0; index < options.size(); index++) {
+            JSONObject option = options.getJSONObject(index);
+            if (option != null && labelText.equals(option.getString("label"))) {
                 return true;
             }
         }
@@ -3202,6 +3474,28 @@ class MesProBatchRecordReportJsonBuilderTest {
             }
             if (!builder.isEmpty()) {
                 builder.append('|');
+            }
+            builder.append(text);
+        }
+        return builder.toString();
+    }
+
+    private static String renderedSheetText(JSONObject root) {
+        JSONObject rows = root == null ? null : root.getJSONObject("rows");
+        if (rows == null) {
+            return "";
+        }
+        StringBuilder builder = new StringBuilder();
+        for (String rowKey : rows.keySet()) {
+            if (!rowKey.chars().allMatch(Character::isDigit)) {
+                continue;
+            }
+            String text = renderedRowText(rows.getJSONObject(rowKey));
+            if (text.isBlank()) {
+                continue;
+            }
+            if (!builder.isEmpty()) {
+                builder.append('\n');
             }
             builder.append(text);
         }

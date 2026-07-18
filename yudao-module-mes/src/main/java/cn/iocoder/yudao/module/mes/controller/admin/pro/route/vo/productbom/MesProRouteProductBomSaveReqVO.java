@@ -17,6 +17,9 @@ public class MesProRouteProductBomSaveReqVO {
     @NotNull(message = "工艺路线编号不能为空")
     private Long routeId;
 
+    @Schema(description = "路线版本编号；传入 DRAFT 候选版本时仅写候选快照", example = "100")
+    private Long routeVersionId;
+
     @Schema(description = "工序编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     @NotNull(message = "工序编号不能为空")
     private Long processId;

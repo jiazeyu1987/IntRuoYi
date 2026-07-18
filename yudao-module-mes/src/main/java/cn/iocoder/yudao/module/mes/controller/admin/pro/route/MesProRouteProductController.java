@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureServic
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.Parameters;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
@@ -65,7 +66,7 @@ public class MesProRouteProductController {
     @PreAuthorize("@ss.hasPermission('mes:pro-route:update')")
     public CommonResult<MesProRouteProductBindFromWorkOrdersRespVO> bindFromWorkOrders(
             @Valid @RequestBody MesProRouteProductBindFromWorkOrdersReqVO reqVO) {
-        return success(routeProductService.bindFromWorkOrders(reqVO.getRouteId()));
+        return success(routeProductService.bindFromWorkOrders(reqVO.getRouteId(), reqVO.getRouteVersionId()));
     }
 
     @PostMapping("/preview-bind-from-work-orders")
@@ -73,7 +74,7 @@ public class MesProRouteProductController {
     @PreAuthorize("@ss.hasPermission('mes:pro-route:update')")
     public CommonResult<MesProRouteProductBindFromWorkOrdersRespVO> previewBindFromWorkOrders(
             @Valid @RequestBody MesProRouteProductBindFromWorkOrdersReqVO reqVO) {
-        return success(routeProductService.previewBindFromWorkOrders(reqVO.getRouteId()));
+        return success(routeProductService.previewBindFromWorkOrders(reqVO.getRouteId(), reqVO.getRouteVersionId()));
     }
 
     @PutMapping("/update")
@@ -86,10 +87,14 @@ public class MesProRouteProductController {
 
     @DeleteMapping("/delete")
     @Operation(summary = "删除工艺路线产品")
-    @Parameter(name = "id", description = "编号", required = true)
+    @Parameters({
+            @Parameter(name = "id", description = "编号", required = true),
+            @Parameter(name = "routeVersionId", description = "路线版本编号", required = true)
+    })
     @PreAuthorize("@ss.hasPermission('mes:pro-route:update')")
-    public CommonResult<Boolean> deleteRouteProduct(@RequestParam("id") Long id) {
-        routeProductService.deleteRouteProduct(id);
+    public CommonResult<Boolean> deleteRouteProduct(@RequestParam("id") Long id,
+                                                    @RequestParam("routeVersionId") Long routeVersionId) {
+        routeProductService.deleteRouteProduct(id, routeVersionId);
         return success(true);
     }
 

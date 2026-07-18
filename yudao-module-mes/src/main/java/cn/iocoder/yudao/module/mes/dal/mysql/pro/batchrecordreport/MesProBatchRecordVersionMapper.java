@@ -36,6 +36,19 @@ public interface MesProBatchRecordVersionMapper extends BaseMapperX<MesProBatchR
                 .orderByDesc(MesProBatchRecordVersionDO::getId));
     }
 
+    default MesProBatchRecordVersionDO selectLatestApprovedByDefinitionId(Long definitionId) {
+        if (definitionId == null) {
+            return null;
+        }
+        return selectList(new LambdaQueryWrapperX<MesProBatchRecordVersionDO>()
+                .eq(MesProBatchRecordVersionDO::getDefinitionId, definitionId)
+                .eq(MesProBatchRecordVersionDO::getStatus, "APPROVED")
+                .orderByDesc(MesProBatchRecordVersionDO::getId))
+                .stream()
+                .findFirst()
+                .orElse(null);
+    }
+
     default List<MesProBatchRecordVersionDO> selectListByRouteIds(Collection<Long> routeIds) {
         if (routeIds == null || routeIds.isEmpty()) {
             return Collections.emptyList();

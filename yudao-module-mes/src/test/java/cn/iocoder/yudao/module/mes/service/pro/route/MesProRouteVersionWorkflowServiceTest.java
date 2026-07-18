@@ -38,12 +38,16 @@ class MesProRouteVersionWorkflowServiceTest {
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
     private BpmProcessInstanceApi bpmProcessInstanceApi;
+    @Mock
+    private MesProRouteService routeService;
 
     @Test
-    void createCandidate_shouldCopyCurrentActiveSnapshotAsDraft() {
+    void createCandidate_shouldBuildCompleteCurrentSnapshotAsDraft() {
         MesProRouteVersionDO active = activeVersion();
+        String completeSnapshot = "{\"routeId\":9001,\"routeCode\":\"R-9001\",\"routeName\":\"测试路线\",\"configSnapshots\":{\"flowGraph\":{\"nodes\":[{\"routeProcessId\":200}]},\"products\":[],\"scheduleConfigs\":[],\"batchUseConfigs\":[],\"scheduleUseConfigs\":[]}}";
         when(routeVersionMapper.selectActiveByRouteId(9001L)).thenReturn(active);
         when(routeVersionMapper.selectMaxVersionNoByRouteId(9001L)).thenReturn("V1");
+        when(routeService.buildCurrentRouteSnapshotJson(9001L, 1001L)).thenReturn(completeSnapshot);
         MesProRouteVersionCreateReqVO reqVO = new MesProRouteVersionCreateReqVO();
         reqVO.setRouteId(9001L);
         reqVO.setSourceRouteVersionId(1001L);
@@ -57,7 +61,8 @@ class MesProRouteVersionWorkflowServiceTest {
         assertEquals(Boolean.FALSE, captor.getValue().getActive());
         assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT, captor.getValue().getLifecycleStatus());
         assertEquals(active.getId(), captor.getValue().getSourceRouteVersionId());
-        assertEquals(active.getRouteSnapshotJson(), captor.getValue().getRouteSnapshotJson());
+        assertEquals(completeSnapshot, captor.getValue().getRouteSnapshotJson());
+        verify(routeService).buildCurrentRouteSnapshotJson(9001L, 1001L);
         assertEquals("V2", candidate.getVersionNo());
     }
 

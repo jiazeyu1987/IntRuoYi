@@ -63,6 +63,8 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Resource
     private DccControlledFileMessageDeliveryService messageDeliveryService;
+    @Resource
+    private DccObsoleteFileStorageService obsoleteFileStorageService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -79,6 +81,8 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
                 DccFileCategoryPermissionActionEnum.OBSOLETE)) {
             throw exception(CONTROLLED_FILE_OBSOLETE_NOT_ALLOWED);
         }
+
+        obsoleteFileStorageService.moveControlledFileArtifactsToObsoleteFolder(file);
 
         LocalDateTime now = LocalDateTime.now();
         controlledFileMapper.updateById(DccControlledFileDO.builder()

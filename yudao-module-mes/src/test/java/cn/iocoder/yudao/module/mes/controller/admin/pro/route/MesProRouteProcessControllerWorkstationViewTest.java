@@ -103,7 +103,6 @@ class MesProRouteProcessControllerWorkstationViewTest {
                 process(202L, "B", "工序B"),
                 process(203L, "C", "工序C"),
                 process(204L, "D", "工序D")));
-        when(workstationService.getWorkstationListByProcessIds(any())).thenReturn(List.of());
         when(routeProcessFlowEdgeMapper.selectListByRouteId(routeId)).thenReturn(List.of(
                 flowEdge(routeId, 21L, 22L),
                 flowEdge(routeId, 21L, 23L),
@@ -117,18 +116,83 @@ class MesProRouteProcessControllerWorkstationViewTest {
         MesProRouteProcessRespVO routeProcessC = response.getData().get(2);
         MesProRouteProcessRespVO routeProcessD = response.getData().get(3);
         assertNull(routeProcessA.getPredecessor());
+        assertTrue(routeProcessA.getPredecessors().isEmpty());
         assertEquals(List.of("工序B", "工序C"), routeProcessA.getSuccessors().stream()
                 .map(item -> item.getProcessName())
                 .toList());
         assertEquals("工序A", routeProcessB.getPredecessor().getProcessName());
+        assertEquals(List.of("工序A"), routeProcessB.getPredecessors().stream()
+                .map(item -> item.getProcessName())
+                .toList());
         assertEquals("工序A", routeProcessC.getPredecessor().getProcessName());
         assertEquals("工序C", routeProcessD.getPredecessor().getProcessName());
     }
 
     @Test
+    void getRouteProcessListByRoute_returnsMultiplePredecessorsWithoutSystemException() {
+        Long routeId = 30L;
+        MesProRouteProcessDO processA = routeProcess(31L, routeId, 301L, 1);
+        MesProRouteProcessDO processB = routeProcess(32L, routeId, 302L, 2);
+        MesProRouteProcessDO processC = routeProcess(33L, routeId, 303L, 3);
+        MesProRouteProcessDO processD = routeProcess(34L, routeId, 304L, 4);
+        when(routeProcessService.getRouteProcessListByRouteId(routeId))
+                .thenReturn(List.of(processA, processB, processC, processD));
+        when(processService.getProcessList(any())).thenReturn(List.of(
+                process(301L, "A", "工序A"),
+                process(302L, "B", "工序B"),
+                process(303L, "C", "工序C"),
+                process(304L, "D", "工序D")));
+        when(routeProcessFlowEdgeMapper.selectListByRouteId(routeId)).thenReturn(List.of(
+                flowEdge(routeId, 31L, 34L),
+                flowEdge(routeId, 32L, 34L),
+                flowEdge(routeId, 33L, 34L)));
+
+        CommonResult<List<MesProRouteProcessRespVO>> response =
+                controller.getRouteProcessListByRoute(routeId, null);
+
+        MesProRouteProcessRespVO routeProcessD = response.getData().get(3);
+        assertNull(routeProcessD.getPredecessor());
+        assertEquals(List.of("工序A", "工序B", "工序C"), routeProcessD.getPredecessors().stream()
+                .map(item -> item.getProcessName())
+                .toList());
+        assertTrue(routeProcessD.getSuccessors().isEmpty());
+    }
+
+    @Test
+    void getRouteProcessListByRoute_skipsStaleFlowEdgeAndReturnsCurrentRouteRelations() {
+        Long routeId = 31L;
+        MesProRouteProcessDO processA = routeProcess(51L, routeId, 501L, 1);
+        MesProRouteProcessDO processB = routeProcess(52L, routeId, 502L, 2);
+        when(routeProcessService.getRouteProcessListByRouteId(routeId))
+                .thenReturn(List.of(processA, processB));
+        when(processService.getProcessList(any())).thenReturn(List.of(
+                process(501L, "A", "工序A"),
+                process(502L, "B", "工序B")));
+        when(routeProcessFlowEdgeMapper.selectListByRouteId(routeId)).thenReturn(List.of(
+                flowEdge(routeId, 51L, 52L),
+                flowEdge(routeId, 51L, 599L),
+                flowEdge(routeId, 598L, 52L)));
+
+        CommonResult<List<MesProRouteProcessRespVO>> response =
+                controller.getRouteProcessListByRoute(routeId, null);
+
+        MesProRouteProcessRespVO routeProcessA = response.getData().get(0);
+        MesProRouteProcessRespVO routeProcessB = response.getData().get(1);
+        assertTrue(routeProcessA.getPredecessors().isEmpty());
+        assertEquals(List.of("工序B"), routeProcessA.getSuccessors().stream()
+                .map(item -> item.getProcessName())
+                .toList());
+        assertEquals("工序A", routeProcessB.getPredecessor().getProcessName());
+        assertEquals(List.of("工序A"), routeProcessB.getPredecessors().stream()
+                .map(item -> item.getProcessName())
+                .toList());
+        assertTrue(routeProcessB.getSuccessors().isEmpty());
+    }
+
+    @Test
     void getRouteProcessListByRoute_returnsWorkstationFieldsWhenPresent() {
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
-                .id(1L).routeId(10L).processId(101L).sort(1).build();
+                .id(1L).routeId(10L).processId(101L).workstationId(201L).sort(1).build();
         when(routeProcessService.getRouteProcessListByRouteId(10L)).thenReturn(List.of(routeProcess));
         when(processService.getProcessList(any()))
                 .thenReturn(List.of(MesProProcessDO.builder()
@@ -140,9 +204,10 @@ class MesProRouteProcessControllerWorkstationViewTest {
                         .status(1)
                         .manualShiftCapacity(new BigDecimal("740"))
                         .build()));
-        when(workstationService.getWorkstationListByProcessIds(any()))
+        when(workstationService.getWorkstationList(any()))
                 .thenReturn(List.of(MesMdWorkstationDO.builder().id(201L).processId(101L)
-                        .code("WS-P101").name("吹球囊成型-工位").build()));
+                        .code("WS-P101").name("吹球囊成型-工位")
+                        .shiftHours(new BigDecimal("8")).build()));
         when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(List.of());
 
         CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(10L, null);
@@ -168,7 +233,6 @@ class MesProRouteProcessControllerWorkstationViewTest {
         when(routeProcessService.getRouteProcessListByRouteId(11L)).thenReturn(List.of(routeProcess));
         when(processService.getProcessList(any()))
                 .thenReturn(List.of(MesProProcessDO.builder().id(102L).code("P102").name("无工位工序").build()));
-        when(workstationService.getWorkstationListByProcessIds(any())).thenReturn(List.of());
 
         CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(11L, null);
 
@@ -191,7 +255,6 @@ class MesProRouteProcessControllerWorkstationViewTest {
         when(routeProcessService.getRouteProcessListByRouteId(12L)).thenReturn(List.of(routeProcess));
         when(processService.getProcessList(any()))
                 .thenReturn(List.of(MesProProcessDO.builder().id(103L).code("P103").name("焊接").build()));
-        when(workstationService.getWorkstationListByProcessIds(any())).thenReturn(List.of());
         when(batchRecordReportMapper.selectListByReportIds(any()))
                 .thenReturn(List.of(report("ebr-report-1", "EBR_A_T01", "电子批记录[A]-表1")));
 
@@ -206,23 +269,21 @@ class MesProRouteProcessControllerWorkstationViewTest {
     @Test
     void getRouteProcessListByRoute_returnsMachineryQuantityTotalAndMachineryList() {
         MesProRouteProcessDO routeProcessWithMachines = MesProRouteProcessDO.builder()
-                .id(4L).routeId(13L).processId(104L).sort(1).build();
+                .id(4L).routeId(13L).processId(104L).workstationId(201L).sort(1).build();
         MesProRouteProcessDO routeProcessWithoutMachines = MesProRouteProcessDO.builder()
-                .id(5L).routeId(13L).processId(105L).sort(2).build();
+                .id(5L).routeId(13L).processId(105L).workstationId(203L).sort(2).build();
         when(routeProcessService.getRouteProcessListByRouteId(13L))
                 .thenReturn(List.of(routeProcessWithMachines, routeProcessWithoutMachines));
         when(processService.getProcessList(any()))
                 .thenReturn(List.of(
                         MesProProcessDO.builder().id(104L).code("P104").name("吹球囊成型").build(),
                         MesProProcessDO.builder().id(105L).code("P105").name("无设备工序").build()));
-        when(workstationService.getWorkstationListByProcessIds(any()))
+        when(workstationService.getWorkstationList(any()))
                 .thenReturn(List.of(
                         MesMdWorkstationDO.builder().id(201L).processId(104L)
                                 .code("WS-A").name("吹球囊 A")
-                                .singleStandardHourlyCapacity(new BigDecimal("99.00")).build(),
-                        MesMdWorkstationDO.builder().id(202L).processId(104L)
-                                .code("WS-B").name("吹球囊 B")
-                                .singleStandardHourlyCapacity(new BigDecimal("88.00")).build(),
+                                .singleStandardHourlyCapacity(new BigDecimal("99.00"))
+                                .shiftHours(new BigDecimal("10.5")).build(),
                         MesMdWorkstationDO.builder().id(203L).processId(105L)
                                 .code("WS-C").name("无设备工位")
                                 .singleStandardHourlyCapacity(new BigDecimal("3.00"))
@@ -232,21 +293,16 @@ class MesProRouteProcessControllerWorkstationViewTest {
                         MesMdWorkstationMachineDO.builder().id(302L).workstationId(201L)
                                 .machineryId(502L).quantity(3).build(),
                         MesMdWorkstationMachineDO.builder().id(301L).workstationId(201L)
-                                .machineryId(501L).quantity(2).build(),
-                        MesMdWorkstationMachineDO.builder().id(303L).workstationId(202L)
-                                .machineryId(503L).quantity(4).build()));
+                                .machineryId(501L).quantity(2).build()));
         when(machineryService.getMachineryMap(any())).thenReturn(Map.of(
                 501L, MesDvMachineryDO.builder().id(501L).code("M-A").name("设备 A").build(),
-                502L, MesDvMachineryDO.builder().id(502L).code("M-B").name("设备 B").build(),
-                503L, MesDvMachineryDO.builder().id(503L).code("M-C").name("设备 C").build()));
+                502L, MesDvMachineryDO.builder().id(502L).code("M-B").name("设备 B").build()));
         when(machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(any(), any()))
                 .thenReturn(List.of(
                         MesDvMachineryProcessDO.builder().machineryId(501L).processId(104L)
                                 .standardHourlyCapacity(new BigDecimal("12.50")).build(),
                         MesDvMachineryProcessDO.builder().machineryId(502L).processId(104L)
-                                .standardHourlyCapacity(new BigDecimal("8.00")).build(),
-                        MesDvMachineryProcessDO.builder().machineryId(503L).processId(104L)
-                                .standardHourlyCapacity(new BigDecimal("6.25")).build()));
+                                .standardHourlyCapacity(new BigDecimal("8.00")).build()));
         when(repairMapper.selectListByMachineryIdsAndStatuses(any(), any()))
                 .thenReturn(List.of(MesDvRepairDO.builder().id(801L).machineryId(502L)
                         .status(MesDvRepairStatusEnum.CONFIRMED.getStatus()).name("设备 B 维修").build()));
@@ -258,8 +314,8 @@ class MesProRouteProcessControllerWorkstationViewTest {
         CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(13L, null);
 
         MesProRouteProcessRespVO withMachines = response.getData().get(0);
-        assertEquals(9, withMachines.getMachineryQuantityTotal());
-        assertEquals(3, withMachines.getMachineryList().size());
+        assertEquals(5, withMachines.getMachineryQuantityTotal());
+        assertEquals(2, withMachines.getMachineryList().size());
         assertEquals(301L, withMachines.getMachineryList().get(0).getWorkstationMachineId());
         assertEquals("WS-A", withMachines.getMachineryList().get(0).getWorkstationCode());
         assertEquals("M-A", withMachines.getMachineryList().get(0).getMachineryCode());
@@ -271,23 +327,18 @@ class MesProRouteProcessControllerWorkstationViewTest {
         assertEquals(302L, withMachines.getMachineryList().get(1).getWorkstationMachineId());
         assertEquals(new BigDecimal("24.00"),
                 withMachines.getMachineryList().get(1).getMachineryHourlyCapacityTotal());
-        assertEquals(303L, withMachines.getMachineryList().get(2).getWorkstationMachineId());
-        assertEquals(new BigDecimal("25.00"),
-                withMachines.getMachineryList().get(2).getMachineryHourlyCapacityTotal());
         assertEquals("MACHINE", withMachines.getCapacitySource());
         assertEquals(0, withMachines.getWorkerQuantityTotal());
-        assertEquals(0, withMachines.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("74.00")));
-        assertEquals(0, withMachines.getProcessShiftCapacityTotal().compareTo(new BigDecimal("777.000")));
-        assertEquals(6, withMachines.getTodayAvailableResourceQuantityTotal());
-        assertEquals(0, withMachines.getTodayHourlyCapacityTotal().compareTo(new BigDecimal("50.00")));
-        assertEquals(0, withMachines.getTodayShiftCapacityTotal().compareTo(new BigDecimal("525.000")));
+        assertEquals(0, withMachines.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("49.00")));
+        assertEquals(0, withMachines.getProcessShiftCapacityTotal().compareTo(new BigDecimal("514.500")));
+        assertEquals(2, withMachines.getTodayAvailableResourceQuantityTotal());
+        assertEquals(0, withMachines.getTodayHourlyCapacityTotal().compareTo(new BigDecimal("25.00")));
+        assertEquals(0, withMachines.getTodayShiftCapacityTotal().compareTo(new BigDecimal("262.500")));
         assertEquals("REPAIR", withMachines.getResourceStatus());
         assertTrue(withMachines.getResourceStatusReason().contains("设备 B 维修"));
         assertEquals(2, withMachines.getMachineryList().get(0).getAvailableQuantity());
         assertEquals(0, withMachines.getMachineryList().get(1).getAvailableQuantity());
         assertTrue(withMachines.getMachineryList().get(1).getUnderRepair());
-        assertEquals(0, withMachines.getMachineryList().get(2).getAvailableShiftCapacityTotal()
-                .compareTo(new BigDecimal("262.5000")));
 
         MesProRouteProcessRespVO withoutMachines = response.getData().get(1);
         assertEquals(0, withoutMachines.getMachineryQuantityTotal());
@@ -306,11 +357,11 @@ class MesProRouteProcessControllerWorkstationViewTest {
     @Test
     void getRouteProcessListByRoute_usesFiniteScheduleConfigAsDisplayedCapacityWithoutChangingResources() {
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
-                .id(40L).routeId(20L).processId(140L).sort(1).build();
+                .id(40L).routeId(20L).processId(140L).workstationId(240L).sort(1).build();
         when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(routeProcess));
         when(processService.getProcessList(any()))
                 .thenReturn(List.of(MesProProcessDO.builder().id(140L).code("P140").name("有限联动工序").build()));
-        when(workstationService.getWorkstationListByProcessIds(any()))
+        when(workstationService.getWorkstationList(any()))
                 .thenReturn(List.of(MesMdWorkstationDO.builder().id(240L).processId(140L)
                         .code("WS-FINITE").name("有限联动工位")
                         .shiftHours(new BigDecimal("10.5")).build()));
@@ -345,11 +396,11 @@ class MesProRouteProcessControllerWorkstationViewTest {
     @Test
     void getRouteProcessListByRoute_recalculatesFiniteScheduleConfigWhenShiftHoursChanges() {
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
-                .id(41L).routeId(21L).processId(141L).sort(1).build();
+                .id(41L).routeId(21L).processId(141L).workstationId(241L).sort(1).build();
         when(routeProcessService.getRouteProcessListByRouteId(21L)).thenReturn(List.of(routeProcess));
         when(processService.getProcessList(any()))
                 .thenReturn(List.of(MesProProcessDO.builder().id(141L).code("P141").name("班次重算工序").build()));
-        when(workstationService.getWorkstationListByProcessIds(any()))
+        when(workstationService.getWorkstationList(any()))
                 .thenReturn(List.of(MesMdWorkstationDO.builder().id(241L).processId(141L)
                         .code("WS-SHIFT").name("班次重算工位")
                         .singleStandardHourlyCapacity(new BigDecimal("9.00"))
@@ -376,11 +427,11 @@ class MesProRouteProcessControllerWorkstationViewTest {
     @Test
     void getRouteProcessListByRoute_doesNotConvertInfiniteFormulaToShiftCapacity() {
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
-                .id(42L).routeId(22L).processId(142L).sort(1).build();
+                .id(42L).routeId(22L).processId(142L).workstationId(242L).sort(1).build();
         when(routeProcessService.getRouteProcessListByRouteId(22L)).thenReturn(List.of(routeProcess));
         when(processService.getProcessList(any()))
                 .thenReturn(List.of(MesProProcessDO.builder().id(142L).code("P142").name("无限公式工序").build()));
-        when(workstationService.getWorkstationListByProcessIds(any()))
+        when(workstationService.getWorkstationList(any()))
                 .thenReturn(List.of(MesMdWorkstationDO.builder().id(242L).processId(142L)
                         .code("WS-INFINITE").name("无限公式工位")
                         .singleStandardHourlyCapacity(new BigDecimal("15"))
@@ -411,13 +462,123 @@ class MesProRouteProcessControllerWorkstationViewTest {
     }
 
     @Test
+    void getRouteProcessListByRoute_usesBoundWorkstationAndExposesMissingShiftHours() {
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(985L).routeId(23L).processId(922985L).workstationId(800L).sort(1).build();
+        when(routeProcessService.getRouteProcessListByRouteId(23L)).thenReturn(List.of(routeProcess));
+        when(processService.getProcessList(any()))
+                .thenReturn(List.of(MesProProcessDO.builder().id(922985L).code("P985").name("缺班次工序").build()));
+        when(workstationService.getWorkstationListByProcessIds(any()))
+                .thenReturn(List.of(
+                        MesMdWorkstationDO.builder().id(800L).processId(922985L)
+                                .code("WS-BOUND").name("绑定工位").build(),
+                        MesMdWorkstationDO.builder().id(801L).processId(922985L)
+                                .code("WS-OTHER").name("其它同工序工位")
+                                .shiftHours(new BigDecimal("7")).build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any()))
+                .thenReturn(List.of(
+                        MesMdWorkstationMachineDO.builder().id(3800L).workstationId(800L)
+                                .machineryId(5800L).quantity(1).build(),
+                        MesMdWorkstationMachineDO.builder().id(3801L).workstationId(801L)
+                                .machineryId(5801L).quantity(1).build()));
+        when(machineryService.getMachineryMap(any())).thenReturn(Map.of(
+                5800L, MesDvMachineryDO.builder().id(5800L).code("M-BOUND").name("绑定设备").build(),
+                5801L, MesDvMachineryDO.builder().id(5801L).code("M-OTHER").name("其它设备").build()));
+        when(machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(any(), any()))
+                .thenReturn(List.of(
+                        MesDvMachineryProcessDO.builder().machineryId(5800L).processId(922985L)
+                                .standardHourlyCapacity(new BigDecimal("12")).build(),
+                        MesDvMachineryProcessDO.builder().machineryId(5801L).processId(922985L)
+                                .standardHourlyCapacity(new BigDecimal("99")).build()));
+        when(repairMapper.selectListByMachineryIdsAndStatuses(any(), any())).thenReturn(List.of());
+
+        CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(23L, null);
+
+        MesProRouteProcessRespVO vo = response.getData().get(0);
+        assertNull(vo.getShiftHours());
+        assertEquals("CAPACITY_MISSING", vo.getResourceStatus());
+        assertEquals("班次小时未配置", vo.getResourceStatusReason());
+        assertEquals(1, vo.getMachineryList().size());
+        assertEquals(800L, vo.getMachineryList().get(0).getWorkstationId());
+        assertNull(vo.getMachineryList().get(0).getAvailableShiftCapacityTotal());
+        assertEquals(0, vo.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("12")));
+        assertNull(vo.getProcessShiftCapacityTotal());
+    }
+
+    @Test
+    void getRouteProcessListByRoute_exposesShiftHoursConflictWithoutSystemException() {
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(917L).routeId(24L).processId(922917L).sort(1).build();
+        when(routeProcessService.getRouteProcessListByRouteId(24L)).thenReturn(List.of(routeProcess));
+        when(processService.getProcessList(any()))
+                .thenReturn(List.of(MesProProcessDO.builder().id(922917L).code("P917").name("班次冲突工序").build()));
+        when(workstationService.getWorkstationListByProcessIds(any()))
+                .thenReturn(List.of(
+                        MesMdWorkstationDO.builder().id(900L).processId(922917L)
+                                .code("WS-DAY").name("白班工位")
+                                .singleStandardHourlyCapacity(new BigDecimal("10"))
+                                .shiftHours(new BigDecimal("7")).build(),
+                        MesMdWorkstationDO.builder().id(901L).processId(922917L)
+                                .code("WS-NIGHT").name("夜班工位")
+                                .singleStandardHourlyCapacity(new BigDecimal("10"))
+                                .shiftHours(new BigDecimal("8")).build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(List.of());
+        when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(any()))
+                .thenReturn(List.of(
+                        MesMdWorkstationWorkerDO.builder().id(4900L).workstationId(900L).quantity(1).build(),
+                        MesMdWorkstationWorkerDO.builder().id(4901L).workstationId(901L).quantity(1).build()));
+
+        CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(24L, null);
+
+        MesProRouteProcessRespVO vo = response.getData().get(0);
+        assertNull(vo.getShiftHours());
+        assertEquals("CAPACITY_MISSING", vo.getResourceStatus());
+        assertEquals("班次小时配置不一致", vo.getResourceStatusReason());
+        assertEquals(0, vo.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("20")));
+        assertNull(vo.getProcessShiftCapacityTotal());
+    }
+
+    @Test
+    void getRouteProcessListByRoute_usesManualWorkerCapacityWhenWorkerQuantityMissing() {
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(922467L).routeId(25L).processId(9224670L).workstationId(922707L).sort(1).build();
+        when(routeProcessService.getRouteProcessListByRouteId(25L)).thenReturn(List.of(routeProcess));
+        when(processService.getProcessList(any()))
+                .thenReturn(List.of(MesProProcessDO.builder().id(9224670L).code("P467").name("人员配置工序").build()));
+        when(workstationService.getWorkstationListByProcessIds(any()))
+                .thenReturn(List.of(MesMdWorkstationDO.builder().id(922707L).processId(9224670L)
+                        .code("WS-922707").name("人员配置工位")
+                        .singleStandardHourlyCapacity(new BigDecimal("10"))
+                        .shiftHours(new BigDecimal("8")).build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(List.of());
+        when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(any()))
+                .thenReturn(List.of(MesMdWorkstationWorkerDO.builder()
+                        .id(922807L)
+                        .workstationId(922707L)
+                        .quantity(null)
+                        .build()));
+
+        CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(25L, null);
+
+        MesProRouteProcessRespVO vo = response.getData().get(0);
+        assertEquals(922467L, vo.getId());
+        assertEquals(922707L, vo.getWorkstationId());
+        assertEquals("WORKER", vo.getCapacitySource());
+        assertEquals(0, vo.getWorkerQuantityTotal());
+        assertEquals("NORMAL", vo.getResourceStatus());
+        assertEquals("正常", vo.getResourceStatusReason());
+        assertEquals(0, vo.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("10")));
+        assertEquals(0, vo.getProcessShiftCapacityTotal().compareTo(new BigDecimal("80")));
+    }
+
+    @Test
     void getRouteProcessListByRoute_failsFastWhenMachineryMasterMissing() {
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
-                .id(6L).routeId(14L).processId(106L).sort(1).build();
+                .id(6L).routeId(14L).processId(106L).workstationId(204L).sort(1).build();
         when(routeProcessService.getRouteProcessListByRouteId(14L)).thenReturn(List.of(routeProcess));
         when(processService.getProcessList(any()))
                 .thenReturn(List.of(MesProProcessDO.builder().id(106L).code("P106").name("缺设备").build()));
-        when(workstationService.getWorkstationListByProcessIds(any()))
+        when(workstationService.getWorkstationList(any()))
                 .thenReturn(List.of(MesMdWorkstationDO.builder().id(204L).processId(106L)
                         .code("WS-D").name("缺设备工位").build()));
         when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any()))
@@ -434,11 +595,11 @@ class MesProRouteProcessControllerWorkstationViewTest {
     @Test
     void getRouteProcessListByRoute_failsFastWhenMachineryQuantityMissing() {
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
-                .id(7L).routeId(15L).processId(107L).sort(1).build();
+                .id(7L).routeId(15L).processId(107L).workstationId(205L).sort(1).build();
         when(routeProcessService.getRouteProcessListByRouteId(15L)).thenReturn(List.of(routeProcess));
         when(processService.getProcessList(any()))
                 .thenReturn(List.of(MesProProcessDO.builder().id(107L).code("P107").name("缺数量").build()));
-        when(workstationService.getWorkstationListByProcessIds(any()))
+        when(workstationService.getWorkstationList(any()))
                 .thenReturn(List.of(MesMdWorkstationDO.builder().id(205L).processId(107L)
                         .code("WS-E").name("缺数量工位").build()));
         when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any()))

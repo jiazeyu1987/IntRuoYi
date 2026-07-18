@@ -1,13 +1,19 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -17,6 +23,7 @@ import java.util.Map;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_IDENTITY_AMBIGUOUS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_IDENTITY_NOT_FOUND;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORKSTATION_PROCESS_MISMATCH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -40,6 +47,54 @@ class MesProRouteProcessServiceImplTest {
     private MesProRouteService routeService;
     @Mock
     private MesProRouteProcessFlowService routeProcessFlowService;
+    @Mock
+    private MesMdWorkstationService workstationService;
+
+    @Test
+    void createRouteProcess_shouldPersistBoundWorkstationWhenProcessMatches() {
+        MesProRouteProcessSaveReqVO reqVO = buildRouteProcessSaveReqVO();
+        reqVO.setWorkstationId(3001L);
+        when(routeService.getRoute(1001L)).thenReturn(MesProRouteDO.builder().id(1001L).build());
+        when(processService.getProcess(2001L)).thenReturn(MesProProcessDO.builder().id(2001L).build());
+        when(workstationService.validateWorkstationExistsAndEnable(3001L)).thenReturn(MesMdWorkstationDO.builder()
+                .id(3001L)
+                .processId(2001L)
+                .build());
+
+        routeProcessService.createRouteProcess(reqVO);
+
+        ArgumentCaptor<MesProRouteProcessDO> captor = ArgumentCaptor.forClass(MesProRouteProcessDO.class);
+        verify(routeProcessMapper).insert(captor.capture());
+        assertEquals(3001L, captor.getValue().getWorkstationId());
+    }
+
+    @Test
+    void createRouteProcess_shouldRejectWorkstationWhenProcessDoesNotMatch() {
+        MesProRouteProcessSaveReqVO reqVO = buildRouteProcessSaveReqVO();
+        reqVO.setWorkstationId(3001L);
+        when(routeService.getRoute(1001L)).thenReturn(MesProRouteDO.builder().id(1001L).build());
+        when(processService.getProcess(2001L)).thenReturn(MesProProcessDO.builder().id(2001L).build());
+        when(workstationService.validateWorkstationExistsAndEnable(3001L)).thenReturn(MesMdWorkstationDO.builder()
+                .id(3001L)
+                .processId(9999L)
+                .build());
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> routeProcessService.createRouteProcess(reqVO));
+
+        assertEquals(PRO_WORKSTATION_PROCESS_MISMATCH.getCode(), ex.getCode());
+        verify(routeProcessMapper, never()).insert(any(MesProRouteProcessDO.class));
+    }
+
+    private MesProRouteProcessSaveReqVO buildRouteProcessSaveReqVO() {
+        MesProRouteProcessSaveReqVO reqVO = new MesProRouteProcessSaveReqVO();
+        reqVO.setRouteId(1001L);
+        reqVO.setProcessId(2001L);
+        reqVO.setSort(1);
+        reqVO.setKeyFlag(false);
+        reqVO.setCheckFlag(false);
+        return reqVO;
+    }
 
     @Test
     void deleteRouteProcess_shouldCleanupFlowEdgesAndLayoutForDeletedProcess() {
@@ -92,6 +147,84 @@ class MesProRouteProcessServiceImplTest {
         MesProRouteProcessDO result = routeProcessService.resolveCurrentRouteProcess(102L, 11L, 999L);
 
         assertSame(current, result);
+    }
+
+    @Test
+    void resolveFrozenRouteProcess_shouldReturnHistoricalSnapshotWithoutCurrentRemap() {
+        MesProRouteProcessDO historical = MesProRouteProcessDO.builder()
+                .id(102L).routeId(11L).processId(22L).build();
+        when(routeProcessMapper.selectById(102L)).thenReturn(null);
+        when(routeProcessMapper.selectByIdIgnoreDeleted(102L)).thenReturn(historical);
+
+        MesProRouteProcessDO result = routeProcessService.resolveFrozenRouteProcess(102L, 11L, 22L);
+
+        assertSame(historical, result);
+        verify(routeProcessMapper, never()).selectByRouteIdAndProcessId(any(), any());
+        verifyNoInteractions(processMapper);
+    }
+
+    @Test
+    void resolveFrozenRouteProcess_shouldIgnoreZeroSourceProcessWhenRouteProcessMatches() {
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(922483L).routeId(900026L).processId(922894L).build();
+        when(routeProcessMapper.selectById(922483L)).thenReturn(routeProcess);
+
+        MesProRouteProcessDO result = routeProcessService.resolveFrozenRouteProcess(922483L, 900026L, 0L);
+
+        assertSame(routeProcess, result);
+        verifyNoInteractions(processMapper);
+    }
+
+    @Test
+    void resolveFrozenRouteProcess_shouldAcceptLegacySourceProcessWhenRouteProcessCodeMatches() {
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(922483L).routeId(900026L).processId(922894L).build();
+        MesProProcessDO legacyProcess = MesProProcessDO.builder()
+                .id(900394L).code("Z2630").name("旧吹球囊成型").build();
+        MesProProcessDO currentProcess = MesProProcessDO.builder()
+                .id(922894L).code("Z2630").name("吹球囊成型").build();
+        when(routeProcessMapper.selectById(922483L)).thenReturn(routeProcess);
+        when(processMapper.selectByIdIgnoreDeleted(900394L)).thenReturn(legacyProcess);
+        when(processMapper.selectByIdIgnoreDeleted(922894L)).thenReturn(currentProcess);
+
+        MesProRouteProcessDO result = routeProcessService.resolveFrozenRouteProcess(922483L, 900026L, 900394L);
+
+        assertSame(routeProcess, result);
+    }
+
+    @Test
+    void resolveFrozenRouteProcess_shouldAcceptMigratedSourceProcessWhenNameMatchesRouteProcess() {
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(922339L).routeId(922046L).processId(922789L).build();
+        MesProProcessDO sourceProcess = MesProProcessDO.builder()
+                .id(922744L).code("B010").name("吹球囊成型").build();
+        MesProProcessDO routeProcessDefinition = MesProProcessDO.builder()
+                .id(922789L).code("Z2630").name("吹球囊成型").build();
+        when(routeProcessMapper.selectById(922339L)).thenReturn(routeProcess);
+        when(processMapper.selectByIdIgnoreDeleted(922744L)).thenReturn(sourceProcess);
+        when(processMapper.selectByIdIgnoreDeleted(922789L)).thenReturn(routeProcessDefinition);
+
+        MesProRouteProcessDO result = routeProcessService.resolveFrozenRouteProcess(922339L, 922046L, 922744L);
+
+        assertSame(routeProcess, result);
+    }
+
+    @Test
+    void resolveFrozenRouteProcess_shouldRejectMigratedSourceProcessWhenNameDoesNotMatchRouteProcess() {
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(922339L).routeId(922046L).processId(922789L).build();
+        MesProProcessDO sourceProcess = MesProProcessDO.builder()
+                .id(922744L).code("B010").name("吹球囊成型").build();
+        MesProProcessDO routeProcessDefinition = MesProProcessDO.builder()
+                .id(922789L).code("Z2630").name("其他工序").build();
+        when(routeProcessMapper.selectById(922339L)).thenReturn(routeProcess);
+        when(processMapper.selectByIdIgnoreDeleted(922744L)).thenReturn(sourceProcess);
+        when(processMapper.selectByIdIgnoreDeleted(922789L)).thenReturn(routeProcessDefinition);
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> routeProcessService.resolveFrozenRouteProcess(922339L, 922046L, 922744L));
+
+        assertEquals(PRO_ROUTE_PROCESS_IDENTITY_NOT_FOUND.getCode(), ex.getCode());
     }
 
     @Test
@@ -198,6 +331,20 @@ class MesProRouteProcessServiceImplTest {
     }
 
     @Test
+    void getProcessIdentityMap_shouldIgnoreZeroProcessIdSentinel() {
+        MesProProcessDO currentProcess = MesProProcessDO.builder()
+                .id(922894L).code("Z2630").name("吹球囊成型").build();
+        when(processMapper.selectListByIdsIgnoreDeleted(List.of(922894L))).thenReturn(List.of(currentProcess));
+        when(processMapper.selectListByCodesIgnoreDeleted(
+                argThat(codes -> codes.size() == 1 && codes.contains("Z2630"))))
+                .thenReturn(List.of(currentProcess));
+
+        Map<Long, Long> identityMap = routeProcessService.getProcessIdentityMap(List.of(0L, 922894L));
+
+        assertEquals(Map.of(922894L, 922894L), identityMap);
+    }
+
+    @Test
     void getProcessIdentityMap_shouldPreserveExplicitTargetsWhenTargetCodesDuplicate() {
         MesProProcessDO historicalTarget = MesProProcessDO.builder()
                 .id(900394L).code("Z2630").name("历史吹球囊成型").build();
@@ -236,6 +383,28 @@ class MesProRouteProcessServiceImplTest {
                 routeProcessService.getProcessIdentityMap(List.of(922864L, 922895L));
 
         assertEquals(Map.of(900400L, 922895L, 922864L, 922864L, 922895L, 922895L), identityMap);
+    }
+
+    @Test
+    void getProcessIdentityMap_shouldNotMapActiveSiblingProcessToSingleRequestedTarget() {
+        MesProProcessDO requestedTarget = MesProProcessDO.builder()
+                .id(922919L).code("Z2775").name("外管拉伸2-棘突路线").build();
+        requestedTarget.setDeleted(false);
+        MesProProcessDO deletedSnapshot = MesProProcessDO.builder()
+                .id(922851L).code("Z2775").name("外管拉伸2-历史快照").build();
+        deletedSnapshot.setDeleted(true);
+        MesProProcessDO activeSibling = MesProProcessDO.builder()
+                .id(922896L).code("Z2775").name("外管拉伸2-球囊路线").build();
+        activeSibling.setDeleted(false);
+        when(processMapper.selectListByIdsIgnoreDeleted(List.of(922919L)))
+                .thenReturn(List.of(requestedTarget));
+        when(processMapper.selectListByCodesIgnoreDeleted(
+                argThat(codes -> codes.size() == 1 && codes.contains("Z2775"))))
+                .thenReturn(List.of(deletedSnapshot, activeSibling, requestedTarget));
+
+        Map<Long, Long> identityMap = routeProcessService.getProcessIdentityMap(List.of(922919L));
+
+        assertEquals(Map.of(922851L, 922919L, 922919L, 922919L), identityMap);
     }
 
     @Test

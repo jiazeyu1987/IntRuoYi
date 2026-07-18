@@ -116,7 +116,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
         HistoricProcessInstance processInstance = requireHistoricProcessInstance(
                 processInstanceService.getHistoricProcessInstanceMap(Set.of(processInstanceId)), processInstanceId);
         String businessKey = resolveTimelineBusinessKey(context.getBusinessKey(), processInstance);
-        requireControlledFileSnapshot(businessKey);
+        requireControlledFileSnapshotForTimeline(businessKey);
         List<HistoricTaskInstance> tasks = requireTimelineTasks(processInstanceId);
         assertTimelineAccess(context, processInstance, tasks);
         return tasks.stream()
@@ -361,6 +361,15 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
     private DccControlledFileDO requireControlledFileSnapshot(String businessKey) {
         Long fileId = parseBusinessKey(businessKey);
         return controlledFileMapper.selectByIdIncludingDeleted(fileId);
+    }
+
+    private DccControlledFileDO requireControlledFileSnapshotForTimeline(String businessKey) {
+        DccControlledFileDO file = requireControlledFileSnapshot(businessKey);
+        if (file == null) {
+            throw new IllegalStateException("APPROVAL_BUSINESS_OBJECT_REQUIRED: DCC controlled file summary snapshot not found "
+                    + businessKey);
+        }
+        return file;
     }
 
     private static Long parseBusinessKey(String businessKey) {

@@ -171,12 +171,18 @@ public class MesMdWorkstationController {
             MapUtils.findAndThen(processMap, vo.getProcessId(),
                     process -> vo.setProcessName(process.getName()));
             vo.setMachinerySummary(buildMachinerySummary(vo.getId(), machineMap, machineryMap));
+            vo.setMachineryCount(getMachineryCount(vo.getId(), machineMap));
             MapUtils.findAndThen(capacityMetricsMap, vo.getId(), metrics -> vo
                     .setConfiguredWorkerCount(metrics.getConfiguredWorkerCount())
                     .setCurrentWorkerCount(metrics.getCurrentWorkerCount())
                     .setMachineryStandardHourlyCapacity(metrics.getMachineryStandardHourlyCapacity())
                     .setTodayCapacity(metrics.getTodayCapacity()));
         });
+    }
+
+    private Integer getMachineryCount(Long workstationId,
+                                      Map<Long, List<MesMdWorkstationMachineDO>> machineMap) {
+        return machineMap.getOrDefault(workstationId, Collections.emptyList()).size();
     }
 
     private String buildMachinerySummary(Long workstationId,

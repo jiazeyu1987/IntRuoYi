@@ -220,6 +220,36 @@ class AuthControllerTest extends BaseMockitoUnitTest {
         }
     }
 
+    @Test
+    void getPermissionInfoIncludesDynamicEntitlementMenusWhenUserHasNoStaticRole() {
+        Long loginUserId = 200L;
+        AdminUserDO user = randomPojo(AdminUserDO.class).setId(loginUserId).setUsername("limin");
+        MenuDO batchExecutionMenu = menu(7100L, 0L, "批次执行", "edhr-batch-execution",
+                "mes:pro-edhr-batch-execution:query", MenuTypeEnum.MENU.getType());
+        MenuDO batchExecutionUpdate = menu(7101L, 7100L, "批次执行填写", "",
+                "mes:pro-edhr-batch-execution:update", MenuTypeEnum.BUTTON.getType());
+
+        when(userService.getUser(eq(loginUserId))).thenReturn(user);
+        when(permissionService.getUserRoleIdListByUserId(eq(loginUserId))).thenReturn(Set.of());
+        when(permissionService.getRoleMenuListByRoleId(eq(Set.of()))).thenReturn(Set.of());
+        when(permissionService.getDynamicMenuListByUserId(eq(loginUserId))).thenReturn(asSet(7100L, 7101L));
+        when(menuService.getMenuList(anyCollection()))
+                .thenReturn(toList(batchExecutionMenu, batchExecutionUpdate));
+        when(menuService.filterDisableMenus(anyList()))
+                .thenReturn(toList(batchExecutionMenu));
+
+        try (MockedStatic<SecurityFrameworkUtils> mockedSecurity = mockStatic(SecurityFrameworkUtils.class)) {
+            mockedSecurity.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(loginUserId);
+
+            AuthPermissionInfoRespVO respVO = authController.getPermissionInfo().getData();
+
+            assertTrue(respVO.getRoles().isEmpty());
+            assertTrue(respVO.getPermissions().contains("mes:pro-edhr-batch-execution:query"));
+            assertTrue(respVO.getPermissions().contains("mes:pro-edhr-batch-execution:update"));
+            assertTrue(containsMenuPath(respVO.getMenus(), "edhr-batch-execution"));
+        }
+    }
+
     private static boolean containsMenuPath(List<AuthPermissionInfoRespVO.MenuVO> menus, String path) {
         if (menus == null) {
             return false;

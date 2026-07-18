@@ -21,9 +21,9 @@ public class MesProAutoSchedulePreviewReqVO {
     @NotNull(message = "排产起始时间不能为空")
     private LocalDateTime startTime;
 
-    @Schema(description = "产能模式", requiredMode = Schema.RequiredMode.REQUIRED, example = "PLANNED")
-    @NotNull(message = "产能模式不能为空")
-    private String capacityMode;
+    @Schema(description = "运行时产能基准", requiredMode = Schema.RequiredMode.REQUIRED, example = "PLANNED")
+    @NotNull(message = "运行时产能基准不能为空")
+    private String runtimeCapacityBasis;
 
     @Schema(description = "是否默认保留手工/锁定任务", example = "true")
     private Boolean preserveManualLockedTasks;

@@ -310,6 +310,33 @@ public class FileServiceImpl implements FileService {
     }
 
     @Override
+    public FileDO moveFile(Long id, String targetPath) {
+        FileDO file = validateFileExists(id);
+        validateDeleteAllowed(file);
+        String normalizedTargetPath = normalizeMoveTargetPath(targetPath);
+        Assert.isFalse(StrUtil.equals(file.getPath(), normalizedTargetPath), "移动目标路径不能与原路径相同");
+
+        FileClient client = fileConfigService.getFileClient(file.getConfigId());
+        Assert.notNull(client, "客户端({}) 不能为空", file.getConfigId());
+        String targetUrl;
+        try {
+            targetUrl = client.move(file.getPath(), normalizedTargetPath, file.getType());
+        } catch (Exception ex) {
+            throw new IllegalStateException(StrUtil.format("文件移动失败，fileId={}, sourcePath={}, targetPath={}",
+                    id, file.getPath(), normalizedTargetPath), ex);
+        }
+
+        fileMapper.updateById(FileDO.builder()
+                .id(file.getId())
+                .path(normalizedTargetPath)
+                .url(targetUrl)
+                .build());
+        file.setPath(normalizedTargetPath);
+        file.setUrl(targetUrl);
+        return file;
+    }
+
+    @Override
     public void deleteFile(Long id) throws Exception {
         // 校验存在
         FileDO file = validateFileExists(id);
@@ -387,6 +414,20 @@ public class FileServiceImpl implements FileService {
         if (ShowroomProtectedFileRules.isProtectedShowroomFile(file)) {
             throw exception(FILE_PROTECTED_SHOWROOM_MEDIA, file.getId());
         }
+    }
+
+    private String normalizeMoveTargetPath(String targetPath) {
+        Assert.isTrue(StrUtil.isNotBlank(targetPath), "移动目标路径不能为空");
+        String normalized = StrUtil.trim(targetPath).replace('\\', '/');
+        while (normalized.contains("//")) {
+            normalized = normalized.replace("//", "/");
+        }
+        normalized = StrUtil.removePrefix(normalized, "/");
+        Assert.isTrue(StrUtil.isNotBlank(normalized), "移动目标路径不能为空");
+        for (String segment : normalized.split("/")) {
+            Assert.isFalse("..".equals(segment), "移动目标路径不能包含上级目录");
+        }
+        return normalized;
     }
 
     @Override

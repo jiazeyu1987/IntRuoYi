@@ -44,6 +44,8 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
     private BpmProcessInstanceApi bpmProcessInstanceApi;
+    @Resource
+    private MesProRouteService routeService;
 
     @Override
     public List<MesProRouteVersionDO> listByRouteId(Long routeId) {
@@ -71,7 +73,8 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
             throw exception(PRO_ROUTE_VERSION_CONFLICT,
                     reqVO.getRouteId(), reqVO.getSourceRouteVersionId(), active.getId());
         }
-        if (StrUtil.isBlank(active.getRouteSnapshotJson())) {
+        String routeSnapshotJson = routeService.buildCurrentRouteSnapshotJson(active.getRouteId(), active.getId());
+        if (!MesProRouteVersionSnapshotValidator.hasCompleteConfigSnapshot(routeSnapshotJson)) {
             throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, active.getId());
         }
         MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
@@ -80,7 +83,7 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
                 .active(Boolean.FALSE)
                 .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
                 .sourceRouteVersionId(active.getId())
-                .routeSnapshotJson(active.getRouteSnapshotJson())
+                .routeSnapshotJson(routeSnapshotJson)
                 .changeSummaryJson(buildChangeSummary(reqVO.getChangeReason()))
                 .remark("工艺路线候选版本，发布后生效")
                 .build();

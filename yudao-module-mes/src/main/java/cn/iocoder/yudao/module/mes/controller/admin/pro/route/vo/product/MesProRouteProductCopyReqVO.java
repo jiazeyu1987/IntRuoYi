@@ -10,6 +10,9 @@ import java.math.BigDecimal;
 @Data
 public class MesProRouteProductCopyReqVO {
 
+    @Schema(description = "路线版本编号；传入 DRAFT 候选版本时仅写候选快照", example = "100")
+    private Long routeVersionId;
+
     @Schema(description = "源工艺路线产品编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     @NotNull(message = "源工艺路线产品编号不能为空")
     private Long sourceRouteProductId;

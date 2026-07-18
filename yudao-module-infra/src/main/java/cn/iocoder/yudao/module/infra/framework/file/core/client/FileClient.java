@@ -60,6 +60,21 @@ public interface FileClient {
     }
 
     /**
+     * 移动文件。
+     *
+     * 不支持原生移动的客户端必须显式失败，不能静默退回到默认成功。
+     *
+     * @param sourcePath 原相对路径
+     * @param targetPath 目标相对路径
+     * @param type       文件 MIME 类型，允许空
+     * @return 移动后的完整路径，即 HTTP 访问地址
+     * @throws Exception 移动文件时抛出异常
+     */
+    default String move(String sourcePath, String targetPath, String type) throws Exception {
+        throw new UnsupportedOperationException("当前文件客户端不支持文件移动");
+    }
+
+    /**
      * 上传文件，并要求存储侧返回 Retention/Object Lock/legal hold 证据。
      *
      * 非 retention-capable 客户端必须显式失败，不能返回默认成功。

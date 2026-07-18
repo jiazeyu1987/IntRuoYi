@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.service.token.DccViewerTokenExpectedContext;
 import lombok.Data;
 import org.springframework.stereotype.Service;
@@ -13,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -36,12 +38,13 @@ public class DccOnlyOfficePreviewTokenService {
     public String issue(String resourceType, Long resourceId) {
         requireConfigured();
         long expiresAt = Instant.now().plusSeconds(Math.max(properties.getTokenExpireSeconds(), 60)).getEpochSecond();
+        Map<String, Object> payloadMap = new LinkedHashMap<>();
+        payloadMap.put("resourceType", resourceType);
+        payloadMap.put("resourceId", resourceId);
+        payloadMap.put("tenantId", TenantContextHolder.getTenantId());
+        payloadMap.put("expiresAt", expiresAt);
         String payload = Base64.getUrlEncoder().withoutPadding()
-                .encodeToString(JsonUtils.toJsonString(Map.of(
-                        "resourceType", resourceType,
-                        "resourceId", resourceId,
-                        "expiresAt", expiresAt
-                )).getBytes(StandardCharsets.UTF_8));
+                .encodeToString(JsonUtils.toJsonString(payloadMap).getBytes(StandardCharsets.UTF_8));
         return payload + "." + sign(payload);
     }
 
@@ -64,7 +67,15 @@ public class DccOnlyOfficePreviewTokenService {
         if (payload.getExpiresAt() == null || payload.getExpiresAt() < Instant.now().getEpochSecond()) {
             throw new IllegalStateException("OnlyOffice preview token expired");
         }
+        requireMatchingTenantContext(payload);
         return payload;
+    }
+
+    private void requireMatchingTenantContext(PreviewTokenPayload payload) {
+        Long currentTenantId = TenantContextHolder.getTenantId();
+        if (currentTenantId != null && !Objects.equals(payload.getTenantId(), currentTenantId)) {
+            throw new IllegalStateException("OnlyOffice preview token tenant context is invalid");
+        }
     }
 
     public IssuedPreviewToken issueControlledFile(Long tenantId, Long userId, Long fileId, String versionId,

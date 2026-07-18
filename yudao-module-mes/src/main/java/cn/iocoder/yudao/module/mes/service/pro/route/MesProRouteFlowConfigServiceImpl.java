@@ -3,8 +3,6 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
-import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
-import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowBatchRecordRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowBatchRecordSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowConfigSaveReqVO;
@@ -27,8 +25,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBat
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
-import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrOperationAuditCommand;
-import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrOperationAuditService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionGateCommand;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionGateService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordFormSlotType;
@@ -62,11 +58,11 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLO
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_FORM_SLOT_TYPE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_RECORD_CATEGORY_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_REQUIRED_POLICY_INVALID;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_ROUTE_DISABLED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_VALIDATION_PROFILE_MISMATCH;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_TYPE_INVALID;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_STALE;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_NOT_EXISTS;
 
 @Service
 @Validated
@@ -111,9 +107,6 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Resource
     private MesProBatchRecordReportMapper batchRecordReportMapper;
-    @Resource
-    private MesProEdhrOperationAuditService operationAuditService;
-    @Resource
     private MesProEdhrPermissionGateService permissionGateService;
     @Resource
     private MesProRouteCandidateConfigService routeCandidateConfigService;
@@ -211,51 +204,6 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         saveRouteFlowConfigInternal(saveReqVO, false);
     }
 
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void updateRouteFlowConfigEnabled(Long routeId, String useType, Boolean enabled) {
-        MesProRouteFlowConfigTypeEnum flowConfigType = validateUseType(useType);
-        MesProRouteDO route = validateRouteExists(routeId);
-        if (Boolean.TRUE.equals(enabled) && !CommonStatusEnum.ENABLE.getStatus().equals(route.getStatus())) {
-            throw exception(PRO_ROUTE_FLOW_CONFIG_ROUTE_DISABLED);
-        }
-        permissionGateService.requireAbility(new MesProEdhrPermissionGateCommand()
-                .setObjectType("ROUTE")
-                .setObjectId(String.valueOf(route.getId()))
-                .setAbility("ROUTE_EDIT")
-                .setRouteId(route.getId())
-                .setPermissionCode(resolveRouteFlowPermissionCode(flowConfigType))
-                .setActionName("更新流程配置启用状态"));
-
-        MesProRouteFlowConfigDO flowConfig =
-                routeFlowConfigMapper.selectByRouteIdAndUseType(route.getId(), flowConfigType.getType());
-        if (flowConfig == null) {
-            routeFlowConfigMapper.insert(MesProRouteFlowConfigDO.builder()
-                    .routeId(route.getId())
-                    .useType(flowConfigType.getType())
-                    .enabled(Boolean.TRUE.equals(enabled))
-                    .build());
-        } else {
-            routeFlowConfigMapper.updateById(MesProRouteFlowConfigDO.builder()
-                    .id(flowConfig.getId())
-                    .enabled(Boolean.TRUE.equals(enabled))
-                    .build());
-        }
-        operationAuditService.record(new MesProEdhrOperationAuditCommand()
-                .setRequestId("EDHR-AUD-" + java.util.UUID.randomUUID())
-                .setObjectType("ROUTE_FLOW_CONFIG")
-                .setObjectId(route.getId() + ":" + flowConfigType.getType())
-                .setRouteId(route.getId())
-                .setOperationType("UPDATE_STATUS")
-                .setActionName("更新流程配置启用状态")
-                .setActorUserId(currentUserId())
-                .setActorUsername(SecurityFrameworkUtils.getLoginUserNickname())
-                .setPermissionCode(resolveRouteFlowPermissionCode(flowConfigType))
-                .setPermissionDecision("ALLOW")
-                .setResultStatus("SUCCESS")
-                .setMetadataJson("{\"enabled\":" + Boolean.TRUE.equals(enabled) + "}"));
-    }
-
     private void saveRouteFlowConfigInternal(MesProRouteFlowConfigSaveReqVO saveReqVO, boolean requireRouteEditPermission) {
         MesProRouteFlowConfigTypeEnum flowConfigType = validateUseType(saveReqVO.getUseType());
         MesProRouteDO route = validateRouteExists(saveReqVO.getRouteId());
@@ -276,132 +224,43 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                 throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
             }
         }
-        MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(saveReqVO.getRouteVersionId());
+        MesProRouteVersionDO routeVersion = requireDraftCandidateVersion(saveReqVO.getRouteVersionId(), route.getId());
         Map<Long, MesProRouteFlowProcessConfigSaveReqVO> saveMap = new LinkedHashMap<>();
         for (MesProRouteFlowProcessConfigSaveReqVO processConfig : saveReqVO.getProcessConfigs()) {
             saveMap.put(processConfig.getRouteProcessId(), processConfig);
         }
-        if (isDraftCandidate(routeVersion, route.getId())) {
-            for (MesProRouteProcessDO routeProcess : routeProcesses) {
-                MesProRouteFlowProcessConfigSaveReqVO saveConfig = saveMap.get(routeProcess.getId());
-                if (saveConfig == null) {
-                    continue;
-                }
-                validateBatchProcessConfig(flowConfigType, saveConfig);
-            }
-            routeCandidateConfigService.saveConfigSnapshot(routeVersion.getId(),
-                    flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH ? "batchUseConfigs" : "scheduleUseConfigs",
-                    buildCandidateUseConfigSnapshot(saveReqVO));
-            return;
-        }
-        validateActiveRouteVersion(route.getId(), saveReqVO.getRouteVersionId());
-
-        MesProRouteFlowConfigDO flowConfig =
-                routeFlowConfigMapper.selectByRouteIdAndUseType(saveReqVO.getRouteId(), flowConfigType.getType());
-        if (flowConfig == null) {
-            flowConfig = MesProRouteFlowConfigDO.builder()
-                    .routeId(route.getId())
-                    .useType(flowConfigType.getType())
-                    .enabled(Boolean.TRUE)
-                    .configVersion(saveReqVO.getConfigVersion())
-                    .remark(saveReqVO.getRemark())
-                    .build();
-            routeFlowConfigMapper.insert(flowConfig);
-        } else {
-            routeFlowConfigMapper.updateById(MesProRouteFlowConfigDO.builder()
-                    .id(flowConfig.getId())
-                    .enabled(Boolean.TRUE)
-                    .configVersion(saveReqVO.getConfigVersion())
-                    .remark(saveReqVO.getRemark())
-                    .build());
-        }
-
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             MesProRouteFlowProcessConfigSaveReqVO saveConfig = saveMap.get(routeProcess.getId());
             if (saveConfig == null) {
                 continue;
             }
             validateBatchProcessConfig(flowConfigType, saveConfig);
-            BigDecimal productionQuantityFactor = resolveProductionQuantityFactor(
-                    saveConfig.getRouteProcessId(), saveConfig.getProductionQuantityFactor());
-            MesProRouteFlowProcessConfigDO existingConfig =
-                    routeFlowProcessConfigMapper.selectByRouteProcessIdAndUseType(routeProcess.getId(), flowConfigType.getType());
-            if (existingConfig == null) {
-                existingConfig = findHistoricalProcessConfig(
-                        flowConfig, route.getId(), routeProcess.getId(), flowConfigType.getType());
-            }
-            if (existingConfig == null) {
-                MesProRouteFlowProcessConfigDO newConfig = MesProRouteFlowProcessConfigDO.builder()
-                        .routeFlowConfigId(flowConfig.getId())
-                        .routeId(route.getId())
-                        .routeProcessId(routeProcess.getId())
-                        .useType(flowConfigType.getType())
-                        .enabled(Boolean.TRUE)
-                        .executionMode(resolveExecutionMode(flowConfigType, saveConfig.getExecutionMode()))
-                        .productionQuantityFactor(productionQuantityFactor)
-                        .batchRecordReportId(null)
-                        .remark(saveConfig.getRemark())
-                        .build();
-                routeFlowProcessConfigMapper.insert(newConfig);
-                replaceBatchRecordReports(route, flowConfigType, newConfig, saveConfig);
-            } else {
-                routeFlowProcessConfigMapper.updateById(MesProRouteFlowProcessConfigDO.builder()
-                        .id(existingConfig.getId())
-                        .routeFlowConfigId(flowConfig.getId())
-                        .routeId(route.getId())
-                        .routeProcessId(routeProcess.getId())
-                        .useType(flowConfigType.getType())
-                        .enabled(Boolean.TRUE)
-                        .executionMode(resolveExecutionMode(flowConfigType, saveConfig.getExecutionMode()))
-                        .productionQuantityFactor(productionQuantityFactor)
-                        .batchRecordReportId(null)
-                        .remark(saveConfig.getRemark())
-                        .build());
-                existingConfig.setRouteFlowConfigId(flowConfig.getId());
-                existingConfig.setRouteId(route.getId());
-                existingConfig.setRouteProcessId(routeProcess.getId());
-                existingConfig.setUseType(flowConfigType.getType());
-                existingConfig.setExecutionMode(resolveExecutionMode(flowConfigType, saveConfig.getExecutionMode()));
-                existingConfig.setProductionQuantityFactor(productionQuantityFactor);
-                replaceBatchRecordReports(route, flowConfigType, existingConfig, saveConfig);
-            }
         }
-        operationAuditService.record(new MesProEdhrOperationAuditCommand()
-                .setRequestId("EDHR-AUD-" + java.util.UUID.randomUUID())
-                .setObjectType("ROUTE_FLOW_CONFIG")
-                .setObjectId(route.getId() + ":" + flowConfigType.getType())
-                .setRouteId(route.getId())
-                .setOperationType("SAVE_RULE")
-                .setActionName("保存路线工序使用配置")
-                .setActorUserId(currentUserId())
-                .setActorUsername(SecurityFrameworkUtils.getLoginUserNickname())
-                .setPermissionCode(resolveRouteFlowPermissionCode(flowConfigType))
-                .setPermissionDecision("ALLOW")
-                .setResultStatus("SUCCESS")
-                .setMetadataJson("{\"processConfigCount\":" + saveReqVO.getProcessConfigs().size() + "}"));
+        routeCandidateConfigService.saveConfigSnapshot(routeVersion.getId(),
+                flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH ? "batchUseConfigs" : "scheduleUseConfigs",
+                buildCandidateUseConfigSnapshot(saveReqVO));
     }
 
-    private boolean isDraftCandidate(MesProRouteVersionDO routeVersion, Long routeId) {
-        return routeVersion != null
-                && Objects.equals(routeVersion.getRouteId(), routeId)
+    private MesProRouteVersionDO requireDraftCandidateVersion(Long routeVersionId, Long routeId) {
+        if (routeVersionId == null) {
+            throw exception(PRO_ROUTE_VERSION_NOT_EXISTS, routeVersionId);
+        }
+        MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(routeVersionId);
+        if (routeVersion == null) {
+            throw exception(PRO_ROUTE_VERSION_NOT_EXISTS, routeVersionId);
+        }
+        if (Objects.equals(routeVersion.getRouteId(), routeId)
                 && Boolean.FALSE.equals(routeVersion.getActive())
-                && MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(routeVersion.getLifecycleStatus());
+                && MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(routeVersion.getLifecycleStatus())) {
+            return routeVersion;
+        }
+        throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
+                routeVersion.getId(), routeVersion.getLifecycleStatus());
     }
 
     private List<MesProRouteFlowProcessConfigSaveReqVO> buildCandidateUseConfigSnapshot(
             MesProRouteFlowConfigSaveReqVO saveReqVO) {
         return saveReqVO.getProcessConfigs() == null ? List.of() : saveReqVO.getProcessConfigs();
-    }
-
-    private void validateActiveRouteVersion(Long routeId, Long expectedRouteVersionId) {
-        if (expectedRouteVersionId == null) {
-            return;
-        }
-        MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(routeId);
-        Long activeRouteVersionId = activeRouteVersion == null ? null : activeRouteVersion.getId();
-        if (!Objects.equals(activeRouteVersionId, expectedRouteVersionId)) {
-            throw exception(PRO_ROUTE_VERSION_STALE, routeId, expectedRouteVersionId, activeRouteVersionId);
-        }
     }
 
     private MesProRouteFlowProcessConfigDO findHistoricalProcessConfig(
@@ -415,10 +274,6 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                                 config.getRouteProcessId(), routeId, null).getId()))
                 .findFirst()
                 .orElse(null);
-    }
-
-    private Long currentUserId() {
-        return SecurityFrameworkUtils.getLoginUserId();
     }
 
     private void validateBatchProcessConfig(MesProRouteFlowConfigTypeEnum flowConfigType,

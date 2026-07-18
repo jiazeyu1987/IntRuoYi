@@ -5290,7 +5290,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
         }
         List<MesProBatchRecordParsedCell> headerCells = new ArrayList<>();
         for (String text : packed.headerTexts()) {
-            headerCells.add(buildPackedMaterialMatrixCell(text, 1, renderWidth, columnCount, true, 9, 24));
+            headerCells.add(buildPackedMaterialMatrixCell(text, 1, renderWidth, columnCount, true, 9, 24, false));
         }
         int[] colSpans = distributeAdaptiveColSpans(headerCells, availableColumns);
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
@@ -5309,12 +5309,12 @@ public class MesProBatchRecordReportLayoutCalibrator {
             String leftItem = packed.itemNames().get(leftIndex);
             String rightItem = leftIndex + 1 < packed.itemNames().size() ? packed.itemNames().get(leftIndex + 1) : "";
             List<MesProBatchRecordParsedCell> detailCells = List.of(
-                    buildPackedMaterialMatrixCell("/", 1, renderWidth, availableColumns, false, 9, 24),
-                    buildPackedMaterialMatrixCell(leftItem, 1, renderWidth, availableColumns, false, 9, 24),
-                    buildPackedMaterialMatrixCell("", 1, renderWidth, availableColumns, false, 9, 24),
-                    buildPackedMaterialMatrixCell("/", 1, renderWidth, availableColumns, false, 9, 24),
-                    buildPackedMaterialMatrixCell(rightItem, 1, renderWidth, availableColumns, false, 9, 24),
-                    buildPackedMaterialMatrixCell("", 1, renderWidth, availableColumns, false, 9, 24)
+                    buildPackedMaterialMatrixCell("/", 1, renderWidth, availableColumns, false, 9, 24, false),
+                    buildPackedMaterialMatrixCell(leftItem, 1, renderWidth, availableColumns, false, 9, 24, false),
+                    buildPackedMaterialMatrixCell("", 1, renderWidth, availableColumns, false, 9, 24, true),
+                    buildPackedMaterialMatrixCell("/", 1, renderWidth, availableColumns, false, 9, 24, false),
+                    buildPackedMaterialMatrixCell(rightItem, 1, renderWidth, availableColumns, false, 9, 24, false),
+                    buildPackedMaterialMatrixCell("", 1, renderWidth, availableColumns, false, 9, 24, !rightItem.isBlank())
             );
             rows.add(tuneProcessRow(
                     cloneRowWithDistributedSpans(detailCells, 1.0f, renderWidth, availableColumns, colSpans, null),
@@ -5329,7 +5329,10 @@ public class MesProBatchRecordReportLayoutCalibrator {
                                                                       int columnCount,
                                                                       boolean bold,
                                                                       int fontSize,
-                                                                      int heightPx) {
+                                                                      int heightPx,
+                                                                      boolean fillableBlank) {
+        boolean blank = text == null || text.isBlank();
+        boolean fillable = fillableBlank && blank;
         return MesProBatchRecordParsedCell.builder()
                 .text(text)
                 .rowSpan(1)
@@ -5341,8 +5344,10 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 .widthPx(Math.max(MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX,
                         Math.round(renderWidth / (float) Math.max(columnCount, 1))))
                 .heightPx(MesProBatchRecordReportShapeRules.clampRowHeight(heightPx))
-                .fillable(false)
-                .visualBlank(text == null || text.isBlank())
+                .fillable(fillable)
+                .visualBlank(blank && !fillable)
+                .placeholder(fillable ? "" : MesProBatchRecordReportShapeRules.EDITABLE_PLACEHOLDER_TEXT)
+                .inputType(MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT)
                 .build();
     }
 

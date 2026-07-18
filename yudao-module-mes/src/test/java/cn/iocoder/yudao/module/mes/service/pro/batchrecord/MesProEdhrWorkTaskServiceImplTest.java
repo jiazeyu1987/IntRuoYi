@@ -171,6 +171,43 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void createInitialFillTask_usesVersionIndependentProcessFormPermissionRuleForVersionedBatchTask() {
+        MesProEdhrBatchExecutionDO batch = batchForInitialFill(3022L, 4122L);
+        MesProEdhrBatchExecutionTaskDO routeTask = batchTask(3022L, 9122L, 5122L,
+                "REPORT-PERM-LATEST", "ROUTE_FORM", "粗洗", 10)
+                .setBatchRecordVersionId(7901L);
+        batchTaskMapper.insert(routeTask);
+        when(routeProcessService.resolveFrozenRouteProcess(5122L, 4122L, 5122L))
+                .thenReturn(MesProRouteProcessDO.builder()
+                        .id(5122L)
+                        .routeId(4122L)
+                        .processId(5122L)
+                        .build());
+        insertProcessFormFillRule(5122L, "REPORT-PERM-LATEST", "USERS", "149", 180);
+        when(adminUserApi.getUserList(List.of(149L))).thenReturn(List.of(
+                adminUser(149L, CommonStatusEnum.ENABLE.getStatus())));
+
+        workTaskService.createInitialFillTask(batch);
+
+        MesProEdhrWorkTaskDO fillTask = workTaskMapper.selectList().get(0);
+        assertEquals(routeTask.getId(), fillTask.getBatchTaskId());
+        assertEquals(149L, fillTask.getAssigneeUserId());
+        assertEquals("149", fillTask.getCandidateUserSnapshot());
+    }
+
+    @Test
+    void createInitialFillTask_skipsTodoAssignmentWhenBatchRecordBindingHasNoPermissionCandidate() {
+        MesProEdhrBatchExecutionDO batch = batchForInitialFill(3021L, 4121L);
+        MesProEdhrBatchExecutionTaskDO routeTask = batchTask(3021L, 9121L, 5121L,
+                "REPORT-BINDING-ONLY", "ROUTE_FORM", "清洗", 10);
+        batchTaskMapper.insert(routeTask);
+
+        workTaskService.createInitialFillTask(batch);
+
+        assertTrue(workTaskMapper.selectList().isEmpty());
+    }
+
+    @Test
     void createInitialFillTask_prefersExplicitAssigneeInsideRoleGroupCandidateSnapshot() {
         MesProEdhrBatchExecutionDO batch = batchForInitialFill(3031L, 4131L);
         MesProEdhrBatchExecutionTaskDO routeTask = batchTask(3031L, 9131L, 5131L,

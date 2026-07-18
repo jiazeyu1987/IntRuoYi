@@ -28,57 +28,53 @@ public interface MesProEdhrProcessFormPermissionRuleMapper
 
     default MesProEdhrProcessFormPermissionRuleDO selectEnabledFillRule(Long routeProcessId,
                                                                         String batchRecordReportId) {
-        return selectOne(new LambdaQueryWrapperX<MesProEdhrProcessFormPermissionRuleDO>()
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getRouteProcessId, routeProcessId)
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordReportId, batchRecordReportId)
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getRuleType, "FILL")
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getEnabled, true)
-                .orderByDesc(MesProEdhrProcessFormPermissionRuleDO::getId));
+        return selectEnabledFillRule(routeProcessId, batchRecordReportId, null);
+    }
+
+    default MesProEdhrProcessFormPermissionRuleDO selectEnabledFillRule(Long routeProcessId,
+                                                                        String batchRecordReportId,
+                                                                        Long batchRecordVersionId) {
+        MesProEdhrProcessFormPermissionRuleDO exactRule =
+                selectEnabledFillRuleInVersionScope(routeProcessId, batchRecordReportId, batchRecordVersionId);
+        if (exactRule != null || batchRecordVersionId == null) {
+            return exactRule;
+        }
+        return selectEnabledFillRuleInVersionScope(routeProcessId, batchRecordReportId, null);
     }
 
     default List<MesProEdhrProcessFormPermissionRuleDO> selectEnabledFillRules(Long routeProcessId,
                                                                                String batchRecordReportId) {
-        return selectList(new LambdaQueryWrapperX<MesProEdhrProcessFormPermissionRuleDO>()
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getRouteProcessId, routeProcessId)
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordReportId, batchRecordReportId)
-                .in(MesProEdhrProcessFormPermissionRuleDO::getRuleType, PROCESS_FORM_FILL_RULE_TYPES)
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getEnabled, true)
-                .orderByAsc(MesProEdhrProcessFormPermissionRuleDO::getRuleType)
-                .orderByDesc(MesProEdhrProcessFormPermissionRuleDO::getId));
+        return selectEnabledFillRules(routeProcessId, batchRecordReportId, null);
     }
 
     default List<MesProEdhrProcessFormPermissionRuleDO> selectEnabledFillRules(Long routeProcessId,
                                                                                String batchRecordReportId,
                                                                                Long batchRecordVersionId) {
-        if (batchRecordVersionId == null) {
-            return selectEnabledFillRules(routeProcessId, batchRecordReportId);
+        List<MesProEdhrProcessFormPermissionRuleDO> exactRules =
+                selectEnabledFillRulesInVersionScope(routeProcessId, batchRecordReportId, batchRecordVersionId);
+        if (!exactRules.isEmpty() || batchRecordVersionId == null) {
+            return exactRules;
         }
-        return selectList(new LambdaQueryWrapperX<MesProEdhrProcessFormPermissionRuleDO>()
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getRouteProcessId, routeProcessId)
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordReportId, batchRecordReportId)
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordVersionId, batchRecordVersionId)
-                .in(MesProEdhrProcessFormPermissionRuleDO::getRuleType, PROCESS_FORM_FILL_RULE_TYPES)
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getEnabled, true)
-                .orderByAsc(MesProEdhrProcessFormPermissionRuleDO::getRuleType)
-                .orderByDesc(MesProEdhrProcessFormPermissionRuleDO::getId));
+        return selectEnabledFillRulesInVersionScope(routeProcessId, batchRecordReportId, null);
     }
 
     default MesProEdhrProcessFormPermissionRuleDO selectEnabledFillRuleForRouteOrReport(
             Long routeProcessId, String batchRecordReportId) {
+        return selectEnabledFillRuleForRouteOrReport(routeProcessId, batchRecordReportId, null);
+    }
+
+    default MesProEdhrProcessFormPermissionRuleDO selectEnabledFillRuleForRouteOrReport(
+            Long routeProcessId, String batchRecordReportId, Long batchRecordVersionId) {
         MesProEdhrProcessFormPermissionRuleDO routeRule =
-                selectEnabledFillRule(routeProcessId, batchRecordReportId);
+                selectEnabledFillRule(routeProcessId, batchRecordReportId, batchRecordVersionId);
         return routeRule == null
-                ? selectEnabledFillRule(FORM_LEVEL_ROUTE_PROCESS_ID, batchRecordReportId)
+                ? selectEnabledFillRule(FORM_LEVEL_ROUTE_PROCESS_ID, batchRecordReportId, batchRecordVersionId)
                 : routeRule;
     }
 
     default List<MesProEdhrProcessFormPermissionRuleDO> selectEnabledFillRulesForRouteOrReport(
             Long routeProcessId, String batchRecordReportId) {
-        List<MesProEdhrProcessFormPermissionRuleDO> routeRules =
-                selectEnabledFillRules(routeProcessId, batchRecordReportId);
-        return routeRules.isEmpty()
-                ? selectEnabledFillRules(FORM_LEVEL_ROUTE_PROCESS_ID, batchRecordReportId)
-                : routeRules;
+        return selectEnabledFillRulesForRouteOrReport(routeProcessId, batchRecordReportId, null);
     }
 
     default List<MesProEdhrProcessFormPermissionRuleDO> selectEnabledFillRulesForRouteOrReport(
@@ -103,13 +99,19 @@ public interface MesProEdhrProcessFormPermissionRuleMapper
     default MesProEdhrProcessFormPermissionRuleDO selectEnabledSignatureRule(Long routeProcessId,
                                                                              String batchRecordReportId,
                                                                              String signatureCellKey) {
-        return selectOne(new LambdaQueryWrapperX<MesProEdhrProcessFormPermissionRuleDO>()
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getRouteProcessId, routeProcessId)
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordReportId, batchRecordReportId)
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getRuleType, "SIGNATURE")
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getSignatureCellKey, signatureCellKey)
-                .eq(MesProEdhrProcessFormPermissionRuleDO::getEnabled, true)
-                .orderByDesc(MesProEdhrProcessFormPermissionRuleDO::getId));
+        return selectEnabledSignatureRule(routeProcessId, batchRecordReportId, signatureCellKey, null);
+    }
+
+    default MesProEdhrProcessFormPermissionRuleDO selectEnabledSignatureRule(Long routeProcessId,
+                                                                             String batchRecordReportId,
+                                                                             String signatureCellKey,
+                                                                             Long batchRecordVersionId) {
+        MesProEdhrProcessFormPermissionRuleDO exactRule = selectEnabledSignatureRuleInVersionScope(
+                routeProcessId, batchRecordReportId, signatureCellKey, batchRecordVersionId);
+        if (exactRule != null || batchRecordVersionId == null) {
+            return exactRule;
+        }
+        return selectEnabledSignatureRuleInVersionScope(routeProcessId, batchRecordReportId, signatureCellKey, null);
     }
 
     default void deleteByRouteProcessAndReport(Long routeProcessId, String batchRecordReportId) {
@@ -126,7 +128,61 @@ public interface MesProEdhrProcessFormPermissionRuleMapper
     int physicalDeleteByRouteProcessAndReport(@Param("routeProcessId") Long routeProcessId,
                                               @Param("batchRecordReportId") String batchRecordReportId);
 
+    @Delete("""
+            DELETE FROM mes_pro_edhr_process_form_permission_rule
+            WHERE route_process_id = #{routeProcessId}
+              AND batch_record_report_id = #{batchRecordReportId}
+              AND (
+                    (#{batchRecordVersionId} IS NULL AND batch_record_version_id IS NULL)
+                    OR batch_record_version_id = #{batchRecordVersionId}
+                  )
+            """)
+    int physicalDeleteByRouteProcessReportAndVersion(@Param("routeProcessId") Long routeProcessId,
+                                                     @Param("batchRecordReportId") String batchRecordReportId,
+                                                     @Param("batchRecordVersionId") Long batchRecordVersionId);
+
     default Long countByBatchRecordVersionId(Long batchRecordVersionId) {
         return selectCount(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordVersionId, batchRecordVersionId);
+    }
+
+    private MesProEdhrProcessFormPermissionRuleDO selectEnabledFillRuleInVersionScope(
+            Long routeProcessId, String batchRecordReportId, Long batchRecordVersionId) {
+        return selectOne(withBatchRecordVersion(new LambdaQueryWrapperX<MesProEdhrProcessFormPermissionRuleDO>()
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getRouteProcessId, routeProcessId)
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordReportId, batchRecordReportId)
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getRuleType, "FILL")
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getEnabled, true)
+                .orderByDesc(MesProEdhrProcessFormPermissionRuleDO::getId), batchRecordVersionId));
+    }
+
+    private List<MesProEdhrProcessFormPermissionRuleDO> selectEnabledFillRulesInVersionScope(
+            Long routeProcessId, String batchRecordReportId, Long batchRecordVersionId) {
+        return selectList(withBatchRecordVersion(new LambdaQueryWrapperX<MesProEdhrProcessFormPermissionRuleDO>()
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getRouteProcessId, routeProcessId)
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordReportId, batchRecordReportId)
+                .in(MesProEdhrProcessFormPermissionRuleDO::getRuleType, PROCESS_FORM_FILL_RULE_TYPES)
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getEnabled, true)
+                .orderByAsc(MesProEdhrProcessFormPermissionRuleDO::getRuleType)
+                .orderByDesc(MesProEdhrProcessFormPermissionRuleDO::getId), batchRecordVersionId));
+    }
+
+    private MesProEdhrProcessFormPermissionRuleDO selectEnabledSignatureRuleInVersionScope(
+            Long routeProcessId, String batchRecordReportId, String signatureCellKey, Long batchRecordVersionId) {
+        return selectOne(withBatchRecordVersion(new LambdaQueryWrapperX<MesProEdhrProcessFormPermissionRuleDO>()
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getRouteProcessId, routeProcessId)
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordReportId, batchRecordReportId)
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getRuleType, "SIGNATURE")
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getSignatureCellKey, signatureCellKey)
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getEnabled, true)
+                .orderByDesc(MesProEdhrProcessFormPermissionRuleDO::getId), batchRecordVersionId));
+    }
+
+    private com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<MesProEdhrProcessFormPermissionRuleDO> withBatchRecordVersion(
+            com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<MesProEdhrProcessFormPermissionRuleDO> query,
+            Long batchRecordVersionId) {
+        if (batchRecordVersionId == null) {
+            return query.isNull(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordVersionId);
+        }
+        return query.eq(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordVersionId, batchRecordVersionId);
     }
 }

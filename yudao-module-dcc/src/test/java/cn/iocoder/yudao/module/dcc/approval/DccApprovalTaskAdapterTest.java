@@ -191,6 +191,7 @@ class DccApprovalTaskAdapterTest {
         when(task.getProcessInstanceId()).thenReturn("historic-pi-missing");
         when(task.getCreateTime()).thenReturn(new Date(1782180000000L));
         when(task.getEndTime()).thenReturn(new Date(1782180300000L));
+        when(task.getTaskLocalVariables()).thenReturn(Map.of("TASK_STATUS", 2));
         when(bpmTaskService.getTaskDonePage(eq(100L), any(BpmTaskPageReqVO.class)))
                 .thenReturn(new PageResult<>(List.of(task), 1L));
 

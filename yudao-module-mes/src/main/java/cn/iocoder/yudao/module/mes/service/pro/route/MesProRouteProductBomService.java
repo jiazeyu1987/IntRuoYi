@@ -26,7 +26,7 @@ public interface MesProRouteProductBomService {
     /**
      * 删除工艺路线产品 BOM
      */
-    void deleteRouteProductBom(Long id);
+    void deleteRouteProductBom(Long id, Long routeVersionId);
 
     /**
      * 获得工艺路线产品 BOM

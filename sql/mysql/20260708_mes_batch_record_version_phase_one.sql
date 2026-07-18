@@ -373,6 +373,32 @@ CALL add_mes_edhr_column_if_missing('mes_pro_edhr_process_form_permission_rule',
 CALL add_mes_edhr_column_if_missing('mes_pro_edhr_process_form_permission_rule', 'due_minutes',
   '`due_minutes` int DEFAULT NULL COMMENT ''处理时限分钟''');
 
+SET @drop_process_form_rule_unique := (
+  SELECT IF(COUNT(*) > 0,
+    'ALTER TABLE `mes_pro_edhr_process_form_permission_rule` DROP INDEX `uk_mes_pro_edhr_process_form_rule`',
+    'SELECT 1')
+  FROM information_schema.statistics
+  WHERE table_schema = DATABASE()
+    AND table_name = 'mes_pro_edhr_process_form_permission_rule'
+    AND index_name = 'uk_mes_pro_edhr_process_form_rule'
+);
+PREPARE stmt FROM @drop_process_form_rule_unique;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @create_process_form_rule_unique := (
+  SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE `mes_pro_edhr_process_form_permission_rule` ADD UNIQUE KEY `uk_mes_pro_edhr_process_form_rule` (`tenant_id`, `route_process_id`, `batch_record_report_id`, `batch_record_version_id`, `rule_type`, `signature_cell_key`, `deleted`)',
+    'SELECT 1')
+  FROM information_schema.statistics
+  WHERE table_schema = DATABASE()
+    AND table_name = 'mes_pro_edhr_process_form_permission_rule'
+    AND index_name = 'uk_mes_pro_edhr_process_form_rule'
+);
+PREPARE stmt FROM @create_process_form_rule_unique;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
 SET @edhr_version_approval_menu_id := (
   SELECT `id`
     FROM `system_menu`

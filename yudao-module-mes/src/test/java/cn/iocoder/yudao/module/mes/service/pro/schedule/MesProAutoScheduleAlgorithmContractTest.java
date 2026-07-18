@@ -66,6 +66,9 @@ import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleApplyGuard;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleDefaultCompatibilityPolicy;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleTopologyResolver;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import org.junit.jupiter.api.BeforeEach;
@@ -74,6 +77,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
@@ -105,6 +109,10 @@ class MesProAutoScheduleAlgorithmContractTest {
 
     @InjectMocks
     private MesProAutoScheduleServiceImpl autoScheduleService;
+
+    @Spy private ScheduleTopologyResolver scheduleTopologyResolver = new ScheduleTopologyResolver();
+    @Spy private ScheduleApplyGuard scheduleApplyGuard = new ScheduleApplyGuard();
+    @Spy private ScheduleDefaultCompatibilityPolicy scheduleDefaultCompatibilityPolicy = new ScheduleDefaultCompatibilityPolicy();
 
     @Mock private MesProWorkOrderService workOrderService;
     @Mock private MesProWorkOrderMapper workOrderMapper;
@@ -424,13 +432,16 @@ class MesProAutoScheduleAlgorithmContractTest {
     }
 
     @Test
-    void preview_shouldReuseDayShiftCapacityForNightShiftWindow() {
+    void preview_shouldBlockNightShiftProcessWhenOnlyDayCapacityExists() {
         lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L))).thenReturn(List.of(urgentOrder));
         lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(
                 scheduleOrderProcess(601L, 501L, 300L, 1, MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(), new BigDecimal("5"), null, null, true)));
         lenient().when(routeProcessService.getRouteProcessListByRouteId(200L)).thenReturn(List.of(
                 MesProRouteProcessDO.builder().id(30L).routeId(200L).processId(300L).sort(1)
-                        .prepareTime(0).waitTime(0).colorCode("#1677ff").build()));
+                        .workstationId(800L).prepareTime(0).waitTime(0).colorCode("#1677ff").build()));
+        lenient().when(workstationMapper.selectByIds(any())).thenReturn(List.of(
+                MesMdWorkstationDO.builder().id(800L).name("P1").processId(300L).productionLineId(900L)
+                        .status(0).singleStandardHourlyCapacity(new BigDecimal("5")).build()));
         lenient().when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(
                 capacityPlan(900L, LocalDateTime.of(2026, 5, 13, 0, 0), 701L)));
         lenient().when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(urgentWorkOrder));
@@ -438,12 +449,12 @@ class MesProAutoScheduleAlgorithmContractTest {
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(
                 req(List.of(501L), LocalDateTime.of(2026, 5, 13, 8, 0)));
 
-        assertEquals(1, preview.getSummary().getGeneratedTaskCount());
-        assertEquals(0, preview.getSummary().getBlockingIssueCount());
-        List<GanttDataRespVO> finiteTasks = processTasks(preview, 1L, 300L);
-        assertEquals(1, finiteTasks.size());
-        assertEquals(LocalDateTime.of(2026, 5, 13, 20, 0), finiteTasks.get(0).getStartDate());
-        assertEquals(LocalDateTime.of(2026, 5, 13, 22, 0), finiteTasks.get(0).getEndDate());
+        assertEquals(0, preview.getSummary().getGeneratedTaskCount());
+        assertEquals(1, preview.getSummary().getBlockingIssueCount());
+        assertTrue(preview.getIssues().stream()
+                .anyMatch(issue -> "CAPACITY".equals(issue.getIssueType())
+                        && "BLOCKING".equals(issue.getSeverity())
+                        && issue.getMessage().contains("夜班工序缺少可用夜班班次或夜班产能")));
     }
 
     @Test
@@ -760,7 +771,7 @@ class MesProAutoScheduleAlgorithmContractTest {
         MesProAutoSchedulePreviewReqVO reqVO = new MesProAutoSchedulePreviewReqVO();
         reqVO.setScheduleOrderIds(scheduleOrderIds);
         reqVO.setStartTime(startTime);
-        reqVO.setCapacityMode("PLANNED");
+        reqVO.setRuntimeCapacityBasis("PLANNED");
         reqVO.setPreserveManualLockedTasks(true);
         reqVO.setReason("业务原因：自动排产发布");
         return reqVO;
@@ -788,6 +799,7 @@ class MesProAutoScheduleAlgorithmContractTest {
         return MesProScheduleOrderDO.builder()
                 .id(id).workOrderId(workOrderId).productId(100L).quantity(new BigDecimal("10"))
                 .promiseDate(promiseDate).priorityNo(priorityNo)
+                .routeVersionId(700L)
                 .routeStatus(MesProScheduleOrderRouteStatusEnum.READY.getStatus())
                 .autoSchedulable(Boolean.TRUE).build();
     }

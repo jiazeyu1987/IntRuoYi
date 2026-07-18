@@ -145,12 +145,11 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    public void testCreateFeedbackWithScheduleSnapshot_shouldCanonicalizeCurrentRouteProcessForLegacyProcessSnapshot() {
+    public void testCreateFeedbackWithScheduleSnapshot_shouldKeepFrozenRouteProcessForScheduleSnapshot() {
         Long workOrderId = randomLongId();
         Long taskId = randomLongId();
         Long routeId = randomLongId();
-        Long legacyProcessId = randomLongId();
-        Long currentProcessId = randomLongId();
+        Long frozenProcessId = randomLongId();
         Long routeProcessId = randomLongId();
         Long itemId = randomLongId();
         Long workstationId = randomLongId();
@@ -164,7 +163,7 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
                 .id(randomLongId())
                 .scheduleOrderId(scheduleOrder.getId())
                 .routeProcessId(routeProcessId)
-                .processId(legacyProcessId)
+                .processId(frozenProcessId)
                 .enabled(Boolean.TRUE)
                 .remainingQuantity(new BigDecimal("100.000000"))
                 .build();
@@ -174,7 +173,7 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
         reqVO.setType(1);
         reqVO.setWorkstationId(workstationId);
         reqVO.setRouteId(routeId);
-        reqVO.setProcessId(legacyProcessId);
+        reqVO.setProcessId(frozenProcessId);
         reqVO.setWorkOrderId(workOrderId);
         reqVO.setTaskId(taskId);
         reqVO.setScheduleOrderId(scheduleOrder.getId());
@@ -189,15 +188,15 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
 
         when(scheduleOrderMapper.selectById(scheduleOrder.getId())).thenReturn(scheduleOrder);
         when(scheduleOrderProcessMapper.selectById(scheduleOrderProcess.getId())).thenReturn(scheduleOrderProcess);
-        when(routeProcessService.resolveCurrentRouteProcess(routeProcessId, routeId, legacyProcessId))
+        when(routeProcessService.resolveFrozenRouteProcess(routeProcessId, routeId, frozenProcessId))
                 .thenReturn(MesProRouteProcessDO.builder()
                         .id(routeProcessId)
                         .routeId(routeId)
-                        .processId(currentProcessId)
+                        .processId(frozenProcessId)
                         .checkFlag(Boolean.FALSE)
                         .build());
         when(workstationService.validateWorkstationExists(workstationId))
-                .thenReturn(MesMdWorkstationDO.builder().id(workstationId).processId(legacyProcessId).build());
+                .thenReturn(MesMdWorkstationDO.builder().id(workstationId).processId(frozenProcessId).build());
         when(workOrderService.validateWorkOrderConfirmed(workOrderId))
                 .thenReturn(MesProWorkOrderDO.builder().id(workOrderId).productId(itemId).build());
         when(taskService.validateTaskNotFinished(taskId)).thenReturn(MesProTaskDO.builder()
@@ -205,7 +204,7 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
                 .workOrderId(workOrderId)
                 .workstationId(workstationId)
                 .routeId(routeId)
-                .processId(legacyProcessId)
+                .processId(frozenProcessId)
                 .itemId(itemId)
                 .build());
 
@@ -213,10 +212,11 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
 
         MesProFeedbackDO feedback = feedbackMapper.selectById(feedbackId);
         assertEquals(routeId, feedback.getRouteId());
-        assertEquals(currentProcessId, feedback.getProcessId());
+        assertEquals(frozenProcessId, feedback.getProcessId());
         assertEquals(scheduleOrder.getId(), feedback.getScheduleOrderId());
         assertEquals(scheduleOrderProcess.getId(), feedback.getScheduleOrderProcessId());
-        verify(routeProcessService).resolveCurrentRouteProcess(routeProcessId, routeId, legacyProcessId);
+        verify(routeProcessService).resolveFrozenRouteProcess(routeProcessId, routeId, frozenProcessId);
+        verify(routeProcessService, never()).resolveCurrentRouteProcess(routeProcessId, routeId, frozenProcessId);
     }
 
     @Test
@@ -399,7 +399,7 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
 
         when(scheduleOrderMapper.selectById(scheduleOrder.getId())).thenReturn(scheduleOrder);
         when(scheduleOrderProcessMapper.selectById(scheduleOrderProcess.getId())).thenReturn(scheduleOrderProcess);
-        when(routeProcessService.resolveCurrentRouteProcess(routeProcessId, routeId, processId))
+        when(routeProcessService.resolveFrozenRouteProcess(routeProcessId, routeId, processId))
                 .thenReturn(MesProRouteProcessDO.builder()
                         .id(routeProcessId)
                         .routeId(routeId)
@@ -581,10 +581,9 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    public void testApproveFeedback_shouldUseCanonicalProcessForLegacyFeedbackSnapshot() {
+    public void testApproveFeedback_shouldUseFrozenRouteProcessForScheduleSnapshot() {
         Long routeId = randomLongId();
-        Long legacyProcessId = randomLongId();
-        Long currentProcessId = randomLongId();
+        Long frozenProcessId = randomLongId();
         Long scheduleOrderProcessId = randomLongId();
         Long routeProcessId = randomLongId();
         MesProFeedbackDO feedback = randomPojo(MesProFeedbackDO.class, o -> {
@@ -592,7 +591,7 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
             o.setFeedbackQuantity(BigDecimal.TEN);
             o.setUncheckQuantity(BigDecimal.ZERO);
             o.setRouteId(routeId);
-            o.setProcessId(legacyProcessId);
+            o.setProcessId(frozenProcessId);
             o.setScheduleOrderProcessId(scheduleOrderProcessId);
         });
         feedbackMapper.insert(feedback);
@@ -600,13 +599,13 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
                 .thenReturn(MesProScheduleOrderProcessDO.builder()
                         .id(scheduleOrderProcessId)
                         .routeProcessId(routeProcessId)
-                        .processId(legacyProcessId)
+                        .processId(frozenProcessId)
                         .build());
-        when(routeProcessService.resolveCurrentRouteProcess(routeProcessId, routeId, legacyProcessId))
+        when(routeProcessService.resolveFrozenRouteProcess(routeProcessId, routeId, frozenProcessId))
                 .thenReturn(MesProRouteProcessDO.builder()
                         .id(randomLongId())
                         .routeId(routeId)
-                        .processId(currentProcessId)
+                        .processId(frozenProcessId)
                         .keyFlag(false)
                         .checkFlag(false)
                         .build());
@@ -614,8 +613,131 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
         assertTrue(feedbackService.approveFeedback(feedback.getId()));
 
         verify(itemConsumeService).generateItemConsume(argThat(currentFeedback ->
-                currentProcessId.equals(currentFeedback.getProcessId())
+                frozenProcessId.equals(currentFeedback.getProcessId())
                         && routeId.equals(currentFeedback.getRouteId())));
+        verify(routeProcessService, never()).resolveCurrentRouteProcess(routeProcessId, routeId, frozenProcessId);
+    }
+
+    @Test
+    public void approveFeedback_shouldRejectScheduleLinkedFeedbackWithoutFrozenProcessSnapshot() {
+        Long routeId = randomLongId();
+        Long processId = randomLongId();
+        MesProFeedbackDO feedback = randomPojo(MesProFeedbackDO.class, o -> {
+            o.setStatus(MesProFeedbackStatusEnum.APPROVING.getStatus());
+            o.setFeedbackQuantity(BigDecimal.TEN);
+            o.setUncheckQuantity(BigDecimal.ZERO);
+            o.setRouteId(routeId);
+            o.setProcessId(processId);
+            o.setScheduleOrderId(randomLongId());
+            o.setScheduleOrderProcessId(null);
+        });
+        feedbackMapper.insert(feedback);
+
+        assertThrows(ServiceException.class, () -> feedbackService.approveFeedback(feedback.getId()));
+
+        verify(routeProcessService, never()).resolveCurrentRouteProcess(null, routeId, processId);
+        verify(itemConsumeService, never()).generateItemConsume(any());
+    }
+
+    @Test
+    public void updateFeedback_shouldPreserveFrozenScheduleSnapshotInsteadOfRefillingCurrentEffectiveSchedule() {
+        Long feedbackId = randomLongId();
+        Long workOrderId = randomLongId();
+        Long taskId = randomLongId();
+        Long routeId = randomLongId();
+        Long processId = randomLongId();
+        Long itemId = randomLongId();
+        Long workstationId = randomLongId();
+        Long frozenScheduleOrderId = randomLongId();
+        Long frozenScheduleOrderProcessId = randomLongId();
+        Long routeProcessId = randomLongId();
+        Long currentScheduleOrderId = randomLongId();
+        Long currentScheduleOrderProcessId = randomLongId();
+        MesProFeedbackDO existing = randomPojo(MesProFeedbackDO.class, o -> {
+            o.setId(feedbackId);
+            o.setStatus(MesProFeedbackStatusEnum.PREPARE.getStatus());
+            o.setRouteId(routeId);
+            o.setProcessId(processId);
+            o.setWorkOrderId(workOrderId);
+            o.setTaskId(taskId);
+            o.setWorkstationId(workstationId);
+            o.setScheduleOrderId(frozenScheduleOrderId);
+            o.setScheduleOrderProcessId(frozenScheduleOrderProcessId);
+        });
+        feedbackMapper.insert(existing);
+        MesProFeedbackSaveReqVO updateReqVO = new MesProFeedbackSaveReqVO();
+        updateReqVO.setId(feedbackId);
+        updateReqVO.setCode("FB-PRESERVE-SNAPSHOT");
+        updateReqVO.setType(1);
+        updateReqVO.setWorkstationId(workstationId);
+        updateReqVO.setRouteId(routeId);
+        updateReqVO.setProcessId(processId);
+        updateReqVO.setWorkOrderId(workOrderId);
+        updateReqVO.setTaskId(taskId);
+        updateReqVO.setItemId(itemId);
+        updateReqVO.setFeedbackQuantity(new BigDecimal("5.000000"));
+        updateReqVO.setQualifiedQuantity(new BigDecimal("5.000000"));
+        updateReqVO.setUnqualifiedQuantity(BigDecimal.ZERO);
+        updateReqVO.setFeedbackUserId(randomLongId());
+        updateReqVO.setFeedbackTime(LocalDateTime.of(2026, 7, 16, 2, 50));
+        updateReqVO.setApproveUserId(randomLongId());
+        MesProScheduleOrderDO frozenScheduleOrder = MesProScheduleOrderDO.builder()
+                .id(frozenScheduleOrderId)
+                .workOrderId(workOrderId)
+                .routeId(routeId)
+                .build();
+        MesProScheduleOrderProcessDO frozenProcess = MesProScheduleOrderProcessDO.builder()
+                .id(frozenScheduleOrderProcessId)
+                .scheduleOrderId(frozenScheduleOrderId)
+                .routeProcessId(routeProcessId)
+                .processId(processId)
+                .enabled(Boolean.TRUE)
+                .remainingQuantity(new BigDecimal("10.000000"))
+                .build();
+        MesProScheduleOrderDO currentScheduleOrder = MesProScheduleOrderDO.builder()
+                .id(currentScheduleOrderId)
+                .workOrderId(workOrderId)
+                .routeId(routeId)
+                .build();
+        MesProScheduleOrderProcessDO currentProcess = MesProScheduleOrderProcessDO.builder()
+                .id(currentScheduleOrderProcessId)
+                .scheduleOrderId(currentScheduleOrderId)
+                .routeProcessId(randomLongId())
+                .processId(processId)
+                .enabled(Boolean.TRUE)
+                .remainingQuantity(new BigDecimal("10.000000"))
+                .build();
+        when(scheduleOrderMapper.selectById(frozenScheduleOrderId)).thenReturn(frozenScheduleOrder);
+        when(scheduleOrderProcessMapper.selectById(frozenScheduleOrderProcessId)).thenReturn(frozenProcess);
+        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(workOrderId)).thenReturn(currentScheduleOrder);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(currentScheduleOrderId))
+                .thenReturn(ListUtil.of(currentProcess));
+        when(routeProcessService.resolveFrozenRouteProcess(routeProcessId, routeId, processId))
+                .thenReturn(MesProRouteProcessDO.builder()
+                        .id(routeProcessId)
+                        .routeId(routeId)
+                        .processId(processId)
+                        .checkFlag(Boolean.FALSE)
+                        .build());
+        when(workstationService.validateWorkstationExists(workstationId))
+                .thenReturn(MesMdWorkstationDO.builder().id(workstationId).processId(processId).build());
+        when(workOrderService.validateWorkOrderConfirmed(workOrderId))
+                .thenReturn(MesProWorkOrderDO.builder().id(workOrderId).productId(itemId).build());
+        when(taskService.validateTaskNotFinished(taskId)).thenReturn(MesProTaskDO.builder()
+                .id(taskId)
+                .workOrderId(workOrderId)
+                .workstationId(workstationId)
+                .routeId(routeId)
+                .processId(processId)
+                .itemId(itemId)
+                .build());
+
+        feedbackService.updateFeedback(updateReqVO);
+
+        MesProFeedbackDO updated = feedbackMapper.selectById(feedbackId);
+        assertEquals(frozenScheduleOrderId, updated.getScheduleOrderId());
+        assertEquals(frozenScheduleOrderProcessId, updated.getScheduleOrderProcessId());
+        verify(routeProcessService, never()).resolveCurrentRouteProcess(null, routeId, processId);
     }
 
     @Test
@@ -631,6 +753,7 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
             o.setUncheckQuantity(BigDecimal.ZERO);
             o.setRouteId(routeId);
             o.setProcessId(processId);
+            o.setScheduleOrderId(null);
             o.setScheduleOrderProcessId(null);
         });
         feedbackMapper.insert(feedback);
@@ -684,6 +807,7 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
             o.setUncheckQuantity(BigDecimal.valueOf(50)); // 质检工序 uncheckQuantity > 0
             o.setRouteId(routeId);
             o.setProcessId(processId);
+            o.setScheduleOrderId(null);
             o.setScheduleOrderProcessId(null);
         });
         feedbackMapper.insert(feedback);
@@ -719,6 +843,8 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
         // 准备数据：非关键工序，直接完结
         Long routeId = randomLongId();
         Long processId = randomLongId();
+        Long scheduleOrderProcessId = randomLongId();
+        Long routeProcessId = randomLongId();
         MesProFeedbackDO feedback = randomPojo(MesProFeedbackDO.class, o -> {
             o.setStatus(MesProFeedbackStatusEnum.APPROVING.getStatus());
             o.setFeedbackQuantity(BigDecimal.valueOf(30));
@@ -726,15 +852,22 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
             o.setRouteId(routeId);
             o.setProcessId(processId);
             o.setScheduleOrderId(9001L);
-            o.setScheduleOrderProcessId(null);
+            o.setScheduleOrderProcessId(scheduleOrderProcessId);
         });
         feedbackMapper.insert(feedback);
 
         // mock: key=false, check=false
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(routeProcessId)
                 .routeId(routeId).processId(processId)
                 .keyFlag(false).checkFlag(false).build();
-        when(routeProcessService.resolveCurrentRouteProcess(null, routeId, processId))
+        when(scheduleOrderProcessMapper.selectById(scheduleOrderProcessId))
+                .thenReturn(MesProScheduleOrderProcessDO.builder()
+                        .id(scheduleOrderProcessId)
+                        .routeProcessId(routeProcessId)
+                        .processId(processId)
+                        .build());
+        when(routeProcessService.resolveFrozenRouteProcess(routeProcessId, routeId, processId))
                 .thenReturn(routeProcess);
 
         // 调用
@@ -796,6 +929,7 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
             o.setUncheckQuantity(BigDecimal.valueOf(20));
             o.setRouteId(routeId);
             o.setProcessId(processId);
+            o.setScheduleOrderId(null);
             o.setScheduleOrderProcessId(null);
         });
         feedbackMapper.insert(feedback);

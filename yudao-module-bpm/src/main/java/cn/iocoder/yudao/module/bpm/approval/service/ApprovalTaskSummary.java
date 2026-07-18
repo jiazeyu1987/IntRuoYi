@@ -67,6 +67,11 @@ public class ApprovalTaskSummary {
     @Builder.Default
     private Map<String, String> detailQuery = new LinkedHashMap<>();
 
+    private String decisionDetailRoute;
+
+    @Builder.Default
+    private Map<String, String> decisionDetailQuery = new LinkedHashMap<>();
+
     @Builder.Default
     private Set<String> availableActions = new LinkedHashSet<>();
 

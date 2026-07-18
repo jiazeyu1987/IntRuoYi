@@ -30,6 +30,12 @@ public class MesProScheduleOrderProcessWipRespVO {
     @Schema(description = "工艺路线版本编号", example = "200")
     private Long routeVersionId;
 
+    @Schema(description = "工艺路线版本号", example = "V1")
+    private String routeVersionNo;
+
+    @Schema(description = "工艺路线版本状态", example = "ACTIVE")
+    private String routeVersionStatus;
+
     @Schema(description = "路线工序编号", example = "300")
     private Long routeProcessId;
 
@@ -47,6 +53,18 @@ public class MesProScheduleOrderProcessWipRespVO {
 
     @Schema(description = "当前班次产能", example = "500")
     private BigDecimal shiftCapacityTotal;
+
+    @Schema(description = "班次产能模式", example = "RESOURCE_CALCULATED")
+    private String capacityMode;
+
+    @Schema(description = "班次产能来源", example = "MACHINE")
+    private String capacitySource;
+
+    @Schema(description = "资源配置状态", example = "CAPACITY_MISSING")
+    private String resourceStatus;
+
+    @Schema(description = "资源配置状态原因", example = "人工人数未配置")
+    private String resourceStatusReason;
 
     @Schema(description = "班次状态", example = "白班")
     private String shiftStatus;

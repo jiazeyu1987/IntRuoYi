@@ -17,7 +17,7 @@ public class MesProSchedulerWorkbenchCapacityUnificationAuditRespVO {
     @Schema(description = "旧 FINITE_HOURLY 配置数量")
     private Long legacyFiniteHourlyConfigCount = 0L;
 
-    @Schema(description = "手工覆盖与资源计算不一致数量")
+    @Schema(description = "产能覆盖与资源计算不一致数量")
     private Long manualOverrideDiffCount = 0L;
 
     @Schema(description = "资源缺失数量")

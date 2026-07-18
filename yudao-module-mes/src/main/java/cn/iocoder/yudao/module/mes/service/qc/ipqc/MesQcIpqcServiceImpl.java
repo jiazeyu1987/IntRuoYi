@@ -110,15 +110,16 @@ public class MesQcIpqcServiceImpl implements MesQcIpqcService {
                 workOrder.getProductId(), MesQcTypeEnum.IPQC.getType());
         Long templateId = templateItem.getTemplateId();
         // 1.4 获取来源单据编号
-        String sourceDocCode = validateAndGetSourceDocCode(
+        SourceDocContext sourceDocContext = validateAndGetSourceDocContext(
                 createReqVO.getSourceDocType(), createReqVO.getSourceDocId(), createReqVO.getSourceLineId());
 
         // 2. 插入主表
         MesQcIpqcDO ipqc = BeanUtils.toBean(createReqVO, MesQcIpqcDO.class)
                 .setItemId(workOrder.getProductId())
-                .setProcessId(getProcessId(workOrder.getProductId(), workstation.getProcessId()))
+                .setProcessId(getProcessId(workOrder.getProductId(), workstation.getProcessId(),
+                        sourceDocContext.processId()))
                 .setTemplateId(templateId)
-                .setSourceDocCode(sourceDocCode)
+                .setSourceDocCode(sourceDocContext.code())
                 .setStatus(MesQcStatusEnum.DRAFT.getStatus());
         ipqcMapper.insert(ipqc);
 
@@ -141,7 +142,8 @@ public class MesQcIpqcServiceImpl implements MesQcIpqcService {
         updateObj.setTemplateId(null); // 不允许修改模板
         updateObj.setItemId(null); // 不允许修改物料
         updateObj.setWorkOrderId(null); // 不允许修改工单
-        updateObj.setProcessId(getProcessId(existIpqc.getItemId(), workstation.getProcessId()));
+        updateObj.setProcessId(getProcessId(existIpqc.getItemId(), workstation.getProcessId(),
+                resolveSourceFeedbackProcessId(existIpqc)));
         ipqcMapper.updateById(updateObj);
     }
 
@@ -280,9 +282,9 @@ public class MesQcIpqcServiceImpl implements MesQcIpqcService {
         }
     }
 
-    private String validateAndGetSourceDocCode(Integer sourceDocType, Long sourceDocId, Long sourceLineId) {
+    private SourceDocContext validateAndGetSourceDocContext(Integer sourceDocType, Long sourceDocId, Long sourceLineId) {
         if (sourceDocType == null || sourceDocId == null) {
-            return null;
+            return new SourceDocContext(null, null);
         }
         if (Objects.equals(sourceDocType, MesBizTypeConstants.PRO_FEEDBACK)) {
             MesProFeedbackDO feedback = feedbackService.validateFeedbackExists(sourceDocId);
@@ -300,7 +302,7 @@ public class MesQcIpqcServiceImpl implements MesQcIpqcService {
             if (ObjUtil.notEqual(targetLine.getQualityStatus(), MesWmQualityStatusEnum.PENDING.getStatus())) {
                 throw exception(QC_IPQC_SOURCE_LINE_NOT_PENDING);
             }
-            return feedback.getCode();
+            return new SourceDocContext(feedback.getCode(), feedback.getProcessId());
         }
         // 未知来源类型应报错，而不是静默忽略
         throw exception(QC_IPQC_SOURCE_DOC_TYPE_UNKNOWN);
@@ -316,7 +318,10 @@ public class MesQcIpqcServiceImpl implements MesQcIpqcService {
      * @param workstationProcessId 工位关联的工序 ID
      * @return 推导出的工序 ID，无法推导时返回 null
      */
-    private Long getProcessId(Long productId, Long workstationProcessId) {
+    private Long getProcessId(Long productId, Long workstationProcessId, Long sourceProcessId) {
+        if (sourceProcessId != null) {
+            return sourceProcessId;
+        }
         if (productId == null || workstationProcessId == null) {
             return null;
         }
@@ -328,6 +333,19 @@ public class MesQcIpqcServiceImpl implements MesQcIpqcService {
         // 2. 将工位保存的历史工序身份解析为当前路线工序
         return routeProcessService.resolveCurrentRouteProcess(
                 null, routeProduct.getRouteId(), workstationProcessId).getProcessId();
+    }
+
+    private Long resolveSourceFeedbackProcessId(MesQcIpqcDO ipqc) {
+        if (ipqc == null
+                || !Objects.equals(ipqc.getSourceDocType(), MesBizTypeConstants.PRO_FEEDBACK)
+                || ipqc.getSourceDocId() == null) {
+            return null;
+        }
+        MesProFeedbackDO feedback = feedbackService.validateFeedbackExists(ipqc.getSourceDocId());
+        return feedback == null ? null : feedback.getProcessId();
+    }
+
+    private record SourceDocContext(String code, Long processId) {
     }
 
     @Override

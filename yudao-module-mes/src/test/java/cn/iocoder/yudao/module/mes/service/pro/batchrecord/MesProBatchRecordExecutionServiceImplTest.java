@@ -86,6 +86,7 @@ import org.mockito.MockedStatic;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -217,6 +218,17 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                             .processId(invocation.getArgument(2))
                             .build();
                 });
+        lenient().when(routeProcessService.resolveFrozenRouteProcess(
+                        anyLong(), nullable(Long.class), nullable(Long.class)))
+                .thenAnswer(invocation -> {
+                    Long routeProcessId = invocation.getArgument(0);
+                    MesProRouteProcessDO direct = routeProcessMapper.selectById(routeProcessId);
+                    return direct != null ? direct : MesProRouteProcessDO.builder()
+                            .id(routeProcessId)
+                            .routeId(invocation.getArgument(1))
+                            .processId(invocation.getArgument(2))
+                            .build();
+                });
         lenient().when(fieldAuditService.verifyChain(anyLong()))
                 .thenReturn(MesProBatchRecordExecutionFieldAuditHashVerification.valid(
                         MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH,
@@ -236,14 +248,14 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void requireRouteProcess_deletedSnapshot_resolvesCurrentRouteProcess() throws Exception {
-        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
+    void requireRouteProcess_deletedSnapshot_resolvesFrozenRouteProcess() throws Exception {
+        MesProRouteProcessDO frozenRouteProcess = MesProRouteProcessDO.builder()
                 .id(101L)
                 .routeId(201L)
                 .processId(301L)
                 .build();
-        when(routeProcessService.resolveCurrentRouteProcess(100L, 200L, 300L))
-                .thenReturn(currentRouteProcess);
+        when(routeProcessService.resolveFrozenRouteProcess(100L, 200L, 300L))
+                .thenReturn(frozenRouteProcess);
         Method method = MesProBatchRecordExecutionServiceImpl.class.getDeclaredMethod(
                 "requireRouteProcess", Long.class, Long.class, Long.class);
         method.setAccessible(true);
@@ -251,11 +263,37 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
 
         Object result = method.invoke(target, 100L, 200L, 300L);
 
-        assertSame(currentRouteProcess, result);
+        assertSame(frozenRouteProcess, result);
+        verify(routeProcessService, never()).resolveCurrentRouteProcess(100L, 200L, 300L);
     }
 
     @Test
-    void buildResp_deletedSnapshot_usesCurrentRouteProcessIdentity() throws Exception {
+    void resolveReviewSignatureAssignments_shouldUseFrozenBatchRecordVersionSignatureRule() throws Exception {
+        MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-VERSIONED-SIGN", "BATCH-VERSIONED-SIGN");
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setBatchRecordVersionId(7701L)
+                .setExecutionSnapshotJson(reviewExecutionSnapshotJson()));
+        execution = executionMapper.selectById(execution.getId());
+        processFormPermissionRuleMapper.insert(processFormPermissionRule(execution.getRouteProcessId(),
+                execution.getBatchRecordReportId(), 7701L, "801", "V1 reviewer"));
+        processFormPermissionRuleMapper.insert(processFormPermissionRule(execution.getRouteProcessId(),
+                execution.getBatchRecordReportId(), 7702L, "802", "V2 reviewer"));
+        when(adminUserApi.getUserList(Set.of(801L))).thenReturn(List.of(enabledReviewUser(801L, "V1审核人")));
+
+        Method method = MesProBatchRecordExecutionServiceImpl.class.getDeclaredMethod(
+                "resolveReviewSignatureAssignments", MesProBatchRecordExecutionDO.class);
+        method.setAccessible(true);
+        MesProBatchRecordExecutionServiceImpl target = AopTestUtils.getTargetObject(executionService);
+
+        List<?> assignments = (List<?>) method.invoke(target, execution);
+
+        assertEquals(1, assignments.size());
+        assertEquals(801L, ReflectionTestUtils.getField(assignments.get(0), "reviewSourceId"));
+    }
+
+    @Test
+    void buildResp_deletedSnapshot_usesFrozenRouteProcessIdentity() throws Exception {
         MesProRouteDO route = MesProRouteDO.builder()
                 .code("ROUTE-LEGACY-RESP")
                 .name("历史快照响应路线")
@@ -273,7 +311,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .routeId(route.getId())
                 .processId(process.getId())
                 .build();
-        when(routeProcessService.resolveCurrentRouteProcess(100L, route.getId(), null))
+        when(routeProcessService.resolveFrozenRouteProcess(100L, route.getId(), null))
                 .thenReturn(currentRouteProcess);
         MesProBatchRecordExecutionDO execution = new MesProBatchRecordExecutionDO()
                 .setRouteId(route.getId())
@@ -290,6 +328,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(route.getName(), result.getRouteName());
         assertEquals(process.getId(), result.getProcessId());
         assertEquals(process.getName(), result.getProcessName());
+        verify(routeProcessService, never()).resolveCurrentRouteProcess(100L, route.getId(), null);
     }
 
     @Test
@@ -2657,7 +2696,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void openOrCreateByContext_promotesLegacyStaticCheckboxCellsIntoExecutionSnapshot() {
+    void openOrCreateByContext_legacyStaticCheckboxCellsRequireRuleReviewBeforeExecution() {
         MesProWorkOrderDO workOrder = insertWorkOrder();
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
                 .routeId(1001L)
@@ -2670,41 +2709,29 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         MesProBatchRecordReportDO report = report("report-legacy-static-checkbox");
         report.setReportCode("EBR-CHECKBOX");
         report.setReportName("历史静态 checkbox 报表");
+        MesProBatchRecordDefinitionDO definition = batchRecordDefinition("历史静态 checkbox 表单");
+        definitionMapper.insert(definition);
+        MesProBatchRecordVersionDO version = batchRecordVersion(definition.getId(), "V1.0", "APPROVED", null);
+        versionMapper.insert(version);
+        definition.setCurrentVersionId(version.getId());
+        definitionMapper.updateById(definition);
+        report.setBatchRecordDefinitionId(definition.getId());
+        report.setBatchRecordVersionId(version.getId());
         reportMapper.insert(report);
         when(jimuReportGateway.getReportJson("report-legacy-static-checkbox"))
                 .thenReturn(sampleLegacyStaticCheckboxReportJson());
 
-        MesProBatchRecordExecutionOpenOrCreateByContextRespVO resp = executionService.openOrCreateByContext(
-                new MesProBatchRecordExecutionOpenOrCreateByContextReqVO()
+        ServiceException serviceException = assertThrows(ServiceException.class,
+                () -> executionService.openOrCreateByContext(new MesProBatchRecordExecutionOpenOrCreateByContextReqVO()
                         .setWorkOrderId(workOrder.getId())
                         .setRouteProcessId(routeProcess.getId())
                         .setBatchRecordReportId("report-legacy-static-checkbox")
-                        .setBatchCode("BATCH-CHECKBOX-01"));
+                        .setBatchCode("BATCH-CHECKBOX-01")));
 
-        MesProBatchRecordExecutionDO execution = executionMapper.selectById(resp.getId());
-        JSONObject snapshot = JSON.parseObject(execution.getExecutionSnapshotJson());
-        JSONArray fields = snapshot.getJSONArray("fields");
-
-        assertEquals(2, fields.size());
-        JSONObject pressureField = findSnapshotField(fields, 0, 1);
-        assertEquals("BOOLEAN", pressureField.getString("valueType"));
-        assertEquals("checkbox", pressureField.getString("component"));
-        assertEquals("30atm压力表", pressureField.getString("label"));
-        assertEquals(Boolean.FALSE, pressureField.get("defaultValue"));
-        assertEquals(Boolean.FALSE, pressureField.get("value"));
-        assertEquals("checkbox", pressureField.getJSONObject("edhrCellRule").getString("componentFlag"));
-
-        JSONObject yesNoField = findSnapshotField(fields, 1, 1);
-        assertEquals("BOOLEAN", yesNoField.getString("valueType"));
-        assertEquals("checkbox", yesNoField.getString("component"));
-        assertEquals("是 否", yesNoField.getString("label"));
-
-        JSONObject layoutCells = snapshot.getJSONObject("layout")
-                .getJSONObject("rows").getJSONObject("0").getJSONObject("cells");
-        assertEquals("checkbox", layoutCells.getJSONObject("1")
-                .getJSONObject("fillForm").getString("componentFlag"));
-        assertTrue(!layoutCells.getJSONObject("2").containsKey("fillForm"));
-        assertTrue(!layoutCells.getJSONObject("3").containsKey("fillForm"));
+        assertEquals(PRO_BATCH_RECORD_EXECUTION_CELL_RULE_UNREVIEWED.getCode(), serviceException.getCode());
+        assertTrue(serviceException.getMessage().contains("第 1 行第 2 列"));
+        assertTrue(serviceException.getMessage().contains("第 2 行第 2 列"));
+        assertEquals(0L, executionMapper.selectCount());
     }
 
     @Test
@@ -3312,6 +3339,26 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .build();
         executionMapper.insert(execution);
         return execution;
+    }
+
+    private MesProEdhrProcessFormPermissionRuleDO processFormPermissionRule(Long routeProcessId,
+                                                                            String reportId,
+                                                                            Long batchRecordVersionId,
+                                                                            String candidateSourceIds,
+                                                                            String remark) {
+        return new MesProEdhrProcessFormPermissionRuleDO()
+                .setRouteProcessId(routeProcessId)
+                .setBatchRecordReportId(reportId)
+                .setBatchRecordVersionId(batchRecordVersionId)
+                .setRuleType("SIGNATURE")
+                .setSignatureCellKey("R1C1")
+                .setSignatureRole("REVIEW")
+                .setCandidateSourceType("USER")
+                .setCandidateSourceIds(candidateSourceIds)
+                .setCompletionPolicy("ANY_ONE")
+                .setDueMinutes(30)
+                .setEnabled(true)
+                .setRemark(remark);
     }
 
     private MesWmBatchDO insertBatchForExecution(MesProBatchRecordExecutionDO execution) {
