@@ -17,6 +17,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendar
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedulerworkbench.MesProSchedulerWorkbenchMapper;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigService;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.MesProScheduleCalendarService;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -412,12 +413,29 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals(1L, audit.getResourceMissingCount());
         assertEquals(1L, audit.getMachineryProcessCapacityMissingCount());
         assertEquals(3L, audit.getTotalIssueCount());
-        assertTrue(audit.getIssues().stream().anyMatch(issue -> "LEGACY_FINITE_HOURLY".equals(issue.getCode())));
+        MesProSchedulerWorkbenchCapacityUnificationAuditRespVO.Issue legacyIssue = audit.getIssues().stream()
+                .filter(issue -> "LEGACY_FINITE_HOURLY".equals(issue.getCode()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("存在历史小时产能配置，请确认产能覆盖口径。", legacyIssue.getMessage());
+        assertFalse(legacyIssue.getMessage().contains("Legacy"));
+        assertFalse(legacyIssue.getMessage().contains("migrated"));
         assertTrue(audit.getIssues().stream().anyMatch(issue -> "MANUAL_OVERRIDE_RESOURCE_DIFF".equals(issue.getCode())
                 && issue.getManualHourlyCapacity().compareTo(new BigDecimal("12")) == 0
                 && issue.getResourceCapacityHourly().compareTo(new BigDecimal("15")) == 0));
         assertTrue(audit.getIssues().stream().anyMatch(issue -> "BLOCKED_NO_MACHINERY_PROCESS_CAPACITY".equals(issue.getCode())
                 && Long.valueOf(900L).equals(issue.getMachineryId())));
+    }
+
+    @Test
+    void capacityUnificationAuditSchema_shouldUseNeutralHistoricalCapacityDescription() throws NoSuchFieldException {
+        Schema schema = MesProSchedulerWorkbenchCapacityUnificationAuditRespVO.class
+                .getDeclaredField("legacyFiniteHourlyConfigCount")
+                .getAnnotation(Schema.class);
+
+        assertEquals("历史小时产能配置数量", schema.description());
+        assertFalse(schema.description().contains("旧"));
+        assertFalse(schema.description().contains("FINITE_HOURLY"));
     }
 
     private MesProSchedulerWorkbenchPolicySettingsRespVO policySettings(String erpSyncTime,

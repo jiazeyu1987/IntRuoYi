@@ -165,7 +165,7 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
             if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(config.getCapacityMode())) {
                 legacyCount++;
                 issues.add(buildAuditIssue(config, "LEGACY_FINITE_HOURLY",
-                        "Legacy finite hourly capacity mode must be migrated", null, null));
+                        "存在历史小时产能配置，请确认产能覆盖口径。", null, null));
                 continue;
             }
             if (config.getRouteProcessId() == null

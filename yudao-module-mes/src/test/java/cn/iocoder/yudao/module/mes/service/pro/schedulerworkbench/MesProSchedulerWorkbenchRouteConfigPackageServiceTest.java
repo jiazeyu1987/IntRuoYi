@@ -42,6 +42,7 @@ import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServic
 import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_CONTENT_INVALID;
 import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_REFERENCE_MISSING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -202,10 +203,12 @@ class MesProSchedulerWorkbenchRouteConfigPackageServiceTest {
         verify(routeFlowConfigService).saveRouteFlowConfigForConfigPackageImport(useConfigCaptor.capture());
         verify(routeScheduleConfigService).saveConfig(scheduleCaptor.capture());
         assertEquals(10L, useConfigCaptor.getValue().getRouteId());
+        assertEquals("由排产员工作台路线配置包导入", useConfigCaptor.getValue().getRemark());
         assertEquals("MANUAL_OVERRIDE", scheduleCaptor.getValue().getCapacityMode());
         assertEquals(new BigDecimal("25"), scheduleCaptor.getValue().getHourlyCapacity());
-        assertEquals("LEGACY_FINITE_HOURLY_IMPORTED_AS_MANUAL_OVERRIDE",
-                scheduleCaptor.getValue().getRemark());
+        assertEquals("历史小时产能已按产能覆盖口径导入", scheduleCaptor.getValue().getRemark());
+        assertFalse(scheduleCaptor.getValue().getRemark().contains("LEGACY"));
+        assertFalse(scheduleCaptor.getValue().getRemark().contains("Imported"));
         assertEquals(1, respVO.getRouteCount());
         assertEquals(1, respVO.getFlowConfigProcessCount());
         assertEquals(1, respVO.getScheduleConfigCount());

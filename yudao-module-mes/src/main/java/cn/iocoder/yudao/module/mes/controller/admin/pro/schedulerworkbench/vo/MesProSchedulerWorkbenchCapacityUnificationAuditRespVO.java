@@ -14,7 +14,7 @@ public class MesProSchedulerWorkbenchCapacityUnificationAuditRespVO {
     @Schema(description = "审计开关是否开启")
     private Boolean enabled = true;
 
-    @Schema(description = "旧 FINITE_HOURLY 配置数量")
+    @Schema(description = "历史小时产能配置数量")
     private Long legacyFiniteHourlyConfigCount = 0L;
 
     @Schema(description = "产能覆盖与资源计算不一致数量")

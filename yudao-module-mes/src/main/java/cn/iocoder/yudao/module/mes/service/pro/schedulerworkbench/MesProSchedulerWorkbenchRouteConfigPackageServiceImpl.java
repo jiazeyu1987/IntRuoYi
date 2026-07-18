@@ -58,7 +58,12 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         implements MesProSchedulerWorkbenchRouteConfigPackageService {
 
     private static final String PACKAGE_VERSION = "scheduler-route-config.v1";
-    private static final String LEGACY_FINITE_HOURLY_IMPORT_MARK = "LEGACY_FINITE_HOURLY_IMPORTED_AS_MANUAL_OVERRIDE";
+    private static final String ROUTE_CONFIG_PACKAGE_IMPORT_REMARK = "由排产员工作台路线配置包导入";
+    private static final String HISTORICAL_HOURLY_CAPACITY_IMPORT_REMARK = "历史小时产能已按产能覆盖口径导入";
+    private static final String OBSOLETE_HISTORICAL_HOURLY_CAPACITY_IMPORT_MARK =
+            "LEGACY_FINITE_HOURLY_IMPORTED_AS_MANUAL_OVERRIDE";
+    private static final String OBSOLETE_ROUTE_CONFIG_PACKAGE_IMPORT_REMARK =
+            "Imported from scheduler workbench route config package";
     private static final String SCHEDULE_USE_TYPE = "SCHEDULE";
     private static final int EXPORT_PAGE_SIZE = 200;
 
@@ -239,7 +244,7 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         reqVO.setRouteVersionId(resolvedContext.routeVersionId());
         reqVO.setUseType(SCHEDULE_USE_TYPE);
         reqVO.setConfigVersion(PACKAGE_VERSION);
-        reqVO.setRemark("Imported from scheduler workbench route config package");
+        reqVO.setRemark(ROUTE_CONFIG_PACKAGE_IMPORT_REMARK);
         reqVO.setProcessConfigs(route.getUseProcessConfigs().stream()
                 .map(item -> buildUseProcessConfigSaveReq(item, resolvedContext))
                 .toList());
@@ -274,7 +279,7 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         reqVO.setCalendarRuleId(scheduleConfig.getCalendarRuleId());
         reqVO.setConfigVersion(scheduleConfig.getConfigVersion());
         reqVO.setRemark(legacyFiniteHourly
-                ? appendLegacyFiniteHourlyImportMark(scheduleConfig.getRemark())
+                ? appendHistoricalHourlyCapacityImportRemark(scheduleConfig.getRemark())
                 : scheduleConfig.getRemark());
         return reqVO;
     }
@@ -285,14 +290,26 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
                 : capacityMode;
     }
 
-    private String appendLegacyFiniteHourlyImportMark(String remark) {
-        if (StrUtil.contains(remark, LEGACY_FINITE_HOURLY_IMPORT_MARK)) {
+    private String appendHistoricalHourlyCapacityImportRemark(String remark) {
+        String normalizedRemark = removeObsoleteImportRemarks(remark);
+        if (StrUtil.contains(normalizedRemark, HISTORICAL_HOURLY_CAPACITY_IMPORT_REMARK)) {
+            return normalizedRemark;
+        }
+        if (StrUtil.isBlank(normalizedRemark)) {
+            return HISTORICAL_HOURLY_CAPACITY_IMPORT_REMARK;
+        }
+        return normalizedRemark + "; " + HISTORICAL_HOURLY_CAPACITY_IMPORT_REMARK;
+    }
+
+    private String removeObsoleteImportRemarks(String remark) {
+        if (StrUtil.isBlank(remark)) {
             return remark;
         }
-        if (StrUtil.isBlank(remark)) {
-            return LEGACY_FINITE_HOURLY_IMPORT_MARK;
-        }
-        return remark + "; " + LEGACY_FINITE_HOURLY_IMPORT_MARK;
+        return StrUtil.splitTrim(remark, ';').stream()
+                .filter(StrUtil::isNotBlank)
+                .filter(item -> !OBSOLETE_HISTORICAL_HOURLY_CAPACITY_IMPORT_MARK.equals(item))
+                .filter(item -> !OBSOLETE_ROUTE_CONFIG_PACKAGE_IMPORT_REMARK.equals(item))
+                .collect(Collectors.joining("; "));
     }
 
     private void validateRouteResourceReference(MesProRouteResourceRespVO resource,
