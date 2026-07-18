@@ -176,11 +176,27 @@ class BpmNativeApprovalTaskProviderTest {
     void reviewApprovesNativeBpmTodoTaskThroughTaskService() {
         provider.review(ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.BPM,
                 "BPM_TASK_TODO", "task-approve-100", "pi-approve-100", "pi-approve-100",
-                ApprovalTaskReviewResult.APPROVE, null, "secret", false));
+                ApprovalTaskReviewResult.APPROVE, null, "secret", false)
+                .setSignatureImageFileUrl("http://127.0.0.1:9000/yudao/signature/user-100.png"));
 
         ArgumentCaptor<BpmTaskApproveReqVO> captor = ArgumentCaptor.forClass(BpmTaskApproveReqVO.class);
         verify(taskService).approveTask(eq(100L), captor.capture());
         assertEquals("task-approve-100", captor.getValue().getId());
+    }
+
+    @Test
+    void reviewApprovesNativeBpmTodoTaskWithApprovalCenterSignatureImageUrl() {
+        ApprovalTaskReviewContext context = ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.BPM,
+                "BPM_TASK_TODO", "task-approve-101", "pi-approve-101", "pi-approve-101",
+                ApprovalTaskReviewResult.APPROVE, null, "secret", false)
+                .setSignatureImageFileUrl("http://127.0.0.1:9000/yudao/signature/user-100.png");
+
+        provider.review(context);
+
+        ArgumentCaptor<BpmTaskApproveReqVO> captor = ArgumentCaptor.forClass(BpmTaskApproveReqVO.class);
+        verify(taskService).approveTask(eq(100L), captor.capture());
+        assertEquals("task-approve-101", captor.getValue().getId());
+        assertEquals("http://127.0.0.1:9000/yudao/signature/user-100.png", captor.getValue().getSignPicUrl());
     }
 
     @Test

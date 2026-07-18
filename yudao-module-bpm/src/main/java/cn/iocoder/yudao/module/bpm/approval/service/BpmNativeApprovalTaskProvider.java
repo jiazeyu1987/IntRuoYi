@@ -128,7 +128,9 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
         if (context.getResult() == ApprovalTaskReviewResult.APPROVE) {
             taskService.approveTask(context.getLoginUserId(), new BpmTaskApproveReqVO()
                     .setId(taskId)
-                    .setReason(trimToNull(context.getReason())));
+                    .setReason(trimToNull(context.getReason()))
+                    .setSignPicUrl(requireText(context.getSignatureImageFileUrl(),
+                            "APPROVAL_SIGNATURE_IMAGE_URL_REQUIRED: BPM review")));
             return;
         }
         if (context.getResult() == ApprovalTaskReviewResult.REJECT) {

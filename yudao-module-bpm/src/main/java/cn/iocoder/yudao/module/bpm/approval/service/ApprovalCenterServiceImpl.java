@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
+import cn.iocoder.yudao.module.bpm.approval.service.signature.ApprovalSignatureRecordResult;
 import cn.iocoder.yudao.module.bpm.approval.service.signature.ApprovalSignatureRecordService;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProviderRegistry;
@@ -130,7 +131,11 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
                 command.getSourceTaskId(), command.getBusinessKey(), command.getProcessInstanceId(),
                 command.getResult(), command.getReason() == null ? null : command.getReason().trim(),
                 signaturePassword, globalView);
-        signatureRecordService.recordReviewSignature(reviewContext);
+        ApprovalSignatureRecordResult signatureRecord =
+                Objects.requireNonNull(signatureRecordService.recordReviewSignature(reviewContext),
+                        "APPROVAL_SIGNATURE_RECORD_RESULT_REQUIRED");
+        reviewContext.setSignatureImageFileUrl(requireText(signatureRecord.getSignatureImageFileUrl(),
+                "APPROVAL_SIGNATURE_IMAGE_URL_REQUIRED"));
         provider.review(reviewContext);
     }
 

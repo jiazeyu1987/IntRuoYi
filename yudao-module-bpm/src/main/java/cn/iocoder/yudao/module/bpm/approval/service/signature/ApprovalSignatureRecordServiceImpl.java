@@ -22,7 +22,7 @@ public class ApprovalSignatureRecordServiceImpl implements ApprovalSignatureReco
     }
 
     @Override
-    public void recordReviewSignature(ApprovalTaskReviewContext context) {
+    public ApprovalSignatureRecordResult recordReviewSignature(ApprovalTaskReviewContext context) {
         Objects.requireNonNull(context, "APPROVAL_REVIEW_CONTEXT_REQUIRED");
         Objects.requireNonNull(context.getModuleCode(), "APPROVAL_MODULE_REQUIRED");
         Objects.requireNonNull(context.getResult(), "APPROVAL_REVIEW_RESULT_REQUIRED");
@@ -37,6 +37,7 @@ public class ApprovalSignatureRecordServiceImpl implements ApprovalSignatureReco
         }
         ApprovalSignatureImageSnapshot imageSnapshot =
                 signatureImageSnapshotProvider.requireActiveSnapshot(context.getLoginUserId());
+        String signatureImageFileUrl = requireText(imageSnapshot.getFileUrl(), "APPROVAL_SIGNATURE_IMAGE_URL_REQUIRED");
         BpmApprovalSignatureRecordDO record = BpmApprovalSignatureRecordDO.builder()
                 .tenantId(TenantContextHolder.getRequiredTenantId())
                 .moduleCode(context.getModuleCode().name())
@@ -52,7 +53,7 @@ public class ApprovalSignatureRecordServiceImpl implements ApprovalSignatureReco
                 .signatureImageId(imageSnapshot.getImageId())
                 .signatureImageVersionNo(imageSnapshot.getVersionNo())
                 .signatureImageFileId(imageSnapshot.getFileId())
-                .signatureImageFileUrl(imageSnapshot.getFileUrl())
+                .signatureImageFileUrl(signatureImageFileUrl)
                 .signatureImageSha256(imageSnapshot.getSha256())
                 .signatureImageContentType(imageSnapshot.getContentType())
                 .signatureImageFileSize(imageSnapshot.getFileSize())
@@ -61,11 +62,23 @@ public class ApprovalSignatureRecordServiceImpl implements ApprovalSignatureReco
                 .build();
         signatureRecordMapper.insert(record);
         signatureImageSnapshotProvider.markReferenced(imageSnapshot.getImageId());
+        return ApprovalSignatureRecordResult.builder()
+                .recordId(record.getId())
+                .signatureImageId(imageSnapshot.getImageId())
+                .signatureImageFileUrl(signatureImageFileUrl)
+                .build();
     }
 
     private static String trimToNull(String value) {
         if (value == null || value.isBlank()) {
             return null;
+        }
+        return value.trim();
+    }
+
+    private static String requireText(String value, String message) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(message);
         }
         return value.trim();
     }

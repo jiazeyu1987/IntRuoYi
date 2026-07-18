@@ -31,6 +31,8 @@ public class ApprovalTaskReviewContext {
 
     private String signaturePassword;
 
+    private String signatureImageFileUrl;
+
     private boolean globalView;
 
     public static ApprovalTaskReviewContext of(Long loginUserId, ApprovalModuleCode moduleCode,
@@ -38,7 +40,16 @@ public class ApprovalTaskReviewContext {
                                                String businessKey, String processInstanceId,
                                                ApprovalTaskReviewResult result, String reason,
                                                String signaturePassword, boolean globalView) {
-        return new ApprovalTaskReviewContext(loginUserId, moduleCode, sourceTaskType, sourceTaskId, businessKey,
-                processInstanceId, result, reason, signaturePassword, globalView);
+        return new ApprovalTaskReviewContext()
+                .setLoginUserId(loginUserId)
+                .setModuleCode(moduleCode)
+                .setSourceTaskType(sourceTaskType)
+                .setSourceTaskId(sourceTaskId)
+                .setBusinessKey(businessKey)
+                .setProcessInstanceId(processInstanceId)
+                .setResult(result)
+                .setReason(reason)
+                .setSignaturePassword(signaturePassword)
+                .setGlobalView(globalView);
     }
 }

@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
+import cn.iocoder.yudao.module.bpm.approval.service.signature.ApprovalSignatureRecordResult;
 import cn.iocoder.yudao.module.bpm.approval.service.signature.ApprovalSignatureRecordService;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProviderRegistry;
@@ -216,7 +217,9 @@ class ApprovalCenterServiceImplTest {
         List<String> events = new ArrayList<>();
         doAnswer(invocation -> {
             events.add("signature");
-            return null;
+            return ApprovalSignatureRecordResult.builder()
+                    .signatureImageFileUrl("http://127.0.0.1:9000/yudao/signature/user-100.png")
+                    .build();
         }).when(signatureRecordService).recordReviewSignature(any());
         ApprovalTaskProvider provider = reviewProvider(ApprovalModuleCode.MES_FEEDBACK, loginUserId -> true,
                 context -> {
@@ -252,6 +255,31 @@ class ApprovalCenterServiceImplTest {
                         && "secret".equals(context.getSignaturePassword())
                         && context.isGlobalView()));
         assertEquals(List.of("signature", "provider"), events);
+    }
+
+    @Test
+    void reviewTaskPropagatesSignatureImageSnapshotToProviderContext() {
+        String signatureImageFileUrl = "http://127.0.0.1:9000/yudao/signature/user-100.png";
+        when(signatureRecordService.recordReviewSignature(any())).thenReturn(
+                ApprovalSignatureRecordResult.builder()
+                        .signatureImageFileUrl(signatureImageFileUrl)
+                        .build());
+        AtomicReference<ApprovalTaskReviewContext> captured = new AtomicReference<>();
+        ApprovalTaskProvider provider = reviewProvider(ApprovalModuleCode.BPM, loginUserId -> true, captured::set);
+        ApprovalCenterService service = new ApprovalCenterServiceImpl(
+                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi, adminUserApi,
+                signatureRecordService);
+
+        service.reviewTask(100L, new ApprovalTaskReviewCommand()
+                .setModuleCode(ApprovalModuleCode.BPM)
+                .setSourceTaskType("BPM_TASK_TODO")
+                .setSourceTaskId("task-approve-101")
+                .setBusinessKey("pi-approve-101")
+                .setProcessInstanceId("pi-approve-101")
+                .setResult(ApprovalTaskReviewResult.APPROVE)
+                .setSignaturePassword("secret"));
+
+        assertEquals(signatureImageFileUrl, captured.get().getSignatureImageFileUrl());
     }
 
     private static ApprovalTaskProvider provider(ApprovalModuleCode moduleCode,
