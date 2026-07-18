@@ -31,6 +31,9 @@ public class MesProRouteProcessFlowSaveReqVO {
     @Valid
     private List<MesProRouteProcessSaveReqVO> routeProcessCreates = new ArrayList<>();
 
+    @Valid
+    private List<MesProRouteProcessSaveReqVO> routeProcessUpdates = new ArrayList<>();
+
     private List<Long> routeProcessDeletes = new ArrayList<>();
 
 }

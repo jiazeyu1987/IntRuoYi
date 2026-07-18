@@ -176,6 +176,44 @@ class MesProRouteProcessFlowServiceImplTest {
     }
 
     @Test
+    void saveGraph_shouldWriteExistingKeyFlagUpdatesToDraftSnapshotWithoutMutatingActiveProcess() {
+        Long routeId = 9010L;
+        Long candidateRouteVersionId = 9910L;
+        when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
+        when(routeVersionMapper.selectById(candidateRouteVersionId)).thenReturn(MesProRouteVersionDO.builder()
+                .id(candidateRouteVersionId)
+                .routeId(routeId)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .build());
+        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
+                process(101L, routeId, 1001L, 1, true),
+                process(102L, routeId, 1002L, 2, false)
+        ));
+        when(flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId)).thenReturn(7L);
+
+        MesProRouteProcessFlowSaveReqVO reqVO = saveReq(routeId, 7L,
+                List.of(edge(101L, 102L)),
+                List.of(layout(101L, 10, 20), layout(102L, 220, 20)));
+        reqVO.setRouteVersionId(candidateRouteVersionId);
+        reqVO.setRouteProcessUpdates(List.of(
+                draftUpdate(101L, routeId, false),
+                draftUpdate(102L, routeId, true)
+        ));
+
+        MesProRouteProcessFlowValidationRespVO result = flowService.saveGraph(reqVO);
+
+        assertTrue(result.getValid());
+        assertEquals(8L, result.getGraphVersion());
+        verify(routeCandidateConfigService).saveConfigSnapshot(eq(candidateRouteVersionId), eq("flowGraph"),
+                argThat(snapshot -> snapshot.toString().contains("routeProcessId=101")
+                        && snapshot.toString().contains("keyFlag=false")
+                        && snapshot.toString().contains("routeProcessId=102")
+                        && snapshot.toString().contains("keyFlag=true")));
+        verify(routeProcessService, never()).updateRouteProcess(any(MesProRouteProcessSaveReqVO.class));
+    }
+
+    @Test
     void saveGraph_shouldPersistRouteProcessDraftChangesOnlyDuringGraphSave() {
         Long routeId = 9007L;
         when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
@@ -462,6 +500,14 @@ class MesProRouteProcessFlowServiceImplTest {
         reqVO.setColorCode("#00AEF3");
         reqVO.setKeyFlag(false);
         reqVO.setCheckFlag(false);
+        return reqVO;
+    }
+
+    private static MesProRouteProcessSaveReqVO draftUpdate(Long routeProcessId, Long routeId, Boolean keyFlag) {
+        MesProRouteProcessSaveReqVO reqVO = new MesProRouteProcessSaveReqVO();
+        reqVO.setId(routeProcessId);
+        reqVO.setRouteId(routeId);
+        reqVO.setKeyFlag(keyFlag);
         return reqVO;
     }
 
