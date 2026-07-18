@@ -91,6 +91,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBa
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_PROCESS_NOT_STARTED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_CURRENT_CHANGED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_MIGRATION_BLOCKED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_PENDING_APPROVAL_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_RESET_BLOCKED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_UPGRADE_SOURCE_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -1608,7 +1609,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
-    void preflightUploadedRoute_returnsLatestGeneratedVersionWhenPendingVersionAlreadyExists() {
+    void preflightUploadedRoute_whenPendingApprovalVersionAlreadyExists_locksImportActions() {
         MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("球囊扩张压力泵");
         MesProRouteDO currentRoute = MesProRouteDO.builder()
                 .code("ROUTE-CURRENT-V1")
@@ -1650,6 +1651,8 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals(latestPendingVersion.getId(), result.latestBatchRecordVersionId());
         assertEquals("V2.0", result.latestBatchRecordVersionNo());
         assertEquals("PENDING_APPROVAL", result.latestBatchRecordVersionStatus());
+        assertEquals(List.of(), result.allowedActions());
+        assertNull(result.recommendedAction());
         assertEquals("V3.0", result.nextVersionNo());
     }
 
@@ -2605,8 +2608,8 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
-    void batchRecordVersionApproval_concurrentApprovalOnlyOneVersionCanSwitchCurrent() {
-        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("并发审批批记录");
+    void batchRecordVersionApproval_pendingVersionBlocksSecondSubmit() {
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("审批中唯一批记录");
         MesProBatchRecordVersionDO currentVersion = insertVersion(definition.getId(), "V1.0", "APPROVED", null,
                 "old.doc", "old-sha256", 10001L, null);
         definition.setCurrentVersionId(currentVersion.getId());
@@ -2618,19 +2621,13 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
         MesProBatchRecordVersionApprovalResult submittedV2 =
                 reportService.submitBatchRecordVersionApproval(pendingV2.getId(), 501L);
-        MesProBatchRecordVersionApprovalResult submittedV3 =
-                reportService.submitBatchRecordVersionApproval(pendingV3.getId(), 502L);
-        MesProBatchRecordVersionApprovalResult approvedV2 =
-                reportService.handleBatchRecordVersionApprovalCallback(
-                        submittedV2.approvalInstanceId(), "event-v2-approved", "APPROVED", 601L);
 
-        assertEquals("APPROVED", approvedV2.versionStatus());
-        assertEquals(pendingV2.getId(), definitionMapper.selectById(definition.getId()).getCurrentVersionId());
-        ServiceException changedException = assertThrows(ServiceException.class,
-                () -> reportService.handleBatchRecordVersionApprovalCallback(
-                        submittedV3.approvalInstanceId(), "event-v3-approved", "APPROVED", 602L));
-        assertEquals(PRO_BATCH_RECORD_REPORT_VERSION_CURRENT_CHANGED.getCode(), changedException.getCode());
-        assertEquals("PENDING_APPROVAL", versionMapper.selectById(pendingV3.getId()).getStatus());
+        assertEquals("PENDING_APPROVAL", submittedV2.versionStatus());
+        ServiceException secondSubmitException = assertThrows(ServiceException.class,
+                () -> reportService.submitBatchRecordVersionApproval(pendingV3.getId(), 502L));
+        assertEquals(PRO_BATCH_RECORD_REPORT_VERSION_PENDING_APPROVAL_EXISTS.getCode(),
+                secondSubmitException.getCode());
+        assertEquals("PRECHECK_PASSED", versionMapper.selectById(pendingV3.getId()).getStatus());
     }
 
     @Test
@@ -3415,6 +3412,55 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 """, definition.getId()));
         verifyNoInteractions(jimuReportGateway);
     }
+    @Test
+    void recognizeUploadedRoute_whenPendingApprovalVersionExists_rejectsBeforeRecognizerAndWritesNothingNew() {
+        byte[] uploadedBytes = "pending-approval-lock-new-word".getBytes(StandardCharsets.UTF_8);
+        List<MesProBatchRecordParsedTable> parsedTables = uploadedRouteParsedTables(2, "Pending Lock Process ");
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            return TestBatchRecordFixtures.generatedReport(
+                    "pending-lock-report-" + saveReq.parsedTable().getSourceTableIndex(),
+                    saveReq.reportCode(), saveReq.reportName());
+        });
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("审批中锁定批记录");
+        MesProBatchRecordVersionDO currentVersion = insertVersion(definition.getId(), "V1.0", "APPROVED",
+                null, "current.doc", "sha-current", 39201L, null);
+        definition.setCurrentVersionId(currentVersion.getId());
+        definitionMapper.updateById(definition);
+        insertVersion(definition.getId(), "V2.0", "PENDING_APPROVAL",
+                currentVersion.getId(), "pending.doc", "sha-pending", 39201L, 39201L);
+        MesProBatchRecordReportDO currentReport = TestBatchRecordFixtures.metadataReport(
+                902L, "pending-lock-current", 1, "pending-lock-current-report-1",
+                "EBR_PENDING_LOCK_T01", "当前表1", "current.doc");
+        currentReport.setBatchRecordName("审批中锁定批记录");
+        currentReport.setBatchRecordDefinitionId(definition.getId());
+        currentReport.setBatchRecordVersionId(currentVersion.getId());
+        currentReport.setFormSlotType(MesProBatchRecordFormSlotType.MAIN.getType());
+        currentReport.setRouteKey(MesProBatchRecordRecognitionRouteKeys.B);
+        reportMapper.insert(currentReport);
+        when(jimuReportGateway.getReportInfo("pending-lock-current-report-1"))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "pending-lock-current-report-1", "EBR_PENDING_LOCK_T01", "当前表1", LocalDateTime.now()));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.recognizeUploadedRoute(
+                        new MockMultipartFile("file", "pending-lock-new.doc", "application/msword", uploadedBytes),
+                        MesProBatchRecordRecognitionRouteKeys.B, "审批中锁定批记录", "UPGRADE",
+                        currentVersion.getId(), "V3.0", List.of("审批中锁定批记录"), true, List.of(),
+                        List.of(), 9901L));
+
+        assertEquals(PRO_BATCH_RECORD_REPORT_VERSION_PENDING_APPROVAL_EXISTS.getCode(), exception.getCode());
+        assertEquals(1, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_batch_record_report
+                WHERE batch_record_definition_id = ?
+                """, definition.getId()));
+        assertEquals(2L, versionMapper.countByDefinitionId(definition.getId()));
+        verify(routeRecognizer, never()).recognize(any(), any(), any());
+        verify(jimuReportGateway, never()).saveOrUpdateReport(any());
+    }
+
     @Test
     void recognizeUploadedRoute_whenMainReportsExistInPendingVersion_rejectsReimport() {
         byte[] uploadedBytes = "batch-only-reusable-product-name".getBytes(StandardCharsets.UTF_8);

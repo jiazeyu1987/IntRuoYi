@@ -19,12 +19,14 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionArchiveMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionArchiveMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +42,7 @@ import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_PROCESS_DEFINITION_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CHANGE_DUPLICATED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CHANGE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CHANGE_REASON_REQUIRED;
@@ -47,6 +50,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_RELEASE_STATUS_INVALID;
 
 @Service
 public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChangeService {
@@ -87,6 +91,8 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
     @Resource
     private MesProEdhrRecordChangeEventMapper changeEventMapper;
     @Resource
+    private MesProEdhrReleaseTransactionMapper releaseTransactionMapper;
+    @Resource
     private MesProBatchRecordExecutionSignatureService signatureService;
     @Resource
     private BpmProcessInstanceApi processInstanceApi;
@@ -97,6 +103,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
     @Transactional(rollbackFor = Exception.class)
     public EdhrRecordChangeRespVO requestVoidExecution(EdhrRecordChangeRequestReqVO reqVO) {
         validateReason(reqVO.getReasonCategory(), reqVO.getReasonText());
+        requireReleaseActionUnlocked(reqVO.getBatchExecutionId());
         MesProBatchRecordExecutionDO execution = requireExecution(reqVO.getExecutionId());
         if (!Integer.valueOf(STATUS_APPROVED).equals(execution.getStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
@@ -183,6 +190,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
     public EdhrRecordChangeRespVO requestVoidBatchExecution(EdhrRecordChangeRequestReqVO reqVO) {
         validateReason(reqVO.getReasonCategory(), reqVO.getReasonText());
         MesProEdhrBatchExecutionDO batch = requireBatchExecution(reqVO.getBatchExecutionId());
+        requireReleaseActionUnlocked(batch.getId());
         if (Integer.valueOf(BATCH_STATUS_VOIDED).equals(batch.getStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
         }
@@ -201,6 +209,39 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
         event.setBpmProcessInstanceId(processInstanceId);
         changeEventMapper.insert(event);
         return toResp(event);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public EdhrRecordChangeRespVO withdrawVoidBatchExecution(EdhrRecordChangeApproveReqVO reqVO) {
+        MesProEdhrRecordChangeEventDO event = requireChangeEvent(reqVO.getChangeEventId());
+        if (!CHANGE_TYPE_VOID.equals(event.getChangeType()) || !TARGET_SCOPE_BATCH.equals(event.getTargetScope())
+                || !CHANGE_STATUS_SUBMITTED.equals(event.getChangeStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_CHANGE_STATUS_INVALID);
+        }
+        if (StrUtil.isBlank(event.getBpmProcessInstanceId())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_PROCESS_DEFINITION_NOT_EXISTS,
+                    BATCH_EXECUTION_VOID_PROCESS_DEFINITION_KEY);
+        }
+        Long actorUserId = SecurityFrameworkUtils.getLoginUserId();
+        if (!Objects.equals(event.getRequestedBy(), actorUserId)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_NOT_ALLOWED);
+        }
+        String reason = StrUtil.blankToDefault(StrUtil.trim(reqVO.getComment()), "申请人撤回作废申请");
+        processInstanceApi.cancelProcessInstance(actorUserId, event.getBpmProcessInstanceId(), reason);
+
+        MesProEdhrRecordChangeEventDO latest = changeEventMapper.selectById(event.getId());
+        if (CHANGE_STATUS_SUBMITTED.equals(latest.getChangeStatus())) {
+            LocalDateTime now = now();
+            changeEventMapper.updateById(new MesProEdhrRecordChangeEventDO()
+                    .setId(event.getId())
+                    .setChangeStatus(CHANGE_STATUS_REJECTED)
+                    .setApprovedBy(actorUserId)
+                    .setApprovedAt(now)
+                    .setBpmTaskId("BPM-WITHDRAW-" + event.getBpmProcessInstanceId())
+                    .setRemark(reason));
+        }
+        return toResp(changeEventMapper.selectById(event.getId()));
     }
 
     @Override
@@ -238,6 +279,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
     public EdhrRecordChangeRespVO requestReopenBatch(EdhrRecordChangeRequestReqVO reqVO) {
         validateReason(reqVO.getReasonCategory(), reqVO.getReasonText());
         MesProEdhrBatchExecutionDO batch = requireBatchExecution(reqVO.getBatchExecutionId());
+        requireReleaseActionUnlocked(batch.getId());
         if (!Integer.valueOf(BATCH_STATUS_CLOSED).equals(batch.getStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
         }
@@ -276,6 +318,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
         if (!CHANGE_TYPE_REOPEN.equals(event.getChangeType()) || !CHANGE_STATUS_SUBMITTED.equals(event.getChangeStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_CHANGE_STATUS_INVALID);
         }
+        requireReleaseActionUnlocked(event.getBatchExecutionId());
         MesProEdhrBatchExecutionDO batch = requireBatchExecution(event.getBatchExecutionId());
         if (!Integer.valueOf(BATCH_STATUS_CLOSED).equals(batch.getStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
@@ -317,6 +360,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
     @Transactional(rollbackFor = Exception.class)
     public EdhrRecordChangeRespVO requestReopenExecution(EdhrRecordChangeRequestReqVO reqVO) {
         validateReason(reqVO.getReasonCategory(), reqVO.getReasonText());
+        requireReleaseActionUnlocked(reqVO.getBatchExecutionId());
         MesProBatchRecordExecutionDO execution = requireExecution(reqVO.getExecutionId());
         if (!Integer.valueOf(STATUS_APPROVED).equals(execution.getStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
@@ -339,6 +383,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                 || !CHANGE_STATUS_SUBMITTED.equals(event.getChangeStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_CHANGE_STATUS_INVALID);
         }
+        requireReleaseActionUnlocked(event.getBatchExecutionId());
         MesProBatchRecordExecutionDO execution = requireExecution(event.getExecutionId());
         if (!Integer.valueOf(STATUS_APPROVED).equals(execution.getStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
@@ -383,6 +428,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
     @Transactional(rollbackFor = Exception.class)
     public EdhrRecordChangeRespVO requestSupplement(EdhrRecordChangeRequestReqVO reqVO) {
         validateReason(reqVO.getReasonCategory(), reqVO.getReasonText());
+        requireReleaseActionUnlocked(reqVO.getBatchExecutionId());
         MesProBatchRecordExecutionDO execution = requireExecution(reqVO.getExecutionId());
         if (!Integer.valueOf(STATUS_APPROVED).equals(execution.getStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
@@ -420,6 +466,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
     @Transactional(rollbackFor = Exception.class)
     public EdhrRecordChangeRespVO saveSupplementDraft(EdhrRecordChangeRequestReqVO reqVO) {
         validateReason(reqVO.getReasonCategory(), reqVO.getReasonText());
+        requireReleaseActionUnlocked(reqVO.getBatchExecutionId());
         MesProBatchRecordExecutionDO execution = requireExecution(reqVO.getExecutionId());
         if (!Integer.valueOf(STATUS_APPROVED).equals(execution.getStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
@@ -439,6 +486,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
         if (!CHANGE_TYPE_SUPPLEMENT.equals(event.getChangeType()) || !CHANGE_STATUS_DRAFT.equals(event.getChangeStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_CHANGE_STATUS_INVALID);
         }
+        requireReleaseActionUnlocked(event.getBatchExecutionId());
         MesProBatchRecordExecutionDO execution = requireExecution(event.getExecutionId());
         Long signatureId = signatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment());
         changeEventMapper.updateById(new MesProEdhrRecordChangeEventDO()
@@ -458,6 +506,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
         if (!CHANGE_TYPE_SUPPLEMENT.equals(event.getChangeType()) || !CHANGE_STATUS_SUBMITTED.equals(event.getChangeStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_CHANGE_STATUS_INVALID);
         }
+        requireReleaseActionUnlocked(event.getBatchExecutionId());
         MesProBatchRecordExecutionDO execution = requireExecution(event.getExecutionId());
         if (!Integer.valueOf(STATUS_APPROVED).equals(execution.getStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
@@ -535,6 +584,18 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
     private void validateReason(String reasonCategory, String reasonText) {
         if (StrUtil.isBlank(reasonCategory) || StrUtil.isBlank(reasonText)) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_CHANGE_REASON_REQUIRED);
+        }
+    }
+
+    private void requireReleaseActionUnlocked(Long batchExecutionId) {
+        if (batchExecutionId == null) {
+            return;
+        }
+        MesProEdhrReleaseTransactionDO releaseTransaction =
+                releaseTransactionMapper.selectByBatchExecutionId(batchExecutionId);
+        if (releaseTransaction != null
+                && MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL.equals(releaseTransaction.getReleaseStatus())) {
+            throw exception(PRO_EDHR_RELEASE_STATUS_INVALID);
         }
     }
 

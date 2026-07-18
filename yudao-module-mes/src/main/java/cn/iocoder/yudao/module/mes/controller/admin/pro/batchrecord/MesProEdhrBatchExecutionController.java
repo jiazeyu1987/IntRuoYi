@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionQualityRejectReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRouteOptionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReviewTimelineRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeAttachmentPrepareUploadReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeAttachmentPrepareUploadRespVO;
@@ -71,6 +72,13 @@ public class MesProEdhrBatchExecutionController {
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")
     public CommonResult<EdhrBatchWorkbenchRespVO> getWorkbench(@RequestParam("id") Long id) {
         return success(batchWorkbenchService.getWorkbench(id));
+    }
+
+    @GetMapping("/work-order-route-options")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-edhr-batch-execution:create', 'mes:pro-edhr-batch-execution:query')")
+    public CommonResult<List<EdhrBatchExecutionRouteOptionRespVO>> listRouteOptionsByWorkOrder(
+            @RequestParam("workOrderId") Long workOrderId) {
+        return success(batchExecutionService.listRouteOptionsByWorkOrder(workOrderId));
     }
 
     @PostMapping("/open-or-create")

@@ -252,6 +252,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .filter(version -> Objects.equals(version.getId(), definition.getCurrentVersionId()))
                 .findFirst()
                 .orElse(null);
+        MesProBatchRecordVersionDO pendingApprovalVersion = findPendingApprovalVersion(definitionVersions);
+        boolean pendingApprovalLocked = pendingApprovalVersion != null;
         boolean currentBatchRecordHasMainReports = false;
         List<VersionResetBlocker> blockers = List.of();
         if (currentVersion != null) {
@@ -261,7 +263,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 currentVersion = null;
             }
         }
-        MesProBatchRecordVersionDO latestVersion = currentVersion == null
+        MesProBatchRecordVersionDO latestVersion = currentVersion == null && !pendingApprovalLocked
                 ? null : latestBatchRecordVersion(definitionVersions);
         List<String> allowedActions = buildAllowedImportActions(currentVersion, currentBatchRecordHasMainReports,
                 blockers);
@@ -272,7 +274,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         MesProRouteDO route = governedRoutes.size() == 1 ? governedRoutes.get(0) : null;
         MesProRouteVersionDO routeVersion = route == null ? null : routeVersionMapper.selectActiveByRouteId(route.getId());
         String routeGovernanceStatus = resolveRouteGovernanceStatus(governedRoutes);
-        List<String> effectiveAllowedActions = ROUTE_GOVERNANCE_DUPLICATE_BLOCKED.equals(routeGovernanceStatus)
+        boolean importActionLocked = pendingApprovalLocked || ROUTE_GOVERNANCE_DUPLICATE_BLOCKED.equals(routeGovernanceStatus);
+        List<String> effectiveAllowedActions = importActionLocked
                 ? List.of() : allowedActions;
 
         return MesProBatchRecordImportPreflightResult.builder()
@@ -298,10 +301,10 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .hasHistoricalReferences(!blockers.isEmpty())
                 .referenceBlockers(toReferenceBlockers(blockers))
                 .allowedActions(effectiveAllowedActions)
-                .recommendedAction(ROUTE_GOVERNANCE_DUPLICATE_BLOCKED.equals(routeGovernanceStatus)
+                .recommendedAction(importActionLocked
                         ? null : recommendedAction)
                 .nextVersionNo(currentVersion == null ? "V1.0" : nextVersionNo(definitionVersions))
-                .routeProductOptions(ROUTE_GOVERNANCE_DUPLICATE_BLOCKED.equals(routeGovernanceStatus)
+                .routeProductOptions(importActionLocked
                         ? List.of() : buildRouteProductOptions(route, routeVersion, normalizedProductNames))
                 .build();
     }
@@ -492,6 +495,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                         normalizedBatchRecordName);
             }
         }
+        ensureNoPendingApprovalImport(definition);
         if (upgradeImport) {
             validateUpgradeImportAllowed(definition, sourceVersion, expectedSourceVersionId);
         }
@@ -721,6 +725,29 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             return List.of(IMPORT_ACTION_UPGRADE);
         }
         return List.of(IMPORT_ACTION_REBUILD_V1, IMPORT_ACTION_UPGRADE);
+    }
+
+    private MesProBatchRecordVersionDO findPendingApprovalVersion(List<MesProBatchRecordVersionDO> versions) {
+        if (versions == null || versions.isEmpty()) {
+            return null;
+        }
+        return versions.stream()
+                .filter(version -> Objects.equals("PENDING_APPROVAL", version.getStatus()))
+                .max(this::compareBatchRecordVersion)
+                .orElse(null);
+    }
+
+    private void ensureNoPendingApprovalImport(MesProBatchRecordDefinitionDO definition) {
+        if (definition == null) {
+            return;
+        }
+        MesProBatchRecordVersionDO pendingApprovalVersion =
+                versionMapper.selectPendingApprovalByDefinitionIdForUpdate(definition.getId());
+        if (pendingApprovalVersion != null) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants
+                            .PRO_BATCH_RECORD_REPORT_VERSION_PENDING_APPROVAL_EXISTS,
+                    definition.getBatchRecordName());
+        }
     }
 
     private List<MesProBatchRecordImportPreflightResult.ReferenceBlocker> toReferenceBlockers(
@@ -972,6 +999,17 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         if (!Objects.equals("PRECHECK_PASSED", version.getStatus())) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_STATUS_INVALID,
                     version.getId(), version.getStatus());
+        }
+        MesProBatchRecordDefinitionDO definition = definitionMapper.selectByIdForUpdate(version.getDefinitionId());
+        if (definition == null) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_NOT_EXISTS);
+        }
+        MesProBatchRecordVersionDO pendingApprovalVersion =
+                versionMapper.selectPendingApprovalByDefinitionIdForUpdate(version.getDefinitionId());
+        if (pendingApprovalVersion != null && !Objects.equals(pendingApprovalVersion.getId(), version.getId())) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants
+                            .PRO_BATCH_RECORD_REPORT_VERSION_PENDING_APPROVAL_EXISTS,
+                    definition.getBatchRecordName());
         }
         if (migrationItemMapper.countBlockingItems(version.getId()) > 0) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_MIGRATION_BLOCKED,

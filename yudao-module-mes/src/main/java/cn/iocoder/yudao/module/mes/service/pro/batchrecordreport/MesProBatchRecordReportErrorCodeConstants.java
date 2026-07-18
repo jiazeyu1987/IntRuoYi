@@ -102,6 +102,8 @@ public interface MesProBatchRecordReportErrorCodeConstants {
             new ErrorCode(1_040_509_062, "批记录目标版本已变化，请重新预检后再导入：预期 {}，当前 {}");
     ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_PROCESS_NOT_STARTED =
             new ErrorCode(1_040_509_063, "批记录升版 BPM 流程未成功启动，请确认流程设计器已部署并启用流程定义：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_PENDING_APPROVAL_EXISTS =
+            new ErrorCode(1_040_509_068, "批记录「{}」已有申请中的升版版本，请等待审批完成或撤回后再提交");
     ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_DUPLICATE =
             new ErrorCode(1_040_509_064, "DCC项目「{}」存在多条同名工艺路线，请先人工保留唯一路线：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_UPGRADE_CONFIRM_REQUIRED =

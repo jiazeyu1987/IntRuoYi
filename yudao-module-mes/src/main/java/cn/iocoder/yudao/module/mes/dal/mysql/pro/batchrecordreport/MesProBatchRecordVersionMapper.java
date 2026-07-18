@@ -80,6 +80,12 @@ public interface MesProBatchRecordVersionMapper extends BaseMapperX<MesProBatchR
                 .eq(MesProBatchRecordVersionDO::getApprovalInstanceId, approvalInstanceId));
     }
 
+    @Select("SELECT * FROM mes_pro_batch_record_version "
+            + "WHERE definition_id = #{definitionId} AND status = 'PENDING_APPROVAL' "
+            + "AND (deleted = FALSE OR deleted IS NULL) "
+            + "ORDER BY id DESC LIMIT 1 FOR UPDATE")
+    MesProBatchRecordVersionDO selectPendingApprovalByDefinitionIdForUpdate(@Param("definitionId") Long definitionId);
+
     @Select("SELECT * FROM mes_pro_batch_record_version WHERE id = #{id} FOR UPDATE")
     MesProBatchRecordVersionDO selectByIdForUpdate(@Param("id") Long id);
 

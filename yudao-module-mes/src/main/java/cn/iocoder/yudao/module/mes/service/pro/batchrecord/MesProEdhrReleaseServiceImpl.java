@@ -76,6 +76,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     public static final String CHECK_RESULT_PASS = "PASS";
     public static final String CHECK_RESULT_FAIL = "FAIL";
     public static final String CHECK_RESULT_BLOCKER = "BLOCKER";
+    public static final String CHECK_RESULT_NOT_APPLICABLE = "NOT_APPLICABLE";
 
     public static final String CHECK_DHR_COMPLETENESS = "DHR_COMPLETENESS";
     public static final String CHECK_INSPECTION_RESULT = "INSPECTION_RESULT";
@@ -84,8 +85,6 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     public static final String CHECK_SCRAP_RECORDED = "SCRAP_RECORDED";
     public static final String CHECK_INVENTORY_CONSISTENCY = "INVENTORY_CONSISTENCY";
 
-    private static final int BATCH_STATUS_CLOSED = 30;
-    private static final int BATCH_STATUS_ARCHIVED = 40;
     private static final String SEVERITY_INFO = "INFO";
     private static final String SEVERITY_BLOCKER = "BLOCKER";
     private static final String MODULE_EDHR = "EDHR";
@@ -110,6 +109,9 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
 
     @Override
     public PageResult<MesProEdhrReleaseRespVO> getPage(MesProEdhrReleasePageReqVO reqVO) {
+        if (hasReleaseTransactionFilter(reqVO)) {
+            return getTransactionFilteredPage(reqVO);
+        }
         EdhrBatchExecutionPageReqVO batchReqVO = toBatchPageReq(reqVO);
         PageResult<MesProEdhrBatchExecutionDO> page = batchExecutionMapper.selectPage(batchReqVO);
         List<Long> batchExecutionIds = page.getList().stream()
@@ -124,6 +126,57 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 .filter(item -> statusMatches(reqVO, item))
                 .toList();
         return new PageResult<>(list, page.getTotal());
+    }
+
+    private boolean hasReleaseTransactionFilter(MesProEdhrReleasePageReqVO reqVO) {
+        return StrUtil.isNotBlank(reqVO.getDhrStatus())
+                || StrUtil.isNotBlank(reqVO.getInspectionStatus())
+                || (StrUtil.isNotBlank(reqVO.getReleaseStatus())
+                && !STATUS_PRECHECK_REQUIRED.equals(reqVO.getReleaseStatus()));
+    }
+
+    private PageResult<MesProEdhrReleaseRespVO> getTransactionFilteredPage(MesProEdhrReleasePageReqVO reqVO) {
+        List<MesProEdhrReleaseTransactionDO> transactions = releaseTransactionMapper.selectList(
+                new LambdaQueryWrapperX<MesProEdhrReleaseTransactionDO>()
+                        .likeIfPresent(MesProEdhrReleaseTransactionDO::getBatchExecutionCode, reqVO.getBatchExecutionCode())
+                        .likeIfPresent(MesProEdhrReleaseTransactionDO::getWorkOrderCode, reqVO.getWorkOrderCode())
+                        .likeIfPresent(MesProEdhrReleaseTransactionDO::getBatchCode, reqVO.getBatchCode())
+                        .likeIfPresent(MesProEdhrReleaseTransactionDO::getProductCode, reqVO.getProductCode())
+                        .eqIfPresent(MesProEdhrReleaseTransactionDO::getReleaseStatus, reqVO.getReleaseStatus())
+                        .eqIfPresent(MesProEdhrReleaseTransactionDO::getDhrStatus, reqVO.getDhrStatus())
+                        .eqIfPresent(MesProEdhrReleaseTransactionDO::getInspectionStatus, reqVO.getInspectionStatus())
+                        .betweenIfPresent(MesProEdhrReleaseTransactionDO::getCreateTime, reqVO.getCreateTime())
+                        .orderByDesc(MesProEdhrReleaseTransactionDO::getId));
+        long total = transactions.size();
+        int pageNo = reqVO.getPageNo() == null ? 1 : Math.max(reqVO.getPageNo(), 1);
+        int pageSize = reqVO.getPageSize() == null ? 10 : Math.max(reqVO.getPageSize(), 1);
+        List<MesProEdhrReleaseTransactionDO> pageTransactions = transactions.stream()
+                .skip((long) (pageNo - 1) * pageSize)
+                .limit(pageSize)
+                .toList();
+        List<Long> batchExecutionIds = pageTransactions.stream()
+                .map(MesProEdhrReleaseTransactionDO::getBatchExecutionId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, MesProEdhrBatchExecutionDO> batchById = batchExecutionIds.isEmpty() ? Map.of()
+                : batchExecutionMapper.selectBatchIds(batchExecutionIds).stream()
+                .collect(Collectors.toMap(MesProEdhrBatchExecutionDO::getId,
+                        Function.identity(), (left, right) -> left, LinkedHashMap::new));
+        List<MesProEdhrReleaseRespVO> list = pageTransactions.stream()
+                .map(transaction -> toResp(requireBatchExecutionForTransaction(transaction, batchById), transaction))
+                .toList();
+        return new PageResult<>(list, total);
+    }
+
+    private MesProEdhrBatchExecutionDO requireBatchExecutionForTransaction(
+            MesProEdhrReleaseTransactionDO transaction,
+            Map<Long, MesProEdhrBatchExecutionDO> batchById) {
+        MesProEdhrBatchExecutionDO batch = batchById.get(transaction.getBatchExecutionId());
+        if (batch == null) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS);
+        }
+        return batch;
     }
 
     @Override
@@ -164,7 +217,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         checkItems.forEach(releaseCheckItemMapper::insert);
 
         int failedCount = (int) checkItems.stream()
-                .filter(item -> !CHECK_RESULT_PASS.equals(item.getCheckResult()))
+                .filter(this::isFailedCheck)
                 .count();
         int blockingCount = (int) checkItems.stream()
                 .filter(item -> CHECK_RESULT_BLOCKER.equals(item.getCheckResult())
@@ -419,6 +472,12 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         return value == null || value == 0;
     }
 
+    private boolean isFailedCheck(MesProEdhrReleaseCheckItemDO item) {
+        return CHECK_RESULT_FAIL.equals(item.getCheckResult())
+                || CHECK_RESULT_BLOCKER.equals(item.getCheckResult())
+                || SEVERITY_BLOCKER.equals(item.getSeverity());
+    }
+
     private MesProEdhrReleaseTransactionDO buildInitialTransaction(MesProEdhrBatchExecutionDO batch) {
         return new MesProEdhrReleaseTransactionDO()
                 .setReleaseCode("EDHR-REL-" + batch.getId())
@@ -451,23 +510,23 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                                                               LocalDateTime checkedAt) {
         return List.of(
                 buildDhrCompletenessItem(releaseTransactionId, batch, checkedAt),
-                buildSourceMissingItem(releaseTransactionId, batch, checkedAt, CHECK_INSPECTION_RESULT,
+                buildSourceNotIntegratedItem(releaseTransactionId, batch, checkedAt, CHECK_INSPECTION_RESULT,
                         "检验结果检查", "INSPECTION", MODULE_QMS,
                         "未接入当前批次/SN 的 IQC/IPQC/OQC/RQC 合格记录来源",
                         "补齐检验记录接口或配置检验来源后重新预检"),
-                buildSourceMissingItem(releaseTransactionId, batch, checkedAt, CHECK_DEVIATION_CLOSED,
+                buildSourceNotIntegratedItem(releaseTransactionId, batch, checkedAt, CHECK_DEVIATION_CLOSED,
                         "偏差关闭检查", "DEVIATION", MODULE_QMS,
                         "未接入当前批次/SN 的偏差关闭状态来源",
                         "确认偏差记录已关闭并接入偏差查询后重新预检"),
-                buildSourceMissingItem(releaseTransactionId, batch, checkedAt, CHECK_REWORK_CLOSED,
+                buildSourceNotIntegratedItem(releaseTransactionId, batch, checkedAt, CHECK_REWORK_CLOSED,
                         "返工完成检查", "REWORK", MODULE_MES,
                         "未接入当前批次/SN 的返工审批与完成记录来源",
                         "补齐返工记录和审批状态后重新预检"),
-                buildSourceMissingItem(releaseTransactionId, batch, checkedAt, CHECK_SCRAP_RECORDED,
+                buildSourceNotIntegratedItem(releaseTransactionId, batch, checkedAt, CHECK_SCRAP_RECORDED,
                         "报废记录检查", "SCRAP", MODULE_MES,
                         "未接入当前批次/SN 的报废记录来源",
                         "确认报废记录齐套或明确无报废后重新预检"),
-                buildSourceMissingItem(releaseTransactionId, batch, checkedAt, CHECK_INVENTORY_CONSISTENCY,
+                buildSourceNotIntegratedItem(releaseTransactionId, batch, checkedAt, CHECK_INVENTORY_CONSISTENCY,
                         "库存一致性检查", "INVENTORY", MODULE_WMS,
                         "未接入当前批次/SN 的库存数量、状态和质量状态来源",
                         "接入库存记录并确认放行数量、批次/SN 与库存状态一致"));
@@ -476,18 +535,11 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     private MesProEdhrReleaseCheckItemDO buildDhrCompletenessItem(Long releaseTransactionId,
                                                                   MesProEdhrBatchExecutionDO batch,
                                                                   LocalDateTime checkedAt) {
-        boolean closed = Objects.equals(batch.getStatus(), BATCH_STATUS_CLOSED)
-                || Objects.equals(batch.getStatus(), BATCH_STATUS_ARCHIVED);
-        boolean taskComplete = batch.getTaskTotal() != null
-                && batch.getTaskTotal() > 0
-                && Objects.equals(batch.getTaskTotal(), batch.getTaskApprovedCount());
-        boolean hasArchiveHash = StrUtil.isNotBlank(batch.getAggregateHash());
-        boolean ordinaryEvidenceComplete = ordinaryProcessFillEvidenceComplete(batch.getId());
-        boolean pass = closed && taskComplete && hasArchiveHash && ordinaryEvidenceComplete;
-        String failureReason = pass ? "DHR 批次已关闭/归档，普通工序已填写并提交电子签名且存在聚合摘要"
-                : "DHR 批次未关闭/归档、普通工序未填写完成、缺少提交电子签名证据或缺少聚合摘要";
+        boolean pass = ordinaryProcessFillEvidenceComplete(batch.getId());
+        String failureReason = pass ? "普通工序已填写完成并提交电子签名证据"
+                : "普通工序未填写完成或缺少提交电子签名证据";
         String suggestion = pass ? "无需处理"
-                : "完成普通工序填写、提交电子签名、生成聚合摘要并关闭或归档批次后重新预检";
+                : "完成普通工序填写并提交电子签名后重新预检";
         return buildItem(releaseTransactionId, batch, checkedAt, CHECK_DHR_COMPLETENESS,
                 "DHR", "DHR 完整性检查", pass ? CHECK_RESULT_PASS : CHECK_RESULT_FAIL,
                 pass ? SEVERITY_INFO : SEVERITY_BLOCKER, MODULE_EDHR,
@@ -533,17 +585,17 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 .eq(MesProBatchRecordExecutionSignatureDO::getCellValuesHash, execution.getCellValuesHash())) > 0;
     }
 
-    private MesProEdhrReleaseCheckItemDO buildSourceMissingItem(Long releaseTransactionId,
-                                                               MesProEdhrBatchExecutionDO batch,
-                                                               LocalDateTime checkedAt,
-                                                               String checkCode,
-                                                               String checkName,
-                                                               String category,
-                                                               String module,
-                                                               String failureReason,
-                                                               String suggestion) {
+    private MesProEdhrReleaseCheckItemDO buildSourceNotIntegratedItem(Long releaseTransactionId,
+                                                                      MesProEdhrBatchExecutionDO batch,
+                                                                      LocalDateTime checkedAt,
+                                                                      String checkCode,
+                                                                      String checkName,
+                                                                      String category,
+                                                                      String module,
+                                                                      String failureReason,
+                                                                      String suggestion) {
         return buildItem(releaseTransactionId, batch, checkedAt, checkCode, category, checkName,
-                CHECK_RESULT_BLOCKER, SEVERITY_BLOCKER, module,
+                CHECK_RESULT_NOT_APPLICABLE, SEVERITY_INFO, module,
                 "EDHR_BATCH_EXECUTION", String.valueOf(batch.getId()), batch.getBatchExecutionCode(),
                 failureReason, suggestion);
     }
