@@ -143,6 +143,54 @@ class ControlledContentLifecycleCoreServiceTest {
     }
 
     @Test
+    void createCandidateRef_whenSourceRefBelongsToAnotherContent_failsFastWithoutInsert() {
+        ControlledContentKey key = ControlledContentKey.of(122L, MES_ROUTE, "9001");
+        when(versionRefMapper.selectOpenCandidate(122L, "MES_ROUTE", "9001")).thenReturn(null);
+        when(versionRefMapper.selectById(8L)).thenReturn(ControlledContentVersionRefDO.builder()
+                .id(8L)
+                .tenantId(122L)
+                .contentType("MES_ROUTE")
+                .contentKey("9000")
+                .nativeVersionId(1999L)
+                .canonicalStatus(ACTIVE.name())
+                .activeUniqueFlag(1)
+                .build());
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> lifecycleCoreService.createCandidateRef(key, 9001L, 2002L, "V2", "DRAFT",
+                        8L, 1999L, 910272L, "create candidate"));
+
+        assertEquals("controlled content source ref belongs to another content", exception.getMessage());
+        verify(versionRefMapper, never()).insert(org.mockito.ArgumentMatchers.any(ControlledContentVersionRefDO.class));
+        verify(transitionAuditMapper, never()).insert(
+                org.mockito.ArgumentMatchers.any(ControlledContentTransitionAuditDO.class));
+    }
+
+    @Test
+    void createCandidateRef_whenSourceRefIsNotActive_failsFastWithoutInsert() {
+        ControlledContentKey key = ControlledContentKey.of(122L, MES_ROUTE, "9001");
+        when(versionRefMapper.selectOpenCandidate(122L, "MES_ROUTE", "9001")).thenReturn(null);
+        when(versionRefMapper.selectById(8L)).thenReturn(ControlledContentVersionRefDO.builder()
+                .id(8L)
+                .tenantId(122L)
+                .contentType("MES_ROUTE")
+                .contentKey("9001")
+                .nativeVersionId(1999L)
+                .canonicalStatus("DRAFT")
+                .openCandidateUniqueFlag(1)
+                .build());
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> lifecycleCoreService.createCandidateRef(key, 9001L, 2002L, "V2", "DRAFT",
+                        8L, 1999L, 910272L, "create candidate"));
+
+        assertEquals("controlled content source ref is not active", exception.getMessage());
+        verify(versionRefMapper, never()).insert(org.mockito.ArgumentMatchers.any(ControlledContentVersionRefDO.class));
+        verify(transitionAuditMapper, never()).insert(
+                org.mockito.ArgumentMatchers.any(ControlledContentTransitionAuditDO.class));
+    }
+
+    @Test
     void transitionVersionRef_shouldValidateTransitionUpdateFlagsAndInsertAudit() {
         ControlledContentKey key = ControlledContentKey.of(122L, MES_ROUTE, "9001");
         when(versionRefMapper.selectByNativeVersion(122L, "MES_ROUTE", "9001", 1002L))
