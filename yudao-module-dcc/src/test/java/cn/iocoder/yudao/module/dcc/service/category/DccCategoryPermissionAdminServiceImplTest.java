@@ -104,6 +104,45 @@ class DccCategoryPermissionAdminServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void replacePermissionRules_preservesMatrixManagedRules() {
+        DccFileCategoryDO category = createCategory("SOP-MATRIX-PRESERVE", Boolean.FALSE, Boolean.FALSE);
+        permissionRuleMapper.insert(DccFileCategoryPermissionRuleDO.builder()
+                .categoryId(category.getId())
+                .actionType("REVIEW")
+                .subjectType("USER")
+                .subjectId(300L)
+                .scopeType("GLOBAL")
+                .active(Boolean.TRUE)
+                .remark("matrix-review")
+                .build());
+        permissionRuleMapper.insert(DccFileCategoryPermissionRuleDO.builder()
+                .categoryId(category.getId())
+                .actionType("APPROVE")
+                .subjectType("USER")
+                .subjectId(301L)
+                .scopeType("GLOBAL")
+                .active(Boolean.TRUE)
+                .remark("matrix-approve")
+                .build());
+
+        DccCategoryPermissionRuleSaveReqVO uploadRule = new DccCategoryPermissionRuleSaveReqVO();
+        uploadRule.setActionType("UPLOAD");
+        uploadRule.setSubjectType("USER");
+        uploadRule.setSubjectId(100L);
+        uploadRule.setActive(Boolean.TRUE);
+        uploadRule.setRemark("uploader");
+
+        permissionAdminService.replacePermissionRules(category.getId(), List.of(uploadRule));
+
+        assertEquals(List.of("APPROVE", "REVIEW", "UPLOAD"),
+                permissionRuleMapper.selectList(DccFileCategoryPermissionRuleDO::getCategoryId, category.getId())
+                        .stream()
+                        .map(DccFileCategoryPermissionRuleDO::getActionType)
+                        .sorted()
+                        .toList());
+    }
+
+    @Test
     void replacePermissionRules_reviewOrApproveRejected() {
         DccFileCategoryDO category = createCategory("SOP", Boolean.FALSE, Boolean.FALSE);
         DccCategoryPermissionRuleSaveReqVO reqVO = new DccCategoryPermissionRuleSaveReqVO();

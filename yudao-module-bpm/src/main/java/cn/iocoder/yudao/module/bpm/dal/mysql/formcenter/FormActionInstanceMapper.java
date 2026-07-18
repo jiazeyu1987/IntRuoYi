@@ -22,4 +22,11 @@ public interface FormActionInstanceMapper extends BaseMapperX<FormActionInstance
                 .orderByDesc("id"));
     }
 
+    default FormActionInstanceDO selectByProcessInstanceId(Long tenantId, String processInstanceId) {
+        return selectOne(new QueryWrapperX<FormActionInstanceDO>()
+                .eq("tenant_id", tenantId)
+                .eq("bpm_process_instance_id", processInstanceId)
+                .last("LIMIT 1"));
+    }
+
 }

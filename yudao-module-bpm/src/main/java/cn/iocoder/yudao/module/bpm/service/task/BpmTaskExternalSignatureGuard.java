@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.bpm.service.task;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionInstanceMapper;
 import cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionService;
 import jakarta.annotation.Resource;
 import org.flowable.engine.repository.ProcessDefinition;
@@ -19,6 +21,8 @@ public class BpmTaskExternalSignatureGuard {
 
     @Resource
     private BpmProcessDefinitionService processDefinitionService;
+    @Resource
+    private FormActionInstanceMapper formActionInstanceMapper;
 
     public void assertGenericApproveOrRejectAllowed(Task task) {
         assertGenericTaskMutationAllowed(task);
@@ -32,11 +36,23 @@ public class BpmTaskExternalSignatureGuard {
         if (definition == null) {
             return;
         }
-        if (StrUtil.equals(definition.getKey(), DCC_CONTROLLED_FILE_PROCESS_DEFINITION_KEY)) {
+        if (StrUtil.equals(definition.getKey(), DCC_CONTROLLED_FILE_PROCESS_DEFINITION_KEY)
+                && !isFormCenterOwnedProcess(task)) {
             throw exception(TASK_APPROVAL_REQUIRES_DCC_SIGNATURE);
         }
         if (StrUtil.equals(definition.getKey(), EDHR_BATCH_RECORD_PROCESS_DEFINITION_KEY)) {
             throw exception(TASK_APPROVAL_REQUIRES_EDHR_SIGNATURE);
         }
+    }
+
+    private boolean isFormCenterOwnedProcess(Task task) {
+        if (task == null || StrUtil.isBlank(task.getProcessInstanceId())) {
+            return false;
+        }
+        Long tenantId = TenantContextHolder.getTenantId();
+        if (tenantId == null) {
+            return false;
+        }
+        return formActionInstanceMapper.selectByProcessInstanceId(tenantId, task.getProcessInstanceId()) != null;
     }
 }

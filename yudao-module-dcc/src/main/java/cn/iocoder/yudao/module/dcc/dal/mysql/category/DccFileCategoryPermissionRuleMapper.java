@@ -10,4 +10,11 @@ public interface DccFileCategoryPermissionRuleMapper extends BaseMapperX<DccFile
 
     @Delete("DELETE FROM dcc_file_category_permission_rule WHERE category_id = #{categoryId}")
     int deleteByCategoryIdHard(Long categoryId);
+
+    @Delete("""
+            DELETE FROM dcc_file_category_permission_rule
+            WHERE category_id = #{categoryId}
+              AND UPPER(action_type) NOT IN ('REVIEW', 'APPROVE')
+            """)
+    int deleteConfigurableByCategoryIdHard(Long categoryId);
 }

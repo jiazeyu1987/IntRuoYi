@@ -6,6 +6,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONObject;
 import cn.iocoder.yudao.framework.common.util.number.NumberUtils;
 import cn.iocoder.yudao.module.bpm.enums.definition.BpmBoundaryEventTypeEnum;
+import cn.iocoder.yudao.module.bpm.formcenter.runtime.FormCenterBpmEventBridge;
 import cn.iocoder.yudao.module.bpm.framework.flowable.core.enums.BpmnModelConstants;
 import cn.iocoder.yudao.module.bpm.framework.flowable.core.util.BpmnModelUtils;
 import cn.iocoder.yudao.module.bpm.framework.flowable.core.util.FlowableUtils;
@@ -45,6 +46,9 @@ public class BpmTaskEventListener extends AbstractFlowableEngineEventListener {
     @Resource
     @Lazy // 解决循环依赖
     private BpmTaskService taskService;
+    @Resource
+    @Lazy
+    private FormCenterBpmEventBridge formCenterBpmEventBridge;
 
     public static final Set<FlowableEngineEventType> TASK_EVENTS = ImmutableSet.<FlowableEngineEventType>builder()
             .add(FlowableEngineEventType.TASK_CREATED)
@@ -61,19 +65,28 @@ public class BpmTaskEventListener extends AbstractFlowableEngineEventListener {
     @Override
     protected void taskCreated(FlowableEngineEntityEvent event) {
         Task entity = (Task) event.getEntity();
-        FlowableUtils.execute(entity.getTenantId(), () -> taskService.processTaskCreated(entity));
+        FlowableUtils.execute(entity.getTenantId(), () -> {
+            taskService.processTaskCreated(entity);
+            formCenterBpmEventBridge.onTaskCreated(entity);
+        });
     }
 
     @Override
     protected void taskAssigned(FlowableEngineEntityEvent event) {
         Task entity = (Task) event.getEntity();
-        FlowableUtils.execute(entity.getTenantId(), () -> taskService.processTaskAssigned(entity));
+        FlowableUtils.execute(entity.getTenantId(), () -> {
+            taskService.processTaskAssigned(entity);
+            formCenterBpmEventBridge.onTaskAssigned(entity);
+        });
     }
 
     @Override
     protected void taskCompleted(FlowableEngineEntityEvent event) {
         Task entity = (Task) event.getEntity();
-        FlowableUtils.execute(entity.getTenantId(), () -> taskService.processTaskCompleted(entity));
+        FlowableUtils.execute(entity.getTenantId(), () -> {
+            taskService.processTaskCompleted(entity);
+            formCenterBpmEventBridge.onTaskCompleted(entity);
+        });
     }
 
     @Override

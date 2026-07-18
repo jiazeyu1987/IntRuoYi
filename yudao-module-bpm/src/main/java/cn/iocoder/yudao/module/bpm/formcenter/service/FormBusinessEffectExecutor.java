@@ -4,6 +4,10 @@ import cn.iocoder.yudao.module.bpm.formcenter.model.FormActionInstance;
 
 public interface FormBusinessEffectExecutor {
 
+    default String getExecutorCode() {
+        return getClass().getSimpleName();
+    }
+
     FormBusinessEffectResult execute(FormActionInstance instance, String idempotencyKey);
 
 }

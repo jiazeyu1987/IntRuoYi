@@ -1,3 +1,6 @@
+DELETE FROM "bpm_form_action_snapshot";
+DELETE FROM "bpm_form_task_permission";
+DELETE FROM "bpm_form_effect_execution";
 DELETE FROM "bpm_form_action_instance";
 DELETE FROM "bpm_form_action_policy";
 DELETE FROM "bpm_form_template_version";

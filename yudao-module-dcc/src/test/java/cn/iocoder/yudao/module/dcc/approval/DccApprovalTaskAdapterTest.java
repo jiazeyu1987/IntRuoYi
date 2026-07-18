@@ -119,7 +119,27 @@ class DccApprovalTaskAdapterTest {
     }
 
     @Test
-    void pageTodoSkipsFormActionBusinessKeyFromSharedBpmProcess() {
+    void pageTodoSkipsFormCenterBusinessActionProcessWithoutParsingAsDccFile() {
+        Task task = mock(Task.class);
+        when(task.getProcessInstanceId()).thenReturn("pi-form-action");
+        when(bpmTaskService.getTaskTodoPage(eq(100L), any(BpmTaskPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(task), 1L));
+
+        ProcessInstance processInstance = mock(ProcessInstance.class);
+        when(processInstance.getBusinessKey()).thenReturn("FORM_ACTION:FCI-122-1");
+        when(processInstanceService.getProcessInstanceMap(Set.of("pi-form-action")))
+                .thenReturn(Map.of("pi-form-action", processInstance));
+
+        PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.DCC, null, 1, 10));
+
+        assertEquals(0L, page.getTotal());
+        assertEquals(List.of(), page.getList());
+        verify(workflowService, never()).getControlledFile(anyLong());
+    }
+
+    @Test
+    void pageTodoKeepsDccRowsWhenSkippingSharedFormCenterProcess() {
         Task formTask = mock(Task.class);
         when(formTask.getProcessInstanceId()).thenReturn("pi-form-action");
 
@@ -256,7 +276,27 @@ class DccApprovalTaskAdapterTest {
     }
 
     @Test
-    void pageDoneSkipsFormActionBusinessKeyFromSharedBpmProcess() {
+    void pageDoneSkipsFormCenterBusinessActionProcessWithoutParsingAsDccFile() {
+        HistoricTaskInstance task = mock(HistoricTaskInstance.class);
+        when(task.getProcessInstanceId()).thenReturn("historic-pi-form-action");
+        when(bpmTaskService.getTaskDonePage(eq(100L), any(BpmTaskPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(task), 1L));
+
+        HistoricProcessInstance processInstance = mock(HistoricProcessInstance.class);
+        when(processInstance.getBusinessKey()).thenReturn("FORM_ACTION:FCI-122-2");
+        when(processInstanceService.getHistoricProcessInstanceMap(Set.of("historic-pi-form-action")))
+                .thenReturn(Map.of("historic-pi-form-action", processInstance));
+
+        PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.DONE, ApprovalModuleCode.DCC, null, 1, 10));
+
+        assertEquals(0L, page.getTotal());
+        assertEquals(List.of(), page.getList());
+        verify(controlledFileMapper, never()).selectByIdIncludingDeleted(anyLong());
+    }
+
+    @Test
+    void pageDoneKeepsDccRowsWhenSkippingSharedFormCenterProcess() {
         HistoricTaskInstance formTask = mock(HistoricTaskInstance.class);
         when(formTask.getProcessInstanceId()).thenReturn("historic-pi-form-action");
 

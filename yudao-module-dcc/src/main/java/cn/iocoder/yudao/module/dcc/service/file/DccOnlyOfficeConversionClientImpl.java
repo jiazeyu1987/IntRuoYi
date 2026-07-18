@@ -34,11 +34,13 @@ public class DccOnlyOfficeConversionClientImpl implements DccOnlyOfficeConversio
         conversionPayload.put("title", command.title());
         conversionPayload.put("url", command.documentUrl());
         String jwt = createJwt(conversionPayload, command.jwtSecret());
+        Map<String, Object> requestBody = new LinkedHashMap<>(conversionPayload);
+        requestBody.put("token", jwt);
         try (HttpResponse response = HttpRequest.post(command.converterUrl())
                 .header("Accept", "application/json")
                 .contentType("application/json")
                 .timeout(CONVERSION_TIMEOUT_MILLIS)
-                .body(JsonUtils.toJsonString(Map.of("token", jwt)))
+                .body(JsonUtils.toJsonString(requestBody))
                 .execute()) {
             if (response.getStatus() < HttpStatus.HTTP_OK || response.getStatus() >= HttpStatus.HTTP_MULT_CHOICE) {
                 throw conversionFailed("OnlyOffice converter HTTP status " + response.getStatus());

@@ -6,23 +6,35 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
 import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.*;
+import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionSnapshotDO;
+import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormEffectExecutionDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionPolicyDO;
+import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormTaskPermissionDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormTemplateVersionDO;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionInstanceMapper;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionPolicyMapper;
+import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionSnapshotMapper;
+import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormEffectExecutionMapper;
+import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormTaskPermissionMapper;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormTemplateVersionMapper;
 import cn.iocoder.yudao.module.bpm.framework.flowable.core.enums.BpmnVariableConstants;
 import cn.iocoder.yudao.module.bpm.formcenter.model.*;
+import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectExecutor;
+import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectResult;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormActionPolicyResolveService;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormTemplateRecognizer;
 import com.fasterxml.jackson.core.type.TypeReference;
 import jakarta.annotation.Resource;
+import org.flowable.task.api.Task;
+import org.flowable.engine.TaskService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.util.Base64;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,9 +54,19 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     @Resource
     private FormActionInstanceMapper actionInstanceMapper;
     @Resource
+    private FormActionSnapshotMapper actionSnapshotMapper;
+    @Resource
+    private FormTaskPermissionMapper taskPermissionMapper;
+    @Resource
+    private FormEffectExecutionMapper effectExecutionMapper;
+    @Resource
     private FormTemplateRecognizer templateRecognizer;
     @Resource
     private BpmProcessInstanceApi processInstanceApi;
+    @Resource
+    private TaskService flowableTaskService;
+    @Autowired(required = false)
+    private List<FormBusinessEffectExecutor> effectExecutors = List.of();
 
     @Override
     public PageResult<FormCenterTemplateRespVO> getTemplatePool(FormCenterTemplatePoolPageReqVO reqVO) {
@@ -251,6 +273,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
                 .formDataJson(JsonUtils.toJsonString(reqVO.getFormData()))
                 .build();
         actionInstanceMapper.insert(insertObj);
+        recordSnapshot(insertObj, FormSnapshotType.DRAFT, insertObj.getFormDataJson());
         return toInstanceResp(insertObj);
     }
 
@@ -261,11 +284,12 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         requireStatus(instance, FormInstanceStatus.DRAFT, FormInstanceStatus.REWORKING);
         instance.setFormDataJson(JsonUtils.toJsonString(reqVO.getFormData()));
         actionInstanceMapper.updateById(instance);
+        recordSnapshot(instance, FormSnapshotType.DRAFT, instance.getFormDataJson());
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void submitInstance(Long instanceId, FormInstanceSubmitReqVO reqVO, Long userId) {
+    public FormInstanceRespVO submitInstance(Long instanceId, FormInstanceSubmitReqVO reqVO, Long userId) {
         FormActionInstanceDO instance = requireInstance(instanceId);
         requireStatus(instance, FormInstanceStatus.DRAFT, FormInstanceStatus.REWORKING);
         FormActionPolicyDO policy = actionPolicyMapper.selectById(instance.getPolicyId());
@@ -279,6 +303,9 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         instance.setFormDataJson(JsonUtils.toJsonString(reqVO.getFormData()));
         instance.setBpmProcessInstanceId(processInstanceId);
         actionInstanceMapper.updateById(instance);
+        recordSnapshot(instance, FormSnapshotType.SUBMIT, instance.getFormDataJson());
+        persistCurrentActiveTaskPermissions(instance);
+        return toInstanceResp(instance);
     }
 
     @Override
@@ -293,6 +320,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         instance.setStatus(FormInstanceStatus.IN_APPROVAL.name());
         instance.setFormDataJson(JsonUtils.toJsonString(reqVO.getFormData()));
         actionInstanceMapper.updateById(instance);
+        recordSnapshot(instance, FormSnapshotType.REWORK_SUBMIT, instance.getFormDataJson());
     }
 
     @Override
@@ -302,6 +330,100 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         requireStatus(instance, FormInstanceStatus.DRAFT, FormInstanceStatus.REWORKING, FormInstanceStatus.REJECTED);
         instance.setStatus(FormInstanceStatus.ABANDONED.name());
         actionInstanceMapper.updateById(instance);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void onBpmTaskCreated(FormBpmTaskCreatedReqVO reqVO) {
+        FormActionInstanceDO instance = requireInstanceByProcessInstanceId(reqVO.getProcessInstanceId());
+        requireStatus(instance, FormInstanceStatus.IN_APPROVAL);
+        if (reqVO.getHandlerUserIds() == null || reqVO.getHandlerUserIds().isEmpty()) {
+            throw new FormCenterException(FormCenterErrorCode.BPM_ACTIVE_TASK_ASSIGNEE_MISSING,
+                    "BPM active task assignees are required for derived form permissions: " + reqVO.getTaskId());
+        }
+        for (Long userId : reqVO.getHandlerUserIds()) {
+            FormTaskPermissionDO existing = taskPermissionMapper.selectByTaskIdAndUserId(instance.getTenantId(),
+                    instance.getId(), reqVO.getTaskId(), userId);
+            if (existing == null) {
+                taskPermissionMapper.insert(FormTaskPermissionDO.builder()
+                        .tenantId(instance.getTenantId())
+                        .instanceId(instance.getId())
+                        .bpmProcessInstanceId(instance.getBpmProcessInstanceId())
+                        .taskId(reqVO.getTaskId())
+                        .userId(userId)
+                        .permissionCodesJson(JsonUtils.toJsonString(EnumSet.allOf(FormTaskPermissionCode.class)))
+                        .status(FormTaskPermissionDO.STATUS_ACTIVE)
+                        .build());
+            } else {
+                existing.setPermissionCodesJson(JsonUtils.toJsonString(EnumSet.allOf(FormTaskPermissionCode.class)));
+                existing.setStatus(FormTaskPermissionDO.STATUS_ACTIVE);
+                taskPermissionMapper.updateById(existing);
+            }
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void onBpmTaskCompleted(FormBpmTaskCompletedReqVO reqVO) {
+        FormActionInstanceDO instance = requireInstanceByProcessInstanceId(reqVO.getProcessInstanceId());
+        revokeTaskPermissions(instance, reqVO.getTaskId());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void onBpmReworkRequired(FormBpmReworkRequiredReqVO reqVO) {
+        FormActionInstanceDO instance = requireInstanceByProcessInstanceId(reqVO.getProcessInstanceId());
+        requireStatus(instance, FormInstanceStatus.IN_APPROVAL);
+        revokeAllActiveTaskPermissions(instance);
+        instance.setStatus(FormInstanceStatus.REWORKING.name());
+        actionInstanceMapper.updateById(instance);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void onBpmProcessRejected(FormBpmProcessRejectedReqVO reqVO) {
+        FormActionInstanceDO instance = requireInstanceByProcessInstanceId(reqVO.getProcessInstanceId());
+        requireStatus(instance, FormInstanceStatus.IN_APPROVAL, FormInstanceStatus.REWORKING);
+        revokeAllActiveTaskPermissions(instance);
+        instance.setStatus(FormInstanceStatus.REJECTED.name());
+        actionInstanceMapper.updateById(instance);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public FormEffectExecutionRespVO onBpmProcessApproved(FormBpmProcessApprovedReqVO reqVO) {
+        FormActionInstanceDO instance = requireInstanceByProcessInstanceId(reqVO.getProcessInstanceId());
+        requireStatus(instance, FormInstanceStatus.IN_APPROVAL);
+        revokeAllActiveTaskPermissions(instance);
+        instance.setStatus(FormInstanceStatus.PENDING_EFFECT.name());
+        actionInstanceMapper.updateById(instance);
+        return applyBusinessEffect(instance);
+    }
+
+    @Override
+    public List<FormInstanceSnapshotRespVO> getInstanceSnapshots(Long instanceId) {
+        FormActionInstanceDO instance = requireInstance(instanceId);
+        return actionSnapshotMapper.selectByInstanceId(instance.getTenantId(), instance.getId()).stream()
+                .map(this::toSnapshotResp)
+                .toList();
+    }
+
+    @Override
+    public PageResult<FormEffectExecutionRespVO> getPendingEffects(FormEffectPendingPageReqVO reqVO) {
+        reqVO.setTenantId(resolveTenantId(reqVO.getTenantId()));
+        PageResult<FormEffectExecutionDO> pageResult = effectExecutionMapper.selectPendingPage(reqVO);
+        return new PageResult<>(pageResult.getList().stream().map(this::toEffectResp).toList(),
+                pageResult.getTotal());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public FormEffectExecutionRespVO retryEffect(Long instanceId) {
+        FormActionInstanceDO instance = requireInstance(instanceId);
+        requireStatus(instance, FormInstanceStatus.EFFECT_FAILED_PENDING);
+        instance.setStatus(FormInstanceStatus.PENDING_EFFECT.name());
+        actionInstanceMapper.updateById(instance);
+        return applyBusinessEffect(instance);
     }
 
     private byte[] readSourceBytes(FormCenterTemplateImportReqVO reqVO) {
@@ -534,6 +656,152 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         }
     }
 
+    private void recordSnapshot(FormActionInstanceDO instance, FormSnapshotType snapshotType, String formDataJson) {
+        Long count = actionSnapshotMapper.selectCountByInstanceId(instance.getTenantId(), instance.getId());
+        actionSnapshotMapper.insert(FormActionSnapshotDO.builder()
+                .tenantId(instance.getTenantId())
+                .instanceId(instance.getId())
+                .snapshotType(snapshotType.name())
+                .snapshotVersion(count.intValue() + 1)
+                .formDataJson(formDataJson)
+                .businessContextJson(instance.getBusinessContextJson())
+                .attachmentIdsJson(JsonUtils.toJsonString(List.of()))
+                .build());
+    }
+
+    private FormActionInstanceDO requireInstanceByProcessInstanceId(String processInstanceId) {
+        FormActionInstanceDO instance = actionInstanceMapper.selectByProcessInstanceId(
+                TenantContextHolder.getRequiredTenantId(), processInstanceId);
+        if (instance == null) {
+            throw new FormCenterException(FormCenterErrorCode.BPM_BINDING_MISSING,
+                    "Form action instance not found by BPM process instance: " + processInstanceId);
+        }
+        return instance;
+    }
+
+    private void revokeTaskPermissions(FormActionInstanceDO instance, String taskId) {
+        for (FormTaskPermissionDO permission : taskPermissionMapper.selectActiveByTaskId(instance.getTenantId(),
+                instance.getId(), taskId)) {
+            permission.setStatus(FormTaskPermissionDO.STATUS_REVOKED);
+            taskPermissionMapper.updateById(permission);
+        }
+    }
+
+    private void revokeAllActiveTaskPermissions(FormActionInstanceDO instance) {
+        for (FormTaskPermissionDO permission : taskPermissionMapper.selectActiveByProcessInstanceId(
+                instance.getTenantId(), instance.getBpmProcessInstanceId())) {
+            permission.setStatus(FormTaskPermissionDO.STATUS_REVOKED);
+            taskPermissionMapper.updateById(permission);
+        }
+    }
+
+    private void persistCurrentActiveTaskPermissions(FormActionInstanceDO instance) {
+        List<Task> activeTasks = flowableTaskService.createTaskQuery()
+                .processInstanceId(instance.getBpmProcessInstanceId())
+                .active()
+                .list();
+        if (activeTasks.isEmpty()) {
+            throw new FormCenterException(FormCenterErrorCode.BPM_ACTIVE_TASK_ASSIGNEE_MISSING,
+                    "BPM active task is required after form action submit: " + instance.getBpmProcessInstanceId());
+        }
+        for (Task activeTask : activeTasks) {
+            List<Long> handlerUserIds = resolveTaskHandlerUserIds(activeTask);
+            if (handlerUserIds.isEmpty()) {
+                throw new FormCenterException(FormCenterErrorCode.BPM_ACTIVE_TASK_ASSIGNEE_MISSING,
+                        "BPM active task assignees are required for derived form permissions: " + activeTask.getId());
+            }
+            FormBpmTaskCreatedReqVO reqVO = new FormBpmTaskCreatedReqVO();
+            reqVO.setProcessInstanceId(instance.getBpmProcessInstanceId());
+            reqVO.setTaskId(activeTask.getId());
+            reqVO.setHandlerUserIds(handlerUserIds);
+            onBpmTaskCreated(reqVO);
+        }
+    }
+
+    private List<Long> resolveTaskHandlerUserIds(Task task) {
+        Set<Long> userIds = new HashSet<>();
+        addTaskHandlerUserId(userIds, task.getAssignee());
+        addTaskHandlerUserId(userIds, task.getOwner());
+        return userIds.stream().toList();
+    }
+
+    private void addTaskHandlerUserId(Set<Long> userIds, String rawUserId) {
+        if (rawUserId == null || rawUserId.isBlank()) {
+            return;
+        }
+        try {
+            userIds.add(Long.valueOf(rawUserId));
+        } catch (NumberFormatException ex) {
+            throw new FormCenterException(FormCenterErrorCode.BPM_ACTIVE_TASK_ASSIGNEE_MISSING,
+                    "BPM active task handler is not a numeric user id: " + rawUserId);
+        }
+    }
+
+    private FormEffectExecutionRespVO applyBusinessEffect(FormActionInstanceDO instance) {
+        FormEffectExecutionDO existingExecution = effectExecutionMapper.selectByInstanceIdAndIdempotencyKey(
+                instance.getTenantId(), instance.getId(), instance.getIdempotencyKey());
+        if (existingExecution != null && FormEffectStatus.APPLIED.name().equals(existingExecution.getStatus())) {
+            instance.setStatus(FormInstanceStatus.EFFECTIVE.name());
+            actionInstanceMapper.updateById(instance);
+            return toEffectResp(existingExecution);
+        }
+
+        FormActionPolicyDO policy = requirePolicy(instance.getPolicyId());
+        FormBusinessEffectExecutor executor = requireEffectExecutor(policy.getEffectExecutorCode());
+        FormBusinessEffectResult result = executor.execute(toDomainInstance(instance, policy), instance.getIdempotencyKey());
+
+        FormEffectExecutionDO execution = existingExecution == null ? FormEffectExecutionDO.builder()
+                .tenantId(instance.getTenantId())
+                .instanceId(instance.getId())
+                .executionCode("EFFECT-" + instance.getIdempotencyKey())
+                .idempotencyKey(instance.getIdempotencyKey())
+                .build() : existingExecution;
+        if (result.isSuccess()) {
+            execution.setStatus(FormEffectStatus.APPLIED.name());
+            execution.setResultRef(result.getResultRef());
+            execution.setFailureReason(null);
+            instance.setStatus(FormInstanceStatus.EFFECTIVE.name());
+        } else {
+            execution.setStatus(FormEffectStatus.FAILED_PENDING.name());
+            execution.setResultRef(null);
+            execution.setFailureReason(result.getFailureReason());
+            instance.setStatus(FormInstanceStatus.EFFECT_FAILED_PENDING.name());
+        }
+        if (execution.getId() == null) {
+            effectExecutionMapper.insert(execution);
+        } else {
+            effectExecutionMapper.updateById(execution);
+        }
+        actionInstanceMapper.updateById(instance);
+        return toEffectResp(execution);
+    }
+
+    private FormBusinessEffectExecutor requireEffectExecutor(String executorCode) {
+        if (executorCode == null || executorCode.isBlank()) {
+            throw new FormCenterException(FormCenterErrorCode.EFFECT_EXECUTOR_MISSING,
+                    "Effect executor code is required before applying form action");
+        }
+        return effectExecutors.stream()
+                .filter(executor -> executorCode.equals(executor.getExecutorCode()))
+                .findFirst()
+                .orElseThrow(() -> new FormCenterException(FormCenterErrorCode.EFFECT_EXECUTOR_MISSING,
+                        "Effect executor is not registered: " + executorCode));
+    }
+
+    private FormActionInstance toDomainInstance(FormActionInstanceDO instance, FormActionPolicyDO policy) {
+        BusinessActionContextReqVO contextReqVO = JsonUtils.parseObject(instance.getBusinessContextJson(),
+                BusinessActionContextReqVO.class);
+        FormActionInstance domain = new FormActionInstance(instance.getInstanceCode(), FormActionResolution.from(toPolicy(policy)),
+                toContext(contextReqVO),
+                instance.getApplicantUserId(), instance.getIdempotencyKey());
+        domain.setStatus(FormInstanceStatus.valueOf(instance.getStatus()));
+        if (instance.getBpmProcessInstanceId() != null) {
+            domain.setBpmBinding(new FormBpmBinding(instance.getBpmProcessInstanceId(), null));
+        }
+        domain.setFormData(parseFormData(instance.getFormDataJson()));
+        return domain;
+    }
+
     private FormCenterTemplateRespVO toTemplateResp(FormTemplateVersionDO version) {
         FormCenterTemplateRespVO respVO = new FormCenterTemplateRespVO();
         respVO.setTemplateId(version.getTemplateId());
@@ -581,6 +849,45 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         respVO.setStatus(instance.getStatus());
         respVO.setBpmProcessInstanceId(instance.getBpmProcessInstanceId());
         respVO.setContext(JsonUtils.parseObject(instance.getBusinessContextJson(), BusinessActionContextReqVO.class));
+        return respVO;
+    }
+
+    private FormInstanceSnapshotRespVO toSnapshotResp(FormActionSnapshotDO snapshot) {
+        FormInstanceSnapshotRespVO respVO = new FormInstanceSnapshotRespVO();
+        respVO.setId(snapshot.getId());
+        respVO.setInstanceId(snapshot.getInstanceId());
+        respVO.setSnapshotType(snapshot.getSnapshotType());
+        respVO.setSnapshotVersion(snapshot.getSnapshotVersion());
+        respVO.setFormData(parseFormData(snapshot.getFormDataJson()));
+        respVO.setContext(JsonUtils.parseObject(snapshot.getBusinessContextJson(), BusinessActionContextReqVO.class));
+        respVO.setAttachmentIds(parseAttachmentIds(snapshot.getAttachmentIdsJson()));
+        respVO.setCreatedTime(snapshot.getCreateTime());
+        return respVO;
+    }
+
+    private List<String> parseAttachmentIds(String attachmentIdsJson) {
+        if (attachmentIdsJson == null || attachmentIdsJson.isBlank()) {
+            return List.of();
+        }
+        return JsonUtils.parseArray(attachmentIdsJson, String.class);
+    }
+
+    private Map<String, Object> parseFormData(String formDataJson) {
+        if (formDataJson == null || formDataJson.isBlank()) {
+            return Map.of();
+        }
+        return JsonUtils.parseObject(formDataJson, new TypeReference<Map<String, Object>>() {});
+    }
+
+    private FormEffectExecutionRespVO toEffectResp(FormEffectExecutionDO execution) {
+        FormEffectExecutionRespVO respVO = new FormEffectExecutionRespVO();
+        respVO.setId(execution.getId());
+        respVO.setInstanceId(execution.getInstanceId());
+        respVO.setExecutionCode(execution.getExecutionCode());
+        respVO.setIdempotencyKey(execution.getIdempotencyKey());
+        respVO.setStatus(execution.getStatus());
+        respVO.setResultRef(execution.getResultRef());
+        respVO.setFailureReason(execution.getFailureReason());
         return respVO;
     }
 

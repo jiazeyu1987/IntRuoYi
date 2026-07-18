@@ -7,6 +7,7 @@ public enum FormInstanceStatus {
     REWORKING,
     REJECTED,
     ABANDONED,
+    PENDING_EFFECT,
     EFFECT_FAILED_PENDING,
     EFFECTIVE
 

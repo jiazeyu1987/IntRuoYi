@@ -1,8 +1,12 @@
 package cn.iocoder.yudao.module.bpm.service.task;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO;
+import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionInstanceMapper;
 import org.flowable.engine.repository.ProcessDefinition;
 import org.flowable.task.api.Task;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -17,15 +21,24 @@ class BpmTaskExternalSignatureGuardTest extends BaseMockitoUnitTest {
 
     @Mock
     private cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionService processDefinitionService;
+    @Mock
+    private FormActionInstanceMapper formActionInstanceMapper;
 
     @InjectMocks
     private BpmTaskExternalSignatureGuard guard;
 
+    @AfterEach
+    void tearDown() {
+        TenantContextHolder.clear();
+    }
+
     @Test
     void assertGenericApproveOrRejectAllowed_blocksDccControlledFileProcess() {
+        TenantContextHolder.setTenantId(122L);
         Task task = mock(Task.class);
         ProcessDefinition definition = mock(ProcessDefinition.class);
         when(task.getProcessDefinitionId()).thenReturn("definition-1");
+        when(task.getProcessInstanceId()).thenReturn("dcc-process-1");
         when(processDefinitionService.getProcessDefinition("definition-1")).thenReturn(definition);
         when(definition.getKey()).thenReturn("dcc-controlled-file-approval");
 
@@ -35,14 +48,31 @@ class BpmTaskExternalSignatureGuardTest extends BaseMockitoUnitTest {
 
     @Test
     void assertGenericTaskMutationAllowed_blocksDccControlledFileProcess() {
+        TenantContextHolder.setTenantId(122L);
         Task task = mock(Task.class);
         ProcessDefinition definition = mock(ProcessDefinition.class);
         when(task.getProcessDefinitionId()).thenReturn("definition-1");
+        when(task.getProcessInstanceId()).thenReturn("dcc-process-1");
         when(processDefinitionService.getProcessDefinition("definition-1")).thenReturn(definition);
         when(definition.getKey()).thenReturn("dcc-controlled-file-approval");
 
         assertServiceException(() -> guard.assertGenericTaskMutationAllowed(task),
                 TASK_APPROVAL_REQUIRES_DCC_SIGNATURE);
+    }
+
+    @Test
+    void assertGenericApproveOrRejectAllowed_allowsFormCenterOwnedDccProcess() {
+        TenantContextHolder.setTenantId(122L);
+        Task task = mock(Task.class);
+        ProcessDefinition definition = mock(ProcessDefinition.class);
+        when(task.getProcessDefinitionId()).thenReturn("definition-1");
+        when(task.getProcessInstanceId()).thenReturn("form-center-process-1");
+        when(processDefinitionService.getProcessDefinition("definition-1")).thenReturn(definition);
+        when(definition.getKey()).thenReturn("dcc-controlled-file-approval");
+        when(formActionInstanceMapper.selectByProcessInstanceId(122L, "form-center-process-1"))
+                .thenReturn(new FormActionInstanceDO().setId(100L));
+
+        guard.assertGenericApproveOrRejectAllowed(task);
     }
 
     @Test

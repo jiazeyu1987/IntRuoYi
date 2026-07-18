@@ -24,6 +24,10 @@ MENU_IDS = [
     605071215,
     605071216,
     605071217,
+    605071218,
+    605071219,
+    605071220,
+    605071221,
 ]
 
 PERMISSIONS = [
@@ -41,6 +45,10 @@ PERMISSIONS = [
     "form:policy:query",
     "form:policy:create",
     "form:policy:publish",
+    "form:bpm-callback:handle",
+    "form:instance:snapshot:query",
+    "form:effect:query",
+    "form:effect:retry",
 ]
 
 
@@ -75,6 +83,9 @@ def test_form_center_migration_creates_tenant_scoped_tables() -> None:
         "bpm_form_template_version",
         "bpm_form_action_policy",
         "bpm_form_action_instance",
+        "bpm_form_action_snapshot",
+        "bpm_form_task_permission",
+        "bpm_form_effect_execution",
     ]:
         assert f"CREATE TABLE IF NOT EXISTS `{table_name}`" in text
 
@@ -85,6 +96,11 @@ def test_form_center_migration_creates_tenant_scoped_tables() -> None:
     ) in text
     assert "KEY `idx_bpm_form_action_policy_match`" in text
     assert "UNIQUE KEY `uk_bpm_form_action_instance_idem`" in text
+    assert "UNIQUE KEY `uk_bpm_form_action_snapshot_version`" in text
+    assert "UNIQUE KEY `uk_bpm_form_task_permission_task_user`" in text
+    assert "UNIQUE KEY `uk_bpm_form_effect_execution_idem`" in text
+    assert "KEY `idx_bpm_form_task_permission_active`" in text
+    assert "KEY `idx_bpm_form_effect_execution_pending`" in text
 
 
 def test_form_center_migration_creates_runtime_menu_and_permissions() -> None:

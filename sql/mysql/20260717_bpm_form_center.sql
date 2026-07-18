@@ -75,6 +75,64 @@ CREATE TABLE IF NOT EXISTS `bpm_form_action_instance` (
   KEY `idx_bpm_form_action_instance_context` (`tenant_id`, `system_code`, `object_type`, `object_id`, `object_version`, `action_code`, `status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='表单中心实例';
 
+
+CREATE TABLE IF NOT EXISTS `bpm_form_action_snapshot` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
+  `instance_id` bigint NOT NULL COMMENT 'instance id',
+  `tenant_id` bigint NOT NULL COMMENT 'tenant id',
+  `snapshot_type` varchar(32) NOT NULL COMMENT 'snapshot type',
+  `snapshot_version` int NOT NULL COMMENT 'snapshot version',
+  `form_data_json` longtext DEFAULT NULL COMMENT 'form data json',
+  `business_context_json` longtext NOT NULL COMMENT 'business context json',
+  `attachment_ids_json` longtext DEFAULT NULL COMMENT 'attachment ids json',
+  `creator` varchar(64) DEFAULT '' COMMENT 'creator',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',
+  `updater` varchar(64) DEFAULT '' COMMENT 'updater',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'update time',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT 'deleted',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_bpm_form_action_snapshot_version` (`tenant_id`, `instance_id`, `snapshot_version`),
+  KEY `idx_bpm_form_action_snapshot_instance` (`tenant_id`, `instance_id`, `snapshot_type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='form center action snapshot';
+
+CREATE TABLE IF NOT EXISTS `bpm_form_task_permission` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
+  `instance_id` bigint NOT NULL COMMENT 'instance id',
+  `tenant_id` bigint NOT NULL COMMENT 'tenant id',
+  `bpm_process_instance_id` varchar(128) NOT NULL COMMENT 'bpm process instance id',
+  `task_id` varchar(128) NOT NULL COMMENT 'active task id',
+  `user_id` bigint NOT NULL COMMENT 'user id',
+  `permission_codes_json` longtext NOT NULL COMMENT 'permission codes json',
+  `status` varchar(32) NOT NULL COMMENT 'status',
+  `creator` varchar(64) DEFAULT '' COMMENT 'creator',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',
+  `updater` varchar(64) DEFAULT '' COMMENT 'updater',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'update time',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT 'deleted',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_bpm_form_task_permission_task_user` (`tenant_id`, `instance_id`, `task_id`, `user_id`),
+  KEY `idx_bpm_form_task_permission_active` (`tenant_id`, `bpm_process_instance_id`, `task_id`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='form center active task permission';
+
+CREATE TABLE IF NOT EXISTS `bpm_form_effect_execution` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
+  `instance_id` bigint NOT NULL COMMENT 'instance id',
+  `tenant_id` bigint NOT NULL COMMENT 'tenant id',
+  `execution_code` varchar(128) NOT NULL COMMENT 'execution code',
+  `idempotency_key` varchar(128) NOT NULL COMMENT 'idempotency key',
+  `status` varchar(32) NOT NULL COMMENT 'status',
+  `result_ref` varchar(255) DEFAULT NULL COMMENT 'result ref',
+  `failure_reason` varchar(500) DEFAULT NULL COMMENT 'failure reason',
+  `creator` varchar(64) DEFAULT '' COMMENT 'creator',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',
+  `updater` varchar(64) DEFAULT '' COMMENT 'updater',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'update time',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT 'deleted',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_bpm_form_effect_execution_idem` (`tenant_id`, `instance_id`, `idempotency_key`),
+  KEY `idx_bpm_form_effect_execution_pending` (`tenant_id`, `status`, `instance_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='form center effect execution';
+
 DROP PROCEDURE IF EXISTS ensure_bpm_form_center_menu;
 
 DELIMITER //
@@ -129,7 +187,11 @@ BEGIN
     (605071214, '表单策略', 'form:policy:query', 2, 3, 605071200, 'policy', 'ep:operation', 'form-center/policy/index', 'FormCenterPolicy', 0, b'1', b'1', b'1'),
     (605071215, '策略查询', 'form:policy:query', 3, 1, 605071214, '', '', '', '', 0, b'1', b'1', b'1'),
     (605071216, '策略创建', 'form:policy:create', 3, 2, 605071214, '', '', '', '', 0, b'1', b'1', b'1'),
-    (605071217, '策略发布', 'form:policy:publish', 3, 3, 605071214, '', '', '', '', 0, b'1', b'1', b'1');
+    (605071217, '策略发布', 'form:policy:publish', 3, 3, 605071214, '', '', '', '', 0, b'1', b'1', b'1'),
+    (605071218, 'BPM回调处理', 'form:bpm-callback:handle', 3, 4, 605071209, '', '', '', '', 0, b'1', b'1', b'1'),
+    (605071219, '实例快照查询', 'form:instance:snapshot:query', 3, 5, 605071209, '', '', '', '', 0, b'1', b'1', b'1'),
+    (605071220, '生效待处理查询', 'form:effect:query', 3, 6, 605071209, '', '', '', '', 0, b'1', b'1', b'1'),
+    (605071221, '生效重试', 'form:effect:retry', 3, 7, 605071209, '', '', '', '', 0, b'1', b'1', b'1');
 
   IF EXISTS (
     SELECT 1
@@ -159,7 +221,7 @@ BEGIN
       AND `existing`.`id` NOT IN (
         605071200, 605071201, 605071202, 605071203, 605071204, 605071205, 605071206,
         605071207, 605071208, 605071209, 605071210, 605071211, 605071212, 605071213,
-        605071214, 605071215, 605071216, 605071217
+        605071214, 605071215, 605071216, 605071217, 605071218, 605071219, 605071220, 605071221
       )
   ) THEN
     SIGNAL SQLSTATE '45000'
@@ -208,10 +270,10 @@ BEGIN
     AND `id` IN (
       605071200, 605071201, 605071202, 605071203, 605071204, 605071205, 605071206,
       605071207, 605071208, 605071209, 605071210, 605071211, 605071212, 605071213,
-      605071214, 605071215, 605071216, 605071217
+      605071214, 605071215, 605071216, 605071217, 605071218, 605071219, 605071220, 605071221
     );
 
-  IF (SELECT COUNT(*) FROM `tmp_form_center_menu_ids`) <> 18 THEN
+  IF (SELECT COUNT(*) FROM `tmp_form_center_menu_ids`) <> 22 THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'Missing or duplicated form center menu rows';
   END IF;

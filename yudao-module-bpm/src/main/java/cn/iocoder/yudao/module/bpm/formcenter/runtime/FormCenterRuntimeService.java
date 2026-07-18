@@ -31,10 +31,26 @@ public interface FormCenterRuntimeService {
 
     void saveDraft(Long instanceId, FormInstanceDraftReqVO reqVO, Long userId);
 
-    void submitInstance(Long instanceId, FormInstanceSubmitReqVO reqVO, Long userId);
+    FormInstanceRespVO submitInstance(Long instanceId, FormInstanceSubmitReqVO reqVO, Long userId);
 
     void reworkSubmitInstance(Long instanceId, FormInstanceSubmitReqVO reqVO, Long userId);
 
     void abandonInstance(Long instanceId, Long userId);
+
+    void onBpmTaskCreated(FormBpmTaskCreatedReqVO reqVO);
+
+    void onBpmTaskCompleted(FormBpmTaskCompletedReqVO reqVO);
+
+    void onBpmReworkRequired(FormBpmReworkRequiredReqVO reqVO);
+
+    void onBpmProcessRejected(FormBpmProcessRejectedReqVO reqVO);
+
+    FormEffectExecutionRespVO onBpmProcessApproved(FormBpmProcessApprovedReqVO reqVO);
+
+    java.util.List<FormInstanceSnapshotRespVO> getInstanceSnapshots(Long instanceId);
+
+    PageResult<FormEffectExecutionRespVO> getPendingEffects(FormEffectPendingPageReqVO reqVO);
+
+    FormEffectExecutionRespVO retryEffect(Long instanceId);
 
 }

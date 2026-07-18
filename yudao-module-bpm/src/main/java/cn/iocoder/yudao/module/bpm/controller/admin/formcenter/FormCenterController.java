@@ -141,10 +141,9 @@ public class FormCenterController {
     @PostMapping("/instances/{instanceId}/submit")
     @Operation(summary = "提交表单实例")
     @PreAuthorize("@ss.hasPermission('form:instance:submit')")
-    public CommonResult<Boolean> submitInstance(@PathVariable("instanceId") Long instanceId,
+    public CommonResult<FormInstanceRespVO> submitInstance(@PathVariable("instanceId") Long instanceId,
             @Valid @RequestBody FormInstanceSubmitReqVO reqVO) {
-        formCenterRuntimeService.submitInstance(instanceId, reqVO, WebFrameworkUtils.getLoginUserId());
-        return success(true);
+        return success(formCenterRuntimeService.submitInstance(instanceId, reqVO, WebFrameworkUtils.getLoginUserId()));
     }
 
     @PostMapping("/instances/{instanceId}/rework-submit")
@@ -162,6 +161,69 @@ public class FormCenterController {
     public CommonResult<Boolean> abandonInstance(@PathVariable("instanceId") Long instanceId) {
         formCenterRuntimeService.abandonInstance(instanceId, WebFrameworkUtils.getLoginUserId());
         return success(true);
+    }
+
+    @PostMapping("/bpm/task-created")
+    @Operation(summary = "BPM 当前任务创建回调")
+    @PreAuthorize("@ss.hasPermission('form:bpm-callback:handle')")
+    public CommonResult<Boolean> onBpmTaskCreated(@Valid @RequestBody FormBpmTaskCreatedReqVO reqVO) {
+        formCenterRuntimeService.onBpmTaskCreated(reqVO);
+        return success(true);
+    }
+
+    @PostMapping("/bpm/task-completed")
+    @Operation(summary = "BPM 当前任务完成回调")
+    @PreAuthorize("@ss.hasPermission('form:bpm-callback:handle')")
+    public CommonResult<Boolean> onBpmTaskCompleted(@Valid @RequestBody FormBpmTaskCompletedReqVO reqVO) {
+        formCenterRuntimeService.onBpmTaskCompleted(reqVO);
+        return success(true);
+    }
+
+    @PostMapping("/bpm/rework-required")
+    @Operation(summary = "BPM 返工回调")
+    @PreAuthorize("@ss.hasPermission('form:bpm-callback:handle')")
+    public CommonResult<Boolean> onBpmReworkRequired(@Valid @RequestBody FormBpmReworkRequiredReqVO reqVO) {
+        formCenterRuntimeService.onBpmReworkRequired(reqVO);
+        return success(true);
+    }
+
+    @PostMapping("/bpm/process-rejected")
+    @Operation(summary = "BPM 流程驳回回调")
+    @PreAuthorize("@ss.hasPermission('form:bpm-callback:handle')")
+    public CommonResult<Boolean> onBpmProcessRejected(@Valid @RequestBody FormBpmProcessRejectedReqVO reqVO) {
+        formCenterRuntimeService.onBpmProcessRejected(reqVO);
+        return success(true);
+    }
+
+    @PostMapping("/bpm/process-approved")
+    @Operation(summary = "BPM 流程全部通过回调")
+    @PreAuthorize("@ss.hasPermission('form:bpm-callback:handle')")
+    public CommonResult<FormEffectExecutionRespVO> onBpmProcessApproved(
+            @Valid @RequestBody FormBpmProcessApprovedReqVO reqVO) {
+        return success(formCenterRuntimeService.onBpmProcessApproved(reqVO));
+    }
+
+    @GetMapping("/instances/{instanceId}/snapshots")
+    @Operation(summary = "查询表单实例快照")
+    @PreAuthorize("@ss.hasPermission('form:instance:snapshot:query')")
+    public CommonResult<java.util.List<FormInstanceSnapshotRespVO>> getInstanceSnapshots(
+            @PathVariable("instanceId") Long instanceId) {
+        return success(formCenterRuntimeService.getInstanceSnapshots(instanceId));
+    }
+
+    @GetMapping("/effects/pending")
+    @Operation(summary = "查询生效失败待处理")
+    @PreAuthorize("@ss.hasPermission('form:effect:query')")
+    public CommonResult<PageResult<FormEffectExecutionRespVO>> getPendingEffects(
+            @Valid FormEffectPendingPageReqVO reqVO) {
+        return success(formCenterRuntimeService.getPendingEffects(reqVO));
+    }
+
+    @PostMapping("/effects/{instanceId}/retry")
+    @Operation(summary = "重试表单生效")
+    @PreAuthorize("@ss.hasPermission('form:effect:retry')")
+    public CommonResult<FormEffectExecutionRespVO> retryEffect(@PathVariable("instanceId") Long instanceId) {
+        return success(formCenterRuntimeService.retryEffect(instanceId));
     }
 
     @ExceptionHandler(FormCenterException.class)

@@ -64,6 +64,31 @@ class FormCenterRepositoryBoundaryTest {
                 "form center must also place selected assignees in BPM variables for downstream strategies");
     }
 
+    @Test
+    void runtimePersistsSnapshotsTaskPermissionsAndEffectExecutions() throws IOException {
+        String source = Files.readString(Path.of(
+                "src/main/java/cn/iocoder/yudao/module/bpm/formcenter/runtime/FormCenterRuntimeServiceImpl.java"));
+
+        assertTrue(source.contains("FormActionSnapshotMapper"),
+                "runtime service must persist immutable draft/submit/rework snapshots");
+        assertTrue(source.contains("FormTaskPermissionMapper"),
+                "runtime service must persist active taskId-derived approver permissions");
+        assertTrue(source.contains("FormEffectExecutionMapper"),
+                "runtime service must persist business effect execution and pending-failure records");
+        assertTrue(source.contains("recordSnapshot(instance, FormSnapshotType.DRAFT"),
+                "saving drafts must create immutable DRAFT snapshots");
+        assertTrue(source.contains("recordSnapshot(instance, FormSnapshotType.SUBMIT"),
+                "submitting to BPM must create immutable SUBMIT snapshots");
+        assertTrue(source.contains("recordSnapshot(instance, FormSnapshotType.REWORK_SUBMIT"),
+                "rework submission must create immutable REWORK_SUBMIT snapshots");
+        assertTrue(source.contains("onBpmTaskCreated"),
+                "runtime service must handle BPM task-created events");
+        assertTrue(source.contains("onBpmTaskCompleted"),
+                "runtime service must handle BPM task-completed events without applying business effect");
+        assertTrue(source.contains("onBpmProcessApproved"),
+                "runtime service must handle process-approved events as the only effect trigger");
+    }
+
     private void assertDoesNotDeclareInMemoryPersistence(Class<?> serviceClass) {
         for (Field field : serviceClass.getDeclaredFields()) {
             Class<?> type = field.getType();

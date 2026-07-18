@@ -2,7 +2,13 @@ package cn.iocoder.yudao.module.bpm.formcenter.controller;
 
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.FormCenterController;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.BusinessActionContextReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessApprovedReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessRejectedReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmReworkRequiredReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmTaskCompletedReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmTaskCreatedReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormCenterTemplateImportReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormEffectPendingPageReqVO;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormCenterErrorCode;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormCenterException;
@@ -16,6 +22,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
+import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -98,6 +105,68 @@ class FormCenterRuntimeContractTest {
                 publishPolicy.getAnnotation(PostMapping.class).value());
         assertEquals("@ss.hasPermission('form:policy:publish')",
                 publishPolicy.getAnnotation(PreAuthorize.class).value());
+    }
+
+    @Test
+    void controllerRoutesExposeBpmCallbacksSnapshotsAndEffectRetry() throws Exception {
+        Method taskCreated = FormCenterController.class.getDeclaredMethod("onBpmTaskCreated",
+                FormBpmTaskCreatedReqVO.class);
+        assertArrayEquals(new String[]{"/bpm/task-created"}, taskCreated.getAnnotation(PostMapping.class).value());
+        assertEquals("@ss.hasPermission('form:bpm-callback:handle')",
+                taskCreated.getAnnotation(PreAuthorize.class).value());
+
+        Method taskCompleted = FormCenterController.class.getDeclaredMethod("onBpmTaskCompleted",
+                FormBpmTaskCompletedReqVO.class);
+        assertArrayEquals(new String[]{"/bpm/task-completed"}, taskCompleted.getAnnotation(PostMapping.class).value());
+        assertEquals("@ss.hasPermission('form:bpm-callback:handle')",
+                taskCompleted.getAnnotation(PreAuthorize.class).value());
+
+        Method reworkRequired = FormCenterController.class.getDeclaredMethod("onBpmReworkRequired",
+                FormBpmReworkRequiredReqVO.class);
+        assertArrayEquals(new String[]{"/bpm/rework-required"}, reworkRequired.getAnnotation(PostMapping.class).value());
+        assertEquals("@ss.hasPermission('form:bpm-callback:handle')",
+                reworkRequired.getAnnotation(PreAuthorize.class).value());
+
+        Method processRejected = FormCenterController.class.getDeclaredMethod("onBpmProcessRejected",
+                FormBpmProcessRejectedReqVO.class);
+        assertArrayEquals(new String[]{"/bpm/process-rejected"}, processRejected.getAnnotation(PostMapping.class).value());
+        assertEquals("@ss.hasPermission('form:bpm-callback:handle')",
+                processRejected.getAnnotation(PreAuthorize.class).value());
+
+        Method processApproved = FormCenterController.class.getDeclaredMethod("onBpmProcessApproved",
+                FormBpmProcessApprovedReqVO.class);
+        assertArrayEquals(new String[]{"/bpm/process-approved"}, processApproved.getAnnotation(PostMapping.class).value());
+        assertEquals("@ss.hasPermission('form:bpm-callback:handle')",
+                processApproved.getAnnotation(PreAuthorize.class).value());
+
+        Method snapshots = FormCenterController.class.getDeclaredMethod("getInstanceSnapshots", Long.class);
+        assertArrayEquals(new String[]{"/instances/{instanceId}/snapshots"},
+                snapshots.getAnnotation(GetMapping.class).value());
+        assertEquals("@ss.hasPermission('form:instance:snapshot:query')",
+                snapshots.getAnnotation(PreAuthorize.class).value());
+
+        Method pendingEffects = FormCenterController.class.getDeclaredMethod("getPendingEffects",
+                FormEffectPendingPageReqVO.class);
+        assertArrayEquals(new String[]{"/effects/pending"}, pendingEffects.getAnnotation(GetMapping.class).value());
+        assertEquals("@ss.hasPermission('form:effect:query')",
+                pendingEffects.getAnnotation(PreAuthorize.class).value());
+
+        Method retryEffect = FormCenterController.class.getDeclaredMethod("retryEffect", Long.class);
+        assertArrayEquals(new String[]{"/effects/{instanceId}/retry"},
+                retryEffect.getAnnotation(PostMapping.class).value());
+        assertEquals("@ss.hasPermission('form:effect:retry')",
+                retryEffect.getAnnotation(PreAuthorize.class).value());
+    }
+
+    @Test
+    void submitReturnsUpdatedInstanceSoFrontendCanContinueToBpmApproval() throws Exception {
+        Method submit = FormCenterController.class.getDeclaredMethod("submitInstance", Long.class,
+                cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceSubmitReqVO.class);
+        ParameterizedType returnType = (ParameterizedType) submit.getGenericReturnType();
+
+        assertEquals("cn.iocoder.yudao.framework.common.pojo.CommonResult<cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceRespVO>",
+                returnType.getTypeName(),
+                "submit must return the updated instance including bpmProcessInstanceId for the real approval UI flow");
     }
 
     @Test

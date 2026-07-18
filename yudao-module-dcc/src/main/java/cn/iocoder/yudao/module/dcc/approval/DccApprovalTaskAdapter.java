@@ -28,6 +28,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.List;
@@ -134,15 +135,18 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
         }
         Map<String, ProcessInstance> processInstanceMap = processInstanceService.getProcessInstanceMap(
                 toProcessInstanceIds(page.getList(), Task::getProcessInstanceId));
-        List<ApprovalTaskSummary> summaries = page.getList().stream()
-                .map(task -> new TodoTaskProcess(task,
-                        requireProcessInstance(processInstanceMap, task.getProcessInstanceId())))
-                .filter(taskProcess -> isDccControlledFileBusinessKey(
-                        requireBusinessKey(taskProcess.processInstance().getBusinessKey())))
-                .map(taskProcess -> toSummary(taskProcess.task(), taskProcess.processInstance()))
-                .toList();
-        return new PageResult<>(summaries, adjustTotalForSkippedRows(page.getTotal(), page.getList().size(),
-                summaries.size()));
+        List<ApprovalTaskSummary> summaries = new ArrayList<>();
+        long skipped = 0L;
+        for (Task task : page.getList()) {
+            ApprovalTaskSummary summary = toSummary(task,
+                    requireProcessInstance(processInstanceMap, task.getProcessInstanceId()));
+            if (summary == null) {
+                skipped++;
+                continue;
+            }
+            summaries.add(summary);
+        }
+        return new PageResult<>(summaries, adjustedTotal(page.getTotal(), skipped, summaries.size()));
     }
 
     private PageResult<ApprovalTaskSummary> pageDone(ApprovalTaskQueryContext context) {
@@ -155,15 +159,18 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
         }
         Map<String, HistoricProcessInstance> processInstanceMap = processInstanceService.getHistoricProcessInstanceMap(
                 toProcessInstanceIds(page.getList(), HistoricTaskInstance::getProcessInstanceId));
-        List<ApprovalTaskSummary> summaries = page.getList().stream()
-                .map(task -> new HistoricTaskProcess(task,
-                        requireHistoricProcessInstance(processInstanceMap, task.getProcessInstanceId())))
-                .filter(taskProcess -> isDccControlledFileBusinessKey(
-                        requireBusinessKey(taskProcess.processInstance().getBusinessKey())))
-                .map(taskProcess -> toSummary(taskProcess.task(), taskProcess.processInstance()))
-                .toList();
-        return new PageResult<>(summaries, adjustTotalForSkippedRows(page.getTotal(), page.getList().size(),
-                summaries.size()));
+        List<ApprovalTaskSummary> summaries = new ArrayList<>();
+        long skipped = 0L;
+        for (HistoricTaskInstance task : page.getList()) {
+            ApprovalTaskSummary summary = toSummary(task, requireHistoricProcessInstance(processInstanceMap,
+                    task.getProcessInstanceId()));
+            if (summary == null) {
+                skipped++;
+                continue;
+            }
+            summaries.add(summary);
+        }
+        return new PageResult<>(summaries, adjustedTotal(page.getTotal(), skipped, summaries.size()));
     }
 
     private BpmTaskPageReqVO toBpmTaskPageReqVO(ApprovalTaskQueryContext context) {
@@ -177,6 +184,9 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
 
     private ApprovalTaskSummary toSummary(Task task, ProcessInstance processInstance) {
         String businessKey = requireBusinessKey(processInstance.getBusinessKey());
+        if (!isDccControlledFileBusinessKey(businessKey)) {
+            return null;
+        }
         DccControlledFileRespVO file = requireControlledFile(businessKey);
         return ApprovalTaskSummary.builder()
                 .id("DCC:" + SOURCE_TASK_TYPE + ":" + task.getId())
@@ -202,6 +212,9 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
 
     private ApprovalTaskSummary toSummary(HistoricTaskInstance task, HistoricProcessInstance processInstance) {
         String businessKey = requireBusinessKey(processInstance.getBusinessKey());
+        if (!isDccControlledFileBusinessKey(businessKey)) {
+            return null;
+        }
         DccControlledFileDO file = requireControlledFileSnapshot(businessKey);
         if (file == null) {
             return toDeletedHistoricalSummary(task, processInstance, businessKey);
@@ -391,12 +404,14 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
     }
 
     private static boolean isDccControlledFileBusinessKey(String businessKey) {
-        return businessKey.chars().allMatch(Character::isDigit);
+        return businessKey != null && businessKey.chars().allMatch(Character::isDigit);
     }
 
-    private static Long adjustTotalForSkippedRows(Long total, int sourceSize, int summarySize) {
-        long rawTotal = total == null ? summarySize : total;
-        return Math.max(0L, rawTotal - (sourceSize - summarySize));
+    private static long adjustedTotal(Long originalTotal, long skipped, int visibleSize) {
+        if (originalTotal == null) {
+            return visibleSize;
+        }
+        return Math.max(visibleSize, originalTotal - skipped);
     }
 
     private static Long parseLong(String value) {
@@ -432,11 +447,5 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
                 .map(mapper)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-    }
-
-    private record TodoTaskProcess(Task task, ProcessInstance processInstance) {
-    }
-
-    private record HistoricTaskProcess(HistoricTaskInstance task, HistoricProcessInstance processInstance) {
     }
 }

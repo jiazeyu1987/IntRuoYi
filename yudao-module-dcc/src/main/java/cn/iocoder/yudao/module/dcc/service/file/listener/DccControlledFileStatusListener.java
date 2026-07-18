@@ -10,6 +10,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class DccControlledFileStatusListener extends BpmProcessInstanceStatusEventListener {
 
+    private static final String FORM_CENTER_BUSINESS_KEY_PREFIX = "FORM_ACTION:";
+
     @Resource
     private DccControlledFileFinalizationService finalizationService;
 
@@ -20,6 +22,9 @@ public class DccControlledFileStatusListener extends BpmProcessInstanceStatusEve
 
     @Override
     protected void onEvent(BpmProcessInstanceStatusEvent event) {
+        if (event.getBusinessKey() != null && event.getBusinessKey().startsWith(FORM_CENTER_BUSINESS_KEY_PREFIX)) {
+            return;
+        }
         finalizationService.handleProcessInstanceStatusChanged(event);
     }
 }

@@ -22,6 +22,7 @@ public class FormActionInstance {
     private final List<FormEffectExecution> effectExecutions = new ArrayList<>();
     private FormInstanceStatus status = FormInstanceStatus.DRAFT;
     private FormBpmBinding bpmBinding;
+    private Map<String, Object> formData = Map.of();
 
     public FormActionInstance(String instanceCode, FormActionResolution resolution,
             BusinessActionContext businessContext, Long applicantUserId, String idempotencyKey) {
@@ -104,6 +105,14 @@ public class FormActionInstance {
 
     public void setBpmBinding(FormBpmBinding bpmBinding) {
         this.bpmBinding = bpmBinding;
+    }
+
+    public Map<String, Object> getFormData() {
+        return Collections.unmodifiableMap(formData);
+    }
+
+    public void setFormData(Map<String, Object> formData) {
+        this.formData = formData == null ? Map.of() : new LinkedHashMap<>(formData);
     }
 
     public List<FormSnapshot> getSnapshots() {
