@@ -14,6 +14,9 @@ import java.util.List;
 public interface MesProRouteVersionMapper extends BaseMapperX<MesProRouteVersionDO> {
 
     String STATUS_ACTIVE = "ACTIVE";
+    String STATUS_DRAFT = "DRAFT";
+    String STATUS_PENDING_APPROVAL = "PENDING_APPROVAL";
+    String STATUS_READY_TO_PUBLISH = "READY_TO_PUBLISH";
 
     default MesProRouteVersionDO selectActiveByRouteId(Long routeId) {
         return selectOne(new LambdaQueryWrapperX<MesProRouteVersionDO>()
@@ -41,6 +44,23 @@ public interface MesProRouteVersionMapper extends BaseMapperX<MesProRouteVersion
         return selectList(new LambdaQueryWrapperX<MesProRouteVersionDO>()
                 .in(MesProRouteVersionDO::getRouteId, routeIds)
                 .orderByDesc(MesProRouteVersionDO::getId));
+    }
+
+    default MesProRouteVersionDO selectOpenCandidateByRouteId(Long routeId) {
+        return selectOne(new LambdaQueryWrapperX<MesProRouteVersionDO>()
+                .eq(MesProRouteVersionDO::getRouteId, routeId)
+                .eq(MesProRouteVersionDO::getActive, Boolean.FALSE)
+                .in(MesProRouteVersionDO::getLifecycleStatus,
+                        List.of(STATUS_DRAFT, STATUS_PENDING_APPROVAL, STATUS_READY_TO_PUBLISH))
+                .orderByDesc(MesProRouteVersionDO::getId));
+    }
+
+    default Long countOpenCandidatesByRouteId(Long routeId) {
+        return selectCount(new LambdaQueryWrapperX<MesProRouteVersionDO>()
+                .eq(MesProRouteVersionDO::getRouteId, routeId)
+                .eq(MesProRouteVersionDO::getActive, Boolean.FALSE)
+                .in(MesProRouteVersionDO::getLifecycleStatus,
+                        List.of(STATUS_DRAFT, STATUS_PENDING_APPROVAL, STATUS_READY_TO_PUBLISH)));
     }
 
     default MesProRouteVersionDO selectByApprovalProcessInstanceId(String approvalProcessInstanceId) {

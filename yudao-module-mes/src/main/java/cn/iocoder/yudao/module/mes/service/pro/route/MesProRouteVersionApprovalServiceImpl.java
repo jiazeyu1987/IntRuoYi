@@ -43,23 +43,25 @@ public class MesProRouteVersionApprovalServiceImpl implements MesProRouteVersion
             throw exception(PRO_ROUTE_VERSION_APPROVAL_NOT_EXISTS, approvalProcessInstanceId);
         }
         if (APPROVED.equals(normalizedApprovalResult)) {
-            return approveCandidate(candidate, approvalEventId, normalizedApprovalResult);
+            return approveCandidate(candidate, approvalEventId, normalizedApprovalResult, actorUserId);
         }
         return rejectCandidate(candidate, approvalEventId, normalizedApprovalResult, rejectReason, actorUserId);
     }
 
     private MesProRouteVersionApprovalResult approveCandidate(MesProRouteVersionDO candidate,
                                                               String approvalEventId,
-                                                              String approvalResult) {
+                                                              String approvalResult,
+                                                              Long actorUserId) {
         if (MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE.equals(candidate.getLifecycleStatus())) {
             return result(candidate, approvalEventId, approvalResult, DUPLICATE);
         }
+        Long publisherUserId = Objects.requireNonNull(actorUserId, "ROUTE_VERSION_APPROVAL_ACTOR_REQUIRED");
         requirePendingApproval(candidate);
         MesProRouteVersionDO update = new MesProRouteVersionDO();
         update.setId(candidate.getId());
         update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH);
         routeVersionMapper.updateById(update);
-        MesProRouteVersionDO published = lifecycleService.publishCandidate(candidate.getId());
+        MesProRouteVersionDO published = lifecycleService.publishCandidate(candidate.getId(), publisherUserId);
         return result(published, approvalEventId, approvalResult, PROCESSED);
     }
 

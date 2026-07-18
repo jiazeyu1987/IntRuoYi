@@ -41,7 +41,7 @@ class MesProRouteVersionApprovalServiceTest {
                 .build();
         when(routeVersionMapper.selectByApprovalProcessInstanceId("fbede791-8138-11f1-80b5-00155d3585b8"))
                 .thenReturn(pending);
-        when(lifecycleService.publishCandidate(pending.getId())).thenReturn(published);
+        when(lifecycleService.publishCandidate(pending.getId(), 501L)).thenReturn(published);
 
         MesProRouteVersionApprovalResult result = approvalService.handleApprovalCallback(
                 "fbede791-8138-11f1-80b5-00155d3585b8",
@@ -51,7 +51,7 @@ class MesProRouteVersionApprovalServiceTest {
         assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE, result.lifecycleStatus());
         assertEquals("APPROVED", result.approvalResult());
         assertEquals("PROCESSED", result.processedResult());
-        verify(lifecycleService).publishCandidate(pending.getId());
+        verify(lifecycleService).publishCandidate(pending.getId(), 501L);
 
         MesProRouteVersionDO alreadyActive = published;
         when(routeVersionMapper.selectByApprovalProcessInstanceId("fbede791-8138-11f1-80b5-00155d3585b8"))
@@ -62,7 +62,7 @@ class MesProRouteVersionApprovalServiceTest {
                 "BPM-fbede791-8138-11f1-80b5-00155d3585b8-APPROVE", "APPROVED", null, 501L);
 
         assertEquals("DUPLICATE", duplicate.processedResult());
-        verify(lifecycleService).publishCandidate(pending.getId());
+        verify(lifecycleService).publishCandidate(pending.getId(), 501L);
     }
 
     @Test
@@ -82,7 +82,22 @@ class MesProRouteVersionApprovalServiceTest {
         assertEquals("资料不完整", captor.getValue().getRemark());
         assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_REJECTED, result.lifecycleStatus());
         assertEquals("REJECTED", result.approvalResult());
-        verify(lifecycleService, never()).publishCandidate(pending.getId());
+        verify(lifecycleService, never()).publishCandidate(pending.getId(), 502L);
+    }
+
+    @Test
+    void approveCallback_shouldFailFastWhenApprovalActorMissing() {
+        MesProRouteVersionDO pending = pendingCandidate();
+        when(routeVersionMapper.selectByApprovalProcessInstanceId("fbede791-8138-11f1-80b5-00155d3585b8"))
+                .thenReturn(pending);
+
+        NullPointerException ex = assertThrows(NullPointerException.class,
+                () -> approvalService.handleApprovalCallback(
+                        "fbede791-8138-11f1-80b5-00155d3585b8",
+                        "BPM-fbede791-8138-11f1-80b5-00155d3585b8-APPROVE", "APPROVED", null, null));
+
+        assertEquals("ROUTE_VERSION_APPROVAL_ACTOR_REQUIRED", ex.getMessage());
+        verify(lifecycleService, never()).publishCandidate(pending.getId(), null);
     }
 
     @Test

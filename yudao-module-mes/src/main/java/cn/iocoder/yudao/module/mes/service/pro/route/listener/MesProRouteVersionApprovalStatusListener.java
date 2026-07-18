@@ -40,6 +40,6 @@ public class MesProRouteVersionApprovalStatusListener extends BpmProcessInstance
                 "BPM-" + event.getId() + "-" + event.getStatus(),
                 approvalResult,
                 rejectReason,
-                null);
+                event.getActorUserId());
     }
 }

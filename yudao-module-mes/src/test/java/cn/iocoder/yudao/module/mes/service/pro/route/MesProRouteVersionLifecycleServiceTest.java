@@ -187,7 +187,7 @@ class MesProRouteVersionLifecycleServiceTest {
                 .when(publishProjectionService).projectCandidate(candidate);
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> lifecycleService.publishCandidate(candidate.getId()));
+                () -> lifecycleService.publishCandidate(candidate.getId(), 602L));
         assertEquals("schedule config process does not exist", ex.getMessage());
         verify(routeVersionMapper, never()).updateById(any(MesProRouteVersionDO.class));
     }
@@ -214,7 +214,7 @@ class MesProRouteVersionLifecycleServiceTest {
         when(routeVersionMapper.selectById(candidate.getId())).thenReturn(candidate);
 
         ServiceException ex = assertThrows(ServiceException.class,
-                () -> lifecycleService.publishCandidate(candidate.getId()));
+                () -> lifecycleService.publishCandidate(candidate.getId(), 603L));
         assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE.getCode(), ex.getCode());
         verify(publishProjectionService, never()).projectCandidate(any(MesProRouteVersionDO.class));
         verify(routeVersionMapper, never()).updateById(any(MesProRouteVersionDO.class));
@@ -243,7 +243,7 @@ class MesProRouteVersionLifecycleServiceTest {
         when(routeVersionMapper.selectActiveByRouteId(candidate.getRouteId())).thenReturn(driftedActive);
 
         ServiceException ex = assertThrows(ServiceException.class,
-                () -> lifecycleService.publishCandidate(candidate.getId()));
+                () -> lifecycleService.publishCandidate(candidate.getId(), 604L));
         assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_CONFLICT.getCode(), ex.getCode());
     }
 
@@ -262,7 +262,7 @@ class MesProRouteVersionLifecycleServiceTest {
         when(routeVersionMapper.selectById(candidate.getId())).thenReturn(candidate);
 
         ServiceException ex = assertThrows(ServiceException.class,
-                () -> lifecycleService.publishCandidate(candidate.getId()));
+                () -> lifecycleService.publishCandidate(candidate.getId(), 605L));
         assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE.getCode(), ex.getCode());
     }
 
@@ -288,7 +288,7 @@ class MesProRouteVersionLifecycleServiceTest {
         when(routeVersionMapper.selectById(candidate.getId())).thenReturn(candidate);
 
         ServiceException ex = assertThrows(ServiceException.class,
-                () -> lifecycleService.publishCandidate(candidate.getId()));
+                () -> lifecycleService.publishCandidate(candidate.getId(), 606L));
         assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE.getCode(), ex.getCode());
     }
 

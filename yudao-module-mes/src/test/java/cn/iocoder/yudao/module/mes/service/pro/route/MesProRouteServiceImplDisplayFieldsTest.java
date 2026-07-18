@@ -11,12 +11,15 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfi
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowBoundaryEdgeMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -30,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -43,6 +47,10 @@ class MesProRouteServiceImplDisplayFieldsTest {
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
     @Mock
+    private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
+    @Mock
+    private MesProRouteProcessFlowBoundaryEdgeMapper routeProcessFlowBoundaryEdgeMapper;
+    @Mock
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
     private MesProRouteFlowConfigMapper routeFlowConfigMapper;
@@ -53,6 +61,13 @@ class MesProRouteServiceImplDisplayFieldsTest {
 
     @InjectMocks
     private MesProRouteServiceImpl routeService;
+
+    @BeforeEach
+    void setUpFlowGraphDefaults() {
+        lenient().when(routeProcessFlowEdgeMapper.selectConfiguredRouteIdsByRouteIds(any())).thenReturn(List.of());
+        lenient().when(routeProcessFlowBoundaryEdgeMapper.selectConfiguredRouteIdsByRouteIds(any())).thenReturn(List.of());
+        lenient().when(routeProcessMapper.selectRelationConfiguredRouteIdsByRouteIds(any())).thenReturn(List.of());
+    }
 
     @Test
     void getRoutePageRespVO_returnsOwnerKeyProcessAndProductCodes() {
@@ -148,6 +163,45 @@ class MesProRouteServiceImplDisplayFieldsTest {
         assertNull(row.getProductCodes());
         assertEquals(Boolean.FALSE, row.getScheduleRouteEnabled());
         assertEquals(Boolean.FALSE, row.getBatchRouteEnabled());
+    }
+
+    @Test
+    void getRoutePageRespVO_returnsPendingRouteVersionAtAGlance() {
+        MesProRouteDO route = MesProRouteDO.builder()
+                .id(4L)
+                .code("ROUTE-LIST-004")
+                .name("Route List 004")
+                .status(0)
+                .remark("route with candidate versions")
+                .build();
+        when(routeMapper.selectPage(any())).thenReturn(new PageResult<>(List.of(route), 1L));
+        when(routeProductMapper.selectListByRouteIds(Set.of(4L))).thenReturn(List.of());
+        when(routeProcessMapper.selectListByRouteIds(Set.of(4L))).thenReturn(List.of());
+        when(routeFlowConfigMapper.selectListByRouteIds(Set.of(4L))).thenReturn(List.of());
+        when(routeVersionMapper.selectListByRouteIds(Set.of(4L))).thenReturn(List.of(
+                MesProRouteVersionDO.builder()
+                        .id(904L).routeId(4L).versionNo("V4").active(Boolean.FALSE).lifecycleStatus("DRAFT").build(),
+                MesProRouteVersionDO.builder()
+                        .id(903L).routeId(4L).versionNo("V3").active(Boolean.FALSE).lifecycleStatus("READY_TO_PUBLISH").build(),
+                MesProRouteVersionDO.builder()
+                        .id(902L).routeId(4L).versionNo("V2").active(Boolean.FALSE).lifecycleStatus("CANCELLED").build(),
+                MesProRouteVersionDO.builder()
+                        .id(901L).routeId(4L).versionNo("V1").active(Boolean.TRUE).lifecycleStatus("ACTIVE").build()
+        ));
+
+        MesProRoutePageReqVO reqVO = new MesProRoutePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+
+        PageResult<MesProRouteRespVO> pageResult = routeService.getRoutePageRespVO(reqVO);
+
+        MesProRouteRespVO row = pageResult.getList().get(0);
+        assertEquals(901L, row.getActiveRouteVersionId());
+        assertEquals("V1", row.getActiveRouteVersionNo());
+        assertEquals(903L, row.getPendingRouteVersionId());
+        assertEquals("V3", row.getPendingRouteVersionNo());
+        assertEquals("READY_TO_PUBLISH", row.getPendingRouteVersionStatus());
+        assertEquals(2, row.getPendingRouteVersionCount());
     }
 
     @Test

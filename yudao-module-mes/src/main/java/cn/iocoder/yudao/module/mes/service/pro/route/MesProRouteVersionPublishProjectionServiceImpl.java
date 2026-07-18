@@ -193,17 +193,26 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
             return;
         }
         Long graphVersion = flowGraph.getLong("graphVersion");
-        edges.stream()
-                .map(JSONObject.class::cast)
-                .sorted(Comparator.comparing(edge -> edge.getInteger("sort")))
-                .forEach(edge -> flowEdgeMapper.insert(MesProRouteProcessFlowEdgeDO.builder()
+        List<IndexedFlowEdge> indexedEdges = new ArrayList<>();
+        for (int index = 0; index < edges.size(); index++) {
+            JSONObject edge = edges.getJSONObject(index);
+            Integer sort = edge.getInteger("sort");
+            indexedEdges.add(new IndexedFlowEdge(edge, sort == null ? index + 1 : sort, index));
+        }
+        indexedEdges.stream()
+                .sorted(Comparator.comparingInt(IndexedFlowEdge::sort)
+                        .thenComparingInt(IndexedFlowEdge::index))
+                .forEach(indexedEdge -> {
+                    JSONObject edge = indexedEdge.edge();
+                    flowEdgeMapper.insert(MesProRouteProcessFlowEdgeDO.builder()
                         .routeId(routeId)
                         .graphVersion(graphVersion)
                         .sourceRouteProcessId(requireRouteProcess(routeProcesses, edge, "sourceSort", "sourceRouteProcessId").getId())
                         .targetRouteProcessId(requireRouteProcess(routeProcesses, edge, "targetSort", "targetRouteProcessId").getId())
                         .relationType(requireText(edge, "relationType"))
-                        .sort(edge.getInteger("sort"))
-                        .build()));
+                        .sort(indexedEdge.sort())
+                        .build());
+                });
     }
 
     private void projectBoundaryEdges(Long routeId, JSONObject flowGraph, RouteProcessProjection routeProcesses) {
@@ -516,5 +525,8 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
 
     private record RouteProcessProjection(Map<Integer, MesProRouteProcessDO> bySort,
                                           Map<Long, MesProRouteProcessDO> byOriginalId) {
+    }
+
+    private record IndexedFlowEdge(JSONObject edge, int sort, int index) {
     }
 }

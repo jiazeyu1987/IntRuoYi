@@ -73,6 +73,14 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
             throw exception(PRO_ROUTE_VERSION_CONFLICT,
                     reqVO.getRouteId(), reqVO.getSourceRouteVersionId(), active.getId());
         }
+        MesProRouteVersionDO openCandidate = routeVersionMapper.selectOpenCandidateByRouteId(reqVO.getRouteId());
+        if (openCandidate != null) {
+            if (MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(openCandidate.getLifecycleStatus())) {
+                return openCandidate;
+            }
+            throw exception(PRO_ROUTE_VERSION_CONFLICT,
+                    reqVO.getRouteId(), openCandidate.getId(), openCandidate.getLifecycleStatus());
+        }
         String routeSnapshotJson = routeService.buildCurrentRouteSnapshotJson(active.getRouteId(), active.getId());
         if (!MesProRouteVersionSnapshotValidator.hasCompleteConfigSnapshot(routeSnapshotJson)) {
             throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, active.getId());
@@ -99,6 +107,11 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
                 || !MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(candidate.getLifecycleStatus())) {
             throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
                     candidate.getId(), candidate.getLifecycleStatus());
+        }
+        Long openCandidateCount = routeVersionMapper.countOpenCandidatesByRouteId(candidate.getRouteId());
+        if (openCandidateCount != null && openCandidateCount > 1) {
+            throw exception(PRO_ROUTE_VERSION_CONFLICT,
+                    candidate.getRouteId(), candidate.getId(), openCandidateCount);
         }
         MesProRouteVersionBlockerRespVO blockers = getPublishBlockers(id);
         if (!Boolean.TRUE.equals(blockers.getPublishable())) {
@@ -134,11 +147,64 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public MesProRouteVersionDO withdrawCandidate(Long id) {
+        MesProRouteVersionDO candidate = getVersion(id);
+        if (Boolean.TRUE.equals(candidate.getActive())
+                || !MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL.equals(candidate.getLifecycleStatus())) {
+            throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
+                    candidate.getId(), candidate.getLifecycleStatus());
+        }
+        Long operatorUserId = requireLoginUserId();
+        if (StrUtil.isBlank(candidate.getApprovalProcessInstanceId())) {
+            throw exception(PRO_ROUTE_VERSION_APPROVAL_PROCESS_NOT_STARTED,
+                    ROUTE_VERSION_APPROVAL_PROCESS_DEFINITION_KEY);
+        }
+        bpmProcessInstanceApi.cancelProcessInstance(operatorUserId, candidate.getApprovalProcessInstanceId(),
+                "route version approval withdraw: routeVersionId=" + candidate.getId());
+        MesProRouteVersionDO update = new MesProRouteVersionDO();
+        update.setId(candidate.getId());
+        update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
+        update.setSubmittedBy(null);
+        update.setSubmittedTime(null);
+        update.setApprovalProcessInstanceId(null);
+        routeVersionMapper.updateById(update);
+        candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
+        candidate.setSubmittedBy(null);
+        candidate.setSubmittedTime(null);
+        candidate.setApprovalProcessInstanceId(null);
+        return candidate;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProRouteVersionDO reopenRejectedCandidate(Long id) {
+        MesProRouteVersionDO candidate = getVersion(id);
+        if (Boolean.TRUE.equals(candidate.getActive())
+                || !MesProRouteVersionLifecycleServiceImpl.STATUS_REJECTED.equals(candidate.getLifecycleStatus())) {
+            throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
+                    candidate.getId(), candidate.getLifecycleStatus());
+        }
+        Long openCandidateCount = routeVersionMapper.countOpenCandidatesByRouteId(candidate.getRouteId());
+        if (openCandidateCount != null && openCandidateCount > 0) {
+            throw exception(PRO_ROUTE_VERSION_CONFLICT,
+                    candidate.getRouteId(), candidate.getId(), openCandidateCount);
+        }
+        MesProRouteVersionDO update = new MesProRouteVersionDO();
+        update.setId(candidate.getId());
+        update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
+        routeVersionMapper.updateById(update);
+        candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
+        return candidate;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public MesProRouteVersionDO cancelCandidate(Long id) {
         MesProRouteVersionDO candidate = getVersion(id);
         if (Boolean.TRUE.equals(candidate.getActive())
                 || !(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(candidate.getLifecycleStatus())
-                || MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH.equals(candidate.getLifecycleStatus()))) {
+                || MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH.equals(candidate.getLifecycleStatus())
+                || MesProRouteVersionLifecycleServiceImpl.STATUS_REJECTED.equals(candidate.getLifecycleStatus()))) {
             throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
                     candidate.getId(), candidate.getLifecycleStatus());
         }

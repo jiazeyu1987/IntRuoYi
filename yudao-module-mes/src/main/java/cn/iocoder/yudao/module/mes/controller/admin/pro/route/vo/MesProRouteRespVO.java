@@ -57,6 +57,18 @@ public class MesProRouteRespVO {
     @Schema(description = "当前激活路线版本号", example = "V2")
     private String activeRouteVersionNo;
 
+    @Schema(description = "待发布路线版本编号", example = "101")
+    private Long pendingRouteVersionId;
+
+    @Schema(description = "待发布路线版本号", example = "V3")
+    private String pendingRouteVersionNo;
+
+    @Schema(description = "待发布路线版本状态", example = "READY_TO_PUBLISH")
+    private String pendingRouteVersionStatus;
+
+    @Schema(description = "待发布候选版本数量", example = "2")
+    private Integer pendingRouteVersionCount;
+
     @Schema(description = "工艺流程排产配置用途是否启用", example = "true")
     private Boolean scheduleRouteEnabled;
 

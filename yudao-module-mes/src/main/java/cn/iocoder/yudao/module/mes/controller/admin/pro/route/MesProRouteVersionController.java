@@ -75,6 +75,22 @@ public class MesProRouteVersionController {
         return success(BeanUtils.toBean(workflowService.submitCandidate(id), MesProRouteVersionRespVO.class));
     }
 
+    @PostMapping("/withdraw")
+    @Operation(summary = "撤回工艺路线候选版本审核")
+    @Parameter(name = "id", description = "候选路线版本编号", required = true)
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:version-withdraw')")
+    public CommonResult<MesProRouteVersionRespVO> withdrawCandidate(@RequestParam("id") Long id) {
+        return success(BeanUtils.toBean(workflowService.withdrawCandidate(id), MesProRouteVersionRespVO.class));
+    }
+
+    @PostMapping("/reopen")
+    @Operation(summary = "重新打开已驳回工艺路线候选版本")
+    @Parameter(name = "id", description = "候选路线版本编号", required = true)
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:version-reopen')")
+    public CommonResult<MesProRouteVersionRespVO> reopenRejectedCandidate(@RequestParam("id") Long id) {
+        return success(BeanUtils.toBean(workflowService.reopenRejectedCandidate(id), MesProRouteVersionRespVO.class));
+    }
+
     @PostMapping("/cancel")
     @Operation(summary = "取消工艺路线候选版本")
     @Parameter(name = "id", description = "候选路线版本编号", required = true)

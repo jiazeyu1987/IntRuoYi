@@ -89,6 +89,12 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private static final String DEFAULT_SCHEDULE_USE_REMARK = "[AUTO_DEFAULT_SCHEDULE_USE]";
     private static final String ROUTE_VERSION_STATUS_ACTIVE = "ACTIVE";
     private static final String ROUTE_VERSION_STATUS_DRAFT = "DRAFT";
+    private static final String ROUTE_VERSION_STATUS_PENDING_APPROVAL = "PENDING_APPROVAL";
+    private static final String ROUTE_VERSION_STATUS_READY_TO_PUBLISH = "READY_TO_PUBLISH";
+    private static final List<String> PENDING_ROUTE_VERSION_STATUSES = List.of(
+            ROUTE_VERSION_STATUS_READY_TO_PUBLISH,
+            ROUTE_VERSION_STATUS_PENDING_APPROVAL,
+            ROUTE_VERSION_STATUS_DRAFT);
 
     @Resource
     private MesProRouteMapper routeMapper;
@@ -841,10 +847,12 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         Map<Long, String> productCodesByRouteId = buildProductCodesByRouteId(routeIds);
         Map<Long, Boolean> flowGraphConfiguredByRouteId = buildFlowGraphConfiguredByRouteId(routeIds);
         Map<Long, Map<String, Boolean>> flowConfigEnabledByRouteId = buildRouteFlowConfigEnabledByRouteId(routeIds);
-        Map<Long, MesProRouteVersionDO> activeVersionByRouteId = routeVersionMapper.selectListByRouteIds(routeIds).stream()
+        List<MesProRouteVersionDO> routeVersions = routeVersionMapper.selectListByRouteIds(routeIds);
+        Map<Long, MesProRouteVersionDO> activeVersionByRouteId = routeVersions.stream()
                 .filter(version -> Boolean.TRUE.equals(version.getActive()))
                 .collect(Collectors.toMap(MesProRouteVersionDO::getRouteId, version -> version, (left, right) -> left,
                         LinkedHashMap::new));
+        Map<Long, List<MesProRouteVersionDO>> pendingVersionsByRouteId = buildPendingVersionsByRouteId(routeVersions);
         for (MesProRouteRespVO route : routes) {
             route.setOwnerName(StrUtil.blankToDefault(route.getOwnerName(), ownerByRouteId.get(route.getId())));
             route.setKeyProcessName(keyProcessByRouteId.get(route.getId()));
@@ -857,7 +865,39 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             MesProRouteVersionDO activeVersion = activeVersionByRouteId.get(route.getId());
             route.setActiveRouteVersionId(activeVersion == null ? null : activeVersion.getId());
             route.setActiveRouteVersionNo(activeVersion == null ? null : activeVersion.getVersionNo());
+            List<MesProRouteVersionDO> pendingVersions = pendingVersionsByRouteId.getOrDefault(route.getId(), Collections.emptyList());
+            MesProRouteVersionDO pendingVersion = CollUtil.isEmpty(pendingVersions) ? null : pendingVersions.get(0);
+            route.setPendingRouteVersionId(pendingVersion == null ? null : pendingVersion.getId());
+            route.setPendingRouteVersionNo(pendingVersion == null ? null : pendingVersion.getVersionNo());
+            route.setPendingRouteVersionStatus(pendingVersion == null ? null : pendingVersion.getLifecycleStatus());
+            route.setPendingRouteVersionCount(pendingVersions.size());
         }
+    }
+
+    private Map<Long, List<MesProRouteVersionDO>> buildPendingVersionsByRouteId(List<MesProRouteVersionDO> versions) {
+        if (CollUtil.isEmpty(versions)) {
+            return Collections.emptyMap();
+        }
+        return versions.stream()
+                .filter(version -> version.getRouteId() != null)
+                .filter(this::isPendingRouteVersion)
+                .sorted(Comparator
+                        .comparingInt((MesProRouteVersionDO version) ->
+                                pendingRouteVersionPriority(version.getLifecycleStatus()))
+                        .thenComparing(version -> version.getId() == null ? 0L : version.getId(),
+                                Comparator.reverseOrder()))
+                .collect(Collectors.groupingBy(MesProRouteVersionDO::getRouteId, LinkedHashMap::new,
+                        Collectors.toList()));
+    }
+
+    private boolean isPendingRouteVersion(MesProRouteVersionDO version) {
+        return !Boolean.TRUE.equals(version.getActive())
+                && PENDING_ROUTE_VERSION_STATUSES.contains(version.getLifecycleStatus());
+    }
+
+    private int pendingRouteVersionPriority(String lifecycleStatus) {
+        int priority = PENDING_ROUTE_VERSION_STATUSES.indexOf(lifecycleStatus);
+        return priority < 0 ? PENDING_ROUTE_VERSION_STATUSES.size() : priority;
     }
 
     private Map<Long, Boolean> buildFlowGraphConfiguredByRouteId(Set<Long> routeIds) {

@@ -35,7 +35,7 @@ class MesProRouteVersionApprovalStatusListenerTest {
         listener.onApplicationEvent(event);
 
         verify(approvalService).handleApprovalCallback("fbede791-8138-11f1-80b5-00155d3585b8",
-                "BPM-fbede791-8138-11f1-80b5-00155d3585b8-2", "APPROVED", null, null);
+                "BPM-fbede791-8138-11f1-80b5-00155d3585b8-2", "APPROVED", null, 501L);
     }
 
     @Test
@@ -46,7 +46,7 @@ class MesProRouteVersionApprovalStatusListenerTest {
         listener.onApplicationEvent(event);
 
         verify(approvalService).handleApprovalCallback("fbede791-8138-11f1-80b5-00155d3585b8",
-                "BPM-fbede791-8138-11f1-80b5-00155d3585b8-3", "REJECTED", "配置不完整", null);
+                "BPM-fbede791-8138-11f1-80b5-00155d3585b8-3", "REJECTED", "配置不完整", 501L);
     }
 
     @Test
@@ -57,7 +57,7 @@ class MesProRouteVersionApprovalStatusListenerTest {
         listener.onApplicationEvent(event);
 
         verify(approvalService).handleApprovalCallback("fbede791-8138-11f1-80b5-00155d3585b8",
-                "BPM-fbede791-8138-11f1-80b5-00155d3585b8-4", "REJECTED", "撤回审批", null);
+                "BPM-fbede791-8138-11f1-80b5-00155d3585b8-4", "REJECTED", "撤回审批", 501L);
     }
 
     @Test
@@ -68,7 +68,7 @@ class MesProRouteVersionApprovalStatusListenerTest {
         listener.onApplicationEvent(event);
 
         verify(approvalService, never()).handleApprovalCallback("fbede791-8138-11f1-80b5-00155d3585b8",
-                "BPM-fbede791-8138-11f1-80b5-00155d3585b8-2", "APPROVED", null, null);
+                "BPM-fbede791-8138-11f1-80b5-00155d3585b8-2", "APPROVED", null, 501L);
     }
 
     private static BpmProcessInstanceStatusEvent routeVersionEvent(Integer status) {
@@ -76,6 +76,7 @@ class MesProRouteVersionApprovalStatusListenerTest {
                 .setId("fbede791-8138-11f1-80b5-00155d3585b8")
                 .setProcessDefinitionKey(MesProRouteVersionWorkflowServiceImpl.ROUTE_VERSION_APPROVAL_PROCESS_DEFINITION_KEY)
                 .setBusinessKey("77001")
-                .setStatus(status);
+                .setStatus(status)
+                .setActorUserId(501L);
     }
 }

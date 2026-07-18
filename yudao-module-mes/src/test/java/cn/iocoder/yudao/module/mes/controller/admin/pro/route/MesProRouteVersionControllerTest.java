@@ -92,6 +92,8 @@ class MesProRouteVersionControllerTest {
         when(workflowService.getVersion(2002L)).thenReturn(draft);
         when(workflowService.createCandidate(createReqVO)).thenReturn(draft);
         when(workflowService.submitCandidate(2002L)).thenReturn(draft);
+        when(workflowService.withdrawCandidate(2002L)).thenReturn(draft);
+        when(workflowService.reopenRejectedCandidate(2002L)).thenReturn(draft);
         when(workflowService.cancelCandidate(2002L)).thenReturn(draft);
         when(workflowService.getPublishBlockers(2002L)).thenReturn(blockers);
 
@@ -101,6 +103,8 @@ class MesProRouteVersionControllerTest {
         MesProRouteVersionRespVO submitted = controller.submitCandidate(2002L).getData();
         assertEquals("DRAFT", submitted.getLifecycleStatus());
         assertEquals("fbede791-8138-11f1-80b5-00155d3585b8", submitted.getApprovalProcessInstanceId());
+        assertEquals("DRAFT", controller.withdrawCandidate(2002L).getData().getLifecycleStatus());
+        assertEquals("DRAFT", controller.reopenRejectedCandidate(2002L).getData().getLifecycleStatus());
         assertEquals("DRAFT", controller.cancelCandidate(2002L).getData().getLifecycleStatus());
         assertEquals(Boolean.TRUE, controller.getPublishBlockers(2002L).getData().getPublishable());
     }
@@ -121,6 +125,12 @@ class MesProRouteVersionControllerTest {
                         .getAnnotation(PreAuthorize.class).value());
         assertEquals("@ss.hasPermission('mes:pro-route:version-submit')",
                 MesProRouteVersionController.class.getDeclaredMethod("submitCandidate", Long.class)
+                        .getAnnotation(PreAuthorize.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-route:version-withdraw')",
+                MesProRouteVersionController.class.getDeclaredMethod("withdrawCandidate", Long.class)
+                        .getAnnotation(PreAuthorize.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-route:version-reopen')",
+                MesProRouteVersionController.class.getDeclaredMethod("reopenRejectedCandidate", Long.class)
                         .getAnnotation(PreAuthorize.class).value());
         assertEquals("@ss.hasPermission('mes:pro-route:version-cancel')",
                 MesProRouteVersionController.class.getDeclaredMethod("cancelCandidate", Long.class)

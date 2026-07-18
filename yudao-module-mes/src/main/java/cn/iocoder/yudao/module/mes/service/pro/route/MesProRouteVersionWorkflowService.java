@@ -19,6 +19,10 @@ public interface MesProRouteVersionWorkflowService {
 
     MesProRouteVersionDO submitCandidate(Long id);
 
+    MesProRouteVersionDO withdrawCandidate(Long id);
+
+    MesProRouteVersionDO reopenRejectedCandidate(Long id);
+
     MesProRouteVersionDO cancelCandidate(Long id);
 
     MesProRouteVersionBlockerRespVO getPublishBlockers(Long id);

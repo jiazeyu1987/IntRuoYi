@@ -40,6 +40,13 @@ public class MesProRouteVersionLifecycleServiceImpl implements MesProRouteVersio
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProRouteVersionDO publishCandidate(Long candidateRouteVersionId) {
+        return publishCandidate(candidateRouteVersionId, requireLoginUserId());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProRouteVersionDO publishCandidate(Long candidateRouteVersionId, Long publisherUserId) {
+        Long publisherId = requirePublisherUserId(publisherUserId);
         MesProRouteVersionDO candidate = routeVersionMapper.selectById(candidateRouteVersionId);
         if (candidate == null) {
             throw exception(PRO_ROUTE_VERSION_NOT_EXISTS, candidateRouteVersionId);
@@ -63,7 +70,6 @@ public class MesProRouteVersionLifecycleServiceImpl implements MesProRouteVersio
         }
 
         publishProjectionService.projectCandidate(candidate);
-        Long publisherId = requireLoginUserId();
 
         MesProRouteVersionDO superseded = new MesProRouteVersionDO();
         superseded.setId(active.getId());
@@ -88,11 +94,14 @@ public class MesProRouteVersionLifecycleServiceImpl implements MesProRouteVersio
     }
 
     private Long requireLoginUserId() {
-        Long loginUserId = SecurityFrameworkUtils.getLoginUserId();
-        if (loginUserId == null) {
+        return requirePublisherUserId(SecurityFrameworkUtils.getLoginUserId());
+    }
+
+    private Long requirePublisherUserId(Long publisherUserId) {
+        if (publisherUserId == null) {
             throw new IllegalStateException("route version publisher is required");
         }
-        return loginUserId;
+        return publisherUserId;
     }
 
 }

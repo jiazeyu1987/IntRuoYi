@@ -248,6 +248,58 @@ class MesProRouteVersionPublishProjectionServiceTest {
     }
 
     @Test
+    void projectCandidate_shouldUseSnapshotOrderWhenFlowEdgeSortMissing() {
+        MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
+                .id(2022L)
+                .routeId(9021L)
+                .versionNo("V5")
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 9021,
+                          "routeCode": "RT-9021-V5",
+                          "routeName": "V5 路线",
+                          "status": 0,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "graphVersion": 12,
+                              "nodes": [
+                                {"routeProcessId": 101, "sort": 1, "processName": "称量"},
+                                {"routeProcessId": 102, "sort": 2, "processName": "混合"},
+                                {"routeProcessId": 103, "sort": 3, "processName": "包装"}
+                              ],
+                              "edges": [
+                                {"sourceSort": 1, "targetSort": 2, "relationType": "NORMAL"},
+                                {"sourceSort": 2, "targetSort": 3, "relationType": "NORMAL"}
+                              ]
+                            },
+                            "products": [],
+                            "scheduleConfigs": [],
+                            "scheduleUseConfigs": [],
+                            "batchUseConfigs": []
+                          }
+                        }
+                        """)
+                .build();
+        when(processMapper.selectByName("称量")).thenReturn(MesProProcessDO.builder().id(101L).name("称量").build());
+        when(processMapper.selectByName("混合")).thenReturn(MesProProcessDO.builder().id(102L).name("混合").build());
+        when(processMapper.selectByName("包装")).thenReturn(MesProProcessDO.builder().id(103L).name("包装").build());
+
+        service.projectCandidate(candidate);
+
+        ArgumentCaptor<MesProRouteProcessFlowEdgeDO> edgeCaptor =
+                ArgumentCaptor.forClass(MesProRouteProcessFlowEdgeDO.class);
+        verify(flowEdgeMapper, org.mockito.Mockito.times(2)).insert(edgeCaptor.capture());
+        assertEquals(1, edgeCaptor.getAllValues().get(0).getSort());
+        assertEquals(2, edgeCaptor.getAllValues().get(1).getSort());
+        assertEquals(3001L, edgeCaptor.getAllValues().get(0).getSourceRouteProcessId());
+        assertEquals(3002L, edgeCaptor.getAllValues().get(0).getTargetRouteProcessId());
+        assertEquals(3002L, edgeCaptor.getAllValues().get(1).getSourceRouteProcessId());
+        assertEquals(3003L, edgeCaptor.getAllValues().get(1).getTargetRouteProcessId());
+    }
+
+    @Test
     void projectCandidate_shouldProjectProductObjectsFromCopiedRouteSnapshot() {
         MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
                 .id(2052L)
