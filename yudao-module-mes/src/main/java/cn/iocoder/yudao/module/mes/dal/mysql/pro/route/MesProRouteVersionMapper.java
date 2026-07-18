@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.dal.mysql.pro.route;
 
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
@@ -24,6 +25,12 @@ public interface MesProRouteVersionMapper extends BaseMapperX<MesProRouteVersion
                 .eq(MesProRouteVersionDO::getActive, Boolean.TRUE)
                 .eq(MesProRouteVersionDO::getLifecycleStatus, STATUS_ACTIVE));
     }
+
+    @Select("SELECT * FROM mes_pro_route_version "
+            + "WHERE deleted = b'0' AND route_id = #{routeId} "
+            + "AND active = b'1' AND lifecycle_status = 'ACTIVE' "
+            + "LIMIT 1 FOR UPDATE")
+    MesProRouteVersionDO selectActiveByRouteIdForUpdate(Long routeId);
 
     default MesProRouteVersionDO selectByRouteIdAndVersionNo(Long routeId, String versionNo) {
         return selectOne(new LambdaQueryWrapperX<MesProRouteVersionDO>()
@@ -66,6 +73,15 @@ public interface MesProRouteVersionMapper extends BaseMapperX<MesProRouteVersion
     default MesProRouteVersionDO selectByApprovalProcessInstanceId(String approvalProcessInstanceId) {
         return selectOne(new LambdaQueryWrapperX<MesProRouteVersionDO>()
                 .eq(MesProRouteVersionDO::getApprovalProcessInstanceId, approvalProcessInstanceId));
+    }
+
+    default int updateApprovalFieldsToDraft(Long id) {
+        return update(null, new LambdaUpdateWrapper<MesProRouteVersionDO>()
+                .eq(MesProRouteVersionDO::getId, id)
+                .set(MesProRouteVersionDO::getLifecycleStatus, STATUS_DRAFT)
+                .set(MesProRouteVersionDO::getSubmittedBy, null)
+                .set(MesProRouteVersionDO::getSubmittedTime, null)
+                .set(MesProRouteVersionDO::getApprovalProcessInstanceId, null));
     }
 
     @Select("SELECT version_no FROM mes_pro_route_version "

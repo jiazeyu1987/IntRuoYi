@@ -13,4 +13,6 @@ public class EdhrBatchExecutionTaskOpenReqVO {
 
     @NotNull(message = "taskId 不能为空")
     private Long taskId;
+
+    private Long workTaskId;
 }

@@ -32,6 +32,8 @@ public class EdhrBatchExecutionTaskRespVO {
 
     private Long batchRecordVersionId;
 
+    private String batchRecordVersionNo;
+
     private Integer batchRecordSort;
 
     private String executionMode;

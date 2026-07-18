@@ -72,6 +72,24 @@ public class EdhrBatchExecutionRespVO {
 
     private List<EdhrBatchExecutionTaskRespVO> tasks;
 
+    private Boolean releaseActionLocked;
+
+    private String releaseActionLockReason;
+
+    private Long pendingVoidChangeEventId;
+
+    private String pendingVoidChangeCode;
+
+    private String pendingVoidChangeStatus;
+
+    private String pendingVoidProcessInstanceId;
+
+    private Long pendingVoidRequestedBy;
+
+    private LocalDateTime pendingVoidRequestedAt;
+
+    private Boolean canWithdrawVoidRequest;
+
     private Long closedBy;
 
     private LocalDateTime closedAt;
