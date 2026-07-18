@@ -54,6 +54,8 @@ public class AuthController {
     private static final String ADMIN_USERNAME = "admin";
     private static final String DCC_ADMIN_MENU_PATH = "controlled-file/admin";
     private static final String DCC_ADMIN_MENU_COMPONENT_NAME = "DccControlledFileAdmin";
+    private static final String PUHUI_SCHEDULE_MENU_PATH = "mes/pro/puhui-schedule";
+    private static final String PUHUI_SCHEDULE_MENU_COMPONENT_NAME = "MesProPuhuiSchedule";
 
     @Resource
     private AdminAuthService authService;
@@ -130,6 +132,10 @@ public class AuthController {
             permissionMenuList = filterDccAdminMenu(permissionMenuList);
             menuList = filterDccAdminMenu(menuList);
         }
+        if (roles.stream().noneMatch(role -> RoleCodeEnum.PUHUI_SCHEDULE_ADMIN.getCode().equals(role.getCode()))) {
+            permissionMenuList = filterPuhuiScheduleMenu(permissionMenuList);
+            menuList = filterPuhuiScheduleMenu(menuList);
+        }
 
         // 2. 拼接结果返回
         AuthPermissionInfoRespVO respVO = AuthConvert.INSTANCE.convert(user, roles, menuList);
@@ -153,6 +159,20 @@ public class AuthController {
         }
         return DCC_ADMIN_MENU_PATH.equals(normalizeMenuPath(menu.getPath()))
                 || DCC_ADMIN_MENU_COMPONENT_NAME.equals(menu.getComponentName());
+    }
+
+    private static List<MenuDO> filterPuhuiScheduleMenu(List<MenuDO> menuList) {
+        return menuList.stream()
+                .filter(menu -> !isPuhuiScheduleMenu(menu))
+                .collect(Collectors.toList());
+    }
+
+    private static boolean isPuhuiScheduleMenu(MenuDO menu) {
+        if (menu == null) {
+            return false;
+        }
+        return PUHUI_SCHEDULE_MENU_PATH.equals(normalizeMenuPath(menu.getPath()))
+                || PUHUI_SCHEDULE_MENU_COMPONENT_NAME.equals(menu.getComponentName());
     }
 
     private static String normalizeMenuPath(String path) {

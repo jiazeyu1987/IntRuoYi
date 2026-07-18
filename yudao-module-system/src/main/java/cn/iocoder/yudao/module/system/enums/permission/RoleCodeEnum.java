@@ -15,6 +15,7 @@ public enum RoleCodeEnum {
     TENANT_ADMIN("tenant_admin", "租户管理员"),
     APPROVAL_ADMIN("approval_admin", "审批管理员"),
     SRM_ADMIN("srm_admin", "SRM管理员"),
+    PUHUI_SCHEDULE_ADMIN("mes_puhui_schedule_admin", "璞慧排产管理员"),
     CRM_ADMIN("crm_admin", "CRM 管理员"); // CRM 系统专用
     ;
 

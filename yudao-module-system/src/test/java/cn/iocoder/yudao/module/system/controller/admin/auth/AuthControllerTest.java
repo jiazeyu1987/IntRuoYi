@@ -221,6 +221,74 @@ class AuthControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getPermissionInfoHidesPuhuiScheduleMenuWhenUserLacksPuhuiScheduleAdminRole() {
+        Long loginUserId = 100L;
+        AdminUserDO user = randomPojo(AdminUserDO.class).setId(loginUserId).setUsername("aoteman");
+        RoleDO schedulerRole = randomPojo(RoleDO.class)
+                .setId(3L)
+                .setCode("mes_scheduler")
+                .setStatus(CommonStatusEnum.ENABLE.getStatus());
+        MenuDO mesRoot = menu(5100L, 0L, "MES 系统", "/mes", null, MenuTypeEnum.DIR.getType());
+        MenuDO smartScheduling = menu(900120L, 5100L, "智能排产", "smart-scheduling",
+                "mes:pro-smart-scheduling:query", MenuTypeEnum.DIR.getType());
+        MenuDO puhuiSchedule = menu(900104L, 900120L, "璞慧排产", "/mes/pro/puhui-schedule",
+                "mes:pro-puhui-schedule:query", MenuTypeEnum.MENU.getType())
+                .setComponentName("MesProPuhuiSchedule");
+
+        when(userService.getUser(eq(loginUserId))).thenReturn(user);
+        when(permissionService.getUserRoleIdListByUserId(eq(loginUserId))).thenReturn(Set.of(3L));
+        when(roleService.getRoleList(eq(Set.of(3L)))).thenReturn(toList(schedulerRole));
+        when(permissionService.getRoleMenuListByRoleId(eq(Set.of(3L)))).thenReturn(asSet(5100L, 900120L, 900104L));
+        when(menuService.getMenuList(anyCollection()))
+                .thenReturn(toList(mesRoot, smartScheduling, puhuiSchedule));
+        when(menuService.filterDisableMenus(anyList()))
+                .thenReturn(toList(mesRoot, smartScheduling, puhuiSchedule));
+
+        try (MockedStatic<SecurityFrameworkUtils> mockedSecurity = mockStatic(SecurityFrameworkUtils.class)) {
+            mockedSecurity.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(loginUserId);
+
+            AuthPermissionInfoRespVO respVO = authController.getPermissionInfo().getData();
+
+            assertFalse(respVO.getPermissions().contains("mes:pro-puhui-schedule:query"));
+            assertFalse(containsMenuPath(respVO.getMenus(), "/mes/pro/puhui-schedule"));
+        }
+    }
+
+    @Test
+    void getPermissionInfoKeepsPuhuiScheduleMenuWhenUserHasPuhuiScheduleAdminRole() {
+        Long loginUserId = 100L;
+        AdminUserDO user = randomPojo(AdminUserDO.class).setId(loginUserId).setUsername("admin");
+        RoleDO puhuiAdminRole = randomPojo(RoleDO.class)
+                .setId(910300L)
+                .setCode("mes_puhui_schedule_admin")
+                .setStatus(CommonStatusEnum.ENABLE.getStatus());
+        MenuDO mesRoot = menu(5100L, 0L, "MES 系统", "/mes", null, MenuTypeEnum.DIR.getType());
+        MenuDO smartScheduling = menu(900120L, 5100L, "智能排产", "smart-scheduling",
+                "mes:pro-smart-scheduling:query", MenuTypeEnum.DIR.getType());
+        MenuDO puhuiSchedule = menu(900104L, 900120L, "璞慧排产", "/mes/pro/puhui-schedule",
+                "mes:pro-puhui-schedule:query", MenuTypeEnum.MENU.getType())
+                .setComponentName("MesProPuhuiSchedule");
+
+        when(userService.getUser(eq(loginUserId))).thenReturn(user);
+        when(permissionService.getUserRoleIdListByUserId(eq(loginUserId))).thenReturn(Set.of(910300L));
+        when(roleService.getRoleList(eq(Set.of(910300L)))).thenReturn(toList(puhuiAdminRole));
+        when(permissionService.getRoleMenuListByRoleId(eq(Set.of(910300L)))).thenReturn(asSet(5100L, 900120L, 900104L));
+        when(menuService.getMenuList(anyCollection()))
+                .thenReturn(toList(mesRoot, smartScheduling, puhuiSchedule));
+        when(menuService.filterDisableMenus(anyList()))
+                .thenReturn(toList(mesRoot, smartScheduling, puhuiSchedule));
+
+        try (MockedStatic<SecurityFrameworkUtils> mockedSecurity = mockStatic(SecurityFrameworkUtils.class)) {
+            mockedSecurity.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(loginUserId);
+
+            AuthPermissionInfoRespVO respVO = authController.getPermissionInfo().getData();
+
+            assertTrue(respVO.getPermissions().contains("mes:pro-puhui-schedule:query"));
+            assertTrue(containsMenuPath(respVO.getMenus(), "/mes/pro/puhui-schedule"));
+        }
+    }
+
+    @Test
     void getPermissionInfoIncludesDynamicEntitlementMenusWhenUserHasNoStaticRole() {
         Long loginUserId = 200L;
         AdminUserDO user = randomPojo(AdminUserDO.class).setId(loginUserId).setUsername("limin");
