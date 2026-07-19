@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.BusinessActionContextReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessApprovedReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessRejectedReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmTaskCompletedReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmTaskCreatedReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormEffectExecutionRespVO;
@@ -13,6 +14,7 @@ import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceSu
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionPolicyDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormEffectExecutionDO;
+import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionSnapshotDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormTaskPermissionDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormTemplateVersionDO;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionInstanceMapper;
@@ -23,6 +25,9 @@ import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormTaskPermissionMapper
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormTemplateVersionMapper;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormActionInstance;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormActionPolicy;
+import cn.iocoder.yudao.module.bpm.formcenter.model.FormCenterErrorCode;
+import cn.iocoder.yudao.module.bpm.formcenter.model.FormCenterException;
+import cn.iocoder.yudao.module.bpm.formcenter.model.FormControlledActionApprovalOutcome;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormEffectStatus;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormInstanceStatus;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormPolicySlot;
@@ -30,8 +35,10 @@ import cn.iocoder.yudao.module.bpm.formcenter.model.FormPolicyType;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormTaskPermissionCode;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormTemplateStatus;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormTemplateVersionRef;
+import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectPrecheck;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectExecutor;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectResult;
+import cn.iocoder.yudao.module.bpm.formcenter.service.FormControlledActionLifecycleAdapter;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormTemplateRecognizer;
 import org.flowable.task.api.Task;
 import org.flowable.task.api.TaskQuery;
@@ -48,6 +55,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -138,6 +147,24 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void taskCompletedWithoutActiveTaskPermissionFailsFast() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionInstanceDO instance = instance();
+        when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-1001")).thenReturn(instance);
+        when(taskPermissionMapper.selectActiveByTaskId(122L, 10L, "TASK-OLD")).thenReturn(List.of());
+
+        FormBpmTaskCompletedReqVO reqVO = new FormBpmTaskCompletedReqVO();
+        reqVO.setProcessInstanceId("PI-1001");
+        reqVO.setTaskId("TASK-OLD");
+
+        FormCenterException exception = assertThrows(FormCenterException.class,
+                () -> runtimeService.onBpmTaskCompleted(reqVO));
+
+        assertEquals(FormCenterErrorCode.BPM_TASK_PERMISSION_MISSING, exception.getErrorCode());
+        verify(taskPermissionMapper, never()).updateById(any(FormTaskPermissionDO.class));
+    }
+
+    @Test
     void processApprovedAppliesBusinessEffectAfterRevokingActivePermissions() {
         TenantContextHolder.setTenantId(122L);
         FormActionInstanceDO instance = instance();
@@ -150,6 +177,8 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
                 .permissionCodesJson("[]")
                 .status(FormTaskPermissionDO.STATUS_ACTIVE)
                 .build();
+        FixedLifecycleAdapter lifecycleAdapter = new FixedLifecycleAdapter(FormBusinessEffectPrecheck.pass());
+        ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters", List.of(lifecycleAdapter));
         ReflectionTestUtils.setField(runtimeService, "effectExecutors",
                 List.of(new FixedEffectExecutor("DCC_UPLOAD", FormBusinessEffectResult.success("FILE-1001"))));
         when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-1001")).thenReturn(instance);
@@ -169,12 +198,15 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
         verify(effectExecutionMapper).insert(executionCaptor.capture());
         assertEquals(FormEffectStatus.APPLIED.name(), executionCaptor.getValue().getStatus());
         assertEquals("FILE-1001", executionCaptor.getValue().getResultRef());
+        assertEquals(FormControlledActionApprovalOutcome.EFFECTIVE, lifecycleAdapter.pendingClosedOutcome);
     }
 
     @Test
     void processApprovedPersistsPendingRecordWhenEffectExecutorFails() {
         TenantContextHolder.setTenantId(122L);
         FormActionInstanceDO instance = instance();
+        FixedLifecycleAdapter lifecycleAdapter = new FixedLifecycleAdapter(FormBusinessEffectPrecheck.pass());
+        ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters", List.of(lifecycleAdapter));
         ReflectionTestUtils.setField(runtimeService, "effectExecutors",
                 List.of(new FixedEffectExecutor("DCC_UPLOAD", FormBusinessEffectResult.failure("downstream locked"))));
         when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-1001")).thenReturn(instance);
@@ -192,6 +224,7 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
         verify(effectExecutionMapper).insert(executionCaptor.capture());
         assertEquals(FormEffectStatus.FAILED_PENDING.name(), executionCaptor.getValue().getStatus());
         assertEquals("downstream locked", executionCaptor.getValue().getFailureReason());
+        assertEquals(FormControlledActionApprovalOutcome.EFFECT_FAILED_PENDING, lifecycleAdapter.pendingClosedOutcome);
     }
 
     @Test
@@ -202,6 +235,9 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
         when(actionInstanceMapper.selectById(10L)).thenReturn(instance);
         when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-1001")).thenReturn(instance);
         when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+        FixedLifecycleAdapter lifecycleAdapter = new FixedLifecycleAdapter(FormBusinessEffectPrecheck.pass());
+        ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters",
+                List.of(lifecycleAdapter));
         when(processInstanceApi.createProcessInstance(any(), any())).thenReturn("PI-1001");
         when(flowableTaskService.createTaskQuery()).thenReturn(taskQuery);
         when(taskQuery.processInstanceId("PI-1001")).thenReturn(taskQuery);
@@ -223,6 +259,235 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
         assertEquals("PI-1001", captor.getValue().getBpmProcessInstanceId());
         assertEquals("TASK-1", captor.getValue().getTaskId());
         assertEquals(101L, captor.getValue().getUserId());
+        assertEquals("PI-1001", lifecycleAdapter.pendingStartedInstance.getBpmBinding().getProcessInstanceId());
+        assertEquals(FormInstanceStatus.IN_APPROVAL, lifecycleAdapter.pendingStartedInstance.getStatus());
+        assertEquals(Map.of("reason", "upload"), lifecycleAdapter.pendingStartedInstance.getFormData());
+    }
+
+    @Test
+    void submitInstancePendingLockFailureDoesNotReturnSuccess() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionInstanceDO instance = instance();
+        instance.setStatus(FormInstanceStatus.DRAFT.name());
+        when(actionInstanceMapper.selectById(10L)).thenReturn(instance);
+        when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-1001")).thenReturn(instance);
+        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+        ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters",
+                List.of(new FixedLifecycleAdapter(FormBusinessEffectPrecheck.pass(), true)));
+        when(processInstanceApi.createProcessInstance(any(), any())).thenReturn("PI-1001");
+        when(flowableTaskService.createTaskQuery()).thenReturn(taskQuery);
+        when(taskQuery.processInstanceId("PI-1001")).thenReturn(taskQuery);
+        when(taskQuery.active()).thenReturn(taskQuery);
+        when(taskQuery.list()).thenReturn(List.of(activeTask));
+        when(activeTask.getId()).thenReturn("TASK-1");
+        when(activeTask.getAssignee()).thenReturn("101");
+        when(actionSnapshotMapper.selectCountByInstanceId(122L, 10L)).thenReturn(0L);
+
+        FormInstanceSubmitReqVO reqVO = new FormInstanceSubmitReqVO();
+        reqVO.setFormData(Map.of("reason", "upload"));
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> runtimeService.submitInstance(10L, reqVO, 100L));
+
+        assertEquals("pending lock failed", exception.getMessage());
+        verify(processInstanceApi).cancelProcessInstance(100L, "PI-1001",
+                "form action submit compensation: instanceId=10");
+    }
+
+    @Test
+    void submitInstanceActiveTaskPermissionFailureCancelsBpmAndDoesNotStartPendingLock() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionInstanceDO instance = instance();
+        instance.setStatus(FormInstanceStatus.DRAFT.name());
+        when(actionInstanceMapper.selectById(10L)).thenReturn(instance);
+        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+        FixedLifecycleAdapter lifecycleAdapter = new FixedLifecycleAdapter(FormBusinessEffectPrecheck.pass());
+        ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters", List.of(lifecycleAdapter));
+        when(processInstanceApi.createProcessInstance(any(), any())).thenReturn("PI-NO-TASK");
+        when(flowableTaskService.createTaskQuery()).thenReturn(taskQuery);
+        when(taskQuery.processInstanceId("PI-NO-TASK")).thenReturn(taskQuery);
+        when(taskQuery.active()).thenReturn(taskQuery);
+        when(taskQuery.list()).thenReturn(List.of());
+
+        FormInstanceSubmitReqVO reqVO = new FormInstanceSubmitReqVO();
+        reqVO.setFormData(Map.of("reason", "upload"));
+
+        FormCenterException exception = assertThrows(FormCenterException.class,
+                () -> runtimeService.submitInstance(10L, reqVO, 100L));
+
+        assertEquals(FormCenterErrorCode.BPM_ACTIVE_TASK_ASSIGNEE_MISSING, exception.getErrorCode());
+        verify(processInstanceApi).cancelProcessInstance(100L, "PI-NO-TASK",
+                "form action submit compensation: instanceId=10");
+        assertNull(lifecycleAdapter.pendingStartedInstance);
+    }
+
+    @Test
+    void processRejectedStaleProcessBindingFailsFast() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionInstanceDO instance = instance();
+        instance.setBpmProcessInstanceId("PI-NEW");
+        when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-OLD")).thenReturn(instance);
+
+        FormBpmProcessRejectedReqVO reqVO = new FormBpmProcessRejectedReqVO();
+        reqVO.setProcessInstanceId("PI-OLD");
+
+        FormCenterException exception = assertThrows(FormCenterException.class,
+                () -> runtimeService.onBpmProcessRejected(reqVO));
+
+        assertEquals(FormCenterErrorCode.BPM_CALLBACK_STALE, exception.getErrorCode());
+        verify(actionInstanceMapper, never()).updateById(any(FormActionInstanceDO.class));
+        verifyNoInteractions(taskPermissionMapper);
+    }
+
+    @Test
+    void processRejectedReleasesPendingLockAfterRevokingActivePermissions() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionInstanceDO instance = instance();
+        FormTaskPermissionDO permission = FormTaskPermissionDO.builder()
+                .tenantId(122L)
+                .instanceId(10L)
+                .bpmProcessInstanceId("PI-1001")
+                .taskId("TASK-1")
+                .userId(101L)
+                .permissionCodesJson("[]")
+                .status(FormTaskPermissionDO.STATUS_ACTIVE)
+                .build();
+        FixedLifecycleAdapter lifecycleAdapter = new FixedLifecycleAdapter(FormBusinessEffectPrecheck.pass());
+        ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters", List.of(lifecycleAdapter));
+        when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-1001")).thenReturn(instance);
+        when(taskPermissionMapper.selectActiveByProcessInstanceId(122L, "PI-1001")).thenReturn(List.of(permission));
+        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+
+        FormBpmProcessRejectedReqVO reqVO = new FormBpmProcessRejectedReqVO();
+        reqVO.setProcessInstanceId("PI-1001");
+        runtimeService.onBpmProcessRejected(reqVO);
+
+        assertEquals(FormTaskPermissionDO.STATUS_REVOKED, permission.getStatus());
+        assertEquals(FormInstanceStatus.REJECTED.name(), instance.getStatus());
+        assertEquals(FormControlledActionApprovalOutcome.REJECTED, lifecycleAdapter.pendingClosedOutcome);
+        assertEquals("PI-1001", lifecycleAdapter.pendingClosedInstance.getBpmBinding().getProcessInstanceId());
+        verify(taskPermissionMapper).updateById(permission);
+        verify(actionInstanceMapper).updateById(instance);
+    }
+
+    @Test
+    void processApprovedWithoutLifecycleAdapterFailsBeforeEffectExecution() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionInstanceDO instance = instance();
+        FixedEffectExecutor executor = new FixedEffectExecutor("DCC_UPLOAD",
+                FormBusinessEffectResult.success("FILE-1001"));
+        ReflectionTestUtils.setField(runtimeService, "effectExecutors", List.of(executor));
+        when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-1001")).thenReturn(instance);
+        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+        mockLatestTemplate();
+
+        FormBpmProcessApprovedReqVO reqVO = new FormBpmProcessApprovedReqVO();
+        reqVO.setProcessInstanceId("PI-1001");
+
+        FormCenterException exception = assertThrows(FormCenterException.class,
+                () -> runtimeService.onBpmProcessApproved(reqVO));
+
+        assertEquals(FormCenterErrorCode.CONTROLLED_ACTION_ADAPTER_MISSING, exception.getErrorCode());
+        assertEquals(0, executor.executionCount);
+        verify(effectExecutionMapper, never()).insert(any(FormEffectExecutionDO.class));
+        verify(effectExecutionMapper, never()).updateById(any(FormEffectExecutionDO.class));
+    }
+
+    @Test
+    void retryEffectSuccessClosesPendingLockAsEffective() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionInstanceDO instance = instance();
+        instance.setStatus(FormInstanceStatus.EFFECT_FAILED_PENDING.name());
+        FormEffectExecutionDO execution = FormEffectExecutionDO.builder()
+                .id(500L)
+                .tenantId(122L)
+                .instanceId(10L)
+                .executionCode("EFFECT-IDEM-1001")
+                .idempotencyKey("IDEM-1001")
+                .status(FormEffectStatus.FAILED_PENDING.name())
+                .failureReason("downstream locked")
+                .build();
+        FixedLifecycleAdapter lifecycleAdapter = new FixedLifecycleAdapter(FormBusinessEffectPrecheck.pass());
+        ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters", List.of(lifecycleAdapter));
+        ReflectionTestUtils.setField(runtimeService, "effectExecutors",
+                List.of(new FixedEffectExecutor("DCC_UPLOAD", FormBusinessEffectResult.success("FILE-1001"))));
+        when(actionInstanceMapper.selectById(10L)).thenReturn(instance);
+        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+        when(effectExecutionMapper.selectByInstanceIdAndIdempotencyKey(122L, 10L, "IDEM-1001"))
+                .thenReturn(execution);
+        mockLatestTemplate();
+
+        FormEffectExecutionRespVO response = runtimeService.retryEffect(10L);
+
+        assertEquals(FormEffectStatus.APPLIED.name(), response.getStatus());
+        assertEquals(FormEffectStatus.APPLIED.name(), execution.getStatus());
+        assertEquals(FormInstanceStatus.EFFECTIVE.name(), instance.getStatus());
+        assertEquals(FormControlledActionApprovalOutcome.EFFECTIVE, lifecycleAdapter.pendingClosedOutcome);
+        verify(effectExecutionMapper).updateById(execution);
+        verify(actionInstanceMapper, org.mockito.Mockito.times(2)).updateById(instance);
+    }
+
+    @Test
+    void retryEffectWithoutLifecycleAdapterFailsBeforeEffectExecution() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionInstanceDO instance = instance();
+        instance.setStatus(FormInstanceStatus.EFFECT_FAILED_PENDING.name());
+        FixedEffectExecutor executor = new FixedEffectExecutor("DCC_UPLOAD",
+                FormBusinessEffectResult.success("FILE-1001"));
+        ReflectionTestUtils.setField(runtimeService, "effectExecutors", List.of(executor));
+        when(actionInstanceMapper.selectById(10L)).thenReturn(instance);
+        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+        mockLatestTemplate();
+
+        FormCenterException exception = assertThrows(FormCenterException.class,
+                () -> runtimeService.retryEffect(10L));
+
+        assertEquals(FormCenterErrorCode.CONTROLLED_ACTION_ADAPTER_MISSING, exception.getErrorCode());
+        assertEquals(0, executor.executionCount);
+        verify(effectExecutionMapper, never()).insert(any(FormEffectExecutionDO.class));
+        verify(effectExecutionMapper, never()).updateById(any(FormEffectExecutionDO.class));
+    }
+
+    @Test
+    void submitInstanceWithoutLifecycleAdapterFailsBeforeStartingBpm() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionInstanceDO instance = instance();
+        instance.setStatus(FormInstanceStatus.DRAFT.name());
+        when(actionInstanceMapper.selectById(10L)).thenReturn(instance);
+        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+
+        FormInstanceSubmitReqVO reqVO = new FormInstanceSubmitReqVO();
+        reqVO.setFormData(Map.of("reason", "obsolete"));
+
+        FormCenterException exception = assertThrows(FormCenterException.class,
+                () -> runtimeService.submitInstance(10L, reqVO, 100L));
+
+        assertEquals(FormCenterErrorCode.CONTROLLED_ACTION_ADAPTER_MISSING, exception.getErrorCode());
+        verifyNoInteractions(processInstanceApi);
+        verify(actionInstanceMapper, never()).updateById(any(FormActionInstanceDO.class));
+        verify(actionSnapshotMapper, never()).insert(any(FormActionSnapshotDO.class));
+    }
+
+    @Test
+    void submitInstanceLifecyclePreflightFailureStopsBeforeStartingBpm() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionInstanceDO instance = instance();
+        instance.setStatus(FormInstanceStatus.DRAFT.name());
+        when(actionInstanceMapper.selectById(10L)).thenReturn(instance);
+        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+        ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters",
+                List.of(new FixedLifecycleAdapter(FormBusinessEffectPrecheck.fail("OBJECT_VERSION_MISMATCH"))));
+
+        FormInstanceSubmitReqVO reqVO = new FormInstanceSubmitReqVO();
+        reqVO.setFormData(Map.of("reason", "obsolete"));
+
+        FormCenterException exception = assertThrows(FormCenterException.class,
+                () -> runtimeService.submitInstance(10L, reqVO, 100L));
+
+        assertEquals(FormCenterErrorCode.CONTROLLED_ACTION_PREFLIGHT_FAILED, exception.getErrorCode());
+        verifyNoInteractions(processInstanceApi);
+        verify(actionInstanceMapper, never()).updateById(any(FormActionInstanceDO.class));
+        verify(actionSnapshotMapper, never()).insert(any(FormActionSnapshotDO.class));
     }
 
     private FormActionInstanceDO instance() {
@@ -283,6 +548,7 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
 
         private final String executorCode;
         private final FormBusinessEffectResult result;
+        private int executionCount;
 
         private FixedEffectExecutor(String executorCode, FormBusinessEffectResult result) {
             this.executorCode = executorCode;
@@ -296,7 +562,54 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
 
         @Override
         public FormBusinessEffectResult execute(FormActionInstance instance, String idempotencyKey) {
+            executionCount++;
             return result;
+        }
+    }
+
+    private static final class FixedLifecycleAdapter implements FormControlledActionLifecycleAdapter {
+
+        private final FormBusinessEffectPrecheck precheck;
+        private final boolean failPendingStart;
+
+        private FixedLifecycleAdapter(FormBusinessEffectPrecheck precheck) {
+            this(precheck, false);
+        }
+
+        private FixedLifecycleAdapter(FormBusinessEffectPrecheck precheck, boolean failPendingStart) {
+            this.precheck = precheck;
+            this.failPendingStart = failPendingStart;
+        }
+
+        @Override
+        public boolean supports(FormActionInstance instance) {
+            return "DCC".equals(instance.getBusinessContext().getSystemCode())
+                    && "CONTROLLED_FILE".equals(instance.getBusinessContext().getObjectType())
+                    && "UPLOAD".equals(instance.getBusinessContext().getActionCode());
+        }
+
+        @Override
+        public FormBusinessEffectPrecheck preflight(FormActionInstance instance) {
+            return precheck;
+        }
+
+        private FormActionInstance pendingStartedInstance;
+        private FormActionInstance pendingClosedInstance;
+        private FormControlledActionApprovalOutcome pendingClosedOutcome;
+
+        @Override
+        public void onPendingApprovalStarted(FormActionInstance instance) {
+            if (failPendingStart) {
+                throw new IllegalStateException("pending lock failed");
+            }
+            this.pendingStartedInstance = instance;
+        }
+
+        @Override
+        public void onPendingApprovalClosed(FormActionInstance instance,
+                FormControlledActionApprovalOutcome outcome) {
+            this.pendingClosedInstance = instance;
+            this.pendingClosedOutcome = outcome;
         }
     }
 }

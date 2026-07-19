@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.bpm.formcenter.model.FormActionInstance;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormActionPolicy;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormActionResolution;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormPolicyType;
+import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectPrecheck;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectResult;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
 import org.junit.jupiter.api.Test;
@@ -71,6 +72,42 @@ class DccControlledFileFormEffectExecutorTest extends BaseMockitoUnitTest {
 
         assertFalse(result.isSuccess());
         assertEquals("DCC_UPLOAD executor only accepts DCC CONTROLLED_FILE UPLOAD actions", result.getFailureReason());
+        verify(workflowService, never()).submitControlledFileWithoutApproval(any(), any());
+    }
+
+    @Test
+    void lifecycleAdapterSupportsOnlyDccUploadContext() {
+        assertTrue(executor.supports(dccUploadInstance()));
+        assertFalse(executor.supports(instance("MES", "BATCH_RECORD", "OPEN_FORM", "DCC_UPLOAD")));
+    }
+
+    @Test
+    void lifecyclePreflightValidatesDccUploadFormBeforeBpmStarts() {
+        FormBusinessEffectPrecheck precheck = executor.preflight(dccUploadInstance());
+
+        assertTrue(precheck.isPassed());
+        verify(workflowService, never()).submitControlledFileWithoutApproval(any(), any());
+    }
+
+    @Test
+    void lifecyclePreflightRejectsWrongContextAndMissingRequiredField() {
+        FormActionInstance wrongContext = instance("MES", "BATCH_RECORD", "OPEN_FORM", "DCC_UPLOAD");
+        wrongContext.setFormData(dccFormData());
+        FormBusinessEffectPrecheck wrongContextResult = executor.preflight(wrongContext);
+
+        assertFalse(wrongContextResult.isPassed());
+        assertEquals("DCC_UPLOAD lifecycle adapter only accepts DCC CONTROLLED_FILE UPLOAD actions",
+                wrongContextResult.getFailureReason());
+
+        FormActionInstance missingFileName = dccUploadInstance();
+        Map<String, Object> formData = new LinkedHashMap<>(missingFileName.getFormData());
+        formData.remove("fileName");
+        missingFileName.setFormData(formData);
+
+        FormBusinessEffectPrecheck missingFieldResult = executor.preflight(missingFileName);
+
+        assertFalse(missingFieldResult.isPassed());
+        assertEquals("Missing DCC upload form field: fileName", missingFieldResult.getFailureReason());
         verify(workflowService, never()).submitControlledFileWithoutApproval(any(), any());
     }
 
