@@ -2843,6 +2843,95 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void replanPreview_shouldAcceptHistoricalTopologySnapshotWhenCurrentRouteProcessIdsChanged() {
+        workOrder.setQuantity(new BigDecimal("2"));
+        routeProduct.setQuantity(2);
+        MesProRouteProcessDO currentRoot = MesProRouteProcessDO.builder()
+                .id(13L)
+                .routeId(20L)
+                .processId(300L)
+                .sort(1)
+                .prepareTime(0)
+                .waitTime(0)
+                .build();
+        MesProRouteProcessDO currentSecond = MesProRouteProcessDO.builder()
+                .id(14L)
+                .routeId(20L)
+                .processId(301L)
+                .sort(2)
+                .prepareTime(0)
+                .waitTime(0)
+                .build();
+        MesProScheduleOrderProcessDO historicalRoot = MesProScheduleOrderProcessDO.builder()
+                .id(601L)
+                .scheduleOrderId(501L)
+                .routeVersionId(700L)
+                .routeProcessId(3L)
+                .predecessorRouteProcessId(null)
+                .rootProcessFlag(Boolean.TRUE)
+                .processId(0L)
+                .processCode("Z2630")
+                .processName("吹球囊成型")
+                .sort(1)
+                .enabled(Boolean.TRUE)
+                .plannedQuantity(new BigDecimal("2"))
+                .reportedQuantity(BigDecimal.ZERO)
+                .remainingQuantity(new BigDecimal("2"))
+                .build();
+        MesProScheduleOrderProcessDO historicalSecond = MesProScheduleOrderProcessDO.builder()
+                .id(602L)
+                .scheduleOrderId(501L)
+                .routeVersionId(700L)
+                .routeProcessId(4L)
+                .predecessorRouteProcessId(3L)
+                .rootProcessFlag(Boolean.FALSE)
+                .processId(301L)
+                .processCode("Z3710")
+                .processName("球囊裁剪")
+                .sort(2)
+                .enabled(Boolean.TRUE)
+                .plannedQuantity(new BigDecimal("2"))
+                .reportedQuantity(BigDecimal.ZERO)
+                .remainingQuantity(new BigDecimal("2"))
+                .build();
+        MesMdWorkstationDO secondWorkstation = MesMdWorkstationDO.builder()
+                .id(31L)
+                .name("WS-2")
+                .processId(301L)
+                .productionLineId(40L)
+                .status(0)
+                .build();
+        when(routeProcessService.getRouteProcessListByRouteId(20L))
+                .thenReturn(List.of(currentRoot, currentSecond));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(anyLong()))
+                .thenReturn(List.of(historicalRoot, historicalSecond));
+        doReturn(currentRoot).when(routeProcessService).resolveCurrentRouteProcess(eq(3L), eq(20L), isNull());
+        doReturn(currentSecond).when(routeProcessService).resolveCurrentRouteProcess(4L, 20L, 301L);
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation, secondWorkstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(workstationCapacityService.getCapacityMetrics(any(), any())).thenReturn(Map.of(
+                30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE),
+                31L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE)));
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
+        assertFalse(preview.getIssues().stream().anyMatch(issue ->
+                "排产工序拓扑快照无效，scheduleOrderId=501".equals(issue.getMessage())));
+        List<String> generatedTaskIds = preview.getTasks().stream()
+                .map(task -> readRequiredStringField(task, "id"))
+                .filter(id -> id.contains("_preview_"))
+                .toList();
+        assertTrue(generatedTaskIds.stream().anyMatch(id -> id.contains("_300_")));
+        assertTrue(generatedTaskIds.stream().anyMatch(id -> id.contains("_301_")));
+    }
+
+    @Test
     void replanPreview_shouldScheduleRemainingProcessesWhenSnapshotPredecessorIsReportedFull() {
         workOrder.setQuantity(new BigDecimal("2"));
         routeProduct.setQuantity(2);

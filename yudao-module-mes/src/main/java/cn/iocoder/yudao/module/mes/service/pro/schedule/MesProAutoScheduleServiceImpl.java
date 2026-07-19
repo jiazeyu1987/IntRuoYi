@@ -1268,6 +1268,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             }
             routeProcesses = mergeSnapshotRemainingRouteProcesses(computation, routeProduct.getRouteId(), routeProcesses,
                     scheduleOrderProcesses);
+            routeProcesses = alignRouteProcessesWithTopologySnapshot(computation, routeProduct.getRouteId(), routeProcesses,
+                    scheduleOrderProcesses);
             routeProcesses = restrictToActiveSnapshotRouteProcesses(routeProcesses, scheduleOrderProcesses);
             String topologyValidationError =
                     validateRouteProcessTopologySnapshot(computation, workOrder.getId(), routeProcesses);
@@ -1348,6 +1350,57 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             }
         }
         return merged.stream()
+                .sorted(Comparator.comparing(MesProRouteProcessDO::getSort, Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(MesProRouteProcessDO::getId, Comparator.nullsLast(Long::compareTo)))
+                .toList();
+    }
+
+    private List<MesProRouteProcessDO> alignRouteProcessesWithTopologySnapshot(
+            ScheduleComputation computation,
+            Long routeId,
+            List<MesProRouteProcessDO> routeProcesses,
+            List<MesProScheduleOrderProcessDO> snapshotProcesses) {
+        List<MesProScheduleOrderProcessDO> activeSnapshotProcesses =
+                activeTopologyScheduleOrderProcesses(snapshotProcesses);
+        if (!hasRouteProcessTopologySnapshot(activeSnapshotProcesses)
+                || hasInactiveTopologyPredecessor(activeSnapshotProcesses)) {
+            return routeProcesses;
+        }
+        Set<Long> routeProcessIds = routeProcesses.stream()
+                .map(MesProRouteProcessDO::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        boolean alreadyAligned = activeSnapshotProcesses.stream()
+                .map(MesProScheduleOrderProcessDO::getRouteProcessId)
+                .filter(Objects::nonNull)
+                .allMatch(routeProcessIds::contains);
+        if (alreadyAligned) {
+            return routeProcesses;
+        }
+
+        Map<Long, MesProRouteProcessDO> routeProcessById = routeProcesses.stream()
+                .filter(routeProcess -> routeProcess.getId() != null)
+                .collect(Collectors.toMap(MesProRouteProcessDO::getId, routeProcess -> routeProcess,
+                        (left, right) -> left, LinkedHashMap::new));
+        Map<Long, MesProRouteProcessDO> alignedBySnapshotRouteProcessId = new LinkedHashMap<>();
+        for (MesProScheduleOrderProcessDO snapshotProcess : activeSnapshotProcesses) {
+            Long snapshotRouteProcessId = snapshotProcess.getRouteProcessId();
+            if (snapshotRouteProcessId == null) {
+                continue;
+            }
+            MesProRouteProcessDO currentRouteProcess = routeProcessService.resolveCurrentRouteProcess(
+                    snapshotRouteProcessId, routeId, positiveIdOrNull(snapshotProcess.getProcessId()));
+            MesProRouteProcessDO liveRouteProcess = routeProcessById.getOrDefault(
+                    currentRouteProcess.getId(), currentRouteProcess);
+            MesProRouteProcessDO alignedRouteProcess =
+                    buildRouteProcessFromCurrentSnapshot(routeId, snapshotProcess, liveRouteProcess);
+            alignedBySnapshotRouteProcessId.put(snapshotRouteProcessId, alignedRouteProcess);
+            recordSnapshotRouteProcessLiveWorkstationProcess(computation, alignedRouteProcess, liveRouteProcess);
+        }
+        if (alignedBySnapshotRouteProcessId.size() != activeSnapshotProcesses.size()) {
+            return routeProcesses;
+        }
+        return alignedBySnapshotRouteProcessId.values().stream()
                 .sorted(Comparator.comparing(MesProRouteProcessDO::getSort, Comparator.nullsLast(Integer::compareTo))
                         .thenComparing(MesProRouteProcessDO::getId, Comparator.nullsLast(Long::compareTo)))
                 .toList();
@@ -1434,6 +1487,30 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .processId(snapshotProcess.getProcessId())
                 .workstationId(liveRouteProcess == null ? null : liveRouteProcess.getWorkstationId())
                 .sort(snapshotProcess.getSort())
+                .prepareTime(ObjUtil.defaultIfNull(liveRouteProcess == null ? null : liveRouteProcess.getPrepareTime(), 0))
+                .waitTime(ObjUtil.defaultIfNull(liveRouteProcess == null ? null : liveRouteProcess.getWaitTime(), 0))
+                .colorCode(liveRouteProcess == null ? null : liveRouteProcess.getColorCode())
+                .keyFlag(Boolean.TRUE.equals(snapshotProcess.getKeyProcessFlag())
+                        || (liveRouteProcess != null && Boolean.TRUE.equals(liveRouteProcess.getKeyFlag())))
+                .checkFlag(liveRouteProcess == null ? null : liveRouteProcess.getCheckFlag())
+                .batchRecordReportId(liveRouteProcess == null ? null : liveRouteProcess.getBatchRecordReportId())
+                .build();
+    }
+
+    private MesProRouteProcessDO buildRouteProcessFromCurrentSnapshot(Long routeId,
+                                                                      MesProScheduleOrderProcessDO snapshotProcess,
+                                                                      MesProRouteProcessDO liveRouteProcess) {
+        Long resolvedProcessId = positiveIdOrNull(snapshotProcess.getProcessId());
+        if (resolvedProcessId == null && liveRouteProcess != null) {
+            resolvedProcessId = liveRouteProcess.getProcessId();
+        }
+        return MesProRouteProcessDO.builder()
+                .id(snapshotProcess.getRouteProcessId())
+                .routeId(routeId)
+                .processId(resolvedProcessId)
+                .workstationId(liveRouteProcess == null ? null : liveRouteProcess.getWorkstationId())
+                .sort(ObjUtil.defaultIfNull(snapshotProcess.getSort(),
+                        liveRouteProcess == null ? null : liveRouteProcess.getSort()))
                 .prepareTime(ObjUtil.defaultIfNull(liveRouteProcess == null ? null : liveRouteProcess.getPrepareTime(), 0))
                 .waitTime(ObjUtil.defaultIfNull(liveRouteProcess == null ? null : liveRouteProcess.getWaitTime(), 0))
                 .colorCode(liveRouteProcess == null ? null : liveRouteProcess.getColorCode())
@@ -2910,6 +2987,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             List<MesProScheduleOrderProcessDO> processes = computation.scheduleOrderProcessesByOrderId
                     .getOrDefault(scheduleOrder.getId(), Collections.emptyList());
             processes = activeTopologyScheduleOrderProcesses(processes);
+            Map<Long, MesProRouteProcessDO> routeProcessById = computation.routeProcessesByWorkOrderId
+                    .getOrDefault(scheduleOrder.getWorkOrderId(), Collections.emptyList())
+                    .stream()
+                    .filter(routeProcess -> routeProcess != null && routeProcess.getId() != null)
+                    .collect(Collectors.toMap(MesProRouteProcessDO::getId, routeProcess -> routeProcess,
+                            (left, right) -> left, LinkedHashMap::new));
             if (!hasRouteProcessTopologySnapshot(processes) || hasInactiveTopologyPredecessor(processes)) {
                 buildHistoricalSortLinkPlans(computation, scheduleOrder, processes);
                 continue;
@@ -2927,8 +3010,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     throw new IllegalStateException("排产工序直接前置快照不存在，scheduleOrderId="
                             + scheduleOrder.getId() + ", routeProcessId=" + process.getRouteProcessId());
                 }
+                Long predecessorProcessId = resolveRuntimeProcessId(routeProcessById, predecessor);
+                Long processId = resolveRuntimeProcessId(routeProcessById, process);
+                if (predecessorProcessId == null || processId == null) {
+                    continue;
+                }
                 computation.linkPlans.add(new LinkPlan(
-                        scheduleOrder.getWorkOrderId(), predecessor.getProcessId(), process.getProcessId()));
+                        scheduleOrder.getWorkOrderId(), predecessorProcessId, processId));
             }
         }
     }
@@ -2949,9 +3037,27 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                                 Comparator.nullsLast(Long::compareTo)))
                 .toList();
         for (int i = 1; i < ordered.size(); i++) {
-            computation.linkPlans.add(new LinkPlan(scheduleOrder.getWorkOrderId(),
-                    ordered.get(i - 1).getProcessId(), ordered.get(i).getProcessId()));
+            Long predecessorProcessId = positiveIdOrNull(ordered.get(i - 1).getProcessId());
+            Long processId = positiveIdOrNull(ordered.get(i).getProcessId());
+            if (predecessorProcessId == null || processId == null) {
+                continue;
+            }
+            computation.linkPlans.add(new LinkPlan(scheduleOrder.getWorkOrderId(), predecessorProcessId, processId));
         }
+    }
+
+    private Long resolveRuntimeProcessId(Map<Long, MesProRouteProcessDO> routeProcessById,
+                                         MesProScheduleOrderProcessDO scheduleOrderProcess) {
+        if (scheduleOrderProcess == null) {
+            return null;
+        }
+        MesProRouteProcessDO runtimeRouteProcess = routeProcessById.get(scheduleOrderProcess.getRouteProcessId());
+        Long runtimeProcessId = runtimeRouteProcess == null ? null : positiveIdOrNull(runtimeRouteProcess.getProcessId());
+        return runtimeProcessId != null ? runtimeProcessId : positiveIdOrNull(scheduleOrderProcess.getProcessId());
+    }
+
+    private Long positiveIdOrNull(Long id) {
+        return id == null || id <= 0 ? null : id;
     }
 
     private List<MesProRouteProcessDO> orderRouteProcessesByDependency(
