@@ -72,6 +72,15 @@ public class DccControlledContentAdapter {
                 normalizedEventKey + ":start-finalization");
     }
 
+    public void recordApprovedReadyToPublish(DccControlledFileDO file, Long actorId, String eventKey) {
+        requireFile(file);
+        lifecycleCoreService.transitionVersionRefByDomainEvent(dccKey(file), file.getId(),
+                ControlledContentCanonicalStatus.IN_REVIEW, ControlledContentCanonicalStatus.READY_TO_PUBLISH,
+                DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus(), ControlledContentTransitionAction.APPROVE,
+                actorId, "dcc controlled file approved and waiting for publish",
+                file.getProcessInstanceId(), requireEventKey(eventKey, "approval") + ":approve");
+    }
+
     public void recordApprovedUploadFinalizationStarted(DccControlledFileDO candidate, Long actorId,
                                                         String approvalProcessInstanceId, String eventKey) {
         requireFile(candidate);

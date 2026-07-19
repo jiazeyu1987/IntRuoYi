@@ -29,6 +29,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMessageJobMap
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileDistributionStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileChangeTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMessageJobStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
@@ -195,6 +196,26 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
             progress.setId(trainingProgressIdGenerator.getAndIncrement());
             return 1;
         }).when(trainingProgressMapper).insert(any(DccControlledFileTrainingProgressDO.class));
+    }
+
+    @Test
+    void handleProcessInstanceStatusChanged_revisionApprovalMarksReadyToPublishWithoutActivating() throws Exception {
+        DccControlledFileDO file = buildRevisionApprovalCandidate(910L, 710L, 18L, 110L);
+        when(controlledFileMapper.selectById(910L)).thenReturn(file);
+
+        finalizationService.handleProcessInstanceStatusChanged(approveEvent(910L));
+
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).updateById(fileCaptor.capture());
+        assertEquals(DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus(), fileCaptor.getValue().getStatus());
+        assertTrue(fileCaptor.getValue().getApprovedTime() != null);
+        verify(platformAdapter).recordApprovedReadyToPublish(file, 99L, "process-910");
+        verify(platformAdapter, never()).recordFinalizationStarted(any(), any(), any());
+        verify(platformAdapter, never()).recordFinalized(any(), any(), any(), any());
+        verify(controlledFileMasterMapper, never()).updateById(any(DccControlledFileMasterDO.class));
+        verify(fileMapper, never()).selectById(any());
+        verify(fileService, never()).createFile(any(), any(), any(), any());
+        verify(pdfStampService, never()).stamp(any());
     }
 
     @Test
@@ -828,6 +849,15 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
                 .processDefinitionKey(DccControlledFileWorkflowServiceImpl.BPM_PROCESS_DEFINITION_KEY)
                 .processInstanceId("proc-1")
                 .build();
+    }
+
+    private static DccControlledFileDO buildRevisionApprovalCandidate(Long id, Long masterId, Long categoryId,
+                                                                       Long sourceFileId) {
+        DccControlledFileDO file = buildFinalizingFile(id, masterId, categoryId, sourceFileId);
+        file.setVersionNo("V2.0");
+        file.setStatus(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus());
+        file.setChangeType(DccControlledFileChangeTypeEnum.REVISION.getCode());
+        return file;
     }
 
     private static DccFileCategoryDO category(Long id, boolean distributionRequired, boolean trainingRequired) {

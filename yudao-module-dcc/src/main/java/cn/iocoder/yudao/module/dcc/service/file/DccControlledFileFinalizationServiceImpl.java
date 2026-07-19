@@ -27,6 +27,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssig
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgressMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileDistributionStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileChangeTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMessageJobStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
@@ -134,6 +135,15 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
             return;
         }
         if (BpmProcessInstanceStatusEnum.APPROVE.getStatus().equals(event.getStatus())) {
+            if (isRevisionApprovalSplitCandidate(file)) {
+                controlledFileMapper.updateById(DccControlledFileDO.builder()
+                        .id(fileId)
+                        .status(DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus())
+                        .approvedTime(LocalDateTime.now())
+                        .build());
+                platformAdapter.recordApprovedReadyToPublish(file, event.getActorUserId(), event.getId());
+                return;
+            }
             platformAdapter.recordFinalizationStarted(file, event.getActorUserId(), event.getId());
             runFinalizationWithFailureHandling(file, event.getActorUserId(), event.getId());
             return;
@@ -225,6 +235,10 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                                                   String downloadRequestId, DccRequestAuditContext auditContext) {
         return queryService.readDownloadFile(userId, id, nonControlledWarningConfirmed, downloadRequestId,
                 auditContext);
+    }
+
+    private boolean isRevisionApprovalSplitCandidate(DccControlledFileDO file) {
+        return DccControlledFileChangeTypeEnum.REVISION.getCode().equals(file.getChangeType());
     }
 
     private void runFinalizationWithFailureHandling(Long fileId) {

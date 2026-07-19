@@ -88,6 +88,7 @@ class DccBaseSchemaTest {
             "PENDING_MATRIX_REVIEW",
             "PENDING_MATRIX_APPROVAL",
             "PENDING_DOC_CONTROL_APPROVAL",
+            "READY_TO_PUBLISH",
             "FINALIZING",
             "ACTIVE",
             "REJECTED",

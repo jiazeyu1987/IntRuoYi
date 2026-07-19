@@ -101,6 +101,8 @@ class DccControlledFileMessageOutboxTest extends BaseMockitoUnitTest {
     private NotifyMessageSendApi notifyMessageSendApi;
     @Mock
     private PermissionApi permissionApi;
+    @Mock
+    private DccControlledContentAdapter platformAdapter;
 
     private DccControlledFileMessageDeliveryService messageDeliveryService;
     @InjectMocks

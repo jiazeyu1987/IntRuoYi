@@ -18,6 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -92,6 +93,20 @@ class DccControlledContentAdapterTest {
         verify(lifecycleCoreService).finalizeVersionRefs(dccKey(), 2001L, 2002L,
                 DccControlledFileStatusEnum.SUPERSEDED.getStatus(), DccControlledFileStatusEnum.ACTIVE.getStatus(),
                 501L, "dcc controlled file finalization succeeded", "process-1:finalize-success");
+    }
+
+    @Test
+    void recordApprovedReadyToPublish_shouldNotStartFinalization() {
+        DccControlledFileDO candidate = pendingFile(2002L);
+
+        adapter.recordApprovedReadyToPublish(candidate, 501L, "process-1");
+
+        verify(lifecycleCoreService).transitionVersionRefByDomainEvent(dccKey(), 2002L,
+                ControlledContentCanonicalStatus.IN_REVIEW, ControlledContentCanonicalStatus.READY_TO_PUBLISH,
+                DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus(), ControlledContentTransitionAction.APPROVE,
+                501L, "dcc controlled file approved and waiting for publish",
+                "process-1", "process-1:approve");
+        verifyNoMoreInteractions(lifecycleCoreService);
     }
 
     @Test
