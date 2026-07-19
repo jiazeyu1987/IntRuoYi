@@ -43,7 +43,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationWorkerMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
@@ -79,7 +78,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrd
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionOrderSyncRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackImportRecordMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowContextMatcher;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
@@ -195,8 +193,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Resource
     private MesProFeedbackMapper feedbackMapper;
-    @Resource
-    private MesProFeedbackImportRecordMapper importRecordMapper;
     @Resource
     private MesProTaskScheduleExtMapper taskScheduleExtMapper;
     @Resource
@@ -2057,7 +2053,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                         MesProFeedbackStatusEnum.APPROVING.getStatus(),
                         MesProFeedbackStatusEnum.UNCHECK.getStatus()
                 ));
-        mergeQuantities(completedByProcessId, sumDirectProgressByScheduleOrderProcessId(scheduleOrderId));
         Map<Long, BigDecimal> approvingByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
                 Set.of(MesProFeedbackStatusEnum.APPROVING.getStatus()));
         Map<Long, BigDecimal> pendingInspectionByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
@@ -2106,30 +2101,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                     BigDecimal::add);
         }
         return result;
-    }
-
-    private Map<Long, BigDecimal> sumDirectProgressByScheduleOrderProcessId(Long scheduleOrderId) {
-        Map<Long, BigDecimal> result = new LinkedHashMap<>();
-        List<MesProFeedbackImportRecordDO> records =
-                importRecordMapper.selectAppliedDirectProgressListByScheduleOrderId(scheduleOrderId);
-        if (CollUtil.isEmpty(records)) {
-            return result;
-        }
-        for (MesProFeedbackImportRecordDO record : records) {
-            if (record.getScheduleOrderProcessId() == null) {
-                continue;
-            }
-            result.merge(record.getScheduleOrderProcessId(), normalizeQuantity(record.getProgressQuantity()),
-                    BigDecimal::add);
-        }
-        return result;
-    }
-
-    private void mergeQuantities(Map<Long, BigDecimal> target, Map<Long, BigDecimal> source) {
-        if (CollUtil.isEmpty(source)) {
-            return;
-        }
-        source.forEach((key, value) -> target.merge(key, value, BigDecimal::add));
     }
 
     private Map<DailyCompareKey, BigDecimal> buildPlannedQuantityByDate(List<MesProScheduleOrderProcessDO> processes,
@@ -2252,7 +2223,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                         MesProFeedbackStatusEnum.APPROVING.getStatus(),
                         MesProFeedbackStatusEnum.UNCHECK.getStatus()
                 ));
-        mergeQuantities(completedByProcessId, sumDirectProgressByScheduleOrderProcessId(scheduleOrderId));
         Map<Long, BigDecimal> approvingByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
                 Set.of(MesProFeedbackStatusEnum.APPROVING.getStatus()));
         Map<Long, BigDecimal> pendingInspectionByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,

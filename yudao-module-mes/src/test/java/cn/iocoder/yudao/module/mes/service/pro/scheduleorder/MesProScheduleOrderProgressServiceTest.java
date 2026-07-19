@@ -33,6 +33,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -58,7 +59,7 @@ class MesProScheduleOrderProgressServiceTest {
     private MesProTaskMapper taskMapper;
 
     @Test
-    void syncFeedbackProgress_shouldIncludeAppliedDirectWorkReportProgressRecords() {
+    void syncFeedbackProgress_shouldIgnoreAppliedDirectWorkReportProgressRecordsForCompletion() {
         MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
                 .id(501L).quantity(new BigDecimal("100.000000")).build();
         MesProScheduleOrderProcessDO process = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "100.000000",
@@ -68,7 +69,7 @@ class MesProScheduleOrderProgressServiceTest {
         when(feedbackMapper.selectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
                 feedback(9001L, 501L, 701L, 11L, "30.000000", LocalDateTime.of(2026, 6, 10, 9, 0))
         ));
-        when(importRecordMapper.selectAppliedDirectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
+        lenient().when(importRecordMapper.selectAppliedDirectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
                 MesProFeedbackImportRecordDO.builder()
                         .id(8001L)
                         .scheduleOrderId(501L)
@@ -80,10 +81,10 @@ class MesProScheduleOrderProgressServiceTest {
 
         scheduleOrderService.syncFeedbackProgress(501L);
 
-        verify(scheduleOrderProcessMapper).updateProgress(701L, new BigDecimal("80.000000"),
-                new BigDecimal("20.000000"), new BigDecimal("80.000000"));
+        verify(scheduleOrderProcessMapper).updateProgress(701L, new BigDecimal("30.000000"),
+                new BigDecimal("70.000000"), new BigDecimal("30.000000"));
         verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
-                new BigDecimal("80.000000"), new BigDecimal("20.000000"), new BigDecimal("80.000000"),
+                new BigDecimal("30.000000"), new BigDecimal("70.000000"), new BigDecimal("30.000000"),
                 MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
     }
 
@@ -369,11 +370,13 @@ class MesProScheduleOrderProgressServiceTest {
     }
 
     @Test
-    void calculateProcessProgressMetrics_shouldIncludeAppliedDirectWorkReportProgressRecords() {
+    void calculateProcessProgressMetrics_shouldIgnoreAppliedDirectWorkReportProgressRecordsForCompletion() {
         MesProScheduleOrderProcessDO process = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "100.000000",
                 LocalDate.of(2026, 6, 10));
-        when(feedbackMapper.selectProgressListByScheduleOrderId(501L)).thenReturn(List.of());
-        when(importRecordMapper.selectAppliedDirectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
+        when(feedbackMapper.selectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
+                feedback(9001L, 501L, 701L, 11L, "30.000000", LocalDateTime.of(2026, 6, 10, 9, 0))
+        ));
+        lenient().when(importRecordMapper.selectAppliedDirectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
                 MesProFeedbackImportRecordDO.builder()
                         .id(8001L)
                         .scheduleOrderId(501L)
@@ -385,13 +388,13 @@ class MesProScheduleOrderProgressServiceTest {
 
         var metrics = scheduleOrderService.calculateProcessProgressMetrics(501L, List.of(process)).get(701L);
 
-        assertEquals(new BigDecimal("100.000000"), metrics.effectiveCompletedQuantity());
+        assertEquals(new BigDecimal("30.000000"), metrics.effectiveCompletedQuantity());
         assertEquals(BigDecimal.ZERO.setScale(6), metrics.pendingApprovalQuantity());
         assertEquals(BigDecimal.ZERO.setScale(6), metrics.pendingInspectionQuantity());
-        assertEquals(new BigDecimal("20.000000"), metrics.overReportedQuantity());
-        assertEquals(new BigDecimal("120.000000"), metrics.reportedQuantity());
-        assertEquals(BigDecimal.ZERO.setScale(6), metrics.remainingQuantity());
-        assertEquals(new BigDecimal("100.000000"), metrics.progressPercent());
+        assertEquals(BigDecimal.ZERO.setScale(6), metrics.overReportedQuantity());
+        assertEquals(new BigDecimal("30.000000"), metrics.reportedQuantity());
+        assertEquals(new BigDecimal("70.000000"), metrics.remainingQuantity());
+        assertEquals(new BigDecimal("30.000000"), metrics.progressPercent());
     }
 
     @Test
