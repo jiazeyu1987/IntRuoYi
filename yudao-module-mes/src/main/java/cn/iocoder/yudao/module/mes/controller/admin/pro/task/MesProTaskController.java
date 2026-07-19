@@ -165,24 +165,35 @@ public class MesProTaskController {
         // 1.2 批量查询所有工单下的任务，按 workOrderId 分组
         List<MesProTaskDO> allTasks = taskService.getTaskListByWorkOrderIds(
                 convertSet(workOrders, MesProWorkOrderDO::getId));
-        Map<Long, List<MesProTaskDO>> taskMap = convertMultiMap(allTasks, MesProTaskDO::getWorkOrderId);
+        Map<Long, MesProTaskScheduleExtDO> taskExtMap = convertMap(
+                taskScheduleExtMapper.selectListByTaskIds(convertSet(allTasks, MesProTaskDO::getId)),
+                MesProTaskScheduleExtDO::getTaskId);
+        List<MesProTaskDO> scheduledTasks = allTasks.stream()
+                .filter(task -> isScheduledGanttProcessTask(taskExtMap.get(task.getId())))
+                .toList();
+        if (CollUtil.isEmpty(scheduledTasks)) {
+            return success(Collections.emptyList());
+        }
+        Map<Long, List<MesProTaskDO>> scheduledTaskMap = convertMultiMap(scheduledTasks, MesProTaskDO::getWorkOrderId);
+        List<MesProWorkOrderDO> scheduledWorkOrders = workOrders.stream()
+                .filter(workOrder -> CollUtil.isNotEmpty(scheduledTaskMap.get(workOrder.getId())))
+                .toList();
+        if (CollUtil.isEmpty(scheduledWorkOrders)) {
+            return success(Collections.emptyList());
+        }
+        Set<Long> scheduledWorkOrderIds = convertSet(scheduledWorkOrders, MesProWorkOrderDO::getId);
 
         // 2.1 查询关联数据
         java.util.Set<Long> allItemIds = new java.util.HashSet<>();
-        allItemIds.addAll(convertSet(workOrders, MesProWorkOrderDO::getProductId));
-        allItemIds.addAll(convertSet(allTasks, MesProTaskDO::getItemId));
+        allItemIds.addAll(convertSet(scheduledWorkOrders, MesProWorkOrderDO::getProductId));
+        allItemIds.addAll(convertSet(scheduledTasks, MesProTaskDO::getItemId));
         Map<Long, MesMdItemDO> itemMap = itemService.getItemMap(allItemIds);
         Map<Long, MesMdUnitMeasureDO> unitMap = unitMeasureService.getUnitMeasureMap(
                 convertSet(itemMap.values(), MesMdItemDO::getUnitMeasureId));
         Map<Long, MesMdWorkstationDO> workstationMap = workstationService.getWorkstationMap(
-                convertSet(allTasks, MesProTaskDO::getWorkstationId));
+                convertSet(scheduledTasks, MesProTaskDO::getWorkstationId));
         Map<Long, MesMdProductionLineDO> lineMap = productionLineService.getProductionLineMap(
                 convertSet(workstationMap.values(), MesMdWorkstationDO::getProductionLineId));
-        Map<Long, MesProProcessDO> processMap = processService.getProcessMap(
-                convertSet(allTasks, MesProTaskDO::getProcessId));
-        Map<Long, MesProTaskScheduleExtDO> taskExtMap = convertMap(
-                taskScheduleExtMapper.selectListByTaskIds(convertSet(allTasks, MesProTaskDO::getId)),
-                MesProTaskScheduleExtDO::getTaskId);
         Map<Long, MesProScheduleOrderProcessDO> scheduleOrderProcessMap = convertMap(
                 scheduleOrderProcessMapper.selectListByIds(taskExtMap.values().stream()
                         .map(MesProTaskScheduleExtDO::getScheduleOrderProcessId)
@@ -191,8 +202,11 @@ public class MesProTaskController {
                 MesProScheduleOrderProcessDO::getId);
         // 2.2 组装甘特图数据
         List<GanttDataRespVO> ganttData = new java.util.ArrayList<>();
-        for (MesProWorkOrderDO workOrder : workOrders) {
-            List<MesProTaskDO> woTasks = taskMap.getOrDefault(workOrder.getId(), Collections.emptyList());
+        for (MesProWorkOrderDO workOrder : scheduledWorkOrders) {
+            List<MesProTaskDO> woTasks = scheduledTaskMap.getOrDefault(workOrder.getId(), Collections.emptyList());
+            if (CollUtil.isEmpty(woTasks)) {
+                continue;
+            }
             GanttTaskRange workOrderRange = resolveWorkOrderGanttRange(woTasks);
             // 2.2.a 工单 -> project 行
             MesMdItemDO item = itemMap.get(workOrder.getProductId());
@@ -208,7 +222,8 @@ public class MesProTaskController {
                     .setStartDate(workOrderRange.startDate()).setEndDate(workOrderRange.endDate())
                     .setDuration(workOrderRange.duration())
                     .setProgress(calcProgress(workOrder.getQuantityProduced(), workOrder.getQuantity()));
-            if (ObjUtil.notEqual(workOrder.getParentId(), MesProWorkOrderDO.PARENT_ID_NULL)) {
+            if (ObjUtil.notEqual(workOrder.getParentId(), MesProWorkOrderDO.PARENT_ID_NULL)
+                    && scheduledWorkOrderIds.contains(workOrder.getParentId())) {
                 woData.setParent(MesBizTypeConstants.PRO_WORKORDER + "_" + workOrder.getParentId());
             }
             ganttData.add(woData);
@@ -219,7 +234,7 @@ public class MesProTaskController {
                 MesMdProductionLineDO line = ws != null ? lineMap.get(ws.getProductionLineId()) : null;
                 MesMdItemDO taskItem = itemMap.get(task.getItemId());
                 MesProTaskScheduleExtDO taskExt = taskExtMap.get(task.getId());
-                if (!shouldRenderGanttProcessTask(task, taskExt)) {
+                if (!isScheduledGanttProcessTask(taskExt)) {
                     continue;
                 }
                 GanttDataRespVO tData = new GanttDataRespVO()
@@ -231,12 +246,13 @@ public class MesProTaskController {
                         .setParent(MesBizTypeConstants.PRO_WORKORDER + "_" + workOrder.getId())
                         .setWorkstation(ws != null ? ws.getName() : null)
                         .setLine(line != null ? line.getName() : null)
-                        .setProcess(resolveGanttTaskProcessName(task, taskExt, scheduleOrderProcessMap, processMap))
+                        .setProcess(resolveGanttTaskProcessName(task, taskExt, scheduleOrderProcessMap))
                         .setColor(task.getColorCode())
                         .setQuantity(task.getQuantity())
-                        .setScheduleSource(taskExt != null ? taskExt.getScheduleSource() : "MANUAL")
-                        .setLocked(taskExt != null ? taskExt.getLocked() : Boolean.FALSE)
-                        .setRiskStatus(taskExt != null ? taskExt.getRiskStatus() : "NONE")
+                        .setScheduleSource(taskExt.getScheduleSource())
+                        .setScheduleOrderProcessId(taskExt.getScheduleOrderProcessId())
+                        .setLocked(taskExt.getLocked())
+                        .setRiskStatus(taskExt.getRiskStatus())
                         .setStartDate(task.getStartTime()).setEndDate(task.getEndTime())
                         .setDuration(task.getDuration() != null ? task.getDuration().longValue() : null)
                         .setProgress(calcProgress(task.getProducedQuantity(), task.getQuantity()));
@@ -347,37 +363,28 @@ public class MesProTaskController {
         return new GanttTaskRange(startDate, endDate, workDays);
     }
 
-    private boolean shouldRenderGanttProcessTask(MesProTaskDO task, MesProTaskScheduleExtDO taskExt) {
-        return taskExt != null && taskExt.getScheduleOrderProcessId() != null
-                || task.getProcessId() != null && task.getProcessId() > 0;
+    private boolean isScheduledGanttProcessTask(MesProTaskScheduleExtDO taskExt) {
+        return taskExt != null && taskExt.getScheduleOrderProcessId() != null;
     }
 
     private String resolveGanttTaskProcessName(MesProTaskDO task, MesProTaskScheduleExtDO taskExt,
-                                               Map<Long, MesProScheduleOrderProcessDO> scheduleOrderProcessMap,
-                                               Map<Long, MesProProcessDO> processMap) {
-        if (taskExt != null && taskExt.getScheduleOrderProcessId() != null) {
-            MesProScheduleOrderProcessDO scheduleOrderProcess =
-                    scheduleOrderProcessMap.get(taskExt.getScheduleOrderProcessId());
-            if (scheduleOrderProcess == null) {
-                throw new IllegalStateException("生产排产甘特图任务引用不存在的排产工序快照，taskId="
-                        + task.getId() + "，scheduleOrderProcessId=" + taskExt.getScheduleOrderProcessId());
-            }
-            String snapshotProcessName = StrUtil.trim(scheduleOrderProcess.getProcessName());
-            if (StrUtil.isBlank(snapshotProcessName)) {
-                throw new IllegalStateException("生产排产甘特图任务缺少工序名称，taskId="
-                        + task.getId() + "，scheduleOrderProcessId=" + scheduleOrderProcess.getId()
-                        + "，processId=" + scheduleOrderProcess.getProcessId());
-            }
-            return snapshotProcessName;
+                                               Map<Long, MesProScheduleOrderProcessDO> scheduleOrderProcessMap) {
+        if (!isScheduledGanttProcessTask(taskExt)) {
+            throw new IllegalStateException("生产排产甘特图任务未参与排产，taskId=" + task.getId());
         }
-
-        MesProProcessDO process = task.getProcessId() == null ? null : processMap.get(task.getProcessId());
-        String processName = process == null ? null : StrUtil.trim(process.getName());
-        if (StrUtil.isBlank(processName)) {
+        MesProScheduleOrderProcessDO scheduleOrderProcess =
+                scheduleOrderProcessMap.get(taskExt.getScheduleOrderProcessId());
+        if (scheduleOrderProcess == null) {
+            throw new IllegalStateException("生产排产甘特图任务引用不存在的排产工序快照，taskId="
+                    + task.getId() + "，scheduleOrderProcessId=" + taskExt.getScheduleOrderProcessId());
+        }
+        String snapshotProcessName = StrUtil.trim(scheduleOrderProcess.getProcessName());
+        if (StrUtil.isBlank(snapshotProcessName)) {
             throw new IllegalStateException("生产排产甘特图任务缺少工序名称，taskId="
-                    + task.getId() + "，processId=" + task.getProcessId());
+                    + task.getId() + "，scheduleOrderProcessId=" + scheduleOrderProcess.getId()
+                    + "，processId=" + scheduleOrderProcess.getProcessId());
         }
-        return processName;
+        return snapshotProcessName;
     }
 
     private record GanttTaskRange(LocalDateTime startDate, LocalDateTime endDate, Long duration) {

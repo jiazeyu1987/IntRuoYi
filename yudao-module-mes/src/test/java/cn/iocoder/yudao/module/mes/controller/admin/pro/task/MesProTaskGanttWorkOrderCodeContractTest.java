@@ -26,6 +26,15 @@ class MesProTaskGanttWorkOrderCodeContractTest {
     }
 
     @Test
+    void ganttRespVo_shouldExposeScheduleOrderProcessIdForScheduledOnlyContract() throws Exception {
+        Field field = GanttDataRespVO.class.getDeclaredField("scheduleOrderProcessId");
+        Schema schema = field.getAnnotation(Schema.class);
+
+        assertEquals("排产工序 ID", schema.description());
+        assertEquals(9001L, new GanttDataRespVO().setScheduleOrderProcessId(9001L).getScheduleOrderProcessId());
+    }
+
+    @Test
     void currentAndPreviewGanttPaths_shouldPopulateWorkOrderCodeFromWorkOrder() throws Exception {
         String controller = readSource("src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/task/MesProTaskController.java");
         String currentGanttMethod = between(
@@ -66,15 +75,15 @@ class MesProTaskGanttWorkOrderCodeContractTest {
         assertTrue(currentGanttMethod.contains("MesProTaskScheduleExtDO::getScheduleOrderProcessId"),
                 "当前排产甘特图必须从任务排产扩展提取 scheduleOrderProcessId");
         assertTrue(currentGanttMethod.contains("GanttTaskRange workOrderRange = resolveWorkOrderGanttRange(woTasks);"),
-                "工单 project 行必须聚合全部子任务时间，历史非工序任务仍能贡献折叠摘要范围");
+                "工单 project 行必须只聚合参与排产任务时间");
         assertTrue(currentGanttMethod.contains(".setStartDate(workOrderRange.startDate()).setEndDate(workOrderRange.endDate())"),
                 "工单 project 行必须输出聚合后的起止时间");
-        assertTrue(currentGanttMethod.contains("if (!shouldRenderGanttProcessTask(task, taskExt))"),
-                "历史 process_id=0 且无排产快照的旧任务不能作为工序 task 行输出");
-        assertTrue(currentGanttMethod.contains(".setProcess(resolveGanttTaskProcessName(task, taskExt, scheduleOrderProcessMap, processMap))"),
+        assertTrue(currentGanttMethod.contains("if (!isScheduledGanttProcessTask(taskExt))"),
+                "未参与排产的任务不能作为当前排产工序 task 行输出");
+        assertTrue(currentGanttMethod.contains(".setProcess(resolveGanttTaskProcessName(task, taskExt, scheduleOrderProcessMap))"),
                 "工序 task 行必须通过统一解析器输出真实工序名称");
-        assertTrue(controller.contains("private boolean shouldRenderGanttProcessTask(MesProTaskDO task, MesProTaskScheduleExtDO taskExt)"),
-                "历史非工序任务过滤必须集中在命名清晰的 helper 中");
+        assertTrue(controller.contains("private boolean isScheduledGanttProcessTask(MesProTaskScheduleExtDO taskExt)"),
+                "参与排产任务过滤必须集中在命名清晰的 helper 中");
         assertTrue(controller.contains("private String resolveGanttTaskProcessName("),
                 "工序名解析必须集中在命名清晰的 helper 中");
         assertTrue(controller.contains("生产排产甘特图任务引用不存在的排产工序快照"),
@@ -88,6 +97,36 @@ class MesProTaskGanttWorkOrderCodeContractTest {
                 "排产工序 mapper 必须提供按快照 ID 批量读取方法");
         assertTrue(mapper.contains(".in(MesProScheduleOrderProcessDO::getId, ids)"),
                 "排产工序快照批量读取必须按 ID 精确查询");
+    }
+
+    @Test
+    void currentGanttPath_shouldOnlyReturnScheduledTasksAndTheirWorkOrders() throws Exception {
+        String controller = readSource("src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/task/MesProTaskController.java");
+        String currentGanttMethod = between(
+                controller,
+                "public CommonResult<List<GanttDataRespVO>> listGanttTaskList",
+                "private List<MesProTaskRespVO> buildTaskRespVOList");
+
+        assertTrue(currentGanttMethod.contains("List<MesProTaskDO> scheduledTasks = allTasks.stream()"),
+                "当前排产甘特图必须先收口为参与排产的任务集合");
+        assertTrue(currentGanttMethod.contains("isScheduledGanttProcessTask(taskExtMap.get(task.getId()))"),
+                "参与排产口径必须来自任务排产扩展快照，不能来自普通工序 ID");
+        assertTrue(currentGanttMethod.contains("Map<Long, List<MesProTaskDO>> scheduledTaskMap"),
+                "工单 project 行必须基于参与排产任务分组生成");
+        assertTrue(currentGanttMethod.contains("List<MesProWorkOrderDO> scheduledWorkOrders = workOrders.stream()"),
+                "未参与排产的工单必须在组装甘特图前过滤");
+        assertTrue(currentGanttMethod.contains("if (CollUtil.isEmpty(woTasks))"),
+                "没有参与排产任务的工单必须跳过，不得输出空 project 行");
+        assertTrue(currentGanttMethod.contains(".setScheduleOrderProcessId(taskExt.getScheduleOrderProcessId())"),
+                "任务行必须暴露排产工序 ID 供前端和 E2E 验证参与排产口径");
+        assertTrue(controller.contains("private boolean isScheduledGanttProcessTask(MesProTaskScheduleExtDO taskExt)"),
+                "参与排产判断必须集中在命名清晰的 helper 中");
+        assertTrue(controller.contains("return taskExt != null && taskExt.getScheduleOrderProcessId() != null;"),
+                "参与排产任务必须有排产扩展和排产工序 ID");
+        assertTrue(!controller.contains("|| task.getProcessId() != null && task.getProcessId() > 0"),
+                "当前排产甘特图不得把仅有普通 processId 的历史手工任务当作参与排产");
+        assertTrue(!currentGanttMethod.contains("taskExt != null ? taskExt.getScheduleSource() : \"MANUAL\""),
+                "当前排产甘特图不得用默认 MANUAL 兜底伪装未参与排产任务");
     }
 
     private static String readSource(String relativePath) throws Exception {

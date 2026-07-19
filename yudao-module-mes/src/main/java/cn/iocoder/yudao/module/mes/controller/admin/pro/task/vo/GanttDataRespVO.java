@@ -57,6 +57,9 @@ public class GanttDataRespVO {
     @Schema(description = "排产来源")
     private String scheduleSource;
 
+    @Schema(description = "排产工序 ID")
+    private Long scheduleOrderProcessId;
+
     @Schema(description = "是否锁定")
     private Boolean locked;
 

@@ -47,13 +47,43 @@ def main() -> None:
     )
     require_contains(
         controller,
-        ".setProcess(resolveGanttTaskProcessName(task, taskExt, scheduleOrderProcessMap, processMap))",
+        ".setProcess(resolveGanttTaskProcessName(task, taskExt, scheduleOrderProcessMap))",
         "task rows must resolve process names through the authoritative gantt helper.",
     )
     require_contains(
         controller,
+        "List<MesProTaskDO> scheduledTasks = allTasks.stream()",
+        "gantt-list must restrict the current schedule view to tasks that participated in scheduling.",
+    )
+    require_contains(
+        controller,
+        "isScheduledGanttProcessTask(taskExtMap.get(task.getId()))",
+        "gantt-list must define scheduled participation from task schedule extensions.",
+    )
+    require_contains(
+        controller,
+        "Map<Long, List<MesProTaskDO>> scheduledTaskMap",
+        "gantt-list work-order project rows must be based on scheduled task grouping.",
+    )
+    require_contains(
+        controller,
+        "List<MesProWorkOrderDO> scheduledWorkOrders = workOrders.stream()",
+        "gantt-list must filter out work orders that have no scheduled task rows.",
+    )
+    require_contains(
+        controller,
+        "if (CollUtil.isEmpty(woTasks))",
+        "gantt-list must skip work-order project rows without scheduled tasks.",
+    )
+    require_contains(
+        controller,
+        ".setScheduleOrderProcessId(taskExt.getScheduleOrderProcessId())",
+        "task rows must expose scheduleOrderProcessId for scheduled-only verification.",
+    )
+    require_contains(
+        controller,
         "GanttTaskRange workOrderRange = resolveWorkOrderGanttRange(woTasks);",
-        "work-order project rows must aggregate schedule time from all child tasks, including legacy process_id=0 tasks.",
+        "work-order project rows must aggregate schedule time from scheduled child tasks.",
     )
     require_contains(
         controller,
@@ -62,17 +92,22 @@ def main() -> None:
     )
     require_contains(
         controller,
-        "if (!shouldRenderGanttProcessTask(task, taskExt))",
-        "legacy tasks without process identity must not be emitted as process rows.",
+        "if (!isScheduledGanttProcessTask(taskExt))",
+        "tasks without schedule participation must not be emitted as current schedule rows.",
     )
     require_contains(
         controller,
-        "private boolean shouldRenderGanttProcessTask(MesProTaskDO task, MesProTaskScheduleExtDO taskExt)",
-        "gantt controller must centralize the legacy non-process task guard.",
+        "private boolean isScheduledGanttProcessTask(MesProTaskScheduleExtDO taskExt)",
+        "gantt controller must centralize the scheduled participation guard.",
     )
     require_contains(
         controller,
-        "private String resolveGanttTaskProcessName(",
+        "return taskExt != null && taskExt.getScheduleOrderProcessId() != null;",
+        "gantt controller must require schedule extension snapshots for every task row.",
+    )
+    require_contains(
+        controller,
+        "private String resolveGanttTaskProcessName(MesProTaskDO task, MesProTaskScheduleExtDO taskExt,",
         "gantt controller must centralize process-name resolution.",
     )
     require_contains(
