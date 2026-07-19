@@ -110,6 +110,22 @@ class DccControlledContentAdapterTest {
     }
 
     @Test
+    void recordPublishFinalizationStarted_shouldStartFromReadyToPublish() {
+        DccControlledFileDO candidate = finalizingFile(2002L);
+        candidate.setStatus(DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus());
+
+        adapter.recordPublishFinalizationStarted(candidate, 501L, "publish-effect-1");
+
+        verify(lifecycleCoreService).transitionVersionRefByDomainEvent(dccKey(), 2002L,
+                ControlledContentCanonicalStatus.READY_TO_PUBLISH, ControlledContentCanonicalStatus.FINALIZING,
+                DccControlledFileStatusEnum.FINALIZING.getStatus(),
+                ControlledContentTransitionAction.START_FINALIZATION,
+                501L, "dcc controlled file publish finalization started", "process-1",
+                "publish-effect-1:start-finalization");
+        verifyNoMoreInteractions(lifecycleCoreService);
+    }
+
+    @Test
     void recordFinalizationRetried_shouldMoveFailedCandidateBackToFinalizing() {
         DccControlledFileDO candidate = finalizingFile(2002L);
         candidate.setStatus(DccControlledFileStatusEnum.FINALIZATION_FAILED.getStatus());
@@ -146,6 +162,32 @@ class DccControlledContentAdapterTest {
                 DccControlledFileStatusEnum.FINALIZING.getStatus(), ControlledContentTransitionAction.START_FINALIZATION,
                 501L, "dcc form-center upload finalization started", "form-process-1",
                 "effect-idem-1:start-finalization");
+    }
+
+    @Test
+    void recordApprovedUploadReadyToPublish_shouldCreateCandidateWithoutFinalization() {
+        DccControlledFileDO candidate = pendingFile(2002L);
+        candidate.setStatus(DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus());
+        ControlledContentKey key = dccKey();
+        when(lifecycleCoreService.getActiveRef(key)).thenReturn(ControlledContentVersionRefDO.builder()
+                .id(11L)
+                .nativeVersionId(2001L)
+                .build());
+
+        adapter.recordApprovedUploadReadyToPublish(candidate, 501L, "form-process-1", "effect-idem-1");
+
+        verify(lifecycleCoreService).createCandidateRef(key, 1001L, 2002L, "V2.0",
+                DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus(), 11L, 2001L,
+                501L, "dcc form-center upload approved");
+        verify(lifecycleCoreService).transitionVersionRef(key, 2002L, ControlledContentCanonicalStatus.IN_REVIEW,
+                DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus(), ControlledContentTransitionAction.SUBMIT,
+                501L, "dcc form-center upload approved", "form-process-1");
+        verify(lifecycleCoreService).transitionVersionRefByDomainEvent(key, 2002L,
+                ControlledContentCanonicalStatus.IN_REVIEW, ControlledContentCanonicalStatus.READY_TO_PUBLISH,
+                DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus(), ControlledContentTransitionAction.APPROVE,
+                501L, "dcc form-center upload approved and waiting for publish", "form-process-1",
+                "effect-idem-1:approve");
+        verifyNoMoreInteractions(lifecycleCoreService);
     }
 
     @Test

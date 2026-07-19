@@ -791,6 +791,59 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void submitControlledFileWithoutApproval_formCenterRevisionStopsAtReadyToPublish() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.1");
+        reqVO.setChangeType(DccControlledFileChangeTypeEnum.REVISION.getCode());
+        reqVO.setFileName("SOP-001-修订");
+        mockCommonSubmitDependencies();
+        DccControlledFileMasterDO master = DccControlledFileMasterDO.builder()
+                .id(700L)
+                .categoryId(10L)
+                .directoryId(21L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .currentActiveControlledFileId(800L)
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build();
+        DccControlledFileDO activeFile = DccControlledFileDO.builder()
+                .id(800L)
+                .masterId(700L)
+                .categoryId(10L)
+                .directoryId(21L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .versionNo("V1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .sourceFileId(88L)
+                .originalFileId(88L)
+                .build();
+        when(controlledFileMasterMapper.selectListByFileNumber("SOP-001")).thenReturn(List.of(master));
+        when(controlledFileMapper.selectById(800L)).thenReturn(activeFile);
+        lenient().when(controlledFileMapper.selectList(
+                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileDO, ?>>any(), eq(700L)))
+                .thenReturn(List.of(activeFile));
+        doAnswer(invocation -> {
+            DccControlledFileDO file = invocation.getArgument(0);
+            file.setId(902L);
+            return 1;
+        }).when(controlledFileMapper).insert(any(DccControlledFileDO.class));
+
+        Long fileId = workflowService.submitControlledFileWithoutApproval(99L, reqVO,
+                "form-process-revision", "effect-idem-revision");
+
+        assertEquals(902L, fileId);
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).insert(fileCaptor.capture());
+        assertEquals(DccControlledFileChangeTypeEnum.REVISION.getCode(), fileCaptor.getValue().getChangeType());
+        assertEquals(DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus(), fileCaptor.getValue().getStatus());
+        assertEquals(88L, fileCaptor.getValue().getOriginalFileId());
+        assertEquals(100L, fileCaptor.getValue().getSourceFileId());
+        verify(platformAdapter).recordApprovedUploadReadyToPublish(fileCaptor.getValue(), 99L,
+                "form-process-revision", "effect-idem-revision");
+        verify(finalizationService, never()).activateWithoutApproval(any(Long.class), any(Boolean.class));
+    }
+
+    @Test
     void submitControlledFileWithoutApproval_allowsEmptyProductBinding() {
         DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
         reqVO.setProductMasterId(null);

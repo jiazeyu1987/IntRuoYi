@@ -5,9 +5,10 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.DccControlledFileController;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObsoleteReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePublishReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkOverlayRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
-import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObsoleteReqVO;
 import cn.iocoder.yudao.module.dcc.service.download.DccDownloadFileBinary;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
@@ -57,6 +58,8 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
     private DccControlledFileQueryService queryService;
     @Mock
     private DccControlledFileObsoleteService obsoleteService;
+    @Mock
+    private DccControlledFilePublishService publishService;
     @Mock
     private DccTrainingAssignmentAckService trainingAssignmentAckService;
 
@@ -323,6 +326,25 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
 
             assertEquals("IN_APPROVAL", result.getData().getStatus());
             verify(obsoleteService).obsoleteControlledFile(99L, 902L, reqVO);
+        }
+    }
+
+    @Test
+    void publishControlledFile_delegatesToPublishServiceWithoutPassword() {
+        DccControlledFilePublishReqVO reqVO = new DccControlledFilePublishReqVO();
+        reqVO.setReason("Release approved revision");
+        FormInstanceRespVO submitted = new FormInstanceRespVO();
+        submitted.setId(57L);
+        submitted.setStatus("IN_APPROVAL");
+        when(publishService.publishControlledFile(99L, 920L, reqVO)).thenReturn(submitted);
+
+        try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
+            securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+
+            CommonResult<FormInstanceRespVO> result = controller.publishControlledFile(920L, reqVO);
+
+            assertEquals("IN_APPROVAL", result.getData().getStatus());
+            verify(publishService).publishControlledFile(99L, 920L, reqVO);
         }
     }
 

@@ -349,12 +349,17 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                                                             String platformEventKey) {
         replaceExistingVersionOneForNasTransfer(reqVO);
         PreparedSubmitContext context = prepareSubmitContext(userId, reqVO, false, false, null, false);
-        DccControlledFileDO file = insertControlledFile(context, userId,
-                DccControlledFileStatusEnum.FINALIZING.getStatus(), null);
         String normalizedProcessInstanceId = StrUtil.trim(approvalProcessInstanceId);
         if (StrUtil.isBlank(normalizedProcessInstanceId)) {
             normalizedProcessInstanceId = null;
         }
+        boolean splitRevisionApproval = normalizedProcessInstanceId != null
+                && context.changeType() == DccControlledFileChangeTypeEnum.REVISION;
+        DccControlledFileDO file = insertControlledFile(context, userId,
+                splitRevisionApproval
+                        ? DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus()
+                        : DccControlledFileStatusEnum.FINALIZING.getStatus(),
+                null);
         if (normalizedProcessInstanceId != null) {
             controlledFileMapper.updateById(DccControlledFileDO.builder()
                     .id(file.getId())
@@ -365,6 +370,11 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         bindSubmitTickets(context, userId, file.getId());
         String normalizedEventKey = StrUtil.blankToDefault(platformEventKey,
                 "dcc-upload-without-approval:" + file.getId());
+        if (splitRevisionApproval) {
+            platformAdapter.recordApprovedUploadReadyToPublish(file, userId, normalizedProcessInstanceId,
+                    normalizedEventKey);
+            return file.getId();
+        }
         platformAdapter.recordApprovedUploadFinalizationStarted(file, userId, normalizedProcessInstanceId,
                 normalizedEventKey);
         finalizationService.activateWithoutApproval(file.getId(), true);

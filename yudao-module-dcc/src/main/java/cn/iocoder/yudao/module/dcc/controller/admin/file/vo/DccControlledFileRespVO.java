@@ -58,6 +58,7 @@ public class DccControlledFileRespVO {
     private Boolean systemRecordDownloadOpen;
     private Boolean modifying;
     private Boolean canObsolete;
+    private Boolean canPublish;
     private Boolean canManualRelease;
     private Boolean hasPendingTrainingAcknowledgement;
     private DccExternalFileReviewRespVO externalReview;

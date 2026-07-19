@@ -29,6 +29,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObs
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProjectCodeRecognitionRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePublishReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProductOptionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRecognitionMigrationImportPreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
@@ -63,6 +64,7 @@ import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMetadataImportE
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileBatchRecognitionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileNasTransferService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileProjectCodeRecognitionService;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFilePublishService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileUploadService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileWorkflowService;
 import cn.iocoder.yudao.module.dcc.service.file.DccDmrSheetExportService;
@@ -143,6 +145,8 @@ public class DccControlledFileController {
     private DccControlledFileBatchRecognitionService batchRecognitionService;
     @Resource
     private DccControlledFileObsoleteService obsoleteService;
+    @Resource
+    private DccControlledFilePublishService publishService;
     @Resource
     private DccControlledFileMessageReplayService messageReplayService;
     @Resource
@@ -789,6 +793,14 @@ public class DccControlledFileController {
     public CommonResult<FormInstanceRespVO> obsoleteControlledFile(@PathVariable("id") Long id,
                                                         @Valid @RequestBody DccControlledFileObsoleteReqVO reqVO) {
         return success(obsoleteService.obsoleteControlledFile(getLoginUserId(), id, reqVO));
+    }
+
+    @PostMapping("/{id:\\d+}/publish")
+    @Operation(summary = "Publish an approved revision candidate")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<FormInstanceRespVO> publishControlledFile(@PathVariable("id") Long id,
+                                                                  @Valid @RequestBody DccControlledFilePublishReqVO reqVO) {
+        return success(publishService.publishControlledFile(getLoginUserId(), id, reqVO));
     }
 
     @PostMapping("/{id:\\d+}/training-acknowledge")

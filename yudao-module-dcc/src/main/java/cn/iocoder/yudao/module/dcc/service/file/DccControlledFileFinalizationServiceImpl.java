@@ -60,6 +60,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PDF_CONVERSION_CONFIG_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PDF_CONVERSION_FAILED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PUBLISH_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_GENERATION_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_RETRY_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_INVALID;
@@ -126,6 +127,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     private DccObsoleteFileStorageService obsoleteFileStorageService;
     @Resource
     private DccControlledContentAdapter platformAdapter;
+    @Resource
+    private DccControlledFilePendingActionGuard pendingActionGuard;
 
     @Override
     public void handleProcessInstanceStatusChanged(BpmProcessInstanceStatusEvent event) {
@@ -180,6 +183,26 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         String eventKey = "dcc-finalization-retry:" + id;
         platformAdapter.recordFinalizationRetried(file, null, eventKey);
         runFinalizationWithFailureHandling(file, null, eventKey);
+    }
+
+    @Override
+    public void precheckPublishControlledFile(Long userId, Long id) {
+        requirePublishReadyCandidate(userId, id, true);
+    }
+
+    @Override
+    public void applyApprovedPublishControlledFile(Long userId, Long id, String eventKey) {
+        DccControlledFileDO file = requirePublishReadyCandidate(userId, id, false);
+        String normalizedEventKey = StrUtil.blankToDefault(StrUtil.trim(eventKey), "dcc-publish:" + id);
+        controlledFileMapper.updateById(DccControlledFileDO.builder()
+                .id(id)
+                .status(DccControlledFileStatusEnum.FINALIZING.getStatus())
+                .finalizationError("")
+                .build());
+        file.setStatus(DccControlledFileStatusEnum.FINALIZING.getStatus());
+        file.setFinalizationError("");
+        platformAdapter.recordPublishFinalizationStarted(file, userId, normalizedEventKey);
+        runFinalizationWithFailureHandling(file, userId, normalizedEventKey);
     }
 
     @Override
@@ -239,6 +262,22 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
 
     private boolean isRevisionApprovalSplitCandidate(DccControlledFileDO file) {
         return DccControlledFileChangeTypeEnum.REVISION.getCode().equals(file.getChangeType());
+    }
+
+    private DccControlledFileDO requirePublishReadyCandidate(Long userId, Long id, boolean enforcePendingActionGuard) {
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (!DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus().equals(file.getStatus())
+                || !permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                DccFileCategoryPermissionActionEnum.APPROVE)) {
+            throw exception(CONTROLLED_FILE_PUBLISH_NOT_ALLOWED);
+        }
+        if (enforcePendingActionGuard) {
+            pendingActionGuard.assertNoPendingBusinessAction(file);
+        }
+        return file;
     }
 
     private void runFinalizationWithFailureHandling(Long fileId) {

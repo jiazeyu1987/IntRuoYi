@@ -81,6 +81,16 @@ public class DccControlledContentAdapter {
                 file.getProcessInstanceId(), requireEventKey(eventKey, "approval") + ":approve");
     }
 
+    public void recordPublishFinalizationStarted(DccControlledFileDO file, Long actorId, String eventKey) {
+        requireFile(file);
+        lifecycleCoreService.transitionVersionRefByDomainEvent(dccKey(file), file.getId(),
+                ControlledContentCanonicalStatus.READY_TO_PUBLISH, ControlledContentCanonicalStatus.FINALIZING,
+                DccControlledFileStatusEnum.FINALIZING.getStatus(),
+                ControlledContentTransitionAction.START_FINALIZATION,
+                actorId, "dcc controlled file publish finalization started", file.getProcessInstanceId(),
+                requireEventKey(eventKey, "publish finalization") + ":start-finalization");
+    }
+
     public void recordApprovedUploadFinalizationStarted(DccControlledFileDO candidate, Long actorId,
                                                         String approvalProcessInstanceId, String eventKey) {
         requireFile(candidate);
@@ -106,6 +116,28 @@ public class DccControlledContentAdapter {
                 candidate.getStatus(), ControlledContentTransitionAction.START_FINALIZATION,
                 actorId, "dcc form-center upload finalization started", approvalProcessInstanceId,
                 normalizedEventKey + ":start-finalization");
+    }
+
+    public void recordApprovedUploadReadyToPublish(DccControlledFileDO candidate, Long actorId,
+                                                   String approvalProcessInstanceId, String eventKey) {
+        requireFile(candidate);
+        String normalizedEventKey = requireEventKey(eventKey, "form-center upload ready to publish");
+        ControlledContentKey key = dccKey(candidate);
+        ControlledContentVersionRefDO activeRef = lifecycleCoreService.getActiveRef(key);
+        lifecycleCoreService.createCandidateRef(key, candidate.getMasterId(), candidate.getId(),
+                candidate.getVersionNo(), candidate.getStatus(),
+                activeRef == null ? null : activeRef.getId(),
+                activeRef == null ? null : activeRef.getNativeVersionId(),
+                actorId, "dcc form-center upload approved");
+        lifecycleCoreService.transitionVersionRef(key, candidate.getId(),
+                ControlledContentCanonicalStatus.IN_REVIEW, candidate.getStatus(),
+                ControlledContentTransitionAction.SUBMIT, actorId,
+                "dcc form-center upload approved", approvalProcessInstanceId);
+        lifecycleCoreService.transitionVersionRefByDomainEvent(key, candidate.getId(),
+                ControlledContentCanonicalStatus.IN_REVIEW, ControlledContentCanonicalStatus.READY_TO_PUBLISH,
+                candidate.getStatus(), ControlledContentTransitionAction.APPROVE,
+                actorId, "dcc form-center upload approved and waiting for publish", approvalProcessInstanceId,
+                normalizedEventKey + ":approve");
     }
 
     public void recordFinalizationFailed(DccControlledFileDO file, Long actorId, String reason, String eventKey) {

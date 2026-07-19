@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectPrecheck
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectResult;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormControlledActionLifecycleAdapter;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -24,7 +25,7 @@ public class DccControlledFileFormEffectExecutor
 
     private final DccControlledFileWorkflowService workflowService;
 
-    public DccControlledFileFormEffectExecutor(DccControlledFileWorkflowService workflowService) {
+    public DccControlledFileFormEffectExecutor(@Lazy DccControlledFileWorkflowService workflowService) {
         this.workflowService = workflowService;
     }
 

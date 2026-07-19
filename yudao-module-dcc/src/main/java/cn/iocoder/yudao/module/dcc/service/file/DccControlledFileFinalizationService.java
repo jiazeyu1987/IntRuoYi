@@ -9,6 +9,10 @@ public interface DccControlledFileFinalizationService {
 
     void retryStamp(Long id);
 
+    void precheckPublishControlledFile(Long userId, Long id);
+
+    void applyApprovedPublishControlledFile(Long userId, Long id, String eventKey);
+
     void releaseManualDistribution(Long userId, Long id);
 
     default void activateWithoutApproval(Long id) {
