@@ -445,10 +445,11 @@ class MesProBatchRecordExecutionFieldAuditControllerTest {
 
     @Test
     void mappingsAndPermissions_matchFrozenFieldAuditContract() throws Exception {
-        assertMethod(MesProBatchRecordExecutionFieldAuditController.class, "saveChanges",
+        assertRawMethod(MesProBatchRecordExecutionFieldAuditController.class, "saveChanges",
                 new Class[]{MesProBatchRecordExecutionFieldAuditSaveChangesReqVO.class},
                 PutMapping.class, "/save-changes",
-                "mes:pro-batch-record-execution:field-audit-update");
+                "@ss.hasPermission('mes:pro-batch-record-execution:field-audit-update') "
+                        + "or (#reqVO.workTaskId != null and @ss.hasPermission('mes:pro-batch-record-execution:update'))");
         assertMethod(MesProBatchRecordExecutionFieldAuditController.class, "getPage",
                 new Class[]{MesProBatchRecordExecutionFieldAuditPageReqVO.class},
                 GetMapping.class, "/page",
@@ -491,6 +492,13 @@ class MesProBatchRecordExecutionFieldAuditControllerTest {
 
     private void assertMethod(Class<?> controllerClass, String methodName, Class<?>[] parameterTypes,
                               Class<?> mappingClass, String mappingPath, String permission) throws Exception {
+        assertRawMethod(controllerClass, methodName, parameterTypes, mappingClass, mappingPath,
+                "@ss.hasPermission('" + permission + "')");
+    }
+
+    private void assertRawMethod(Class<?> controllerClass, String methodName, Class<?>[] parameterTypes,
+                                 Class<?> mappingClass, String mappingPath, String preAuthorizeExpression)
+            throws Exception {
         Method method = controllerClass.getDeclaredMethod(methodName, parameterTypes);
         if (mappingClass == PutMapping.class) {
             assertArrayEquals(new String[]{mappingPath}, method.getAnnotation(PutMapping.class).value());
@@ -501,8 +509,7 @@ class MesProBatchRecordExecutionFieldAuditControllerTest {
         } else {
             fail("Unsupported mapping annotation: " + mappingClass);
         }
-        assertEquals("@ss.hasPermission('" + permission + "')",
-                method.getAnnotation(PreAuthorize.class).value());
+        assertEquals(preAuthorizeExpression, method.getAnnotation(PreAuthorize.class).value());
     }
 
     private void requireGetter(Class<?> type, String getterName) {

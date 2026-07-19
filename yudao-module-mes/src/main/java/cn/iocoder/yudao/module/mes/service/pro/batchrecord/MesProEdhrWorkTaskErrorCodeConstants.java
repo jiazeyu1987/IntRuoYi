@@ -28,4 +28,8 @@ public interface MesProEdhrWorkTaskErrorCodeConstants {
             new ErrorCode(1_040_751_410, "eDHR 工作任务候选来源无效");
     ErrorCode PRO_EDHR_WORK_TASK_ADVANCE_PREREQUISITE_MISSING =
             new ErrorCode(1_040_751_411, "eDHR 推进前置条件缺失：{}");
+    ErrorCode PRO_EDHR_WORK_TASK_OWNERSHIP_SOURCE_MISSING =
+            new ErrorCode(1_040_751_412, "eDHR 工作任务缺少责任来源标记：{}");
+    ErrorCode PRO_EDHR_WORK_TASK_OWNERSHIP_TRANSFER_LOCKED =
+            new ErrorCode(1_040_751_413, "eDHR 工作任务所有权已锁定，不能自动转移：{}");
 }

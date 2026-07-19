@@ -30,6 +30,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -123,6 +124,45 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
             assertEquals("EDHR_SIGNATURE_TIME_V1", signature.getSelectedTimePolicyVersion());
             assertNotNull(signature.getSelectedTimeAuditHash());
             assertTrue(signature.getSelectedTimeAuditHash().matches("[0-9a-f]{64}"));
+        }
+    }
+
+    @Test
+    void recordSubmitSignature_dynamicFillerWithoutStaticPostOrRoleStillPersistsAuditedSignature() {
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(810L);
+            when(authorizationService.isElectronicSignatureEnabled(810L)).thenReturn(true);
+            when(adminUserService.getUser(810L)).thenReturn(AdminUserDO.builder()
+                    .id(810L)
+                    .username("wangxin")
+                    .nickname("王歆")
+                    .deptId(166L)
+                    .postIds(Set.of())
+                    .password("encoded-password")
+                    .build());
+            when(adminUserService.isPasswordMatch("secret", "encoded-password")).thenReturn(true);
+            DeptDO dept = new DeptDO();
+            dept.setId(166L);
+            dept.setName("璞润医疗");
+            when(deptService.getDept(166L)).thenReturn(dept);
+            when(permissionService.getUserRoleIdListByUserId(810L)).thenReturn(Set.of());
+            when(signatureMapper.insert(any(MesProBatchRecordExecutionSignatureDO.class))).thenReturn(1);
+
+            signatureService.recordSubmitSignature(784L, "secret", "提交执行");
+
+            ArgumentCaptor<MesProBatchRecordExecutionSignatureDO> captor =
+                    ArgumentCaptor.forClass(MesProBatchRecordExecutionSignatureDO.class);
+            verify(signatureMapper).insert(captor.capture());
+            MesProBatchRecordExecutionSignatureDO signature = captor.getValue();
+            assertEquals(784L, signature.getExecutionId());
+            assertEquals(810L, signature.getActorId());
+            assertEquals("wangxin", signature.getActorUsernameSnapshot());
+            assertEquals("王歆", signature.getActorNicknameSnapshot());
+            assertEquals("璞润医疗", signature.getActorDeptNameSnapshot());
+            assertNull(signature.getActorPostNamesSnapshot());
+            assertNull(signature.getActorRoleNamesSnapshot());
+            assertEquals("CAPTURED_PARTIAL_ORG", signature.getSnapshotStatus());
+            assertEquals("统一电子签名授权启用；组织快照缺少岗位/角色配置", signature.getAuthorizationBasis());
         }
     }
 

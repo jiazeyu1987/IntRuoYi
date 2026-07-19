@@ -294,6 +294,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         }
         if (workTaskId != null) {
             workTaskService.validateWritableFillTaskForExecution(workTaskId, execution.getId());
+            return buildResp(execution);
         }
         requireExecutionAbility(execution, workTaskId, "VIEW",
                 "mes:pro-batch-record-execution:query", "查看 eDHR 执行详情");
@@ -424,11 +425,10 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     @Transactional(rollbackFor = Exception.class)
     public void submitBatchRecordExecution(MesProBatchRecordExecutionSubmitReqVO reqVO) {
         MesProBatchRecordExecutionDO execution = getDraftExecution(reqVO.getId());
-        requireExecutionAbility(execution, reqVO.getWorkTaskId(), "SIGN",
-                "mes:pro-batch-record-execution:submit", "提交电子批记录审批");
+        requireSubmitAbilityOrFillTask(execution, reqVO.getWorkTaskId());
         MesProBatchRecordDomainTraceDetailRespVO domainTrace = domainTraceService.verifyForSubmit(execution.getId());
         ApprovalExecutionContext approvalContext = validateApprovalSubmissionPrerequisites(execution);
-        boolean ordinaryProcessSubmit = !hasReviewSignatureAssignments(execution);
+        boolean ordinaryProcessSubmit = isRouteBoundBatchExecutionForm(execution) || !hasReviewSignatureAssignments(execution);
         if (ordinaryProcessSubmit) {
             submitOrdinaryProcessFill(reqVO, execution, approvalContext, domainTrace);
             return;
@@ -1023,6 +1023,15 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .setActionName(actionName));
     }
 
+    private void requireSubmitAbilityOrFillTask(MesProBatchRecordExecutionDO execution, Long workTaskId) {
+        if (workTaskId != null) {
+            workTaskService.validateWritableFillTaskForExecution(workTaskId, execution.getId());
+            return;
+        }
+        requireExecutionAbility(execution, null, "SIGN",
+                "mes:pro-batch-record-execution:submit", "提交电子批记录审批");
+    }
+
     private String resolveApprovalActionAbility(MesProEdhrWorkTaskDO workTask) {
         if (workTask != null
                 && Objects.equals(workTask.getTaskType(), MesProEdhrWorkTaskService.TASK_TYPE_REVIEW)) {
@@ -1410,6 +1419,12 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             }
         }
         return false;
+    }
+
+    private boolean isRouteBoundBatchExecutionForm(MesProBatchRecordExecutionDO execution) {
+        return execution != null
+                && (execution.getRouteBindingId() != null
+                || StrUtil.isNotBlank(execution.getRouteBindingSnapshotHash()));
     }
 
     private boolean isCurrentProcessReviewSignature(JSONObject cell, JSONObject signature) {

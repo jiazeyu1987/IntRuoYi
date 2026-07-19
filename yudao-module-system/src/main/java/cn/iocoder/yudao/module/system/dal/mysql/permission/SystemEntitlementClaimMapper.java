@@ -22,6 +22,15 @@ public interface SystemEntitlementClaimMapper extends BaseMapperX<SystemEntitlem
     }
 
     default List<SystemEntitlementClaimDO> selectListBySource(Long tenantId, String sourceType, String sourceKey,
+                                                              String policyCode) {
+        return selectList(new LambdaQueryWrapperX<SystemEntitlementClaimDO>()
+                .eq(SystemEntitlementClaimDO::getTenantId, tenantId)
+                .eq(SystemEntitlementClaimDO::getSourceType, sourceType)
+                .eq(SystemEntitlementClaimDO::getSourceKey, sourceKey)
+                .eq(SystemEntitlementClaimDO::getPolicyCode, policyCode));
+    }
+
+    default List<SystemEntitlementClaimDO> selectListBySource(Long tenantId, String sourceType, String sourceKey,
                                                               String policyCode, Long resolvedUserId) {
         return selectList(new LambdaQueryWrapperX<SystemEntitlementClaimDO>()
                 .eq(SystemEntitlementClaimDO::getTenantId, tenantId)

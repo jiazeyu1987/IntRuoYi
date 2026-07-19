@@ -92,6 +92,28 @@ class SystemEntitlementServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void syncClaims_reactivatesRevokedClaimWhenFillerReturnsToSameUser() {
+        entitlementService.syncClaims(command("routeA|reportA|v1|rule1", Set.of(101L), "digest-a"));
+        entitlementService.syncClaims(command("routeA|reportA|v1|rule1", Set.of(202L), "digest-b"));
+
+        entitlementService.syncClaims(command("routeA|reportA|v1|rule1", Set.of(101L), "digest-c"));
+
+        List<SystemEntitlementClaimDO> oldClaims = claimMapper.selectListBySource(TENANT_ID, SOURCE_TYPE,
+                "routeA|reportA|v1|rule1", POLICY_CODE, 101L);
+        assertEquals(1, oldClaims.size());
+        assertEquals("ACTIVE", oldClaims.get(0).getStatus());
+        assertEquals("digest-c", oldClaims.get(0).getSourceDigest());
+        assertNull(oldClaims.get(0).getRevokedAt());
+        assertEquals(4, grantMapper.selectActiveListByUserId(TENANT_ID, 101L).size());
+
+        List<SystemEntitlementClaimDO> newClaims = claimMapper.selectListBySource(TENANT_ID, SOURCE_TYPE,
+                "routeA|reportA|v1|rule1", POLICY_CODE, 202L);
+        assertEquals(1, newClaims.size());
+        assertTrue(newClaims.stream().allMatch(claim -> "REVOKED".equals(claim.getStatus())));
+        assertTrue(grantMapper.selectActiveListByUserId(TENANT_ID, 202L).isEmpty());
+    }
+
+    @Test
     void syncClaims_keepsGrantWhenOtherActiveSourcesRemain() {
         entitlementService.syncClaims(command("routeA|reportA|v1|rule1", Set.of(101L), "digest-a"));
         entitlementService.syncClaims(command("routeB|reportB|v1|rule2", Set.of(101L), "digest-b"));

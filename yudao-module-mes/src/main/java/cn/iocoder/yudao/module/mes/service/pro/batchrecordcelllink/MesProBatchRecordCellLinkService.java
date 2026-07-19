@@ -15,5 +15,5 @@ public interface MesProBatchRecordCellLinkService {
 
     BatchRecordCellLinkRulesSaveRespVO saveRules(BatchRecordCellLinkRulesSaveReqVO reqVO);
 
-    BatchRecordCellLinkPrefillRespVO getPrefill(Long targetExecutionId);
+    BatchRecordCellLinkPrefillRespVO getPrefill(Long targetExecutionId, Long workTaskId);
 }

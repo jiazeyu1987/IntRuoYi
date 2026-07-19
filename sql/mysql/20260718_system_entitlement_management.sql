@@ -1,4 +1,6 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260717_mes_edhr_filler_minimal_permissions; type=schema; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
+-- System entitlement ledger and minimal eDHR filler policy.
+-- Fail fast: this migration creates auditable dynamic entitlement tables and does not mutate static roles.
 
 CREATE TABLE IF NOT EXISTS `system_entitlement_policy` (
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -108,13 +110,15 @@ SELECT
     'mes:pro-edhr-batch-execution:query',
     'mes:pro-edhr-batch-execution:update',
     'mes:pro-batch-record-execution:query',
-    'mes:pro-batch-record-execution:update'
+    'mes:pro-batch-record-execution:update',
+    'mes:pro-edhr-work-task:query'
   ),
   JSON_ARRAY(
     JSON_OBJECT('permission', 'mes:pro-edhr-batch-execution:query'),
     JSON_OBJECT('permission', 'mes:pro-edhr-batch-execution:update'),
     JSON_OBJECT('permission', 'mes:pro-batch-record-execution:query'),
-    JSON_OBJECT('permission', 'mes:pro-batch-record-execution:update')
+    JSON_OBJECT('permission', 'mes:pro-batch-record-execution:update'),
+    JSON_OBJECT('permission', 'mes:pro-edhr-work-task:query')
   ),
   JSON_ARRAY(),
   '1',

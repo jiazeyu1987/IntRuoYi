@@ -54,6 +54,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -92,6 +93,8 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     private MesProEdhrOperationAuditService operationAuditService;
     @MockitoBean
     private MesProRouteProcessService routeProcessService;
+    @MockitoBean
+    private MesProEdhrWorkTaskService workTaskService;
 
     @BeforeEach
     void setTenant() {
@@ -326,6 +329,36 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     }
 
     @Test
+    void saveRule_reconcilesActiveWorkTaskOwnershipWithRouteSourceKey() {
+        insertRouteBatchRecord(8824L, 5824L, "REPORT-OWN-ROUTE", null, 89201L, 89202L);
+        when(adminUserApi.getUserList(List.of(511L))).thenReturn(List.of(
+                adminUser(511L, "jiazeyu", CommonStatusEnum.ENABLE.getStatus())));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+            processFormPermissionRuleService.saveRule(
+                    new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+                            .setRouteProcessId(5824L)
+                            .setBatchRecordReportId("REPORT-OWN-ROUTE")
+                            .setFillRule(candidateRule("USERS", List.of(511L), "ANY_ONE", 120,
+                                    true, "路线级填写人换人")));
+        }
+
+        ArgumentCaptor<MesProEdhrProcessFormPermissionRuleDO> ruleCaptor =
+                ArgumentCaptor.forClass(MesProEdhrProcessFormPermissionRuleDO.class);
+        verify(workTaskService).reconcileProcessFormFillTaskOwnership(
+                eq("ROUTE|5824|REPORT-OWN-ROUTE|89202"),
+                ruleCaptor.capture(),
+                eq("填写人配置变更"));
+        MesProEdhrProcessFormPermissionRuleDO rule = ruleCaptor.getValue();
+        assertEquals(5824L, rule.getRouteProcessId());
+        assertEquals("REPORT-OWN-ROUTE", rule.getBatchRecordReportId());
+        assertEquals(89202L, rule.getBatchRecordVersionId());
+        assertEquals("511", rule.getCandidateSourceIds());
+    }
+
+    @Test
     void saveRuleByReport_syncsFormLevelFillerEntitlementWithStableSourceKey() {
         insertRouteBatchRecord(8822L, 5822L, "REPORT-ENT-FORM", null, 89001L, 89002L);
         when(adminUserApi.getUserList(List.of(503L))).thenReturn(List.of(
@@ -353,6 +386,35 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         assertEquals(Set.of(503L), request.getResolvedUserIds());
         assertEquals(113L, request.getOperatorUserId());
         assertEquals("aoteman", request.getOperatorUsername());
+    }
+
+    @Test
+    void saveRuleByReport_reconcilesActiveWorkTaskOwnershipWithFormSourceKey() {
+        insertRouteBatchRecord(8825L, 5825L, "REPORT-OWN-FORM", null, 89301L, 89302L);
+        when(adminUserApi.getUserList(List.of(512L))).thenReturn(List.of(
+                adminUser(512L, "jiazeyu", CommonStatusEnum.ENABLE.getStatus())));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+            processFormPermissionRuleService.saveRuleByReport(
+                    new MesProEdhrBatchRecordFormPermissionRuleSaveReqVO()
+                            .setBatchRecordReportId("REPORT-OWN-FORM")
+                            .setFillRule(candidateRule("USERS", List.of(512L), "ANY_ONE", null,
+                                    true, "表单级填写人换人")));
+        }
+
+        ArgumentCaptor<MesProEdhrProcessFormPermissionRuleDO> ruleCaptor =
+                ArgumentCaptor.forClass(MesProEdhrProcessFormPermissionRuleDO.class);
+        verify(workTaskService).reconcileProcessFormFillTaskOwnership(
+                eq("FORM|REPORT-OWN-FORM|89302"),
+                ruleCaptor.capture(),
+                eq("填写人配置变更"));
+        MesProEdhrProcessFormPermissionRuleDO rule = ruleCaptor.getValue();
+        assertEquals(0L, rule.getRouteProcessId());
+        assertEquals("REPORT-OWN-FORM", rule.getBatchRecordReportId());
+        assertEquals(89302L, rule.getBatchRecordVersionId());
+        assertEquals("512", rule.getCandidateSourceIds());
     }
 
     @Test
@@ -658,6 +720,26 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         assertEquals("CONFIGURED", result.getFillRuleStatus());
         assertEquals(1, result.getAffectedRouteBindingCount());
         assertEquals("表单级回显填写人", result.getFillRule().getCandidateUsers().get(0).getDisplayName());
+    }
+
+    @Test
+    void getRule_prefersVersionedRouteFillRuleOverLegacyNullVersionRule() {
+        insertRouteBatchRecord(8817L, 5817L, "REPORT-VERSION-DETAIL", null, 77003L, 77032L);
+        processFormPermissionRuleMapper.insert(permissionRule(5817L, "REPORT-VERSION-DETAIL", null,
+                "FILL", "", "USER", "405", "旧版本填写人"));
+        processFormPermissionRuleMapper.insert(permissionRule(5817L, "REPORT-VERSION-DETAIL", 77032L,
+                "FILL", "", "USER", "406", "当前版本填写人"));
+        when(adminUserApi.getUserList(List.of(405L))).thenReturn(List.of(
+                adminUser(405L, "旧版本填写人", CommonStatusEnum.ENABLE.getStatus())));
+        when(adminUserApi.getUserList(List.of(406L))).thenReturn(List.of(
+                adminUser(406L, "当前版本填写人", CommonStatusEnum.ENABLE.getStatus())));
+
+        MesProEdhrProcessFormPermissionRuleRespVO result =
+                processFormPermissionRuleService.getRule(5817L, "REPORT-VERSION-DETAIL");
+
+        assertEquals("CONFIGURED", result.getFillRuleStatus());
+        assertEquals(List.of(406L), result.getFillRule().getCandidateSourceIds());
+        assertEquals("当前版本填写人", result.getFillRule().getCandidateUsers().get(0).getDisplayName());
     }
 
     @Test

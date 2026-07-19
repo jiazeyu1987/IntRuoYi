@@ -153,6 +153,16 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
                 .orderByAsc(MesProEdhrWorkTaskDO::getId));
     }
 
+    default List<MesProEdhrWorkTaskDO> selectActiveFillOrReworkList() {
+        return selectList(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
+                .in(MesProEdhrWorkTaskDO::getTaskType, "FILL", "REWORK")
+                .in(MesProEdhrWorkTaskDO::getStatus,
+                        MesProEdhrWorkTaskStatus.TODO,
+                        MesProEdhrWorkTaskStatus.DOING,
+                        MesProEdhrWorkTaskStatus.OVERDUE)
+                .orderByAsc(MesProEdhrWorkTaskDO::getId));
+    }
+
     default List<MesProEdhrWorkTaskDO> selectActiveListByExecutionAndBpmTaskId(Long executionId, String bpmTaskId) {
         return selectList(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
                 .eq(MesProEdhrWorkTaskDO::getExecutionId, executionId)

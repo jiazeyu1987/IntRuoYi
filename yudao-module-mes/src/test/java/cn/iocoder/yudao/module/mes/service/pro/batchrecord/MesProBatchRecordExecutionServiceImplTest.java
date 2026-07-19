@@ -1049,6 +1049,92 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void submitWithValidatedFillWorkTaskDoesNotRequireExecutionScopeSign() {
+        MesProBatchRecordExecutionDO execution =
+                insertExecution(0, "BRE-SUBMIT-WORK-TASK-SIGN", "BATCH-SUBMIT-WORK-TASK-SIGN");
+        String cellValuesJson = "[{\"rowIndex\":4,\"columnIndex\":5,\"valueType\":\"NUMBER\","
+                + "\"value\":37.5,\"valueDisplay\":\"37.5\"}]";
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(requiredFieldOrdinaryExecutionSnapshotJson())
+                .setCellValuesJson(cellValuesJson)
+                .setCellValuesHash(MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(cellValuesJson)));
+        when(workTaskService.validateWritableFillTaskForExecution(8001L, execution.getId()))
+                .thenReturn(new MesProEdhrWorkTaskDO()
+                        .setId(8001L)
+                        .setExecutionId(execution.getId())
+                        .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_FILL)
+                        .setStatus("TODO"));
+        doThrow(new IllegalStateException("execution scope SIGN should not be required for an assigned fill task"))
+                .when(permissionGateService)
+                .requireAbility(argThat(command ->
+                        "BATCH_RECORD_EXECUTION".equals(command.getObjectType())
+                                && String.valueOf(execution.getId()).equals(command.getObjectId())
+                                && "SIGN".equals(command.getAbility())));
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交填写"))
+                .thenReturn(1404L);
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                    .setId(execution.getId())
+                    .setWorkTaskId(8001L)
+                    .setPassword("secret")
+                    .setComment("提交填写"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(workTaskService).validateWritableFillTaskForExecution(8001L, execution.getId());
+        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "提交填写");
+        verify(workTaskService).completeFillAndCreateNextFillAfterOrdinarySubmit(8001L, execution.getId());
+        MesProBatchRecordExecutionDO completed = executionMapper.selectById(execution.getId());
+        assertEquals(4, completed.getStatus());
+        assertEquals(99L, completed.getSubmittedBy());
+        assertNull(completed.getProcessInstanceId());
+    }
+
+    @Test
+    void submitBatchExecutionSlotFormWithReviewSignatureCompletesFillWithoutCreatingReviewOrBpm() {
+        MesProBatchRecordExecutionDO execution = attachReviewSignatureSnapshot(
+                insertExecution(0, "BRE-SUBMIT-SLOT-DIRECT", "BATCH-SUBMIT-SLOT-DIRECT"));
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setFormSlotType("MAIN")
+                .setRecordCategory("BATCH_RECORD")
+                .setValidationProfile("CONTROLLED_BATCH")
+                .setRouteBindingId(91001L)
+                .setRouteBindingSnapshotHash("slot-direct-route-binding-hash"));
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交填写"))
+                .thenReturn(1403L);
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                    .setId(execution.getId())
+                    .setWorkTaskId(8001L)
+                    .setPassword("secret")
+                    .setComment("提交填写"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "提交填写");
+        verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
+        verify(workTaskService, never()).createReviewTasks(anyLong(), anyLong(), any());
+        verify(workTaskService).completeFillAndCreateNextFillAfterOrdinarySubmit(8001L, execution.getId());
+        assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
+
+        MesProBatchRecordExecutionDO completed = executionMapper.selectById(execution.getId());
+        assertEquals(4, completed.getStatus());
+        assertEquals(99L, completed.getSubmittedBy());
+        assertNotNull(completed.getSubmittedAt());
+        assertNull(completed.getProcessInstanceId());
+    }
+
+    @Test
     void submitOrdinaryProcessIgnoresReleaseApprovalSignatureCell() {
         MesProBatchRecordExecutionDO execution =
                 insertExecution(0, "BRE-SUBMIT-RELEASE-CELL", "BATCH-SUBMIT-RELEASE-CELL");
@@ -2799,8 +2885,6 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .build();
         routeProcessMapper.insert(routeProcess);
         MesProBatchRecordReportDO report = report("report-version-snapshot");
-        report.setBatchRecordDefinitionId(70001L);
-        report.setBatchRecordVersionId(70002L);
         reportMapper.insert(report);
         when(jimuReportGateway.getReportJson("report-version-snapshot")).thenReturn(sampleEditableReportJson());
 
@@ -2813,11 +2897,11 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                         .setBatchCode("BATCH-VERSION-SNAPSHOT"));
 
         MesProBatchRecordExecutionDO execution = executionMapper.selectById(resp.getId());
-        assertEquals(70001L, execution.getBatchRecordDefinitionId());
-        assertEquals(70002L, execution.getBatchRecordVersionId());
+        assertEquals(report.getBatchRecordDefinitionId(), execution.getBatchRecordDefinitionId());
+        assertEquals(report.getBatchRecordVersionId(), execution.getBatchRecordVersionId());
         assertEquals(routeProcess.getRouteId(), execution.getRouteId());
-        assertEquals(70001L, resp.getBatchRecordDefinitionId());
-        assertEquals(70002L, resp.getBatchRecordVersionId());
+        assertEquals(report.getBatchRecordDefinitionId(), resp.getBatchRecordDefinitionId());
+        assertEquals(report.getBatchRecordVersionId(), resp.getBatchRecordVersionId());
         assertEquals(routeProcess.getRouteId(), resp.getRouteId());
     }
 
@@ -3225,6 +3309,25 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("ROUTE-01", page.getList().get(0).getRouteCode());
         assertEquals(Boolean.TRUE, page.getList().get(0).getBindingResolved());
         assertEquals(Boolean.TRUE, page.getList().get(0).getCanOpen());
+    }
+
+    @Test
+    void getExecution_withValidatedFillWorkTaskUsesWorkTaskAccessWithoutExecutionScopeView() {
+        MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-FILL-WORK-TASK-VIEW", "BATCH-FILL-WORK-TASK-VIEW");
+        Long workTaskId = 7001L;
+        when(workTaskService.validateWritableFillTaskForExecution(workTaskId, execution.getId()))
+                .thenReturn(new MesProEdhrWorkTaskDO()
+                        .setId(workTaskId)
+                        .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_FILL)
+                        .setExecutionId(execution.getId()));
+        doThrow(new IllegalStateException("execution scope VIEW should not be required for an assigned fill task"))
+                .when(permissionGateService).requireAbility(any());
+
+        MesProBatchRecordExecutionRespVO detail = executionService.getBatchRecordExecution(execution.getId(), workTaskId);
+
+        assertEquals(execution.getId(), detail.getId());
+        verify(workTaskService).validateWritableFillTaskForExecution(workTaskId, execution.getId());
+        verify(permissionGateService, never()).requireAbility(any());
     }
 
     @Test
@@ -3861,6 +3964,12 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     private MesProBatchRecordReportDO report(String reportId) {
+        MesProBatchRecordDefinitionDO definition = batchRecordDefinition("电子批记录");
+        definitionMapper.insert(definition);
+        MesProBatchRecordVersionDO version = batchRecordVersion(definition.getId(), "V1.0", "APPROVED", null);
+        versionMapper.insert(version);
+        definition.setCurrentVersionId(version.getId());
+        definitionMapper.updateById(definition);
         MesProBatchRecordReportDO report = new MesProBatchRecordReportDO();
         report.setSampleKey("sample-key");
         report.setRouteKey("route-key");
@@ -3873,6 +3982,8 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         report.setReportName("电子批记录");
         report.setReportCategoryId("cat-1");
         report.setLastImportTime(LocalDateTime.now());
+        report.setBatchRecordDefinitionId(definition.getId());
+        report.setBatchRecordVersionId(version.getId());
         return report;
     }
 

@@ -2,12 +2,15 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskArchiveRuleReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskAssignmentRuleRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskCloseRuleReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
@@ -26,6 +29,8 @@ import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
 import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.api.permission.dto.SystemEntitlementRevokeReqDTO;
+import cn.iocoder.yudao.module.system.api.permission.dto.SystemEntitlementSyncReqDTO;
 import cn.iocoder.yudao.module.system.api.permission.RoleApi;
 import cn.iocoder.yudao.module.system.api.permission.dto.RoleRespDTO;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
@@ -40,6 +45,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.time.LocalDateTime;
 
@@ -51,6 +57,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWork
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_REVIEW_CONTEXT_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_STATUS_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -101,6 +108,12 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
                         .routeId(invocation.getArgument(1))
                         .processId(invocation.getArgument(2))
                         .build());
+        lenient().when(routeProcessService.resolveFrozenRouteProcess(any(), any(), any()))
+                .thenAnswer(invocation -> MesProRouteProcessDO.builder()
+                        .id(invocation.getArgument(0))
+                        .routeId(invocation.getArgument(1))
+                        .processId(invocation.getArgument(2))
+                        .build());
     }
 
     @Test
@@ -123,6 +136,27 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
         assertEquals(routeTask.getId(), fillTask.getBatchTaskId());
         assertEquals(5101L, fillTask.getRouteProcessId());
         assertEquals("称量", fillTask.getProcessName());
+        assertTrue(fillTask.getActionUrl().contains("/mes/pro/feedback/edhr-batch-execution/detail?id=" + batch.getId()));
+        assertTrue(fillTask.getActionUrl().contains("batchTaskId=" + routeTask.getId()));
+        assertTrue(fillTask.getActionUrl().contains("workTaskId=" + fillTask.getId()));
+
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(88L, notifyCaptor.getValue().getUserId());
+        assertEquals("MES_EDHR_FILL_TASK_ASSIGNED", notifyCaptor.getValue().getTemplateCode());
+        assertEquals(fillTask.getActionUrl(), notifyCaptor.getValue().getTemplateParams().get("actionUrl"));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
+            MesProEdhrWorkTaskPageReqVO pageReqVO = new MesProEdhrWorkTaskPageReqVO();
+            pageReqVO.setPageNo(1);
+            pageReqVO.setPageSize(10);
+            PageResult<MesProEdhrWorkTaskRespVO> myPage = workTaskService.getMyPage(pageReqVO);
+            assertEquals(1L, myPage.getTotal());
+            assertEquals(fillTask.getId(), myPage.getList().get(0).getId());
+            assertEquals(fillTask.getActionUrl(), myPage.getList().get(0).getActionUrl());
+        }
     }
 
     @Test
@@ -168,6 +202,21 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
         assertNull(fillTask.getCandidateSourceId());
         assertEquals("288,289", fillTask.getCandidateUserSnapshot());
         assertEquals(288L, fillTask.getAssigneeUserId());
+        assertEquals("EDHR_PROCESS_FORM_FILLER", fillTask.getResponsibilitySourceType());
+        assertEquals("ROUTE|5120|REPORT-PERM-001|0", fillTask.getResponsibilitySourceKey());
+        assertEquals("0", fillTask.getResponsibilitySourceVersion());
+        assertFalse(Boolean.TRUE.equals(fillTask.getOwnershipLocked()));
+
+        ArgumentCaptor<SystemEntitlementSyncReqDTO> captor =
+                ArgumentCaptor.forClass(SystemEntitlementSyncReqDTO.class);
+        verify(permissionApi).syncEntitlementClaims(captor.capture());
+        SystemEntitlementSyncReqDTO request = captor.getValue();
+        assertEquals(122L, request.getTenantId());
+        assertEquals("EDHR_WORK_TASK_ASSIGNEE", request.getSourceType());
+        assertEquals("WORK_TASK|" + fillTask.getId(), request.getSourceKey());
+        assertEquals("MES_EDHR_FILLER_MINIMAL", request.getPolicyCode());
+        assertEquals(Set.of(288L, 289L), request.getResolvedUserIds());
+        assertTrue(request.getSourceDigest().contains("responsibilitySourceKey=ROUTE|5120|REPORT-PERM-001|0"));
     }
 
     @Test
@@ -360,6 +409,32 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
             ServiceException exception = assertThrows(ServiceException.class,
                     () -> workTaskService.validateWritableFillTaskForExecution(fillTask.getId(), 2001L));
             assertEquals(PRO_EDHR_WORK_TASK_ASSIGNEE_MISMATCH.getCode(), exception.getCode());
+        }
+    }
+
+    @Test
+    void validateWritableFillTaskForExecution_rejectsFormerOwnerHistoricalActionUrlAfterReassignment() {
+        MesProEdhrWorkTaskDO transferredTask = insertFillTask(2003L, 9103L, "former-owner-action-url")
+                .setAssigneeUserId(389L)
+                .setCandidateSourceType("USERS")
+                .setCandidateUserSnapshot("389,390")
+                .setSourceUserId(288L);
+        transferredTask.setActionUrl("/mes/pro/feedback/edhr-execution/form?id=2003"
+                + "&executionId=2003&workTaskId=" + transferredTask.getId());
+        workTaskMapper.updateById(transferredTask);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(288L);
+            ServiceException exception = assertThrows(ServiceException.class,
+                    () -> workTaskService.validateWritableFillTaskForExecution(transferredTask.getId(), 2003L));
+            assertEquals(PRO_EDHR_WORK_TASK_ASSIGNEE_MISMATCH.getCode(), exception.getCode());
+        }
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(389L);
+            MesProEdhrWorkTaskDO validated =
+                    workTaskService.validateWritableFillTaskForExecution(transferredTask.getId(), 2003L);
+            assertEquals(transferredTask.getId(), validated.getId());
         }
     }
 
@@ -677,6 +752,7 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
             MesProEdhrReviewTaskCreateCommand roleCandidateCommand =
                     reviewCommand("R1C1", 1, 1, 88L, "task-review-a")
                             .setCandidateSourceType("ROLE_GROUP")
@@ -707,6 +783,12 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
         assertEquals("88,89", roleCandidateTask.getCandidateUserSnapshot());
         assertTrue(activeReviewTasks.stream().allMatch(task -> task.getActionUrl().contains("workTaskId=" + task.getId())));
         verify(notifyMessageSendApi, org.mockito.Mockito.times(2)).sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class));
+        ArgumentCaptor<SystemEntitlementRevokeReqDTO> captor =
+                ArgumentCaptor.forClass(SystemEntitlementRevokeReqDTO.class);
+        verify(permissionApi).revokeEntitlementSource(captor.capture());
+        assertEquals("EDHR_WORK_TASK_ASSIGNEE", captor.getValue().getSourceType());
+        assertEquals("WORK_TASK|" + fillTask.getId(), captor.getValue().getSourceKey());
+        assertEquals("MES_EDHR_FILLER_MINIMAL", captor.getValue().getPolicyCode());
     }
 
     @Test
@@ -877,7 +959,9 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
 
         MesProEdhrWorkTaskDO rebound = workTaskMapper.selectById(overdueFillTask.getId());
         assertEquals(9901L, rebound.getExecutionId());
-        assertTrue(rebound.getActionUrl().contains("/mes/pro/feedback/edhr-execution/detail?id=9901"));
+        assertTrue(rebound.getActionUrl().contains("/mes/pro/feedback/edhr-execution/form?id=9901"));
+        assertTrue(rebound.getActionUrl().contains("fillCarrier=FORM"));
+        assertTrue(rebound.getActionUrl().contains("recordCategory=BATCH_RECORD"));
         assertTrue(rebound.getActionUrl().contains("workTaskId=" + overdueFillTask.getId()));
     }
 
@@ -1100,6 +1184,7 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
             MesProEdhrWorkTaskDO reassigned =
                     workTaskService.reassignFillTask(fillTask.getId(), "规则变更后重新派发");
 
@@ -1110,6 +1195,51 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
             assertEquals(99L, reassigned.getSourceUserId());
             assertEquals("规则变更后重新派发", reassigned.getReason());
         }
+        ArgumentCaptor<SystemEntitlementSyncReqDTO> captor =
+                ArgumentCaptor.forClass(SystemEntitlementSyncReqDTO.class);
+        verify(permissionApi).syncEntitlementClaims(captor.capture());
+        SystemEntitlementSyncReqDTO request = captor.getValue();
+        assertEquals("EDHR_WORK_TASK_ASSIGNEE", request.getSourceType());
+        assertEquals("WORK_TASK|" + fillTask.getId(), request.getSourceKey());
+        assertEquals(Set.of(389L, 390L), request.getResolvedUserIds());
+        assertTrue(request.getSourceDigest().contains("candidateUserSnapshot=389,390"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void reassignFillTask_sendsReassignmentNotifyWhenOwnerChanges() {
+        MesProEdhrBatchExecutionTaskDO batchTask = batchTask(3092L, 9192L, 5192L,
+                "REPORT-REASSIGN-003", "ROUTE_FORM", "光固I", 10);
+        batchTaskMapper.insert(batchTask);
+        MesProEdhrWorkTaskDO fillTask = insertFillTask(8092L, batchTask.getId(), "reassign-notify")
+                .setRouteProcessId(5192L)
+                .setCandidateSourceType("USERS")
+                .setCandidateUserSnapshot("288")
+                .setAssigneeUserId(288L);
+        workTaskMapper.updateById(fillTask);
+        insertProcessFormFillRule(5192L, "REPORT-REASSIGN-003", "USERS", "389,390", 90);
+        when(adminUserApi.getUserList(List.of(389L, 390L))).thenReturn(List.of(
+                adminUser(389L, CommonStatusEnum.ENABLE.getStatus()),
+                adminUser(390L, CommonStatusEnum.ENABLE.getStatus())));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+            workTaskService.reassignFillTask(fillTask.getId(), "规则变更后重新派发");
+        }
+
+        MesProEdhrWorkTaskDO reassigned = workTaskMapper.selectById(fillTask.getId());
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
+        NotifySendSingleToUserReqDTO notifyReq = notifyCaptor.getValue();
+        assertEquals(389L, notifyReq.getUserId());
+        assertEquals("MES_EDHR_FILL_TASK_REASSIGNED", notifyReq.getTemplateCode());
+        Map<String, Object> params = (Map<String, Object>) notifyReq.getTemplateParams();
+        assertEquals(reassigned.getActionUrl(), params.get("actionUrl"));
+        assertEquals(reassigned.getId(), params.get("workTaskId"));
+        assertEquals("规则变更后重新派发", params.get("reason"));
+        assertTrue(String.valueOf(params.get("actionUrl")).contains("workTaskId=" + reassigned.getId()));
     }
 
     @Test

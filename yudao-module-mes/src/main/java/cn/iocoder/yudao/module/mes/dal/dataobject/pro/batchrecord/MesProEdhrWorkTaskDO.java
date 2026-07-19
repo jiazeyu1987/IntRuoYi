@@ -68,6 +68,20 @@ public class MesProEdhrWorkTaskDO extends BaseDO {
 
     private Long sourceUserId;
 
+    private String responsibilitySourceType;
+
+    private String responsibilitySourceKey;
+
+    private String responsibilitySourceVersion;
+
+    private String responsibilitySourceDigest;
+
+    private Boolean ownershipLocked;
+
+    private LocalDateTime ownershipLastTransferredAt;
+
+    private Long ownershipLastTransferredBy;
+
     private String signatureCellKey;
 
     private Integer signatureRowIndex;

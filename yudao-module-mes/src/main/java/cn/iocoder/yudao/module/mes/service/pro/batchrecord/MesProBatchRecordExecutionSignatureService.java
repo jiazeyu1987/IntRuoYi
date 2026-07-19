@@ -49,6 +49,10 @@ public class MesProBatchRecordExecutionSignatureService {
     public static final String SIGNATURE_TIME_MODE_USER_SELECTED = "USER_SELECTED";
     public static final String SIGNATURE_TIME_POLICY_VERSION = "EDHR_SIGNATURE_TIME_V1";
     public static final String DEFAULT_SIGNATURE_TIME_ZONE = "Asia/Shanghai";
+    private static final String SNAPSHOT_STATUS_CAPTURED = "CAPTURED";
+    private static final String SNAPSHOT_STATUS_CAPTURED_PARTIAL_ORG = "CAPTURED_PARTIAL_ORG";
+    private static final String AUTHORIZATION_BASIS_FULL = "统一电子签名授权启用；系统角色/岗位快照已记录";
+    private static final String AUTHORIZATION_BASIS_PARTIAL_ORG = "统一电子签名授权启用；组织快照缺少岗位/角色配置";
 
     @Resource
     private AdminUserService adminUserService;
@@ -371,9 +375,7 @@ public class MesProBatchRecordExecutionSignatureService {
         String postNames = resolvePostNames(user);
         String roleNames = resolveRoleNames(actorId);
         String deptName = resolveDeptName(user.getDeptId());
-        if (StrUtil.hasBlank(postNames, roleNames)) {
-            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
-        }
+        boolean partialOrgSnapshot = StrUtil.hasBlank(postNames, roleNames);
         String recordVersion = fieldAuditRevision == null ? null : String.valueOf(fieldAuditRevision);
         String recordHash = StrUtil.blankToDefault(StrUtil.trim(cellValuesHash), null);
         return new SignatureActorSnapshot(
@@ -384,13 +386,13 @@ public class MesProBatchRecordExecutionSignatureService {
                 postNames,
                 roleNames,
                 resolveSignaturePurpose(actionType),
-                "统一电子签名授权启用；系统角色/岗位快照已记录",
+                partialOrgSnapshot ? AUTHORIZATION_BASIS_PARTIAL_ORG : AUTHORIZATION_BASIS_FULL,
                 SIGNATURE_MODE_PASSWORD,
                 recordVersion,
                 recordHash,
                 resolveClientIpSnapshot(),
                 resolveUserAgentSnapshot(),
-                "CAPTURED");
+                partialOrgSnapshot ? SNAPSHOT_STATUS_CAPTURED_PARTIAL_ORG : SNAPSHOT_STATUS_CAPTURED);
     }
 
     private String resolveDeptName(Long deptId) {

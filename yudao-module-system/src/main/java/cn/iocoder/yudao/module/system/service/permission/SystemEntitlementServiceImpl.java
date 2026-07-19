@@ -58,8 +58,14 @@ public class SystemEntitlementServiceImpl implements SystemEntitlementService {
         SystemEntitlementPolicyDO policy = validatePolicy(command.getPolicyCode());
         Map<String, List<MenuDO>> menusByPermission = validatePolicyMenus(policy);
 
-        List<SystemEntitlementClaimDO> activeSourceClaims = claimMapper.selectActiveListBySource(command.getTenantId(),
+        List<SystemEntitlementClaimDO> sourceClaims = claimMapper.selectListBySource(command.getTenantId(),
                 command.getSourceType(), command.getSourceKey(), command.getPolicyCode());
+        List<SystemEntitlementClaimDO> activeSourceClaims = sourceClaims.stream()
+                .filter(claim -> STATUS_ACTIVE.equals(claim.getStatus()))
+                .collect(Collectors.toList());
+        Map<Long, SystemEntitlementClaimDO> sourceClaimsByUserId = sourceClaims.stream()
+                .collect(Collectors.toMap(SystemEntitlementClaimDO::getResolvedUserId, claim -> claim,
+                        (first, second) -> first));
         Set<Long> targetUserIds = new LinkedHashSet<>(command.getResolvedUserIds());
         Set<Long> affectedUserIds = new LinkedHashSet<>();
         activeSourceClaims.forEach(claim -> affectedUserIds.add(claim.getResolvedUserId()));
@@ -97,6 +103,26 @@ public class SystemEntitlementServiceImpl implements SystemEntitlementService {
                         .setOperatorUserId(command.getOperatorUserId())
                         .setOperatorUsername(command.getOperatorUsername());
                 claimMapper.updateById(claim);
+                continue;
+            }
+            SystemEntitlementClaimDO revokedClaim = sourceClaimsByUserId.get(userId);
+            if (revokedClaim != null) {
+                if (!STATUS_REVOKED.equals(revokedClaim.getStatus())) {
+                    throw new IllegalStateException("unsupported entitlement claim status: " + revokedClaim.getStatus());
+                }
+                String beforeDigest = revokedClaim.getSourceDigest();
+                revokedClaim.setSourceVersion(command.getSourceVersion())
+                        .setSourceDigest(command.getSourceDigest())
+                        .setStatus(STATUS_ACTIVE)
+                        .setEffectiveAt(now)
+                        .setRevokedAt(null)
+                        .setLastSyncStatus(SYNC_PASS)
+                        .setLastSyncMessage("source subject reactivated")
+                        .setOperatorUserId(command.getOperatorUserId())
+                        .setOperatorUsername(command.getOperatorUsername());
+                claimMapper.updateById(revokedClaim);
+                insertAudit(command, userId, "GRANT", beforeDigest, command.getSourceDigest(),
+                        "source subject reactivated");
                 continue;
             }
             SystemEntitlementClaimDO newClaim = new SystemEntitlementClaimDO();

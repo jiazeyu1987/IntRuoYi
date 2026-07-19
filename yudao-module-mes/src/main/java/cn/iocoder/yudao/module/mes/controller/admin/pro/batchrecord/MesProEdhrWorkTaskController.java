@@ -33,7 +33,7 @@ public class MesProEdhrWorkTaskController {
     private MesProEdhrWorkTaskService workTaskService;
 
     @GetMapping("/my-page")
-    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-work-task:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-edhr-work-task:query', 'mes:pro-edhr-batch-execution:query')")
     public CommonResult<PageResult<MesProEdhrWorkTaskRespVO>> getMyPage(
             @Valid MesProEdhrWorkTaskPageReqVO reqVO) {
         return success(workTaskService.getMyPage(reqVO));

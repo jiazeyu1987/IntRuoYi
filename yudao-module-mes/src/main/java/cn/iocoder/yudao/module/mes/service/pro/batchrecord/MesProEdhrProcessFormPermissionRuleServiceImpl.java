@@ -84,20 +84,24 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
     private AdminUserApi adminUserApi;
     @Resource
     private PermissionApi permissionApi;
+    @Resource
+    private MesProEdhrWorkTaskService workTaskService;
 
     @Override
     public MesProEdhrProcessFormPermissionRuleRespVO getRule(Long routeProcessId, String batchRecordReportId) {
         MesProRouteFlowProcessBatchRecordDO routeBatchRecord = findRouteBatchRecord(routeProcessId, batchRecordReportId);
+        Long batchRecordVersionId = resolveReportBatchRecordVersionId(batchRecordReportId,
+                routeBatchRecord == null ? List.of() : List.of(routeBatchRecord));
         List<MesProEdhrProcessFormPermissionRuleDO> rules =
-                processFormPermissionRuleMapper.selectListByRouteProcessAndReport(routeProcessId, batchRecordReportId);
+                selectRulesByVersionScope(routeProcessId, batchRecordReportId, batchRecordVersionId);
         if (rules.isEmpty() && routeBatchRecord != null
                 && !Objects.equals(routeProcessId, routeBatchRecord.getRouteProcessId())) {
-            rules = processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
-                    routeBatchRecord.getRouteProcessId(), batchRecordReportId);
+            rules = selectRulesByVersionScope(
+                    routeBatchRecord.getRouteProcessId(), batchRecordReportId, batchRecordVersionId);
         }
         if (rules.isEmpty()) {
-            rules = processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
-                    FORM_LEVEL_ROUTE_PROCESS_ID, batchRecordReportId);
+            rules = selectRulesByVersionScope(
+                    FORM_LEVEL_ROUTE_PROCESS_ID, batchRecordReportId, batchRecordVersionId);
         }
         Map<String, MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule> ruleMap = rules.stream()
                 .collect(Collectors.toMap(MesProEdhrProcessFormPermissionRuleDO::getRuleType,
@@ -112,6 +116,18 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
                 .setFillRule(fillRule)
                 .setSignatureRules(List.of())
                 .setAffectedRouteBindingCount(routeBatchRecord == null ? 0 : 1);
+    }
+
+    private List<MesProEdhrProcessFormPermissionRuleDO> selectRulesByVersionScope(
+            Long routeProcessId, String batchRecordReportId, Long batchRecordVersionId) {
+        List<MesProEdhrProcessFormPermissionRuleDO> exactRules =
+                processFormPermissionRuleMapper.selectListByRouteProcessReportAndVersion(
+                        routeProcessId, batchRecordReportId, batchRecordVersionId);
+        if (!exactRules.isEmpty() || batchRecordVersionId == null) {
+            return exactRules;
+        }
+        return processFormPermissionRuleMapper.selectListByRouteProcessReportAndVersion(
+                routeProcessId, batchRecordReportId, null);
     }
 
     @Override
@@ -189,7 +205,8 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
         validateCandidateRule(reqVO.getFillRule());
         String reportId = StrUtil.trim(reqVO.getBatchRecordReportId());
         List<MesProRouteFlowProcessBatchRecordDO> routeBatchRecords = findRouteBatchRecordsByReport(reportId);
-        saveReportLevelRule(reportId, reqVO.getFillRule(), routeBatchRecords);
+        MesProEdhrProcessFormPermissionRuleDO savedRule =
+                saveReportLevelRule(reportId, reqVO.getFillRule(), routeBatchRecords);
         for (MesProRouteFlowProcessBatchRecordDO routeBatchRecord : routeBatchRecords) {
             bindPermissionScope(new MesProEdhrProcessFormPermissionRuleSaveReqVO()
                     .setRouteProcessId(routeBatchRecord.getRouteProcessId())
@@ -197,22 +214,29 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
                     .setFillRule(reqVO.getFillRule())
                     .setSignatureRules(List.of()), routeBatchRecord);
         }
-        syncFormLevelFillerEntitlement(reportId, reqVO.getFillRule(), routeBatchRecords);
+        String sourceKey = syncFormLevelFillerEntitlement(reportId, reqVO.getFillRule(), routeBatchRecords);
+        workTaskService.reconcileProcessFormFillTaskOwnership(sourceKey, savedRule, "填写人配置变更");
         return getRuleByReport(reportId).setAffectedRouteBindingCount(routeBatchRecords.size());
     }
 
-    private void saveReportLevelRule(
+    private MesProEdhrProcessFormPermissionRuleDO saveReportLevelRule(
             String reportId,
             MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule fillRule,
             List<MesProRouteFlowProcessBatchRecordDO> routeBatchRecords) {
         processFormPermissionRuleMapper.physicalDeleteByRouteProcessAndReport(
                 FORM_LEVEL_ROUTE_PROCESS_ID, reportId);
-        processFormPermissionRuleMapper.insert(toDO(new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+        MesProRouteFlowProcessBatchRecordDO firstBinding =
+                routeBatchRecords.isEmpty() ? null : routeBatchRecords.get(0);
+        MesProEdhrProcessFormPermissionRuleDO rule = toDO(new MesProEdhrProcessFormPermissionRuleSaveReqVO()
                         .setRouteProcessId(FORM_LEVEL_ROUTE_PROCESS_ID)
                         .setBatchRecordReportId(reportId)
                         .setFillRule(fillRule)
                         .setSignatureRules(List.of()),
-                null, RULE_TYPE_FILL, "", null, fillRule));
+                firstBinding, RULE_TYPE_FILL, "", null, fillRule)
+                .setRouteProcessId(FORM_LEVEL_ROUTE_PROCESS_ID)
+                .setBatchRecordVersionId(resolveReportBatchRecordVersionId(reportId, routeBatchRecords));
+        processFormPermissionRuleMapper.insert(rule);
+        return rule;
     }
 
     private MesProEdhrProcessFormPermissionRuleRespVO saveRuleForRouteBinding(
@@ -221,30 +245,34 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
         processFormPermissionRuleMapper.physicalDeleteByRouteProcessReportAndVersion(
                 reqVO.getRouteProcessId(), reqVO.getBatchRecordReportId(),
                 routeBatchRecord.getBatchRecordVersionId());
-        processFormPermissionRuleMapper.insert(toDO(reqVO, routeBatchRecord, RULE_TYPE_FILL, "", null,
-                reqVO.getFillRule()));
+        MesProEdhrProcessFormPermissionRuleDO savedRule =
+                toDO(reqVO, routeBatchRecord, RULE_TYPE_FILL, "", null, reqVO.getFillRule());
+        processFormPermissionRuleMapper.insert(savedRule);
         bindPermissionScope(reqVO, routeBatchRecord);
-        syncRouteLevelFillerEntitlement(reqVO, routeBatchRecord);
+        String sourceKey = syncRouteLevelFillerEntitlement(reqVO, routeBatchRecord);
+        workTaskService.reconcileProcessFormFillTaskOwnership(sourceKey, savedRule, "填写人配置变更");
         return getRule(reqVO.getRouteProcessId(), reqVO.getBatchRecordReportId());
     }
 
-    private void syncRouteLevelFillerEntitlement(
+    private String syncRouteLevelFillerEntitlement(
             MesProEdhrProcessFormPermissionRuleSaveReqVO reqVO,
             MesProRouteFlowProcessBatchRecordDO routeBatchRecord) {
         Long batchRecordVersionId = routeBatchRecord == null ? null : routeBatchRecord.getBatchRecordVersionId();
-        syncFillerEntitlement("ROUTE|" + reqVO.getRouteProcessId() + "|"
-                        + StrUtil.trim(reqVO.getBatchRecordReportId()) + "|"
-                        + normalizeEntitlementVersionId(batchRecordVersionId),
-                batchRecordVersionId, reqVO.getFillRule());
+        String sourceKey = "ROUTE|" + reqVO.getRouteProcessId() + "|"
+                + StrUtil.trim(reqVO.getBatchRecordReportId()) + "|"
+                + normalizeEntitlementVersionId(batchRecordVersionId);
+        syncFillerEntitlement(sourceKey, batchRecordVersionId, reqVO.getFillRule());
+        return sourceKey;
     }
 
-    private void syncFormLevelFillerEntitlement(
+    private String syncFormLevelFillerEntitlement(
             String reportId,
             MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule fillRule,
             List<MesProRouteFlowProcessBatchRecordDO> routeBatchRecords) {
         Long batchRecordVersionId = resolveReportBatchRecordVersionId(reportId, routeBatchRecords);
-        syncFillerEntitlement("FORM|" + reportId + "|" + normalizeEntitlementVersionId(batchRecordVersionId),
-                batchRecordVersionId, fillRule);
+        String sourceKey = "FORM|" + reportId + "|" + normalizeEntitlementVersionId(batchRecordVersionId);
+        syncFillerEntitlement(sourceKey, batchRecordVersionId, fillRule);
+        return sourceKey;
     }
 
     private void syncFillerEntitlement(String sourceKey, Long batchRecordVersionId,

@@ -20,6 +20,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBa
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordCellLinkRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordCellRuleSupport;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportService;
 import com.alibaba.fastjson.JSON;
@@ -59,6 +60,8 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
     private MesProBatchRecordExecutionMapper executionMapper;
     @Resource
     private MesProBatchRecordReportService reportService;
+    @Resource
+    private MesProEdhrWorkTaskService workTaskService;
 
     @Override
     public BatchRecordCellLinkWorkbenchContextRespVO getWorkbenchContext(Long routeId, Long definitionId,
@@ -191,10 +194,13 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
     }
 
     @Override
-    public BatchRecordCellLinkPrefillRespVO getPrefill(Long targetExecutionId) {
+    public BatchRecordCellLinkPrefillRespVO getPrefill(Long targetExecutionId, Long workTaskId) {
         MesProBatchRecordExecutionDO targetExecution = executionMapper.selectById(targetExecutionId);
         if (targetExecution == null) {
             throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_EXECUTION_NOT_EXISTS);
+        }
+        if (workTaskId != null) {
+            workTaskService.validateWritableFillTaskForExecution(workTaskId, targetExecution.getId());
         }
         MesProBatchRecordReportDO targetReport = requireReport(targetExecution.getBatchRecordReportId());
         Scope scope = resolveExecutionScope(targetExecution, targetReport);

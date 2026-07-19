@@ -3,14 +3,10 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SQL_PATH = REPO_ROOT / "sql/mysql/20260718_system_entitlement_management.sql"
-
-
-def test_entitlement_migration_has_release_metadata() -> None:
-    sql = SQL_PATH.read_text(encoding="utf-8")
-
-    assert sql.startswith(
-        "-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260717_mes_edhr_filler_minimal_permissions; type=schema; riskLevel=medium\n"
-    )
+POLICY_DO_PATH = (
+    REPO_ROOT
+    / "yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/dal/dataobject/permission/SystemEntitlementPolicyDO.java"
+)
 
 
 def test_entitlement_migration_creates_ledger_tables_and_policy_seed() -> None:
@@ -30,6 +26,15 @@ def test_entitlement_migration_creates_ledger_tables_and_policy_seed() -> None:
     assert "EDHR_WORK_TASK_ASSIGNEE" in sql
 
 
+def test_entitlement_migration_declares_release_metadata() -> None:
+    sql = SQL_PATH.read_text(encoding="utf-8")
+
+    assert sql.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=; type=schema; riskLevel=medium\n"
+    )
+
+
 def test_entitlement_policy_seed_is_minimal_and_does_not_mutate_static_roles() -> None:
     sql = SQL_PATH.read_text(encoding="utf-8")
 
@@ -38,6 +43,7 @@ def test_entitlement_policy_seed_is_minimal_and_does_not_mutate_static_roles() -
         "mes:pro-edhr-batch-execution:update",
         "mes:pro-batch-record-execution:query",
         "mes:pro-batch-record-execution:update",
+        "mes:pro-edhr-work-task:query",
     }
     for permission in required_permissions:
         assert permission in sql
@@ -48,6 +54,8 @@ def test_entitlement_policy_seed_is_minimal_and_does_not_mutate_static_roles() -
         "mes:pro-edhr-batch-execution:archive",
         "mes:pro-edhr-change:void",
         "mes:pro-edhr-batch-execution:quality-reject",
+        "mes:pro-edhr-work-task:update",
+        "mes:pro-edhr-work-task-rule:update",
         "system:menu:update",
         "system:permission:assign-role-menu",
         "system:permission:assign-user-role",
@@ -66,3 +74,10 @@ def test_entitlement_policy_seed_is_minimal_and_does_not_mutate_static_roles() -
     normalized_sql = sql.upper()
     for statement in forbidden_static_role_mutations:
         assert statement.upper() not in normalized_sql
+
+
+def test_entitlement_policy_do_ignores_tenant_interceptor_for_global_policy_table() -> None:
+    source = POLICY_DO_PATH.read_text(encoding="utf-8")
+
+    assert "import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;" in source
+    assert "@TenantIgnore" in source

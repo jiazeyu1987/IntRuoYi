@@ -61,8 +61,11 @@ public class MesProBatchRecordCellLinkController {
 
     @GetMapping("/prefill")
     @Operation(summary = "预览目标执行表单自动带值")
-    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-cell-link:query')")
-    public CommonResult<BatchRecordCellLinkPrefillRespVO> getPrefill(@RequestParam("targetExecutionId") Long targetExecutionId) {
-        return success(cellLinkService.getPrefill(targetExecutionId));
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-cell-link:query') "
+            + "or #workTaskId != null")
+    public CommonResult<BatchRecordCellLinkPrefillRespVO> getPrefill(
+            @RequestParam("targetExecutionId") Long targetExecutionId,
+            @RequestParam(value = "workTaskId", required = false) Long workTaskId) {
+        return success(cellLinkService.getPrefill(targetExecutionId, workTaskId));
     }
 }

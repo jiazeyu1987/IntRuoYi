@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -93,6 +94,10 @@ public interface MesProEdhrWorkTaskService {
     void cancelActiveTasksByBatch(Long batchExecutionId, String reason);
 
     MesProEdhrWorkTaskDO reassignFillTask(Long workTaskId, String reason);
+
+    void reconcileProcessFormFillTaskOwnership(String responsibilitySourceKey,
+                                               MesProEdhrProcessFormPermissionRuleDO fillRule,
+                                               String reason);
 
     boolean hasActiveReviewTasks(Long executionId);
 
