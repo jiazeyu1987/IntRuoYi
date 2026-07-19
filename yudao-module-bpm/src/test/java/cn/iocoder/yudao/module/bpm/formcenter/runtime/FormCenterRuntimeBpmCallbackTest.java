@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcess
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmTaskCompletedReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmTaskCreatedReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormEffectExecutionRespVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceRespVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceSubmitReqVO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionPolicyDO;
@@ -94,6 +95,27 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
     @AfterEach
     void tearDown() {
         TenantContextHolder.clear();
+    }
+
+    @Test
+    void findActiveBusinessActionReturnsActiveInstanceByObjectIdentityAcrossActionCode() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionInstanceDO active = instance();
+        active.setActionCode("OBSOLETE");
+        when(actionInstanceMapper.selectActiveByBusinessObject(122L, "DCC", "CONTROLLED_FILE", "FILE-1001"))
+                .thenReturn(active);
+        BusinessActionContextReqVO reqVO = new BusinessActionContextReqVO();
+        reqVO.setSystemCode("DCC");
+        reqVO.setObjectType("CONTROLLED_FILE");
+        reqVO.setObjectId("FILE-1001");
+        reqVO.setActionCode("PUBLISH");
+
+        FormInstanceRespVO result = runtimeService.findActiveBusinessAction(reqVO);
+
+        assertEquals(10L, result.getId());
+        assertEquals("IN_APPROVAL", result.getStatus());
+        assertEquals("PI-1001", result.getBpmProcessInstanceId());
+        assertEquals("UPLOAD", result.getContext().getActionCode());
     }
 
     @Test

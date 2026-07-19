@@ -68,7 +68,11 @@ public class DccControlledFileObsoleteFormEffectExecutor
 
     @Override
     public void onPendingApprovalStarted(FormActionInstance instance) {
-        requirePreflightPassed(instance);
+        if (!supports(instance)) {
+            throw new IllegalArgumentException(LIFECYCLE_CONTEXT_ERROR);
+        }
+        Long controlledFileId = requiredControlledFileId(instance);
+        toObsoleteReqVO(instance.getFormData(), controlledFileId);
     }
 
     @Override

@@ -75,16 +75,18 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
     private DccControlledContentAdapter platformAdapter;
     @Resource
     private FormCenterRuntimeService formCenterRuntimeService;
+    @Resource
+    private DccControlledFilePendingActionGuard pendingActionGuard;
 
     @Override
     public void precheckObsoleteControlledFile(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO) {
-        requireObsoleteAllowed(userId, id, reqVO);
+        requireObsoleteAllowed(userId, id, reqVO, true);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public FormInstanceRespVO obsoleteControlledFile(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO) {
-        DccControlledFileDO file = requireObsoleteAllowed(userId, id, reqVO);
+        DccControlledFileDO file = requireObsoleteAllowed(userId, id, reqVO, true);
         if (StrUtil.isBlank(reqVO.getIdempotencyKey())) {
             throw new IllegalArgumentException("DCC obsolete idempotencyKey is required");
         }
@@ -104,7 +106,7 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void applyApprovedObsoleteControlledFile(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO) {
-        DccControlledFileDO file = requireObsoleteAllowed(userId, id, reqVO);
+        DccControlledFileDO file = requireObsoleteAllowed(userId, id, reqVO, false);
 
         obsoleteFileStorageService.moveControlledFileArtifactsToObsoleteFolder(file);
 
@@ -173,7 +175,8 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
         return formData;
     }
 
-    private DccControlledFileDO requireObsoleteAllowed(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO) {
+    private DccControlledFileDO requireObsoleteAllowed(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO,
+            boolean enforcePendingActionGuard) {
         if (reqVO == null || StrUtil.isBlank(reqVO.getReason())) {
             throw exception(CONTROLLED_FILE_OBSOLETE_REASON_REQUIRED);
         }
@@ -185,6 +188,9 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
                 || !permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
                 DccFileCategoryPermissionActionEnum.OBSOLETE)) {
             throw exception(CONTROLLED_FILE_OBSOLETE_NOT_ALLOWED);
+        }
+        if (enforcePendingActionGuard) {
+            pendingActionGuard.assertNoPendingBusinessAction(file);
         }
         return file;
     }

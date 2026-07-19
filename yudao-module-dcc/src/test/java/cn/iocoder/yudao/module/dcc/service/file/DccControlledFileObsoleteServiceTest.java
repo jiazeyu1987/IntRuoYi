@@ -44,6 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -76,6 +77,8 @@ class DccControlledFileObsoleteServiceTest extends BaseMockitoUnitTest {
     private DccControlledContentAdapter platformAdapter;
     @Mock
     private FormCenterRuntimeService formCenterRuntimeService;
+    @Mock
+    private DccControlledFilePendingActionGuard pendingActionGuard;
 
     private DccControlledFileMessageDeliveryService messageDeliveryService;
     @InjectMocks
@@ -169,6 +172,31 @@ class DccControlledFileObsoleteServiceTest extends BaseMockitoUnitTest {
         verify(formCenterRuntimeService, never()).createInstance(any(FormInstanceCreateReqVO.class), any());
         verify(formCenterRuntimeService, never()).submitInstance(any(), any(), any());
         verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+    }
+
+    @Test
+    void obsoleteControlledFile_activePendingActionFailsBeforeCreatingAnotherFormInstance() {
+        DccControlledFileObsoleteReqVO reqVO = new DccControlledFileObsoleteReqVO();
+        reqVO.setReason("No longer effective");
+        reqVO.setIdempotencyKey("DCC-OBSOLETE-900-LOCKED");
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(900L)
+                .categoryId(10L)
+                .versionNo("V1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build();
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.OBSOLETE))
+                .thenReturn(true);
+        doThrow(new IllegalStateException("controlled file is locked by active form action"))
+                .when(pendingActionGuard).assertNoPendingBusinessAction(file);
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> obsoleteService.obsoleteControlledFile(99L, 900L, reqVO));
+
+        verify(pendingActionGuard).assertNoPendingBusinessAction(file);
+        verify(formCenterRuntimeService, never()).createInstance(any(FormInstanceCreateReqVO.class), any());
+        verify(formCenterRuntimeService, never()).submitInstance(any(), any(), any());
     }
 
     @Test

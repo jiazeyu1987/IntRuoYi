@@ -27,6 +27,8 @@ public interface FormCenterRuntimeService {
 
     FormActionResolutionRespVO resolveAction(BusinessActionContextReqVO reqVO);
 
+    FormInstanceRespVO findActiveBusinessAction(BusinessActionContextReqVO reqVO);
+
     FormInstanceRespVO createInstance(FormInstanceCreateReqVO reqVO, Long userId);
 
     void saveDraft(Long instanceId, FormInstanceDraftReqVO reqVO, Long userId);

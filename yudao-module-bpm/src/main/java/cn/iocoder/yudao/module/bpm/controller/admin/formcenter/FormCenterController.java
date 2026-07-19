@@ -122,6 +122,14 @@ public class FormCenterController {
         return success(formCenterRuntimeService.resolveAction(reqVO));
     }
 
+    @PostMapping("/actions/active-instance")
+    @Operation(summary = "查询业务对象当前活动表单实例")
+    @PreAuthorize("@ss.hasPermission('form:instance:create')")
+    public CommonResult<FormInstanceRespVO> findActiveBusinessAction(
+            @Valid @RequestBody BusinessActionContextReqVO reqVO) {
+        return success(formCenterRuntimeService.findActiveBusinessAction(reqVO));
+    }
+
     @PostMapping("/instances")
     @Operation(summary = "创建表单实例草稿")
     @PreAuthorize("@ss.hasPermission('form:instance:create')")

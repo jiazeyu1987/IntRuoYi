@@ -242,6 +242,14 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     }
 
     @Override
+    public FormInstanceRespVO findActiveBusinessAction(BusinessActionContextReqVO reqVO) {
+        reqVO.setTenantId(resolveTenantId(reqVO.getTenantId()));
+        FormActionInstanceDO active = actionInstanceMapper.selectActiveByBusinessObject(reqVO.getTenantId(),
+                reqVO.getSystemCode(), reqVO.getObjectType(), reqVO.getObjectId());
+        return active == null ? null : toInstanceResp(active);
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public FormInstanceRespVO createInstance(FormInstanceCreateReqVO reqVO, Long userId) {
         reqVO.getContext().setTenantId(resolveTenantId(reqVO.getContext().getTenantId()));

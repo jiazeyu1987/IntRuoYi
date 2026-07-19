@@ -118,6 +118,16 @@ class DccControlledFileObsoleteFormEffectExecutorTest extends BaseMockitoUnitTes
     }
 
     @Test
+    void pendingStartedValidatesFormIdentityWithoutRecheckingActiveDomainState() {
+        FormActionInstance instance = dccObsoleteInstance();
+
+        executor.onPendingApprovalStarted(instance);
+
+        verify(obsoleteService, never()).precheckObsoleteControlledFile(any(), any(), any());
+        verify(obsoleteService, never()).applyApprovedObsoleteControlledFile(any(), any(), any());
+    }
+
+    @Test
     void pendingClosureAfterApprovedEffectDoesNotRecheckActiveDomainState() {
         FormActionInstance instance = dccObsoleteInstance();
 
