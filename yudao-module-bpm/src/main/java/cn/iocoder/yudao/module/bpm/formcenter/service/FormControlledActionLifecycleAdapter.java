@@ -11,6 +11,7 @@ public interface FormControlledActionLifecycleAdapter {
 
     void onPendingApprovalStarted(FormActionInstance instance);
 
-    void onPendingApprovalClosed(FormActionInstance instance, FormControlledActionApprovalOutcome outcome);
+    void onPendingApprovalClosed(FormActionInstance instance, FormControlledActionApprovalOutcome outcome,
+            String reason);
 
 }

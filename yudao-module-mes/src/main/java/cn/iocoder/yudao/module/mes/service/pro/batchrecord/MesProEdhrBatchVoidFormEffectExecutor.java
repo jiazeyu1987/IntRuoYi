@@ -81,7 +81,8 @@ public class MesProEdhrBatchVoidFormEffectExecutor
     }
 
     @Override
-    public void onPendingApprovalClosed(FormActionInstance instance, FormControlledActionApprovalOutcome outcome) {
+    public void onPendingApprovalClosed(FormActionInstance instance, FormControlledActionApprovalOutcome outcome,
+            String reason) {
         if (outcome == null) {
             throw new IllegalArgumentException("EDHR_BATCH_VOID lifecycle outcome is required");
         }
@@ -89,10 +90,17 @@ public class MesProEdhrBatchVoidFormEffectExecutor
             throw new IllegalArgumentException(LIFECYCLE_CONTEXT_ERROR);
         }
         if (outcome == FormControlledActionApprovalOutcome.REJECTED) {
-            String rejectReason = StrUtil.blankToDefault(optionalString(instance.getFormData(), "comment"),
-                    requiredString(instance.getFormData(), "reasonText"));
+            String rejectReason = StrUtil.blankToDefault(reason, StrUtil.blankToDefault(
+                    optionalString(instance.getFormData(), "comment"), requiredString(instance.getFormData(), "reasonText")));
             recordChangeService.handleVoidBatchExecutionApprovalCallback(requiredProcessInstanceId(instance),
                     instance.getIdempotencyKey(), "REJECTED", rejectReason, instance.getApplicantUserId());
+            return;
+        }
+        if (outcome == FormControlledActionApprovalOutcome.CANCELLED) {
+            recordChangeService.handleVoidBatchExecutionApprovalCallback(requiredProcessInstanceId(instance),
+                    instance.getIdempotencyKey(), "CANCELLED",
+                    requiredCloseReason(reason, "Missing eDHR batch void cancellation reason"),
+                    instance.getApplicantUserId());
         }
     }
 
@@ -141,6 +149,14 @@ public class MesProEdhrBatchVoidFormEffectExecutor
         }
         String text = String.valueOf(value);
         return text.isBlank() ? null : text;
+    }
+
+    private String requiredCloseReason(String reason, String message) {
+        String text = StrUtil.trimToNull(reason);
+        if (text == null) {
+            throw new IllegalArgumentException(message);
+        }
+        return text;
     }
 
     private String requiredObjectId(FormActionInstance instance) {

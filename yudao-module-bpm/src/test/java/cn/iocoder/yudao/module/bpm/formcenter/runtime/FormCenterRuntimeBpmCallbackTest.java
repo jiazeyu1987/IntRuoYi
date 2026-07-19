@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.BusinessActionContextReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessApprovedReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessCancelledReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessRejectedReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmTaskCompletedReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmTaskCreatedReqVO;
@@ -393,6 +394,39 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void processCancelledReleasesPendingLockAsCancelled() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionInstanceDO instance = instance();
+        FormTaskPermissionDO permission = FormTaskPermissionDO.builder()
+                .tenantId(122L)
+                .instanceId(10L)
+                .bpmProcessInstanceId("PI-1001")
+                .taskId("TASK-1")
+                .userId(101L)
+                .permissionCodesJson("[]")
+                .status(FormTaskPermissionDO.STATUS_ACTIVE)
+                .build();
+        FixedLifecycleAdapter lifecycleAdapter = new FixedLifecycleAdapter(FormBusinessEffectPrecheck.pass());
+        ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters", List.of(lifecycleAdapter));
+        when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-1001")).thenReturn(instance);
+        when(taskPermissionMapper.selectActiveByProcessInstanceId(122L, "PI-1001")).thenReturn(List.of(permission));
+        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+
+        FormBpmProcessCancelledReqVO reqVO = new FormBpmProcessCancelledReqVO();
+        reqVO.setProcessInstanceId("PI-1001");
+        reqVO.setReason("applicant withdraw");
+        runtimeService.onBpmProcessCancelled(reqVO);
+
+        assertEquals(FormTaskPermissionDO.STATUS_REVOKED, permission.getStatus());
+        assertEquals(FormInstanceStatus.ABANDONED.name(), instance.getStatus());
+        assertEquals(FormControlledActionApprovalOutcome.CANCELLED, lifecycleAdapter.pendingClosedOutcome);
+        assertEquals("applicant withdraw", lifecycleAdapter.pendingClosedReason);
+        assertEquals("PI-1001", lifecycleAdapter.pendingClosedInstance.getBpmBinding().getProcessInstanceId());
+        verify(taskPermissionMapper).updateById(permission);
+        verify(actionInstanceMapper).updateById(instance);
+    }
+
+    @Test
     void processApprovedWithoutLifecycleAdapterFailsBeforeEffectExecution() {
         TenantContextHolder.setTenantId(122L);
         FormActionInstanceDO instance = instance();
@@ -618,6 +652,7 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
         private FormActionInstance pendingStartedInstance;
         private FormActionInstance pendingClosedInstance;
         private FormControlledActionApprovalOutcome pendingClosedOutcome;
+        private String pendingClosedReason;
 
         @Override
         public void onPendingApprovalStarted(FormActionInstance instance) {
@@ -629,9 +664,10 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
 
         @Override
         public void onPendingApprovalClosed(FormActionInstance instance,
-                FormControlledActionApprovalOutcome outcome) {
+                FormControlledActionApprovalOutcome outcome, String reason) {
             this.pendingClosedInstance = instance;
             this.pendingClosedOutcome = outcome;
+            this.pendingClosedReason = reason;
         }
     }
 }

@@ -74,7 +74,8 @@ public class DccControlledFileFormEffectExecutor
     }
 
     @Override
-    public void onPendingApprovalClosed(FormActionInstance instance, FormControlledActionApprovalOutcome outcome) {
+    public void onPendingApprovalClosed(FormActionInstance instance, FormControlledActionApprovalOutcome outcome,
+            String reason) {
         requirePreflightPassed(instance);
         if (outcome == null) {
             throw new IllegalArgumentException("DCC_UPLOAD lifecycle outcome is required");

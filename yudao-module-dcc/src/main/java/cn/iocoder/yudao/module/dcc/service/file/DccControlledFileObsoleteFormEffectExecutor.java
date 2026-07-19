@@ -76,7 +76,8 @@ public class DccControlledFileObsoleteFormEffectExecutor
     }
 
     @Override
-    public void onPendingApprovalClosed(FormActionInstance instance, FormControlledActionApprovalOutcome outcome) {
+    public void onPendingApprovalClosed(FormActionInstance instance, FormControlledActionApprovalOutcome outcome,
+            String reason) {
         if (outcome == null) {
             throw new IllegalArgumentException("DCC_OBSOLETE lifecycle outcome is required");
         }

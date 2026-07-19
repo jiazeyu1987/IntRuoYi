@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.bpm.formcenter.runtime;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.api.event.BpmProcessInstanceStatusEvent;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessApprovedReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessCancelledReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessRejectedReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmTaskCompletedReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmTaskCreatedReqVO;
@@ -108,6 +109,20 @@ class FormCenterBpmEventBridgeTest {
 
         ArgumentCaptor<FormBpmProcessRejectedReqVO> captor = ArgumentCaptor.forClass(FormBpmProcessRejectedReqVO.class);
         verify(runtimeService).onBpmProcessRejected(captor.capture());
+        assertEquals("PI-1001", captor.getValue().getProcessInstanceId());
+    }
+
+    @Test
+    void cancelledProcessEventForFormCenterProcessAbandonsInstance() {
+        TenantContextHolder.setTenantId(122L);
+        FormCenterBpmEventBridge bridge = new FormCenterBpmEventBridge(actionInstanceMapper, runtimeService);
+        when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-1001")).thenReturn(instance());
+
+        bridge.onProcessInstanceStatusChanged(event(BpmProcessInstanceStatusEnum.CANCEL));
+
+        ArgumentCaptor<FormBpmProcessCancelledReqVO> captor =
+                ArgumentCaptor.forClass(FormBpmProcessCancelledReqVO.class);
+        verify(runtimeService).onBpmProcessCancelled(captor.capture());
         assertEquals("PI-1001", captor.getValue().getProcessInstanceId());
     }
 

@@ -106,10 +106,20 @@ class MesProEdhrBatchVoidFormEffectExecutorTest extends BaseMockitoUnitTest {
 
     @Test
     void pendingRejectedClosesBatchVoidWithoutApplyingApproval() {
-        executor.onPendingApprovalClosed(voidInstance(), FormControlledActionApprovalOutcome.REJECTED);
+        executor.onPendingApprovalClosed(voidInstance(), FormControlledActionApprovalOutcome.REJECTED, "reject");
 
         verify(recordChangeService).handleVoidBatchExecutionApprovalCallback(
-                "PROC-EDHR-VOID-1", "IDEM-EDHR-VOID-1", "REJECTED", "void rejected", 99L);
+                "PROC-EDHR-VOID-1", "IDEM-EDHR-VOID-1", "REJECTED", "reject", 99L);
+        verify(recordChangeService, never()).requestVoidBatchExecution(any());
+    }
+
+    @Test
+    void pendingCancelledClosesBatchVoidWithoutApplyingApproval() {
+        executor.onPendingApprovalClosed(voidInstance(), FormControlledActionApprovalOutcome.CANCELLED,
+                "applicant cancelled");
+
+        verify(recordChangeService).handleVoidBatchExecutionApprovalCallback(
+                "PROC-EDHR-VOID-1", "IDEM-EDHR-VOID-1", "CANCELLED", "applicant cancelled", 99L);
         verify(recordChangeService, never()).requestVoidBatchExecution(any());
     }
 

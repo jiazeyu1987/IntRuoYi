@@ -4,6 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.api.event.BpmProcessInstanceStatusEvent;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessApprovedReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessCancelledReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessRejectedReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmTaskCompletedReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmTaskCreatedReqVO;
@@ -67,12 +68,18 @@ public class FormCenterBpmEventBridge implements ApplicationListener<BpmProcessI
             runtimeService.onBpmProcessApproved(reqVO);
             return;
         }
-        if (BpmProcessInstanceStatusEnum.REJECT.getStatus().equals(event.getStatus())
-                || BpmProcessInstanceStatusEnum.CANCEL.getStatus().equals(event.getStatus())) {
+        if (BpmProcessInstanceStatusEnum.REJECT.getStatus().equals(event.getStatus())) {
             FormBpmProcessRejectedReqVO reqVO = new FormBpmProcessRejectedReqVO();
             reqVO.setProcessInstanceId(event.getId());
             reqVO.setReason(event.getReason());
             runtimeService.onBpmProcessRejected(reqVO);
+            return;
+        }
+        if (BpmProcessInstanceStatusEnum.CANCEL.getStatus().equals(event.getStatus())) {
+            FormBpmProcessCancelledReqVO reqVO = new FormBpmProcessCancelledReqVO();
+            reqVO.setProcessInstanceId(event.getId());
+            reqVO.setReason(event.getReason());
+            runtimeService.onBpmProcessCancelled(reqVO);
         }
     }
 

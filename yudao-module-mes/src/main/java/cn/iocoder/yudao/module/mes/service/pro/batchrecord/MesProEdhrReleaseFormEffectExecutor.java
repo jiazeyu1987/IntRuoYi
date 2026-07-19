@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRejectReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseSubmitReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseWithdrawReqVO;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
@@ -98,7 +99,8 @@ public class MesProEdhrReleaseFormEffectExecutor
     }
 
     @Override
-    public void onPendingApprovalClosed(FormActionInstance instance, FormControlledActionApprovalOutcome outcome) {
+    public void onPendingApprovalClosed(FormActionInstance instance, FormControlledActionApprovalOutcome outcome,
+            String reason) {
         if (outcome == null) {
             throw new IllegalArgumentException("EDHR_RELEASE lifecycle outcome is required");
         }
@@ -109,8 +111,15 @@ public class MesProEdhrReleaseFormEffectExecutor
             releaseService.reject(new MesProEdhrReleaseRejectReqVO()
                     .setReleaseTransactionId(requiredReleaseTransactionId(instance))
                     .setIdempotencyKey(instance.getIdempotencyKey())
-                    .setRejectReason(StrUtil.blankToDefault(
-                            requiredOptionalString(instance.getFormData(), "rejectReason"), null)));
+                    .setRejectReason(StrUtil.blankToDefault(reason,
+                            StrUtil.blankToDefault(requiredOptionalString(instance.getFormData(), "rejectReason"), null))));
+            return;
+        }
+        if (outcome == FormControlledActionApprovalOutcome.CANCELLED) {
+            releaseService.withdraw(new MesProEdhrReleaseWithdrawReqVO()
+                    .setReleaseTransactionId(requiredReleaseTransactionId(instance))
+                    .setIdempotencyKey(instance.getIdempotencyKey())
+                    .setWithdrawReason(requiredCloseReason(reason, "Missing eDHR release cancellation reason")));
         }
     }
 
@@ -157,6 +166,14 @@ public class MesProEdhrReleaseFormEffectExecutor
     private String requiredOptionalString(Map<String, Object> formData, String key) {
         Object value = formData == null ? null : formData.get(key);
         return value == null ? null : String.valueOf(value);
+    }
+
+    private String requiredCloseReason(String reason, String message) {
+        String text = StrUtil.trimToNull(reason);
+        if (text == null) {
+            throw new IllegalArgumentException(message);
+        }
+        return text;
     }
 
     private String requiredObjectId(FormActionInstance instance) {

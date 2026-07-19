@@ -111,7 +111,7 @@ class DccControlledFileObsoleteFormEffectExecutorTest extends BaseMockitoUnitTes
     void pendingClosureRejectedOrWithdrawnDoesNotApplyDomainObsolete() {
         FormActionInstance instance = dccObsoleteInstance();
 
-        executor.onPendingApprovalClosed(instance, FormControlledActionApprovalOutcome.REJECTED);
+        executor.onPendingApprovalClosed(instance, FormControlledActionApprovalOutcome.REJECTED, "reject");
 
         verify(obsoleteService, never()).precheckObsoleteControlledFile(any(), any(), any());
         verify(obsoleteService, never()).applyApprovedObsoleteControlledFile(any(), any(), any());
@@ -131,7 +131,7 @@ class DccControlledFileObsoleteFormEffectExecutorTest extends BaseMockitoUnitTes
     void pendingClosureAfterApprovedEffectDoesNotRecheckActiveDomainState() {
         FormActionInstance instance = dccObsoleteInstance();
 
-        executor.onPendingApprovalClosed(instance, FormControlledActionApprovalOutcome.EFFECTIVE);
+        executor.onPendingApprovalClosed(instance, FormControlledActionApprovalOutcome.EFFECTIVE, null);
 
         verify(obsoleteService, never()).precheckObsoleteControlledFile(any(), any(), any());
         verify(obsoleteService, never()).applyApprovedObsoleteControlledFile(any(), any(), any());

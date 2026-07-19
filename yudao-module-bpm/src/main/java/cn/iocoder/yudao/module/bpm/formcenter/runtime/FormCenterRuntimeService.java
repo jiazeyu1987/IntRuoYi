@@ -47,6 +47,8 @@ public interface FormCenterRuntimeService {
 
     void onBpmProcessRejected(FormBpmProcessRejectedReqVO reqVO);
 
+    void onBpmProcessCancelled(FormBpmProcessCancelledReqVO reqVO);
+
     FormEffectExecutionRespVO onBpmProcessApproved(FormBpmProcessApprovedReqVO reqVO);
 
     java.util.List<FormInstanceSnapshotRespVO> getInstanceSnapshots(Long instanceId);

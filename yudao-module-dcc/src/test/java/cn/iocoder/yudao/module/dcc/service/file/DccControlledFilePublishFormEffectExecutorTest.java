@@ -87,7 +87,7 @@ class DccControlledFilePublishFormEffectExecutorTest extends BaseMockitoUnitTest
     void pendingApprovalClosedOnlyValidatesContextAndOutcome() {
         FormActionInstance instance = dccPublishInstance();
 
-        executor.onPendingApprovalClosed(instance, FormControlledActionApprovalOutcome.REJECTED);
+        executor.onPendingApprovalClosed(instance, FormControlledActionApprovalOutcome.REJECTED, "reject");
 
         verify(finalizationService, never()).precheckPublishControlledFile(99L, 920L);
         verify(finalizationService, never()).applyApprovedPublishControlledFile(99L, 920L, "IDEM-PUBLISH-1");

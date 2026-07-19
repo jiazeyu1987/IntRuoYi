@@ -405,12 +405,15 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void onBpmProcessRejected(FormBpmProcessRejectedReqVO reqVO) {
-        FormActionInstanceDO instance = requireInstanceByProcessInstanceId(reqVO.getProcessInstanceId());
-        requireStatus(instance, FormInstanceStatus.IN_APPROVAL, FormInstanceStatus.REWORKING);
-        revokeAllActiveTaskPermissions(instance);
-        instance.setStatus(FormInstanceStatus.REJECTED.name());
-        actionInstanceMapper.updateById(instance);
-        notifyPendingApprovalClosed(instance, FormControlledActionApprovalOutcome.REJECTED);
+        closePendingApproval(reqVO.getProcessInstanceId(), FormInstanceStatus.REJECTED,
+                FormControlledActionApprovalOutcome.REJECTED, reqVO.getReason());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void onBpmProcessCancelled(FormBpmProcessCancelledReqVO reqVO) {
+        closePendingApproval(reqVO.getProcessInstanceId(), FormInstanceStatus.ABANDONED,
+                FormControlledActionApprovalOutcome.CANCELLED, reqVO.getReason());
     }
 
     @Override
@@ -427,7 +430,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         FormControlledActionApprovalOutcome outcome = FormEffectStatus.APPLIED.name().equals(response.getStatus())
                 ? FormControlledActionApprovalOutcome.EFFECTIVE
                 : FormControlledActionApprovalOutcome.EFFECT_FAILED_PENDING;
-        notifyPendingApprovalClosed(instance, outcome, lifecycleAdapter);
+        notifyPendingApprovalClosed(instance, outcome, null, lifecycleAdapter);
         return response;
     }
 
@@ -460,7 +463,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         FormControlledActionApprovalOutcome outcome = FormEffectStatus.APPLIED.name().equals(response.getStatus())
                 ? FormControlledActionApprovalOutcome.EFFECTIVE
                 : FormControlledActionApprovalOutcome.EFFECT_FAILED_PENDING;
-        notifyPendingApprovalClosed(instance, outcome, lifecycleAdapter);
+        notifyPendingApprovalClosed(instance, outcome, null, lifecycleAdapter);
         return response;
     }
 
@@ -878,17 +881,27 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         }
     }
 
-    private void notifyPendingApprovalClosed(FormActionInstanceDO instance,
-            FormControlledActionApprovalOutcome outcome) {
-        notifyPendingApprovalClosed(instance, outcome, null);
+    private void closePendingApproval(String processInstanceId, FormInstanceStatus targetStatus,
+            FormControlledActionApprovalOutcome outcome, String reason) {
+        FormActionInstanceDO instance = requireInstanceByProcessInstanceId(processInstanceId);
+        requireStatus(instance, FormInstanceStatus.IN_APPROVAL, FormInstanceStatus.REWORKING);
+        revokeAllActiveTaskPermissions(instance);
+        instance.setStatus(targetStatus.name());
+        actionInstanceMapper.updateById(instance);
+        notifyPendingApprovalClosed(instance, outcome, reason);
     }
 
     private void notifyPendingApprovalClosed(FormActionInstanceDO instance,
-            FormControlledActionApprovalOutcome outcome, FormControlledActionLifecycleAdapter adapter) {
+            FormControlledActionApprovalOutcome outcome, String reason) {
+        notifyPendingApprovalClosed(instance, outcome, reason, null);
+    }
+
+    private void notifyPendingApprovalClosed(FormActionInstanceDO instance,
+            FormControlledActionApprovalOutcome outcome, String reason, FormControlledActionLifecycleAdapter adapter) {
         FormActionPolicyDO policy = requirePolicy(instance.getPolicyId());
         FormActionInstance domainInstance = toDomainInstance(instance, toStoredPolicy(policy));
         FormControlledActionLifecycleAdapter lifecycleAdapter = adapter == null ? requireLifecycleAdapter(domainInstance) : adapter;
-        lifecycleAdapter.onPendingApprovalClosed(domainInstance, outcome);
+        lifecycleAdapter.onPendingApprovalClosed(domainInstance, outcome, reason);
     }
 
     private FormControlledActionLifecycleAdapter requireLifecycleAdapter(FormActionInstance instance) {

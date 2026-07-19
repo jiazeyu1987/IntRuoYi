@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRejectReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseSubmitReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseWithdrawReqVO;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -113,12 +114,26 @@ class MesProEdhrReleaseFormEffectExecutorTest extends BaseMockitoUnitTest {
 
     @Test
     void pendingRejectedClosesReleaseWithoutApplyingApproval() {
-        executor.onPendingApprovalClosed(releaseInstance(), FormControlledActionApprovalOutcome.REJECTED);
+        executor.onPendingApprovalClosed(releaseInstance(), FormControlledActionApprovalOutcome.REJECTED, "reject");
 
         ArgumentCaptor<MesProEdhrReleaseRejectReqVO> reqCaptor =
                 ArgumentCaptor.forClass(MesProEdhrReleaseRejectReqVO.class);
         verify(releaseService).reject(reqCaptor.capture());
         assertEquals(700L, reqCaptor.getValue().getReleaseTransactionId());
+        assertEquals("reject", reqCaptor.getValue().getRejectReason());
+        verify(releaseService, never()).approve(any());
+    }
+
+    @Test
+    void pendingCancelledWithdrawsReleaseWithoutApplyingApproval() {
+        executor.onPendingApprovalClosed(releaseInstance(), FormControlledActionApprovalOutcome.CANCELLED,
+                "applicant cancelled");
+
+        ArgumentCaptor<MesProEdhrReleaseWithdrawReqVO> reqCaptor =
+                ArgumentCaptor.forClass(MesProEdhrReleaseWithdrawReqVO.class);
+        verify(releaseService).withdraw(reqCaptor.capture());
+        assertEquals(700L, reqCaptor.getValue().getReleaseTransactionId());
+        assertEquals("applicant cancelled", reqCaptor.getValue().getWithdrawReason());
         verify(releaseService, never()).approve(any());
     }
 
