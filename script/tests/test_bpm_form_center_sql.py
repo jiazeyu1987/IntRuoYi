@@ -139,6 +139,21 @@ def test_form_center_migration_merges_tenant_packages_and_role_menus() -> None:
     assert "NOT EXISTS (" in text
 
 
+def test_form_center_migration_expands_tenant_package_menu_ids_before_merge() -> None:
+    text = read_sql()
+    lower_sql = text.lower()
+
+    alter_match = re.search(
+        r"alter\s+table\s+`system_tenant_package`[\s\S]+?"
+        r"modify\s+column\s+`menu_ids`\s+text",
+        lower_sql,
+    )
+    assert alter_match, "menu_ids must be expanded before adding many form-center menu IDs"
+
+    update_index = lower_sql.index("update `system_tenant_package` as `package`")
+    assert alter_match.start() < update_index
+
+
 def test_form_center_migration_avoids_mysql_temp_table_reopen_patterns() -> None:
     text = read_sql()
 

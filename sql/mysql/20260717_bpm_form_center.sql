@@ -1,6 +1,9 @@
 -- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260615_system_config_package_menu; type=schema; riskLevel=medium
 SET NAMES utf8mb4;
 
+ALTER TABLE `system_tenant_package`
+  MODIFY COLUMN `menu_ids` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '关联的菜单编号';
+
 CREATE TABLE IF NOT EXISTS `bpm_form_template_version` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '编号',
   `template_id` bigint DEFAULT NULL COMMENT '模板编号',
