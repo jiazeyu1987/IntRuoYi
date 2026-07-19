@@ -34,6 +34,16 @@ def main() -> None:
     )
     require_contains(
         controller,
+        "import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProReplanExplanationRespVO;",
+        "gantt controller must read the latest applied replan scope from the replan explanation snapshot.",
+    )
+    require_contains(
+        controller,
+        "import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProReplanExplanationSnapshotMapper;",
+        "gantt controller must inject the latest replan explanation snapshot mapper.",
+    )
+    require_contains(
+        controller,
         "import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;",
         "gantt controller must use the schedule-order status enum for active membership.",
     )
@@ -59,7 +69,12 @@ def main() -> None:
     )
     require_contains(
         controller,
-        "Map<Long, MesProScheduleOrderDO> activeScheduleOrderMap = convertMap(",
+        "private MesProReplanExplanationSnapshotMapper replanExplanationSnapshotMapper;",
+        "gantt controller must have the latest replan explanation snapshot dependency.",
+    )
+    require_contains(
+        controller,
+        "Map<Long, MesProScheduleOrderDO> baseActiveScheduleOrderMap = convertMap(",
         "gantt-list must build the current active schedule-order pool before filtering tasks.",
     )
     require_contains(
@@ -76,6 +91,21 @@ def main() -> None:
         controller,
         ".filter(this::isCurrentGanttScheduleOrder)",
         "gantt-list must filter schedule orders to the active current pool.",
+    )
+    require_contains(
+        controller,
+        "Set<Long> latestAppliedReplanScheduleOrderIds = resolveLatestAppliedReplanScheduleOrderIds();",
+        "gantt-list must resolve the latest successful replan schedule-order scope.",
+    )
+    require_contains(
+        controller,
+        "Map<Long, MesProScheduleOrderDO> activeScheduleOrderMap = CollUtil.isEmpty(latestAppliedReplanScheduleOrderIds)",
+        "gantt-list must build one final active schedule-order scope after applying the latest replan filter.",
+    )
+    require_contains(
+        controller,
+        ".filter(entry -> latestAppliedReplanScheduleOrderIds.contains(entry.getKey()))",
+        "gantt-list must narrow active schedule orders to the latest successful replan scope.",
     )
     require_contains(
         controller,
@@ -124,6 +154,16 @@ def main() -> None:
     )
     require_contains(
         controller,
+        ".setScheduleOrderId(taskExt.getScheduleOrderId())",
+        "task rows must expose scheduleOrderId for latest-replan-scope verification.",
+    )
+    require_contains(
+        controller,
+        ".setScheduleOrderId(resolveWorkOrderScheduleOrderId(woTasks, taskExtMap))",
+        "work-order project rows must expose scheduleOrderId from their scheduled child tasks.",
+    )
+    require_contains(
+        controller,
         "GanttTaskRange workOrderRange = resolveWorkOrderGanttRange(woTasks);",
         "work-order project rows must aggregate schedule time from scheduled child tasks.",
     )
@@ -156,6 +196,16 @@ def main() -> None:
         controller,
         "private boolean isCurrentGanttScheduleOrder(MesProScheduleOrderDO scheduleOrder)",
         "gantt controller must centralize active schedule-order membership.",
+    )
+    require_contains(
+        controller,
+        "replanExplanationSnapshotMapper.selectLatest()",
+        "gantt controller must keep refreshes scoped to the latest successful replan snapshot.",
+    )
+    require_contains(
+        controller,
+        "MesProReplanExplanationRespVO.OrderItem::getScheduleOrderId",
+        "gantt controller must derive latest scope from schedule-order ids, not work-order ids or product labels.",
     )
     require_contains(
         controller,

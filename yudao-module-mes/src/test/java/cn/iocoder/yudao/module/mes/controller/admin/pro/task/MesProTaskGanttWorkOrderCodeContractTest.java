@@ -35,6 +35,15 @@ class MesProTaskGanttWorkOrderCodeContractTest {
     }
 
     @Test
+    void ganttRespVo_shouldExposeScheduleOrderIdForLatestReplanScopeContract() throws Exception {
+        Field field = GanttDataRespVO.class.getDeclaredField("scheduleOrderId");
+        Schema schema = field.getAnnotation(Schema.class);
+
+        assertEquals("排产工单 ID", schema.description());
+        assertEquals(8001L, new GanttDataRespVO().setScheduleOrderId(8001L).getScheduleOrderId());
+    }
+
+    @Test
     void currentAndPreviewGanttPaths_shouldPopulateWorkOrderCodeFromWorkOrder() throws Exception {
         String controller = readSource("src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/task/MesProTaskController.java");
         String currentGanttMethod = between(
@@ -146,7 +155,7 @@ class MesProTaskGanttWorkOrderCodeContractTest {
                 "当前排产甘特图必须复用排产工单状态枚举，而不是硬编码状态");
         assertTrue(controller.contains("private MesProScheduleOrderMapper scheduleOrderMapper;"),
                 "当前排产甘特图必须具备排产工单主表查询依赖");
-        assertTrue(currentGanttMethod.contains("Map<Long, MesProScheduleOrderDO> activeScheduleOrderMap = convertMap("),
+        assertTrue(currentGanttMethod.contains("Map<Long, MesProScheduleOrderDO> baseActiveScheduleOrderMap = convertMap("),
                 "当前排产甘特图必须先构造当前有效排产工单集合");
         assertTrue(currentGanttMethod.contains("scheduleOrderMapper.selectListByIds("),
                 "当前排产甘特图必须按任务扩展中的 scheduleOrderId 批量读取排产工单");
@@ -165,6 +174,36 @@ class MesProTaskGanttWorkOrderCodeContractTest {
                 "排产工序快照必须与任务归属的当前排产工单一致");
         assertTrue(controller.contains("生产排产甘特图任务排产工单和工序快照不一致"),
                 "排产工单/工序快照不一致时必须 fail fast，不能把历史工序混入当前甘特图");
+    }
+
+    @Test
+    void currentGanttPath_shouldUseLatestAppliedReplanScope() throws Exception {
+        String controller = readSource("src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/task/MesProTaskController.java");
+        String currentGanttMethod = between(
+                controller,
+                "public CommonResult<List<GanttDataRespVO>> listGanttTaskList",
+                "private List<MesProTaskRespVO> buildTaskRespVOList");
+
+        assertTrue(controller.contains("import cn.iocoder.yudao.framework.common.util.json.JsonUtils;"),
+                "当前甘特图必须能解析最近一次成功重排说明快照");
+        assertTrue(controller.contains("import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProReplanExplanationRespVO;"),
+                "当前甘特图必须复用重排说明 VO 中的排产工单范围");
+        assertTrue(controller.contains("private MesProReplanExplanationSnapshotMapper replanExplanationSnapshotMapper;"),
+                "当前甘特图必须注入最近一次成功重排说明快照 mapper");
+        assertTrue(currentGanttMethod.contains("Set<Long> latestAppliedReplanScheduleOrderIds = resolveLatestAppliedReplanScheduleOrderIds();"),
+                "当前甘特图必须先解析最新一次成功重排的排产工单范围");
+        assertTrue(currentGanttMethod.contains("Map<Long, MesProScheduleOrderDO> activeScheduleOrderMap = CollUtil.isEmpty(latestAppliedReplanScheduleOrderIds)"),
+                "当前甘特图必须构造最终不可重新赋值的当前排产工单作用域");
+        assertTrue(currentGanttMethod.contains(".filter(entry -> latestAppliedReplanScheduleOrderIds.contains(entry.getKey()))"),
+                "当前有效排产工单集合必须被最新重排范围收窄");
+        assertTrue(currentGanttMethod.contains(".setScheduleOrderId(resolveWorkOrderScheduleOrderId(woTasks, taskExtMap))"),
+                "project 行必须暴露其来自的排产工单 ID");
+        assertTrue(currentGanttMethod.contains(".setScheduleOrderId(taskExt.getScheduleOrderId())"),
+                "task 行必须暴露其来自的排产工单 ID");
+        assertTrue(controller.contains("replanExplanationSnapshotMapper.selectLatest()"),
+                "最新重排范围必须来自持久化的成功重排快照，刷新页面后仍然生效");
+        assertTrue(controller.contains("MesProReplanExplanationRespVO.OrderItem::getScheduleOrderId"),
+                "最新重排范围必须取重排说明中的排产工单 ID，而不是生产工单或产品信息");
     }
 
     private static String readSource(String relativePath) throws Exception {

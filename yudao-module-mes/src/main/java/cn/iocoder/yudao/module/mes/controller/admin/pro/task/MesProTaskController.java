@@ -8,8 +8,10 @@ import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProReplanExplanationRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.GanttDataRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.MesProTaskPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.MesProTaskLockReqVO;
@@ -22,11 +24,13 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProduction
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProReplanExplanationSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProReplanExplanationSnapshotMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
@@ -95,6 +99,8 @@ public class MesProTaskController {
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Resource
     private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Resource
+    private MesProReplanExplanationSnapshotMapper replanExplanationSnapshotMapper;
 
     @PostMapping("/create")
     @Operation(summary = "创建生产任务")
@@ -173,7 +179,7 @@ public class MesProTaskController {
         Map<Long, MesProTaskScheduleExtDO> taskExtMap = convertMap(
                 taskScheduleExtMapper.selectListByTaskIds(convertSet(allTasks, MesProTaskDO::getId)),
                 MesProTaskScheduleExtDO::getTaskId);
-        Map<Long, MesProScheduleOrderDO> activeScheduleOrderMap = convertMap(
+        Map<Long, MesProScheduleOrderDO> baseActiveScheduleOrderMap = convertMap(
                 scheduleOrderMapper.selectListByIds(taskExtMap.values().stream()
                                 .map(MesProTaskScheduleExtDO::getScheduleOrderId)
                                 .filter(Objects::nonNull)
@@ -182,6 +188,13 @@ public class MesProTaskController {
                         .filter(this::isCurrentGanttScheduleOrder)
                         .toList(),
                 MesProScheduleOrderDO::getId);
+        Set<Long> latestAppliedReplanScheduleOrderIds = resolveLatestAppliedReplanScheduleOrderIds();
+        Map<Long, MesProScheduleOrderDO> activeScheduleOrderMap = CollUtil.isEmpty(latestAppliedReplanScheduleOrderIds)
+                ? baseActiveScheduleOrderMap
+                : baseActiveScheduleOrderMap.entrySet().stream()
+                .filter(entry -> latestAppliedReplanScheduleOrderIds.contains(entry.getKey()))
+                .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue,
+                        (left, right) -> left, LinkedHashMap::new));
         List<MesProTaskDO> scheduledTasks = allTasks.stream()
                 .filter(task -> isScheduledGanttProcessTask(taskExtMap.get(task.getId()), activeScheduleOrderMap))
                 .toList();
@@ -233,6 +246,7 @@ public class MesProTaskController {
                     .setType(MesBizTypeConstants.PRO_WORKORDER)
                     .setText(buildGanttText(item, workOrder.getQuantity(), unitMap))
                     .setWorkOrderCode(workOrder.getCode())
+                    .setScheduleOrderId(resolveWorkOrderScheduleOrderId(woTasks, taskExtMap))
                     .setProduct(productName)
                     .setQuantity(workOrder.getQuantity())
                     .setStartDate(workOrderRange.startDate()).setEndDate(workOrderRange.endDate())
@@ -266,6 +280,7 @@ public class MesProTaskController {
                         .setColor(task.getColorCode())
                         .setQuantity(task.getQuantity())
                         .setScheduleSource(taskExt.getScheduleSource())
+                        .setScheduleOrderId(taskExt.getScheduleOrderId())
                         .setScheduleOrderProcessId(taskExt.getScheduleOrderProcessId())
                         .setLocked(taskExt.getLocked())
                         .setRiskStatus(taskExt.getRiskStatus())
@@ -417,6 +432,36 @@ public class MesProTaskController {
                     + "，processId=" + scheduleOrderProcess.getProcessId());
         }
         return snapshotProcessName;
+    }
+
+    private Set<Long> resolveLatestAppliedReplanScheduleOrderIds() {
+        MesProReplanExplanationSnapshotDO snapshot = replanExplanationSnapshotMapper.selectLatest();
+        if (snapshot == null || StrUtil.isBlank(snapshot.getSnapshotJson())) {
+            return Collections.emptySet();
+        }
+        MesProReplanExplanationRespVO explanation = JsonUtils.parseObject(
+                snapshot.getSnapshotJson(), MesProReplanExplanationRespVO.class);
+        if (explanation == null || CollUtil.isEmpty(explanation.getOrders())) {
+            return Collections.emptySet();
+        }
+        return explanation.getOrders().stream()
+                .map(MesProReplanExplanationRespVO.OrderItem::getScheduleOrderId)
+                .filter(Objects::nonNull)
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    private Long resolveWorkOrderScheduleOrderId(List<MesProTaskDO> woTasks,
+                                                 Map<Long, MesProTaskScheduleExtDO> taskExtMap) {
+        if (CollUtil.isEmpty(woTasks)) {
+            return null;
+        }
+        return woTasks.stream()
+                .map(task -> taskExtMap.get(task.getId()))
+                .filter(Objects::nonNull)
+                .map(MesProTaskScheduleExtDO::getScheduleOrderId)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
     }
 
     private record GanttTaskRange(LocalDateTime startDate, LocalDateTime endDate, Long duration) {
