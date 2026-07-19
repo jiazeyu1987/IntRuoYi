@@ -40,6 +40,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccPositionAssignmentDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteNodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
@@ -53,6 +54,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
@@ -66,6 +68,9 @@ import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyAdminService;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyPath;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
 import cn.iocoder.yudao.module.dcc.service.position.DccApprovalPositionRuntimeResolver;
 import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketBoundFile;
@@ -137,6 +142,9 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.EXTERNAL_FILE_REVIEW_ENDPOINT_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_TYPE_TAXONOMY_LEVEL_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_DISABLED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.ROUTE_PREVIEW_APPROVER_NOT_FOUND;
 
 @Service
@@ -210,6 +218,12 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Resource
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Resource
+    private DccProjectCodeMapper projectCodeMapper;
+    @Resource
+    private DccFileTypeTaxonomyAdminService fileTypeTaxonomyAdminService;
+    @Resource
+    private DccControlledFileQueryService queryService;
+    @Resource
     private DccControlledContentAdapter platformAdapter;
     @Resource
     private DccControlledFileQueryService queryService;
@@ -278,6 +292,13 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .productMasterId(activeFile.getProductMasterId())
                 .productCode(activeFile.getProductCode())
                 .productName(activeFile.getProductName())
+                .dccProjectCodeId(activeFile.getDccProjectCodeId())
+                .fileTypeTaxonomyId(activeFile.getFileTypeTaxonomyId())
+                .fileTypeLevel1(activeFile.getFileTypeLevel1())
+                .fileTypeLevel2(activeFile.getFileTypeLevel2())
+                .fileTypeLevel3(activeFile.getFileTypeLevel3())
+                .fileTypeLevel4(activeFile.getFileTypeLevel4())
+                .fileTypeLevel5(activeFile.getFileTypeLevel5())
                 .modifying(chainFiles.stream().anyMatch(this::isUnfinishedWorkflowVersion))
                 .actionProjection(projectedDetail.getActionProjection())
                 .build();
@@ -358,6 +379,25 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         bindSubmitTickets(context, userId, file.getId());
         finalizationService.activateWithoutApproval(file.getId(), true);
         return file.getId();
+    }
+
+    @Override
+    public PageResult<DccControlledFileRespVO> getUploadRevisionCandidates(Long userId, Long dccProjectCodeId,
+                                                                           Long fileTypeTaxonomyId, String keyword,
+                                                                           Integer pageNo, Integer pageSize) {
+        validateEnabledProjectCode(dccProjectCodeId, true);
+        ResolvedFileTypeTaxonomy taxonomy = resolveFileTypeTaxonomy(fileTypeTaxonomyId, true);
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(pageNo == null ? 1 : pageNo);
+        reqVO.setPageSize(pageSize == null ? 10 : pageSize);
+        reqVO.setKeyword(StrUtil.trimToNull(keyword));
+        reqVO.setDccProjectCodeId(dccProjectCodeId);
+        reqVO.setFileTypeTaxonomyIds(taxonomy.activeDescendantIds());
+        reqVO.setFileTypeTaxonomyPaths(toFileTypeTaxonomyPathFilters(taxonomy.activeDescendantPaths()));
+        reqVO.setStatus(DccControlledFileStatusEnum.ACTIVE.getStatus());
+        reqVO.setProcessType(DccControlledFileProcessTypeEnum.CONTROLLED_FILE.getCode());
+        reqVO.setLatestVersionOnly(Boolean.TRUE);
+        return queryService.getControlledFilePage(userId, reqVO);
     }
 
     @Override
@@ -912,6 +952,47 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         validateChangeType(reqVO.getChangeType());
     }
 
+    private DccProjectCodeDO validateEnabledProjectCode(Long projectCodeId, boolean required) {
+        if (projectCodeId == null) {
+            if (required) {
+                throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
+            }
+            return null;
+        }
+        DccProjectCodeDO projectCode = projectCodeMapper.selectById(projectCodeId);
+        if (projectCode == null) {
+            throw exception(PROJECT_CODE_NOT_EXISTS);
+        }
+        if (!DccProjectCodeStatusConstants.ENABLE.equals(projectCode.getStatus())) {
+            throw exception(PROJECT_CODE_DISABLED);
+        }
+        return projectCode;
+    }
+
+    private ResolvedFileTypeTaxonomy resolveFileTypeTaxonomy(Long taxonomyId, boolean required) {
+        if (taxonomyId == null) {
+            if (required) {
+                throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
+            }
+            return null;
+        }
+        DccFileTypeTaxonomyPath path = fileTypeTaxonomyAdminService.resolveActivePath(taxonomyId);
+        if (StrUtil.isBlank(path.level3())) {
+            throw exception(FILE_TYPE_TAXONOMY_LEVEL_INVALID);
+        }
+        return new ResolvedFileTypeTaxonomy(path,
+                fileTypeTaxonomyAdminService.listActiveDescendantIds(taxonomyId),
+                fileTypeTaxonomyAdminService.listActiveDescendantPaths(taxonomyId));
+    }
+
+    private List<DccControlledFilePageReqVO.FileTypeTaxonomyPathFilter> toFileTypeTaxonomyPathFilters(
+            List<DccFileTypeTaxonomyPath> paths) {
+        return paths.stream()
+                .map(path -> new DccControlledFilePageReqVO.FileTypeTaxonomyPathFilter(
+                        path.level1(), path.level2(), path.level3(), path.level4(), path.level5()))
+                .toList();
+    }
+
     private void validateScreenshotProductCode(ResolvedDccProduct product) {
         if (product == null || product.id() == null) {
             return;
@@ -1025,6 +1106,12 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                                                        boolean requireScreenshotMetadata, Long ignoredControlledFileId,
                                                        boolean requireUploadTickets) {
         validateSubmitRequest(reqVO, requireUploadTickets);
+        String processType = normalizeProcessType(reqVO.getProcessType());
+        boolean controlledUploadSubmit = requireUploadTickets
+                && DccControlledFileProcessTypeEnum.CONTROLLED_FILE.getCode().equals(processType);
+        DccProjectCodeDO projectCode = validateEnabledProjectCode(reqVO.getDccProjectCodeId(), controlledUploadSubmit);
+        ResolvedFileTypeTaxonomy fileTypeTaxonomy = resolveFileTypeTaxonomy(reqVO.getFileTypeTaxonomyId(),
+                controlledUploadSubmit);
         DccControlledFileVersion requestedVersion = parseVersion(reqVO.getVersionNo());
         DccFileCategoryDO category = validateCategory(reqVO.getCategoryId());
         validateCategoryUploadPermission(category.getId(), userId);
@@ -1043,12 +1130,15 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         lockNativeContentMaster(master);
         DccControlledFileDO currentActiveFile = validateChangeTypeAgainstCurrentVersion(changeType, master);
         validateVersionChain(master.getId(), requestedVersion, ignoredControlledFileId, changeType);
+        validateRevisionTarget(reqVO, changeType, currentActiveFile, projectCode, fileTypeTaxonomy,
+                controlledUploadSubmit);
         ResolvedSubmitFiles submitFiles = applyOriginalVersionFile(
                 resolveSubmitFiles(userId, reqVO, requireUploadTickets), changeType, currentActiveFile);
         if (requireScreenshotMetadata) {
             validateScreenshotSourceFiles(submitFiles);
         }
-        return new PreparedSubmitContext(category, master, selectedDirectoryId, reqVO, submitFiles, dccProduct, changeType);
+        return new PreparedSubmitContext(category, master, selectedDirectoryId, reqVO, submitFiles, dccProduct,
+                projectCode, fileTypeTaxonomy, changeType);
     }
 
     private void lockNativeContentMaster(DccControlledFileMasterDO master) {
@@ -1130,6 +1220,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         reqVO.setFileNumber(file.getFileNumber());
         reqVO.setProductMasterId(file.getProductMasterId());
         reqVO.setProductCode(file.getProductCode());
+        reqVO.setDccProjectCodeId(file.getDccProjectCodeId());
+        reqVO.setFileTypeTaxonomyId(file.getFileTypeTaxonomyId());
         reqVO.setNeedTraining(file.getNeedTraining());
         reqVO.setProcessType(file.getProcessType());
         reqVO.setChangeType(file.getChangeType());
@@ -1155,6 +1247,13 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .productMasterId(context.dccProduct().id())
                 .productCode(context.dccProduct().dccProductCode())
                 .productName(context.dccProduct().nameCn())
+                .dccProjectCodeId(context.projectCode() == null ? null : context.projectCode().getId())
+                .fileTypeTaxonomyId(context.fileTypeTaxonomy() == null ? null : context.fileTypeTaxonomy().path().id())
+                .fileTypeLevel1(context.fileTypeTaxonomy() == null ? null : context.fileTypeTaxonomy().path().level1())
+                .fileTypeLevel2(context.fileTypeTaxonomy() == null ? null : context.fileTypeTaxonomy().path().level2())
+                .fileTypeLevel3(context.fileTypeTaxonomy() == null ? null : context.fileTypeTaxonomy().path().level3())
+                .fileTypeLevel4(context.fileTypeTaxonomy() == null ? null : context.fileTypeTaxonomy().path().level4())
+                .fileTypeLevel5(context.fileTypeTaxonomy() == null ? null : context.fileTypeTaxonomy().path().level5())
                 .needTraining(Boolean.TRUE.equals(context.reqVO().getNeedTraining()))
                 .processType(processType)
                 .changeType(context.changeType().getCode())
@@ -1226,6 +1325,71 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
         }
         return currentActiveFile;
+    }
+
+    private void validateRevisionTarget(DccControlledFileSubmitReqVO reqVO,
+                                        DccControlledFileChangeTypeEnum changeType,
+                                        DccControlledFileDO currentActiveFile,
+                                        DccProjectCodeDO projectCode,
+                                        ResolvedFileTypeTaxonomy fileTypeTaxonomy,
+                                        boolean controlledUploadSubmit) {
+        if (!controlledUploadSubmit) {
+            return;
+        }
+        Long revisionTargetId = reqVO.getRevisionTargetControlledFileId();
+        if (changeType != DccControlledFileChangeTypeEnum.REVISION) {
+            if (revisionTargetId != null) {
+                throw exception(CONTROLLED_FILE_TASK_TARGET_INVALID);
+            }
+            return;
+        }
+        if (revisionTargetId == null || currentActiveFile == null
+                || !Objects.equals(revisionTargetId, currentActiveFile.getId())) {
+            throw exception(CONTROLLED_FILE_TASK_TARGET_INVALID);
+        }
+        DccControlledFileDO revisionTarget = controlledFileMapper.selectById(revisionTargetId);
+        String targetFileNumber = revisionTarget == null ? null : StrUtil.trim(revisionTarget.getFileNumber());
+        if (revisionTarget == null
+                || !DccControlledFileStatusEnum.ACTIVE.getStatus().equals(revisionTarget.getStatus())
+                || !Objects.equals(revisionTarget.getMasterId(), currentActiveFile.getMasterId())
+                || StrUtil.isBlank(targetFileNumber)
+                || !Objects.equals(targetFileNumber, reqVO.getFileNumber())) {
+            throw exception(CONTROLLED_FILE_TASK_TARGET_INVALID);
+        }
+        if (projectCode == null || projectCode.getId() == null
+                || !targetMatchesProject(revisionTargetId, projectCode.getId())) {
+            throw exception(CONTROLLED_FILE_TASK_TARGET_INVALID);
+        }
+        Long revisionTargetTaxonomyId = resolveControlledFileTypeTaxonomyId(revisionTarget);
+        if (fileTypeTaxonomy == null
+                || revisionTargetTaxonomyId == null
+                || !fileTypeTaxonomy.activeDescendantIds().contains(revisionTargetTaxonomyId)) {
+            throw exception(CONTROLLED_FILE_TASK_TARGET_INVALID);
+        }
+    }
+
+    private Long resolveControlledFileTypeTaxonomyId(DccControlledFileDO file) {
+        if (file.getFileTypeTaxonomyId() != null) {
+            return file.getFileTypeTaxonomyId();
+        }
+        if (StrUtil.isBlank(file.getFileTypeLevel1())
+                || StrUtil.isBlank(file.getFileTypeLevel2())
+                || StrUtil.isBlank(file.getFileTypeLevel3())) {
+            return null;
+        }
+        return fileTypeTaxonomyAdminService.resolveActiveIdByPath(
+                file.getFileTypeLevel1(),
+                file.getFileTypeLevel2(),
+                file.getFileTypeLevel3(),
+                file.getFileTypeLevel4(),
+                file.getFileTypeLevel5());
+    }
+
+    private boolean targetMatchesProject(Long revisionTargetId, Long projectCodeId) {
+        List<DccControlledFileDO> associatedFiles = controlledFileMapper.selectAssociatedFilesByProjectCodeId(
+                projectCodeId, List.of(revisionTargetId));
+        return associatedFiles != null && associatedFiles.stream()
+                .anyMatch(file -> Objects.equals(file.getId(), revisionTargetId));
     }
 
     private DccControlledFileDO loadCurrentActiveFile(DccControlledFileMasterDO master) {
@@ -1420,10 +1584,17 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                                           DccControlledFileSubmitReqVO reqVO,
                                           ResolvedSubmitFiles submitFiles,
                                           ResolvedDccProduct dccProduct,
+                                          DccProjectCodeDO projectCode,
+                                          ResolvedFileTypeTaxonomy fileTypeTaxonomy,
                                           DccControlledFileChangeTypeEnum changeType) {
     }
 
     private record ResolvedDccProduct(Long id, String dccProductCode, String nameCn) {
+    }
+
+    private record ResolvedFileTypeTaxonomy(DccFileTypeTaxonomyPath path,
+                                            List<Long> activeDescendantIds,
+                                            List<DccFileTypeTaxonomyPath> activeDescendantPaths) {
     }
 
     private record ResolvedSubmitFiles(Long originalFileId,
@@ -1494,6 +1665,13 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         sanitizedReqVO.setProcessType(reqVO.getProcessType());
         sanitizedReqVO.setKeyword(reqVO.getKeyword());
         sanitizedReqVO.setIncludeDescendantDirectories(reqVO.getIncludeDescendantDirectories());
+        sanitizedReqVO.setLatestVersionOnly(reqVO.getLatestVersionOnly());
+        sanitizedReqVO.setDccProjectCodeId(reqVO.getDccProjectCodeId());
+        sanitizedReqVO.setFileTypeTaxonomyId(reqVO.getFileTypeTaxonomyId());
+        sanitizedReqVO.setFileTypeTaxonomyIds(reqVO.getFileTypeTaxonomyIds());
+        sanitizedReqVO.setRecognitionStatus(reqVO.getRecognitionStatus());
+        sanitizedReqVO.setBatchRecognitionTaskId(reqVO.getBatchRecognitionTaskId());
+        sanitizedReqVO.setQuickFilter(reqVO.getQuickFilter());
         return sanitizedReqVO;
     }
 
@@ -1925,11 +2103,23 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private DccControlledFileRespVO toRespVO(DccControlledFileDO file) {
         DccControlledFileRespVO respVO = new DccControlledFileRespVO();
         respVO.setId(file.getId());
+        respVO.setMasterId(file.getMasterId());
         respVO.setCategoryId(file.getCategoryId());
         respVO.setDirectoryId(file.getDirectoryId());
         respVO.setTitle(file.getTitle());
+        respVO.setFileName(file.getFileName());
+        respVO.setFileNumber(file.getFileNumber());
+        respVO.setProductMasterId(file.getProductMasterId());
         respVO.setVersionNo(file.getVersionNo());
         respVO.setProductCode(file.getProductCode());
+        respVO.setProductName(file.getProductName());
+        respVO.setDccProjectCodeId(file.getDccProjectCodeId());
+        respVO.setFileTypeTaxonomyId(file.getFileTypeTaxonomyId());
+        respVO.setFileTypeLevel1(file.getFileTypeLevel1());
+        respVO.setFileTypeLevel2(file.getFileTypeLevel2());
+        respVO.setFileTypeLevel3(file.getFileTypeLevel3());
+        respVO.setFileTypeLevel4(file.getFileTypeLevel4());
+        respVO.setFileTypeLevel5(file.getFileTypeLevel5());
         respVO.setNeedTraining(file.getNeedTraining());
         respVO.setProcessType(file.getProcessType());
         respVO.setEffectiveDate(file.getEffectiveDate());

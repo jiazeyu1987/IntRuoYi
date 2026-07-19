@@ -259,6 +259,19 @@ public class DccControlledFileController {
                 .toList());
     }
 
+    @GetMapping("/upload-revision-candidates")
+    @Operation(summary = "List active revision candidates by upload project and file type taxonomy")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
+    public CommonResult<PageResult<DccControlledFileRespVO>> getUploadRevisionCandidates(
+            @RequestParam("dccProjectCodeId") Long dccProjectCodeId,
+            @RequestParam("fileTypeTaxonomyId") Long fileTypeTaxonomyId,
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "pageNo", defaultValue = "1") Integer pageNo,
+            @RequestParam(value = "pageSize", defaultValue = "10") Integer pageSize) {
+        return success(workflowService.getUploadRevisionCandidates(getLoginUserId(), dccProjectCodeId,
+                fileTypeTaxonomyId, keyword, pageNo, pageSize));
+    }
+
     @PostMapping("/submit")
     @Operation(summary = "Submit a controlled file revision")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")

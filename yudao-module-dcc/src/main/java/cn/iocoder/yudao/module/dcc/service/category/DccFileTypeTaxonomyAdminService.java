@@ -16,4 +16,10 @@ public interface DccFileTypeTaxonomyAdminService {
     List<DccFileTypeTaxonomyDO> getTaxonomyList();
 
     DccFileTypeTaxonomyPath resolveActivePath(Long id);
+
+    List<Long> listActiveDescendantIds(Long id);
+
+    List<DccFileTypeTaxonomyPath> listActiveDescendantPaths(Long id);
+
+    Long resolveActiveIdByPath(String level1, String level2, String level3, String level4, String level5);
 }

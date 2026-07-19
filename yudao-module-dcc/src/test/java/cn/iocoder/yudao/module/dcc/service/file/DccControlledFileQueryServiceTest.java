@@ -57,6 +57,7 @@ import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
 import cn.iocoder.yudao.module.dcc.service.download.DccDownloadFileBinary;
 import cn.iocoder.yudao.module.dcc.service.download.DccDownloadPolicyService;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyAdminService;
 import cn.iocoder.yudao.module.dcc.service.preview.DccControlledPreviewAccessService;
 import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessRequest;
 import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessResult;
@@ -203,6 +204,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     private DccProjectCodeAssignmentMapper projectCodeAssignmentMapper;
     @Mock
     private DccProjectCodeAssignmentFileMapper projectCodeAssignmentFileMapper;
+    @Mock
+    private DccFileTypeTaxonomyAdminService fileTypeTaxonomyAdminService;
     @Mock
     private PermissionApi permissionApi;
     @Spy
@@ -2722,6 +2725,11 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .fileName("SOP-004")
                 .fileNumber("FI-004")
                 .productName("离心泵")
+                .dccProjectCodeId(3000L)
+                .fileTypeTaxonomyId(8803L)
+                .fileTypeLevel1("一级")
+                .fileTypeLevel2("二级")
+                .fileTypeLevel3("三级")
                 .versionNo("1.0")
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .effectiveDate(LocalDate.of(2026, 6, 4))
@@ -2734,6 +2742,47 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
 
         assertEquals(1L, result.getTotal());
         assertEquals("离心泵", result.getList().get(0).getProductName());
+        assertEquals(3000L, result.getList().get(0).getDccProjectCodeId());
+        assertEquals(8803L, result.getList().get(0).getFileTypeTaxonomyId());
+        assertEquals("一级", result.getList().get(0).getFileTypeLevel1());
+        assertEquals("二级", result.getList().get(0).getFileTypeLevel2());
+        assertEquals("三级", result.getList().get(0).getFileTypeLevel3());
+    }
+
+    @Test
+    void getControlledFilePage_resolvesLegacyFileTypeTaxonomyIdFromStoredNames() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(960L)
+                .masterId(721L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .title("SOP-LEGACY")
+                .fileName("SOP-LEGACY")
+                .fileNumber("FI-LEGACY")
+                .fileTypeLevel1("一级")
+                .fileTypeLevel2("二级")
+                .fileTypeLevel3("三级")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .effectiveDate(LocalDate.of(2026, 7, 20))
+                .build();
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(List.of(file));
+        when(controlledFileMapper.selectListByMasterId(721L)).thenReturn(List.of(file));
+        when(fileTypeTaxonomyAdminService.resolveActiveIdByPath("一级", "二级", "三级", null, null))
+                .thenReturn(8803L);
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(8803L, result.getList().get(0).getFileTypeTaxonomyId());
+        assertEquals("一级", result.getList().get(0).getFileTypeLevel1());
+        assertEquals("二级", result.getList().get(0).getFileTypeLevel2());
+        assertEquals("三级", result.getList().get(0).getFileTypeLevel3());
     }
 
     @Test

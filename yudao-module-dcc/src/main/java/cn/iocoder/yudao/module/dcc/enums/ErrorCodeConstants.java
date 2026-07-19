@@ -272,5 +272,6 @@ public interface ErrorCodeConstants {
             "DCC file type taxonomy cannot be deleted because DCC categories or files still reference it");
     ErrorCode FILE_TYPE_TAXONOMY_PARENT_CHANGE_FORBIDDEN = new ErrorCode(1_080_000_187,
             "DCC file type taxonomy parent cannot be changed");
+    ErrorCode PROJECT_CODE_DISABLED = new ErrorCode(1_080_000_188, "DCC project code is disabled");
 
 }

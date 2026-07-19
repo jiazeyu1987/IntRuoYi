@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.dal.mysql.file;
 
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
@@ -7,6 +8,8 @@ import cn.iocoder.yudao.framework.mybatis.core.query.QuickFilterUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -235,6 +238,7 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
                 .eqIfPresent(DccControlledFileDO::getRequesterId, reqVO.getRequesterId())
                 .eqIfPresent(DccControlledFileDO::getStatus, reqVO.getStatus())
                 .eqIfPresent(DccControlledFileDO::getProcessType, reqVO.getProcessType());
+        applyFileTypeTaxonomyFilter(query, reqVO);
         applyEffectiveProjectCodeFilter(query, reqVO.getDccProjectCodeId());
         String keyword = normalizeKeyword(reqVO.getKeyword());
         if (keyword != null) {
@@ -281,6 +285,78 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
                           AND recognition_record.status = 'SUCCESS'
                           AND recognition_record.matched_project_code_id = %s
                         """.formatted(projectCodeIdLiteral)));
+    }
+
+    private void applyFileTypeTaxonomyFilter(LambdaQueryWrapperX<DccControlledFileDO> query,
+                                             DccControlledFilePageReqVO reqVO) {
+        boolean hasTaxonomyId = reqVO.getFileTypeTaxonomyId() != null;
+        boolean hasTaxonomyIds = hasItems(reqVO.getFileTypeTaxonomyIds());
+        boolean hasTaxonomyPaths = hasItems(reqVO.getFileTypeTaxonomyPaths());
+        if (!hasTaxonomyId && !hasTaxonomyIds && !hasTaxonomyPaths) {
+            return;
+        }
+        query.and(wrapper -> {
+            boolean appended = false;
+            if (hasTaxonomyId) {
+                wrapper.eq(DccControlledFileDO::getFileTypeTaxonomyId, reqVO.getFileTypeTaxonomyId());
+                appended = true;
+            }
+            if (hasTaxonomyIds) {
+                if (appended) {
+                    wrapper.or(orWrapper -> orWrapper.in(DccControlledFileDO::getFileTypeTaxonomyId,
+                            reqVO.getFileTypeTaxonomyIds()));
+                } else {
+                    wrapper.in(DccControlledFileDO::getFileTypeTaxonomyId, reqVO.getFileTypeTaxonomyIds());
+                }
+                appended = true;
+            }
+            if (hasTaxonomyPaths) {
+                if (appended) {
+                    wrapper.or(pathWrapper -> applyFileTypeTaxonomyPathFilters(pathWrapper,
+                            reqVO.getFileTypeTaxonomyPaths()));
+                } else {
+                    wrapper.and(pathWrapper -> applyFileTypeTaxonomyPathFilters(pathWrapper,
+                            reqVO.getFileTypeTaxonomyPaths()));
+                }
+            }
+        });
+    }
+
+    private void applyFileTypeTaxonomyPathFilters(LambdaQueryWrapper<DccControlledFileDO> query,
+                                                  List<DccControlledFilePageReqVO.FileTypeTaxonomyPathFilter> paths) {
+        for (int index = 0; index < paths.size(); index++) {
+            DccControlledFilePageReqVO.FileTypeTaxonomyPathFilter path = paths.get(index);
+            if (index == 0) {
+                applySingleFileTypeTaxonomyPathFilter(query, path);
+            } else {
+                query.or(wrapper -> applySingleFileTypeTaxonomyPathFilter(wrapper, path));
+            }
+        }
+    }
+
+    private void applySingleFileTypeTaxonomyPathFilter(LambdaQueryWrapper<DccControlledFileDO> query,
+                                                       DccControlledFilePageReqVO.FileTypeTaxonomyPathFilter path) {
+        query.isNull(DccControlledFileDO::getFileTypeTaxonomyId);
+        applyPathLevel(query, DccControlledFileDO::getFileTypeLevel1, path.getLevel1());
+        applyPathLevel(query, DccControlledFileDO::getFileTypeLevel2, path.getLevel2());
+        applyPathLevel(query, DccControlledFileDO::getFileTypeLevel3, path.getLevel3());
+        applyPathLevel(query, DccControlledFileDO::getFileTypeLevel4, path.getLevel4());
+        applyPathLevel(query, DccControlledFileDO::getFileTypeLevel5, path.getLevel5());
+    }
+
+    private void applyPathLevel(LambdaQueryWrapper<DccControlledFileDO> query,
+                                SFunction<DccControlledFileDO, ?> column,
+                                String value) {
+        String normalized = StrUtil.trimToNull(value);
+        if (normalized == null) {
+            query.and(wrapper -> wrapper.isNull(column).or().eq(column, ""));
+            return;
+        }
+        query.eq(column, normalized);
+    }
+
+    private boolean hasItems(Collection<?> values) {
+        return values != null && !values.isEmpty();
     }
 
     private String normalizeKeyword(String keyword) {
