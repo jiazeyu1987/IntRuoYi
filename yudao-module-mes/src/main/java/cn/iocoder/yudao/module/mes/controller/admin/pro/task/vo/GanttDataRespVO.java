@@ -27,6 +27,9 @@ public class GanttDataRespVO {
     @Schema(description = "显示文本")
     private String text;
 
+    @Schema(description = "生产工单编码")
+    private String workOrderCode;
+
     @Schema(description = "父节点 ID")
     private String parent;
 

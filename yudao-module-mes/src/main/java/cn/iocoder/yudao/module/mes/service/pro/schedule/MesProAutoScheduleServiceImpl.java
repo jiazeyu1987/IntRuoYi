@@ -3301,6 +3301,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     .setOriginalId(workOrder.getId())
                     .setType(MesBizTypeConstants.PRO_WORKORDER)
                     .setText(buildGanttText(item, workOrder.getQuantity()))
+                    .setWorkOrderCode(workOrder.getCode())
                     .setProduct(item != null ? item.getName() : null)
                     .setQuantity(workOrder.getQuantity())
                     .setProgress(BigDecimal.ZERO.floatValue()));
@@ -3310,7 +3311,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                         previewTaskId.getAndDecrement(),
                         computation.workstationMap.get(step.workstationId),
                         computation.processMap.get(step.processId),
-                        computation.itemMap.get(step.itemId)));
+                        computation.itemMap.get(step.itemId),
+                        workOrder.getCode()));
             }
         }
         return ganttTasks;
@@ -5016,7 +5018,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
         private GanttDataRespVO toGanttDataRespVO(Long previewOriginalId, MesMdWorkstationDO workstation,
                                                   cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO process,
-                                                  MesMdItemDO item) {
+                                                  MesMdItemDO item,
+                                                  String workOrderCode) {
             Long resolvedOriginalId = originalId != null ? originalId : previewOriginalId;
             String resolvedLineName = lineName;
             if (resolvedLineName == null && workstation != null) {
@@ -5030,6 +5033,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     .setType(MesBizTypeConstants.PRO_TASK)
                     .setParent(MesBizTypeConstants.PRO_WORKORDER + "_" + workOrderId)
                     .setText((item != null ? item.getName() : "") + (quantity != null ? quantity.stripTrailingZeros().toPlainString() : ""))
+                    .setWorkOrderCode(workOrderCode)
                     .setWorkstation(workstation != null ? workstation.getName() : null)
                     .setProcess(process != null ? process.getName() : null)
                     .setLine(resolvedLineName)
