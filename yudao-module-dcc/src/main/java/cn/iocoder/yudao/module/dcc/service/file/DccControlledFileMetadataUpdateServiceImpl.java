@@ -87,6 +87,9 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
         if (file == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
         }
+        if (!DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())) {
+            throw exception(CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED);
+        }
         if (docControl) {
             authorization = DccProjectCodeAssignmentAuthorization.docControlDirect(
                     file.getDccProjectCodeId() == null ? metadata.dccProjectCodeId() : file.getDccProjectCodeId());
@@ -214,7 +217,6 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
                 StrUtil.trimToNull(reqVO.getFileTypeLevel4()),
                 StrUtil.trimToNull(reqVO.getFileTypeLevel5()));
     }
-
 
     private ResolvedFileTypeTaxonomy resolveFileTypeTaxonomy(DccControlledFileMetadataUpdateReqVO reqVO) {
         if (reqVO.getFileTypeTaxonomyId() == null) {

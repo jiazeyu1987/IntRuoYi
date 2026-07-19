@@ -35,11 +35,13 @@ public class MesProRouteFlowConfigController {
     @Operation(summary = "获得工艺流程工序配置列表")
     @Parameter(name = "routeId", description = "工艺路线编号", required = true)
     @Parameter(name = "useType", description = "用途类型：SCHEDULE/BATCH", required = true)
+    @Parameter(name = "routeVersionId", description = "候选路线版本编号")
     @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:schedule-config:query', 'mes:pro-route:batch-record-config:query')")
     public CommonResult<List<MesProRouteFlowProcessConfigRespVO>> getRouteFlowProcessConfigList(
             @RequestParam("routeId") Long routeId,
-            @RequestParam("useType") String useType) {
-        return success(routeFlowConfigService.getRouteFlowProcessConfigList(routeId, useType));
+            @RequestParam("useType") String useType,
+            @RequestParam(value = "routeVersionId", required = false) Long routeVersionId) {
+        return success(routeFlowConfigService.getRouteFlowProcessConfigList(routeId, useType, routeVersionId));
     }
 
     @PostMapping("/schedule/save")

@@ -39,6 +39,18 @@ class MesProRouteControlledContentAdapterTest {
     }
 
     @Test
+    void recordActiveVersion_shouldUseRouteAsPlatformContentKeyAndRegisterActiveRef() {
+        MesProRouteVersionDO active = activeVersion();
+        ControlledContentKey key = routeKey(active.getRouteId());
+
+        adapter.recordActiveVersion(active, 501L, "route active version adopted");
+
+        verify(lifecycleCoreService).createActiveRef(key, active.getRouteId(), active.getId(),
+                active.getVersionNo(), MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE,
+                501L, "route active version adopted");
+    }
+
+    @Test
     void recordCandidateCreated_shouldUseRouteAsPlatformContentKeyAndLinkActiveRef() {
         MesProRouteVersionDO active = activeVersion();
         MesProRouteVersionDO candidate = draftCandidate(active);

@@ -239,6 +239,36 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void updateMetadata_pendingApprovalFileFailsFastWithoutUpdatingMasterOrFile() {
+        DccControlledFileDO file = activeFile();
+        file.setStatus(DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus());
+        mockDocControl();
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+
+        assertServiceException(() -> metadataUpdateService.updateMetadata(99L, 900L, updateReq()),
+                CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED);
+
+        verify(controlledFileMasterMapper, never()).updateById(any(DccControlledFileMasterDO.class));
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+        verify(metadataChangeAuditService, never()).recordMetadataChange(any());
+    }
+
+    @Test
+    void updateMetadata_terminalWithdrawnFileFailsFastWithoutUpdatingMasterOrFile() {
+        DccControlledFileDO file = activeFile();
+        file.setStatus(DccControlledFileStatusEnum.WITHDRAWN.getStatus());
+        mockDocControl();
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+
+        assertServiceException(() -> metadataUpdateService.updateMetadata(99L, 900L, updateReq()),
+                CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED);
+
+        verify(controlledFileMasterMapper, never()).updateById(any(DccControlledFileMasterDO.class));
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+        verify(metadataChangeAuditService, never()).recordMetadataChange(any());
+    }
+
+    @Test
     void updateMetadata_superAdminWithoutDocControlFailsBeforeReadingFile() {
         when(permissionApi.hasAnyRoles(99L, "doc_control"))
                 .thenReturn(false);

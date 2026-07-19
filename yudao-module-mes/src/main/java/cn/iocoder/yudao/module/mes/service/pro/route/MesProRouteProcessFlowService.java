@@ -13,6 +13,8 @@ public interface MesProRouteProcessFlowService {
 
     MesProRouteProcessFlowGraphRespVO getGraph(Long routeId);
 
+    MesProRouteProcessFlowGraphRespVO getGraph(Long routeId, Long routeVersionId);
+
     MesProRouteProcessFlowValidationRespVO validateGraph(MesProRouteProcessFlowSaveReqVO reqVO);
 
     MesProRouteProcessFlowValidationRespVO saveGraph(MesProRouteProcessFlowSaveReqVO reqVO);

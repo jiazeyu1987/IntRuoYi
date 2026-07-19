@@ -17,7 +17,7 @@ def test_capacity_mode_unification_migration_is_release_managed_and_idempotent()
 
     assert sql.startswith(
         "-- release-migration: allowedEnvironments=test,backup,prod; "
-        "dependsOn=20260710_mes_route_schedule_config_unification; type=data; riskLevel=high\n"
+        "dependsOn=; type=data; riskLevel=high\n"
     )
     assert "riskLevel=high" in sql
     assert "FINITE_HOURLY" in sql

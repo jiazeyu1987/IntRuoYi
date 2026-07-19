@@ -162,6 +162,53 @@ class MesProScheduleOrderProgressServiceTest {
     }
 
     @Test
+    void calculateProcessAggregateProgressSummary_shouldUseScheduleOrderQuantityPerProcessAndCapOverReport() {
+        List<MesProScheduleOrderProcessDO> processes = java.util.stream.IntStream.rangeClosed(1, 10)
+                .mapToObj(index -> MesProScheduleOrderProcessDO.builder()
+                        .id((long) index)
+                        .scheduleOrderId(501L)
+                        .processId(900L + index)
+                        .sort(index)
+                        .enabled(Boolean.TRUE)
+                        .plannedQuantity(new BigDecimal("1200.000000"))
+                        .reportedQuantity(index == 1 ? new BigDecimal("1200.000000") : BigDecimal.ZERO.setScale(6))
+                        .build())
+                .toList();
+
+        MesProScheduleOrderService.ProgressSummary summary =
+                scheduleOrderService.calculateProcessAggregateProgressSummary(new BigDecimal("1000.000000"), processes);
+
+        assertEquals(new BigDecimal("10000.000000"), summary.totalQuantity());
+        assertEquals(new BigDecimal("1000.000000"), summary.completedQuantity());
+        assertEquals(new BigDecimal("9000.000000"), summary.uncompletedQuantity());
+        assertEquals(new BigDecimal("10.000000"), summary.progressPercent());
+    }
+
+    @Test
+    void syncFeedbackProgress_shouldIgnoreStaleAggregateTotalQuantityWhenCalculatingOrderProgress() {
+        MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                .id(501L)
+                .quantity(new BigDecimal("1000.000000"))
+                .totalQuantity(new BigDecimal("12000.000000"))
+                .build();
+        List<MesProScheduleOrderProcessDO> processes = java.util.stream.IntStream.rangeClosed(1, 10)
+                .mapToObj(index -> process(700L + index, 501L, 900L + index, index,
+                        "FINITE_HOURLY", "1200.000000", LocalDate.of(2026, 6, 10)))
+                .toList();
+        when(scheduleOrderMapper.selectById(501L)).thenReturn(order);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(processes);
+        when(feedbackMapper.selectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
+                feedback(9001L, 501L, 701L, 901L, "1200.000000", LocalDateTime.of(2026, 6, 10, 9, 0))
+        ));
+
+        scheduleOrderService.syncFeedbackProgress(501L);
+
+        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("10000.000000"),
+                new BigDecimal("1000.000000"), new BigDecimal("9000.000000"), new BigDecimal("10.000000"),
+                MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
+    }
+
+    @Test
     void syncFeedbackProgress_shouldCountApprovingFeedbackCreatedByImportAttributionForCompletedQuantity() {
         MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
                 .id(501L).quantity(new BigDecimal("100.000000")).build();

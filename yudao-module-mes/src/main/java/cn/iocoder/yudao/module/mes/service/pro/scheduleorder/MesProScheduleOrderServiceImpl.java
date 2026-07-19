@@ -429,7 +429,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         LocalDateTime now = LocalDateTime.now();
         Long operatorId = SecurityFrameworkUtils.getLoginUserId();
-        BigDecimal totalQuantity = resolveOrderTotalQuantity(scheduleOrder);
+        BigDecimal scheduleOrderQuantity = resolveScheduleOrderQuantity(scheduleOrder);
+        BigDecimal totalQuantity = resolveAggregateTotalQuantity(scheduleOrderQuantity,
+                scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrder.getId()));
         MesProScheduleOrderDO updateObj = new MesProScheduleOrderDO();
         updateObj.setId(scheduleOrder.getId());
         updateObj.setManualFinished(Boolean.TRUE);
@@ -2021,20 +2023,19 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             return new ProgressSummary(totalQuantity, BigDecimal.ZERO.setScale(6), totalQuantity,
                     BigDecimal.ZERO.setScale(6));
         }
+        BigDecimal processUnitQuantity = normalizeQuantity(scheduleOrderQuantity);
+        if (processUnitQuantity.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalStateException("排产工单数量必须大于 0，无法计算整单进度");
+        }
         BigDecimal totalQuantity = BigDecimal.ZERO.setScale(6);
         BigDecimal completedQuantity = BigDecimal.ZERO.setScale(6);
         BigDecimal uncompletedQuantity = BigDecimal.ZERO.setScale(6);
         for (MesProScheduleOrderProcessDO process : enabledProcesses) {
-            BigDecimal plannedQuantity = normalizeQuantity(process.getPlannedQuantity());
             BigDecimal reportedQuantity = normalizeQuantity(process.getReportedQuantity());
-            BigDecimal effectiveCompletedQuantity = reportedQuantity.min(plannedQuantity).setScale(6);
-            totalQuantity = totalQuantity.add(plannedQuantity).setScale(6);
+            BigDecimal effectiveCompletedQuantity = reportedQuantity.min(processUnitQuantity).setScale(6);
+            totalQuantity = totalQuantity.add(processUnitQuantity).setScale(6);
             completedQuantity = completedQuantity.add(effectiveCompletedQuantity).setScale(6);
-            uncompletedQuantity = uncompletedQuantity.add(plannedQuantity.subtract(reportedQuantity).max(BigDecimal.ZERO).setScale(6)).setScale(6);
-        }
-        if (totalQuantity.compareTo(BigDecimal.ZERO) <= 0) {
-            totalQuantity = normalizeQuantity(scheduleOrderQuantity);
-            uncompletedQuantity = totalQuantity;
+            uncompletedQuantity = uncompletedQuantity.add(processUnitQuantity.subtract(reportedQuantity).max(BigDecimal.ZERO).setScale(6)).setScale(6);
         }
         BigDecimal progressPercent = calculateProgressPercent(completedQuantity, totalQuantity);
         return new ProgressSummary(totalQuantity, completedQuantity, uncompletedQuantity, progressPercent);
@@ -2255,13 +2256,14 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         boolean manualFinishedLocked = Boolean.TRUE.equals(scheduleOrder.getManualFinished()) && !clearManualFlag;
         ProgressSummary summary;
         Integer progressStatus;
+        BigDecimal scheduleOrderQuantity = resolveScheduleOrderQuantity(scheduleOrder);
         if (manualFinishedLocked) {
-            BigDecimal totalQuantity = resolveOrderTotalQuantity(scheduleOrder);
+            BigDecimal totalQuantity = resolveAggregateTotalQuantity(scheduleOrderQuantity, processes);
             summary = new ProgressSummary(totalQuantity, totalQuantity, BigDecimal.ZERO.setScale(6),
                     new BigDecimal("100.000000"));
             progressStatus = MesProScheduleOrderStatusEnum.FINISHED.getStatus();
         } else {
-            summary = calculateProcessAggregateProgressSummary(resolveOrderTotalQuantity(scheduleOrder), processes);
+            summary = calculateProcessAggregateProgressSummary(scheduleOrderQuantity, processes);
             progressStatus = resolveProgressStatus(scheduleOrder, summary, feedbackList);
         }
         Map<String, Object> auditPayload = new LinkedHashMap<>();
@@ -2283,6 +2285,29 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             return totalQuantity;
         }
         return normalizeQuantity(scheduleOrder.getQuantity());
+    }
+
+    private BigDecimal resolveScheduleOrderQuantity(MesProScheduleOrderDO scheduleOrder) {
+        BigDecimal quantity = normalizeQuantity(scheduleOrder.getQuantity());
+        if (quantity.compareTo(BigDecimal.ZERO) > 0) {
+            return quantity;
+        }
+        return resolveOrderTotalQuantity(scheduleOrder);
+    }
+
+    private BigDecimal resolveAggregateTotalQuantity(BigDecimal scheduleOrderQuantity,
+                                                     List<MesProScheduleOrderProcessDO> processes) {
+        if (CollUtil.isEmpty(processes)) {
+            return normalizeQuantity(scheduleOrderQuantity);
+        }
+        long enabledProcessCount = processes.stream()
+                .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
+                .count();
+        if (enabledProcessCount <= 0) {
+            return normalizeQuantity(scheduleOrderQuantity);
+        }
+        return normalizeQuantity(scheduleOrderQuantity).multiply(BigDecimal.valueOf(enabledProcessCount))
+                .setScale(6, RoundingMode.HALF_UP);
     }
 
     private record RecalculatedProgressSnapshot(ProgressSummary summary,

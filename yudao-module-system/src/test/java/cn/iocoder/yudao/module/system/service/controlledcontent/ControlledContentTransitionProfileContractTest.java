@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 
+import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.ADOPT_ACTIVE;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.OBSOLETE_ACTIVE;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.PUBLISH;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.WITHDRAW;
@@ -22,6 +23,7 @@ class ControlledContentTransitionProfileContractTest {
         ControlledContentTransitionProfile profile = ControlledContentTransitionProfile.requiredFor(MES_ROUTE);
 
         assertEquals(MES_ROUTE, profile.contentType());
+        assertTrue(profile.supports(ADOPT_ACTIVE));
         assertTrue(profile.supports(WITHDRAW));
         assertTrue(profile.supports(PUBLISH));
         assertFalse(profile.supports(OBSOLETE_ACTIVE));
@@ -32,6 +34,7 @@ class ControlledContentTransitionProfileContractTest {
         ControlledContentTransitionProfile profile = ControlledContentTransitionProfile.requiredFor(DCC_CONTROLLED_FILE);
 
         assertEquals(DCC_CONTROLLED_FILE, profile.contentType());
+        assertTrue(profile.supports(ADOPT_ACTIVE));
         assertTrue(profile.supports(WITHDRAW));
         assertFalse(profile.supports(PUBLISH));
         assertTrue(profile.supports(OBSOLETE_ACTIVE));

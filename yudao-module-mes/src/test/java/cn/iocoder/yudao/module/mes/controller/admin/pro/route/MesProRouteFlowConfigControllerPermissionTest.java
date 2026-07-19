@@ -25,7 +25,7 @@ class MesProRouteFlowConfigControllerPermissionTest {
     @Test
     void processConfigList_registersGetEndpointAndQueryPermissions() throws Exception {
         Method method = MesProRouteFlowConfigController.class.getDeclaredMethod(
-                "getRouteFlowProcessConfigList", Long.class, String.class);
+                "getRouteFlowProcessConfigList", Long.class, String.class, Long.class);
 
         assertNotNull(method.getAnnotation(GetMapping.class));
         assertEquals(

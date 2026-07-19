@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowBoundaryEdgeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowBoundaryEdgeRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowEdgeReqVO;
@@ -27,6 +28,9 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowLay
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONArray;
+import com.alibaba.fastjson.JSONObject;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -54,6 +58,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PRO
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_FLOW_VERSION_CONFLICT;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE;
 
 /**
  * MES 工艺路线工序流转关系图 Service 实现类
@@ -69,6 +74,8 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
     private static final String RELATION_TYPE_NORMAL = "NORMAL";
     private static final String BOUNDARY_TYPE_START = "START";
     private static final String BOUNDARY_TYPE_END = "END";
+    private static final String SNAPSHOT_CONFIGS_KEY = "configSnapshots";
+    private static final String FLOW_GRAPH_KEY = "flowGraph";
 
     @Resource
     private MesProRouteMapper routeMapper;
@@ -92,7 +99,16 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
 
     @Override
     public MesProRouteProcessFlowGraphRespVO getGraph(Long routeId) {
+        return getGraph(routeId, null);
+    }
+
+    @Override
+    public MesProRouteProcessFlowGraphRespVO getGraph(Long routeId, Long routeVersionId) {
         validateRouteExists(routeId);
+        MesProRouteVersionDO candidateVersion = resolveDraftCandidateVersion(routeVersionId, routeId);
+        if (candidateVersion != null) {
+            return getCandidateGraph(candidateVersion, routeId);
+        }
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(routeId);
         List<MesProRouteProcessFlowEdgeDO> edges = flowEdgeMapper.selectListByRouteId(routeId);
         List<MesProRouteProcessFlowBoundaryEdgeDO> boundaryEdges = boundaryEdgeMapper.selectListByRouteId(routeId);
@@ -124,6 +140,191 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
         validateReq.setLayouts(layouts.stream().map(this::toLayoutReqVO).toList());
         copyValidation(respVO, validateGraph(validateReq));
         return respVO;
+    }
+
+    private MesProRouteProcessFlowGraphRespVO getCandidateGraph(MesProRouteVersionDO candidateVersion,
+                                                                Long routeId) {
+        JSONObject flowGraph = resolveCandidateFlowGraphSnapshot(candidateVersion);
+        Long graphVersion = flowGraph.getLong("graphVersion");
+        if (graphVersion == null) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidateVersion.getId());
+        }
+        List<MesProRouteProcessDO> routeProcesses = parseCandidateRouteProcesses(candidateVersion, flowGraph);
+        List<MesProRouteProcessFlowEdgeReqVO> edges = parseCandidateFlowEdges(candidateVersion, flowGraph, routeProcesses);
+        List<MesProRouteProcessFlowBoundaryEdgeReqVO> boundaryEdges =
+                parseCandidateBoundaryEdges(candidateVersion, flowGraph, routeProcesses);
+        List<MesProRouteProcessFlowLayoutDO> layouts = parseCandidateLayouts(candidateVersion, flowGraph, routeProcesses);
+
+        MesProRouteProcessFlowGraphRespVO respVO = new MesProRouteProcessFlowGraphRespVO();
+        respVO.setRouteId(routeId);
+        respVO.setGraphVersion(graphVersion);
+        respVO.setNodes(buildNodes(routeProcesses, layouts));
+        respVO.setEdges(edges.stream().map(this::toEdgeRespVO).toList());
+        respVO.setBoundaryEdges(boundaryEdges.stream().map(this::toBoundaryEdgeRespVO).toList());
+
+        if (CollUtil.isEmpty(routeProcesses)) {
+            return mark(respVO, true, STATUS_EMPTY_PROCESS, graphVersion, List.of());
+        }
+        if (CollUtil.isEmpty(edges) && CollUtil.isEmpty(boundaryEdges)) {
+            return mark(respVO, false, STATUS_UNINITIALIZED, graphVersion,
+                    List.of(message("ERROR", "UNINITIALIZED_GRAPH", "请先配置流转关系图",
+                            routeProcessIds(routeProcesses).stream().toList())));
+        }
+        List<MesProRouteProcessFlowValidationMessageRespVO> messages =
+                validateEdges(routeProcesses, edges, boundaryEdges);
+        return mark(respVO, messages.isEmpty(), messages.isEmpty() ? STATUS_VALID : STATUS_INVALID,
+                graphVersion, messages);
+    }
+
+    private JSONObject resolveCandidateFlowGraphSnapshot(MesProRouteVersionDO candidateVersion) {
+        if (candidateVersion == null || StrUtil.isBlank(candidateVersion.getRouteSnapshotJson())) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE,
+                    candidateVersion == null ? null : candidateVersion.getId());
+        }
+        JSONObject routeSnapshot;
+        try {
+            routeSnapshot = JSON.parseObject(candidateVersion.getRouteSnapshotJson());
+        } catch (RuntimeException ex) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidateVersion.getId());
+        }
+        JSONObject configSnapshots = routeSnapshot == null ? null : routeSnapshot.getJSONObject(SNAPSHOT_CONFIGS_KEY);
+        JSONObject flowGraph = configSnapshots == null ? null : configSnapshots.getJSONObject(FLOW_GRAPH_KEY);
+        if (flowGraph == null) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidateVersion.getId());
+        }
+        return flowGraph;
+    }
+
+    private List<MesProRouteProcessDO> parseCandidateRouteProcesses(MesProRouteVersionDO candidateVersion,
+                                                                    JSONObject flowGraph) {
+        JSONArray nodes = flowGraph.getJSONArray("nodes");
+        if (nodes == null) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidateVersion.getId());
+        }
+        List<MesProRouteProcessDO> routeProcesses = new ArrayList<>();
+        for (Object value : nodes) {
+            JSONObject node = toCandidateJsonObject(candidateVersion, value);
+            Long routeProcessId = node.getLong("routeProcessId");
+            if (routeProcessId == null) {
+                routeProcessId = node.getLong("clientRouteProcessId");
+            }
+            Long processId = node.getLong("processId");
+            Integer sort = node.getInteger("sort");
+            if (routeProcessId == null || processId == null || sort == null) {
+                throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidateVersion.getId());
+            }
+            routeProcesses.add(MesProRouteProcessDO.builder()
+                    .id(routeProcessId)
+                    .routeId(candidateVersion.getRouteId())
+                    .processId(processId)
+                    .sort(sort)
+                    .keyFlag(Boolean.TRUE.equals(node.getBoolean("keyFlag")))
+                    .checkFlag(Boolean.TRUE.equals(node.getBoolean("checkFlag")))
+                    .build());
+        }
+        routeProcesses.sort(Comparator.comparing(
+                MesProRouteProcessDO::getSort, Comparator.nullsLast(Integer::compareTo)));
+        return routeProcesses;
+    }
+
+    private List<MesProRouteProcessFlowEdgeReqVO> parseCandidateFlowEdges(
+            MesProRouteVersionDO candidateVersion,
+            JSONObject flowGraph,
+            List<MesProRouteProcessDO> routeProcesses) {
+        JSONArray edges = flowGraph.getJSONArray("edges");
+        if (edges == null) {
+            return List.of();
+        }
+        List<MesProRouteProcessFlowEdgeReqVO> result = new ArrayList<>();
+        for (Object value : edges) {
+            JSONObject edge = toCandidateJsonObject(candidateVersion, value);
+            MesProRouteProcessFlowEdgeReqVO reqVO = new MesProRouteProcessFlowEdgeReqVO();
+            reqVO.setSourceRouteProcessId(resolveCandidateRouteProcessId(
+                    candidateVersion, edge, "sourceSort", "sourceRouteProcessId", routeProcesses));
+            reqVO.setTargetRouteProcessId(resolveCandidateRouteProcessId(
+                    candidateVersion, edge, "targetSort", "targetRouteProcessId", routeProcesses));
+            reqVO.setRelationType(normalRelationType(edge.getString("relationType")));
+            result.add(reqVO);
+        }
+        return result;
+    }
+
+    private List<MesProRouteProcessFlowBoundaryEdgeReqVO> parseCandidateBoundaryEdges(
+            MesProRouteVersionDO candidateVersion,
+            JSONObject flowGraph,
+            List<MesProRouteProcessDO> routeProcesses) {
+        JSONArray boundaryEdges = flowGraph.getJSONArray("boundaryEdges");
+        if (boundaryEdges == null) {
+            return List.of();
+        }
+        List<MesProRouteProcessFlowBoundaryEdgeReqVO> result = new ArrayList<>();
+        for (int index = 0; index < boundaryEdges.size(); index++) {
+            JSONObject edge = toCandidateJsonObject(candidateVersion, boundaryEdges.get(index));
+            MesProRouteProcessFlowBoundaryEdgeReqVO reqVO = new MesProRouteProcessFlowBoundaryEdgeReqVO();
+            reqVO.setBoundaryType(edge.getString("boundaryType"));
+            reqVO.setRouteProcessId(resolveCandidateRouteProcessId(
+                    candidateVersion, edge, "routeProcessSort", "routeProcessId", routeProcesses));
+            reqVO.setSort(edge.getInteger("sort") == null ? index + 1 : edge.getInteger("sort"));
+            result.add(reqVO);
+        }
+        return result;
+    }
+
+    private List<MesProRouteProcessFlowLayoutDO> parseCandidateLayouts(
+            MesProRouteVersionDO candidateVersion,
+            JSONObject flowGraph,
+            List<MesProRouteProcessDO> routeProcesses) {
+        JSONArray layouts = flowGraph.getJSONArray("layouts");
+        if (layouts == null) {
+            return List.of();
+        }
+        List<MesProRouteProcessFlowLayoutDO> result = new ArrayList<>();
+        Long graphVersion = flowGraph.getLong("graphVersion");
+        for (Object value : layouts) {
+            JSONObject layout = toCandidateJsonObject(candidateVersion, value);
+            result.add(MesProRouteProcessFlowLayoutDO.builder()
+                    .routeId(candidateVersion.getRouteId())
+                    .routeProcessId(resolveCandidateRouteProcessId(
+                            candidateVersion, layout, "routeProcessSort", "routeProcessId", routeProcesses))
+                    .x(layout.getInteger("x"))
+                    .y(layout.getInteger("y"))
+                    .width(layout.getInteger("width"))
+                    .height(layout.getInteger("height"))
+                    .graphVersion(graphVersion)
+                    .build());
+        }
+        return result;
+    }
+
+    private Long resolveCandidateRouteProcessId(MesProRouteVersionDO candidateVersion,
+                                                JSONObject object,
+                                                String sortKey,
+                                                String idKey,
+                                                List<MesProRouteProcessDO> routeProcesses) {
+        Integer sort = object.getInteger(sortKey);
+        if (sort != null) {
+            return routeProcesses.stream()
+                    .filter(routeProcess -> Objects.equals(routeProcess.getSort(), sort))
+                    .map(MesProRouteProcessDO::getId)
+                    .findFirst()
+                    .orElseThrow(() -> exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidateVersion.getId()));
+        }
+        Long routeProcessId = object.getLong(idKey);
+        if (routeProcessId != null && routeProcessIds(routeProcesses).contains(routeProcessId)) {
+            return routeProcessId;
+        }
+        throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidateVersion.getId());
+    }
+
+    private JSONObject toCandidateJsonObject(MesProRouteVersionDO candidateVersion, Object value) {
+        if (value instanceof JSONObject jsonObject) {
+            return jsonObject;
+        }
+        JSONObject jsonObject = JSON.parseObject(JSON.toJSONString(value));
+        if (jsonObject == null) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidateVersion.getId());
+        }
+        return jsonObject;
     }
 
     @Override
@@ -856,6 +1057,14 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
         return respVO;
     }
 
+    private MesProRouteProcessFlowEdgeRespVO toEdgeRespVO(MesProRouteProcessFlowEdgeReqVO edge) {
+        MesProRouteProcessFlowEdgeRespVO respVO = new MesProRouteProcessFlowEdgeRespVO();
+        respVO.setSourceRouteProcessId(edge.getSourceRouteProcessId());
+        respVO.setTargetRouteProcessId(edge.getTargetRouteProcessId());
+        respVO.setRelationType(edge.getRelationType());
+        return respVO;
+    }
+
     private MesProRouteProcessFlowEdgeReqVO toEdgeReqVO(MesProRouteProcessFlowEdgeDO edge) {
         MesProRouteProcessFlowEdgeReqVO reqVO = new MesProRouteProcessFlowEdgeReqVO();
         reqVO.setSourceRouteProcessId(edge.getSourceRouteProcessId());
@@ -866,6 +1075,15 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
 
     private MesProRouteProcessFlowBoundaryEdgeRespVO toBoundaryEdgeRespVO(
             MesProRouteProcessFlowBoundaryEdgeDO edge) {
+        MesProRouteProcessFlowBoundaryEdgeRespVO respVO = new MesProRouteProcessFlowBoundaryEdgeRespVO();
+        respVO.setBoundaryType(edge.getBoundaryType());
+        respVO.setRouteProcessId(edge.getRouteProcessId());
+        respVO.setSort(edge.getSort());
+        return respVO;
+    }
+
+    private MesProRouteProcessFlowBoundaryEdgeRespVO toBoundaryEdgeRespVO(
+            MesProRouteProcessFlowBoundaryEdgeReqVO edge) {
         MesProRouteProcessFlowBoundaryEdgeRespVO respVO = new MesProRouteProcessFlowBoundaryEdgeRespVO();
         respVO.setBoundaryType(edge.getBoundaryType());
         respVO.setRouteProcessId(edge.getRouteProcessId());

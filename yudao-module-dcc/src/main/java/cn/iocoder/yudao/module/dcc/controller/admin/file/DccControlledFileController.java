@@ -237,7 +237,7 @@ public class DccControlledFileController {
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
     public CommonResult<DccControlledFileCurrentVersionRespVO> getCurrentVersion(
             @RequestParam("fileNumber") String fileNumber) {
-        return success(workflowService.getCurrentVersionByFileNumber(fileNumber));
+        return success(workflowService.getCurrentVersionByFileNumber(getLoginUserId(), fileNumber));
     }
 
     @GetMapping("/upload-directory-tree")

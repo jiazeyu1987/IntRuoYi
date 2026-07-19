@@ -21,7 +21,7 @@ public interface DccControlledFileWorkflowService {
 
     List<DccControlledFileRoutePreviewRespVO> previewRoute(Long userId, Long categoryId);
 
-    DccControlledFileCurrentVersionRespVO getCurrentVersionByFileNumber(String fileNumber);
+    DccControlledFileCurrentVersionRespVO getCurrentVersionByFileNumber(Long userId, String fileNumber);
 
     Long submitControlledFile(Long userId, DccControlledFileSubmitReqVO reqVO);
 

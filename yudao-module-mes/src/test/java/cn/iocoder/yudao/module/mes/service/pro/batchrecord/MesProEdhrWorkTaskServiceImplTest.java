@@ -10,10 +10,12 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskAssignmentRuleRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskCloseRuleReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskReleaseApprovalRuleReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
@@ -1015,6 +1017,51 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void createReleaseApprovalTaskAfterSubmit_createsTodoNotifyActionUrlAndEntitlement() {
+        MesProEdhrBatchExecutionDO batch = batchForArchive(1002L, 4102L);
+        insertRouteLevelAssignmentRule(batch.getRouteId(), MesProEdhrWorkTaskService.TASK_TYPE_RELEASE_APPROVE,
+                188L, 180);
+        MesProEdhrReleaseTransactionDO transaction = MesProEdhrReleaseTransactionDO.builder()
+                .id(2002L)
+                .batchExecutionId(batch.getId())
+                .releaseStatus(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL)
+                .build();
+
+        MesProEdhrWorkTaskDO releaseTask;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("submitter");
+            releaseTask = workTaskService.createReleaseApprovalTaskAfterSubmit(transaction, batch);
+        }
+
+        MesProEdhrWorkTaskDO saved = workTaskMapper.selectById(releaseTask.getId());
+        assertEquals(MesProEdhrWorkTaskService.TASK_TYPE_RELEASE_APPROVE, saved.getTaskType());
+        assertEquals(MesProEdhrWorkTaskStatus.TODO, saved.getStatus());
+        assertEquals("RELEASE_TRANSACTION", saved.getBusinessScopeType());
+        assertEquals(transaction.getId(), saved.getBusinessScopeId());
+        assertEquals(batch.getId(), saved.getBatchExecutionId());
+        assertEquals(188L, saved.getAssigneeUserId());
+        assertNotNull(saved.getDueTime());
+        assertTrue(saved.getActionUrl().contains("/mes/pro/feedback/edhr-batch-execution/detail?id=1002"));
+        assertTrue(saved.getActionUrl().contains("workTaskId=" + saved.getId()));
+        assertTrue(saved.getActionUrl().contains("focus=approval"));
+        assertTrue(saved.getActionUrl().contains("releaseTransactionId=2002"));
+
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(188L, notifyCaptor.getValue().getUserId());
+        assertEquals("MES_EDHR_RELEASE_APPROVE_TASK_ASSIGNED", notifyCaptor.getValue().getTemplateCode());
+
+        ArgumentCaptor<SystemEntitlementSyncReqDTO> entitlementCaptor =
+                ArgumentCaptor.forClass(SystemEntitlementSyncReqDTO.class);
+        verify(permissionApi).syncEntitlementClaims(entitlementCaptor.capture());
+        assertEquals("MES_EDHR_RELEASE_APPROVER_MINIMAL", entitlementCaptor.getValue().getPolicyCode());
+        assertEquals("EDHR_WORK_TASK_ASSIGNEE", entitlementCaptor.getValue().getSourceType());
+        assertEquals(Set.of(188L), entitlementCaptor.getValue().getResolvedUserIds());
+    }
+
+    @Test
     void saveArchiveRule_createsAndUpdatesRouteArchiveAssignmentRule() {
         insertRoute(4103L);
         when(adminUserApi.getUser(188L)).thenReturn(adminUser(188L, CommonStatusEnum.ENABLE.getStatus()));
@@ -1046,6 +1093,25 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
         assertEquals("暂停最终归档", updated.getRemark());
         assertEquals(1, assignmentRuleMapper.selectListByScopeAndType(
                 "ROUTE", 4103L, MesProEdhrWorkTaskService.TASK_TYPE_ARCHIVE).size());
+    }
+
+    @Test
+    void saveReleaseApprovalRule_createsRouteReleaseApprovalAssignmentRule() {
+        insertRoute(4104L);
+        when(adminUserApi.getUser(188L)).thenReturn(adminUser(188L, CommonStatusEnum.ENABLE.getStatus()));
+
+        MesProEdhrWorkTaskAssignmentRuleRespVO created = workTaskService.saveReleaseApprovalRule(
+                releaseApprovalRuleReq(4104L, 188L, 180, true, "最终放行审批责任人"));
+
+        assertNotNull(created.getId());
+        assertEquals("ROUTE", created.getScopeType());
+        assertEquals(4104L, created.getScopeId());
+        assertEquals(MesProEdhrWorkTaskService.TASK_TYPE_RELEASE_APPROVE, created.getTaskType());
+        assertEquals(188L, created.getAssigneeUserId());
+        assertEquals("USER", created.getCandidateSourceType());
+        assertEquals(188L, created.getCandidateSourceId());
+        assertEquals(180, created.getDueMinutes());
+        assertEquals(true, created.getEnabled());
     }
 
     @Test
@@ -1451,13 +1517,21 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     }
 
     private void insertArchiveAssignmentRule(Long routeId, Long assigneeUserId, Integer dueMinutes) {
+        insertRouteLevelAssignmentRule(routeId, MesProEdhrWorkTaskService.TASK_TYPE_ARCHIVE, assigneeUserId,
+                dueMinutes);
+    }
+
+    private void insertRouteLevelAssignmentRule(Long routeId, String taskType, Long assigneeUserId,
+                                                Integer dueMinutes) {
         MesProEdhrWorkTaskAssignmentRuleDO rule =
                 new MesProEdhrWorkTaskAssignmentRuleDO()
                         .setRouteProcessId(null)
                         .setScopeType("ROUTE")
                         .setScopeId(routeId)
-                        .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_ARCHIVE)
+                        .setTaskType(taskType)
                         .setAssigneeUserId(assigneeUserId)
+                        .setCandidateSourceType("USER")
+                        .setCandidateSourceId(assigneeUserId)
                         .setDueMinutes(dueMinutes)
                         .setEnabled(true);
         assignmentRuleMapper.insert(rule);
@@ -1477,6 +1551,17 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     private MesProEdhrWorkTaskCloseRuleReqVO closeRuleReq(Long routeId, Long assigneeUserId, Integer dueMinutes,
                                                           Boolean enabled, String remark) {
         return new MesProEdhrWorkTaskCloseRuleReqVO()
+                .setRouteId(routeId)
+                .setAssigneeUserId(assigneeUserId)
+                .setDueMinutes(dueMinutes)
+                .setEnabled(enabled)
+                .setRemark(remark);
+    }
+
+    private MesProEdhrWorkTaskReleaseApprovalRuleReqVO releaseApprovalRuleReq(Long routeId, Long assigneeUserId,
+                                                                              Integer dueMinutes, Boolean enabled,
+                                                                              String remark) {
+        return new MesProEdhrWorkTaskReleaseApprovalRuleReqVO()
                 .setRouteId(routeId)
                 .setAssigneeUserId(assigneeUserId)
                 .setDueMinutes(dueMinutes)

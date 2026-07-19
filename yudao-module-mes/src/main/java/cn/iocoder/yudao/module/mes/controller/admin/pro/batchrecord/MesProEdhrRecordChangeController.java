@@ -48,6 +48,13 @@ public class MesProEdhrRecordChangeController {
         return success(edhrRecordChangeService.requestVoidBatchExecution(reqVO));
     }
 
+    @PostMapping("/void-batch-execution/withdraw")
+    @Operation(summary = "撤回eDHR批次执行作废申请")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-change:void')")
+    public CommonResult<EdhrRecordChangeRespVO> withdrawVoidBatchExecution(@Valid @RequestBody EdhrRecordChangeApproveReqVO reqVO) {
+        return success(edhrRecordChangeService.withdrawVoidBatchExecution(reqVO));
+    }
+
     @PostMapping("/reopen-batch/request")
     @Operation(summary = "申请重开eDHR批次")
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-change:reopen')")

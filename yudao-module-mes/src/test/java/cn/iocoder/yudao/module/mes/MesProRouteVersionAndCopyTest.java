@@ -25,6 +25,7 @@ import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessFlowServi
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductBomService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteControlledContentAdapter;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteServiceImpl;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import org.junit.jupiter.api.BeforeEach;
@@ -86,6 +87,8 @@ class MesProRouteVersionAndCopyTest {
     private MesProRouteProductService routeProductService;
     @Mock
     private MesProRouteProductBomService routeProductBomService;
+    @Mock
+    private MesProRouteControlledContentAdapter controlledContentAdapter;
 
     @BeforeEach
     void stubCurrentRouteProcessIdentity() {
@@ -146,6 +149,38 @@ class MesProRouteVersionAndCopyTest {
         assertEquals("DRAFT", newVersion.getLifecycleStatus());
         assertEquals(100L, newVersion.getSourceRouteVersionId());
         assertTrue(newVersion.getRouteSnapshotJson().contains("new route"));
+    }
+
+    @Test
+    void createRoute_shouldRegisterInitialActiveVersionAsControlledContentActiveRef() {
+        MesProRouteSaveReqVO reqVO = new MesProRouteSaveReqVO();
+        reqVO.setCode("R-INITIAL-REF");
+        reqVO.setName("initial active ref route");
+        reqVO.setDescription("initial route");
+
+        when(routeMapper.selectByCode("R-INITIAL-REF")).thenReturn(null);
+        when(routeMapper.selectByName("initial active ref route")).thenReturn(null);
+        doAnswer(invocation -> {
+            MesProRouteDO data = invocation.getArgument(0);
+            data.setId(28L);
+            return 1;
+        }).when(routeMapper).insert(any(MesProRouteDO.class));
+        doAnswer(invocation -> {
+            MesProRouteVersionDO data = invocation.getArgument(0);
+            data.setId(480L);
+            return 1;
+        }).when(routeVersionMapper).insert(any(MesProRouteVersionDO.class));
+
+        Long routeId = routeService.createRoute(reqVO);
+
+        assertEquals(28L, routeId);
+        verify(controlledContentAdapter).recordActiveVersion(argThat(version ->
+                        Long.valueOf(28L).equals(version.getRouteId())
+                                && Long.valueOf(480L).equals(version.getId())
+                                && "V1".equals(version.getVersionNo())
+                                && Boolean.TRUE.equals(version.getActive())
+                                && "ACTIVE".equals(version.getLifecycleStatus())),
+                eq(null), eq("route initial active version"));
     }
 
     @Test
@@ -217,6 +252,56 @@ class MesProRouteVersionAndCopyTest {
         assertEquals("MANUAL_OVERRIDE", copiedConfig.getCapacityMode());
         assertEquals(new BigDecimal("12"), copiedConfig.getHourlyCapacity());
         assertEquals(Boolean.TRUE, copiedConfig.getNightShiftEnabled());
+    }
+
+    @Test
+    void copyRoute_shouldRegisterCopiedActiveVersionAsControlledContentActiveRef() {
+        Long sourceRouteId = 26L;
+        Long targetRouteId = 27L;
+        MesProRouteDO sourceRoute = MesProRouteDO.builder()
+                .id(sourceRouteId)
+                .code("R-ACTIVE-REF")
+                .name("source active ref route")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        MesProRouteVersionDO sourceVersion = MesProRouteVersionDO.builder()
+                .id(460L)
+                .routeId(sourceRouteId)
+                .versionNo("V1")
+                .active(Boolean.TRUE)
+                .lifecycleStatus("ACTIVE")
+                .build();
+
+        when(routeMapper.selectById(sourceRouteId)).thenReturn(sourceRoute);
+        when(routeMapper.selectByCode("R-ACTIVE-REF-COPY")).thenReturn(null);
+        when(routeMapper.selectByName("copied active ref route")).thenReturn(null);
+        when(routeProductMapper.selectListByRouteId(sourceRouteId)).thenReturn(List.of());
+        when(routeProductBomMapper.selectList(sourceRouteId, null, null)).thenReturn(List.of());
+        when(routeProcessMapper.selectListByRouteId(sourceRouteId)).thenReturn(List.of());
+        when(routeVersionMapper.selectActiveByRouteId(sourceRouteId)).thenReturn(sourceVersion);
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(460L)).thenReturn(List.of());
+        doAnswer(invocation -> {
+            MesProRouteDO data = invocation.getArgument(0);
+            data.setId(targetRouteId);
+            return 1;
+        }).when(routeMapper).insert(any(MesProRouteDO.class));
+        doAnswer(invocation -> {
+            MesProRouteVersionDO data = invocation.getArgument(0);
+            data.setId(461L);
+            return 1;
+        }).when(routeVersionMapper).insert(any(MesProRouteVersionDO.class));
+
+        Long copiedRouteId = routeService.copyRoute(sourceRouteId, "R-ACTIVE-REF-COPY",
+                "copied active ref route");
+
+        assertEquals(targetRouteId, copiedRouteId);
+        verify(controlledContentAdapter).recordActiveVersion(argThat(version ->
+                        targetRouteId.equals(version.getRouteId())
+                                && Long.valueOf(461L).equals(version.getId())
+                                && "V1".equals(version.getVersionNo())
+                                && Boolean.TRUE.equals(version.getActive())
+                                && "ACTIVE".equals(version.getLifecycleStatus())),
+                eq(null), eq("route copied active version"));
     }
 
     @Test

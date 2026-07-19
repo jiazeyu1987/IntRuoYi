@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -19,6 +20,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCre
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileReturnTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileActionProjectionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCurrentVersionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewRespVO;
@@ -125,6 +127,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.ROUTE_PREVIEW
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -193,6 +196,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Mock
     private DccControlledContentAdapter platformAdapter;
+    @Mock
+    private DccControlledFileQueryService queryService;
 
     @InjectMocks
     private DccControlledFileWorkflowServiceImpl workflowService;
@@ -357,8 +362,15 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         when(fileMapper.selectById(121L)).thenReturn(FileDO.builder()
                 .id(121L).name("SOP-001-stamped.pdf").path("dcc/stamped/SOP-001-stamped.pdf").build());
 
+        DccControlledFileActionProjectionRespVO actionProjection = new DccControlledFileActionProjectionRespVO();
+        actionProjection.setActionLocked(Boolean.FALSE);
+        actionProjection.setAllowedActions(List.of("VIEW", "PREVIEW", "DOWNLOAD", "OBSOLETE"));
+        DccControlledFileRespVO projectedDetail = new DccControlledFileRespVO();
+        projectedDetail.setActionProjection(actionProjection);
+        when(queryService.getControlledFile(99L, 800L)).thenReturn(projectedDetail);
+
         DccControlledFileCurrentVersionRespVO respVO =
-                workflowService.getCurrentVersionByFileNumber(" SOP-001 ");
+                workflowService.getCurrentVersionByFileNumber(99L, " SOP-001 ");
 
         assertEquals(800L, respVO.getCurrentControlledFileId());
         assertEquals("SOP-001", respVO.getFileNumber());
@@ -377,6 +389,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("SOP-001-stamped.pdf", respVO.getStampedFileName());
         assertEquals("dcc/stamped/SOP-001-stamped.pdf", respVO.getStampedFilePath());
         assertEquals(Boolean.FALSE, respVO.getModifying());
+        assertSame(actionProjection, respVO.getActionProjection());
     }
 
     @Test
@@ -570,9 +583,6 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         when(adminUserApi.getUserListByPostIds(List.of(501L))).thenReturn(List.of(new AdminUserRespDTO().setId(201L)));
         when(adminUserApi.getUserListByPostIds(List.of(502L))).thenReturn(List.of(new AdminUserRespDTO().setId(203L)));
         when(adminUserApi.getUserListByPostIds(List.of(503L))).thenReturn(List.of(new AdminUserRespDTO().setId(205L)));
-        when(adminUserApi.getUserList(org.mockito.ArgumentMatchers.<Collection<Long>>any())).thenReturn(List.of(
-                new AdminUserRespDTO().setId(301L),
-                new AdminUserRespDTO().setId(302L)));
         doAnswer(invocation -> {
             DccControlledFileMasterDO master = invocation.getArgument(0);
             master.setId(700L);
@@ -601,6 +611,35 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .getVariables().get(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_APPROVE_USER_SELECT_ASSIGNEES);
         assertEquals(List.of(301L, 302L), nextAssignees.get(DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode()));
         assertEquals(List.of(203L), nextAssignees.get(DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode()));
+    }
+
+    @Test
+    void submitControlledFile_selectedSignoffUserInvalid_throwsBeforeInsertSnapshotAndBpm() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
+        reqVO.setSelectedSignoffUserIds(List.of(301L));
+        mockCommonSubmitDependencies();
+        when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
+                routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "POSITION", 50L),
+                routeNode(2, DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode(), "Matrix Review", "POSITION", 51L)));
+        when(positionAssignmentMapper.selectActiveListByPositionId(50L)).thenReturn(List.of(
+                DccPositionAssignmentDO.builder().id(60L).positionId(50L).assignmentType("POST").systemPostId(500L).active(Boolean.TRUE).build()));
+        when(positionAssignmentMapper.selectActiveListByPositionId(51L)).thenReturn(List.of(
+                DccPositionAssignmentDO.builder().id(61L).positionId(51L).assignmentType("POST").systemPostId(501L).active(Boolean.TRUE).build()));
+        when(adminUserApi.getUserListByPostIds(List.of(500L))).thenReturn(List.of(new AdminUserRespDTO().setId(200L)));
+        when(adminUserApi.getUserListByPostIds(List.of(501L))).thenReturn(List.of(new AdminUserRespDTO().setId(201L)));
+        doAnswer(invocation -> {
+            Collection<Long> userIds = invocation.getArgument(0);
+            if (userIds.contains(301L)) {
+                throw new ServiceException(1_002_000_004, "user disabled");
+            }
+            return null;
+        }).when(adminUserApi).validateUserList(any());
+
+        assertServiceException(() -> workflowService.submitControlledFile(99L, reqVO),
+                ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+        verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
+        verify(routeSnapshotMapper, never()).insert(any(DccControlledFileRouteSnapshotDO.class));
+        verify(bpmProcessInstanceApi, never()).createProcessInstance(any(Long.class), any());
     }
 
     @Test
@@ -1029,6 +1068,58 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void submitControlledFile_userCandidateInvalid_throwsBeforeInsertSnapshotAndBpm() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("1.0");
+        mockCommonSubmitDependencies();
+        when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
+                routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(),
+                        "Doc Control Review", "USER", 200L)));
+        doAnswer(invocation -> {
+            Collection<Long> userIds = invocation.getArgument(0);
+            if (userIds.contains(200L)) {
+                throw new ServiceException(1_002_000_004, "user disabled");
+            }
+            return null;
+        }).when(adminUserApi).validateUserList(any());
+
+        assertServiceException(() -> workflowService.submitControlledFile(99L, reqVO),
+                ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+        verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
+        verify(routeSnapshotMapper, never()).insert(any(DccControlledFileRouteSnapshotDO.class));
+        verify(bpmProcessInstanceApi, never()).createProcessInstance(any(Long.class), any());
+    }
+
+    @Test
+    void submitControlledFile_positionDirectUserInvalid_throwsBeforeInsertSnapshotAndBpm() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("1.0");
+        mockCommonSubmitDependencies();
+        when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
+                routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(),
+                        "Doc Control Review", "POSITION", 50L)));
+        when(positionAssignmentMapper.selectActiveListByPositionId(50L)).thenReturn(List.of(
+                DccPositionAssignmentDO.builder()
+                        .id(60L)
+                        .positionId(50L)
+                        .assignmentType("USER")
+                        .userId(200L)
+                        .active(Boolean.TRUE)
+                        .build()));
+        doAnswer(invocation -> {
+            Collection<Long> userIds = invocation.getArgument(0);
+            if (userIds.contains(200L)) {
+                throw new ServiceException(1_002_000_004, "user disabled");
+            }
+            return null;
+        }).when(adminUserApi).validateUserList(any());
+
+        assertServiceException(() -> workflowService.submitControlledFile(99L, reqVO),
+                ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+        verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
+        verify(routeSnapshotMapper, never()).insert(any(DccControlledFileRouteSnapshotDO.class));
+        verify(bpmProcessInstanceApi, never()).createProcessInstance(any(Long.class), any());
+    }
+
+    @Test
     void submitControlledFile_missingRequiredMetadata_throws() {
         DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("1.0");
         reqVO.setFileNumber(null);
@@ -1152,10 +1243,10 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         when(positionRuntimeResolver.resolveUserIds(900334L, 99L, false))
                 .thenThrow(new cn.iocoder.yudao.framework.common.exception.ServiceException(
                         APPROVAL_POSITION_UPLOADER_MAPPING_INVALID.getCode(),
-                        "Approval position runtime mapping failed: 部门授权代表 has no confirmed runtime source in IntAuth"));
+                        "Approval position runtime mapping failed: 部门授权代表 requires an assigned IntAuth quality system approver"));
 
         assertServiceException(() -> workflowService.previewRoute(99L, 10L), APPROVAL_POSITION_UPLOADER_MAPPING_INVALID,
-                "部门授权代表 has no confirmed runtime source in IntAuth");
+                "部门授权代表 requires an assigned IntAuth quality system approver");
     }
 
     @Test
@@ -2645,8 +2736,6 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setPassword("secret");
         reqVO.setAssigneeUserId(101L);
         reqVO.setReason("请代为评审");
-        when(adminUserApi.getUserList(org.mockito.ArgumentMatchers.<Collection<Long>>any())).thenReturn(List.of(
-                new AdminUserRespDTO().setId(101L)));
 
         workflowService.transferTask(99L, 900L, reqVO);
 
@@ -2672,9 +2761,6 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setUserIds(new java.util.LinkedHashSet<>(List.of(101L, 102L)));
         reqVO.setType("before");
         reqVO.setReason("增加工艺确认");
-        when(adminUserApi.getUserList(org.mockito.ArgumentMatchers.<Collection<Long>>any())).thenReturn(List.of(
-                new AdminUserRespDTO().setId(101L),
-                new AdminUserRespDTO().setId(102L)));
 
         workflowService.createSignTask(99L, 900L, reqVO);
 

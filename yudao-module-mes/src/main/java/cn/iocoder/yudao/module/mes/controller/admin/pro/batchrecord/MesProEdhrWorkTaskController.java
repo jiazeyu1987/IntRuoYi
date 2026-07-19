@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskAssignmentRuleRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskCloseRuleReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskReleaseApprovalRuleReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskStatsRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskService;
@@ -85,6 +86,20 @@ public class MesProEdhrWorkTaskController {
     public CommonResult<MesProEdhrWorkTaskAssignmentRuleRespVO> saveCloseRule(
             @Valid @RequestBody MesProEdhrWorkTaskCloseRuleReqVO reqVO) {
         return success(workTaskService.saveCloseRule(reqVO));
+    }
+
+    @GetMapping("/route-release-approval-rule")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-work-task-rule:query')")
+    public CommonResult<MesProEdhrWorkTaskAssignmentRuleRespVO> getReleaseApprovalRuleByRoute(
+            @RequestParam("routeId") Long routeId) {
+        return success(workTaskService.getReleaseApprovalRuleByRoute(routeId));
+    }
+
+    @PostMapping("/route-release-approval-rule")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-work-task-rule:update')")
+    public CommonResult<MesProEdhrWorkTaskAssignmentRuleRespVO> saveReleaseApprovalRule(
+            @Valid @RequestBody MesProEdhrWorkTaskReleaseApprovalRuleReqVO reqVO) {
+        return success(workTaskService.saveReleaseApprovalRule(reqVO));
     }
 
     @PostMapping("/candidate-signature/complete")

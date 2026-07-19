@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.service.route;
 
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.collection.CollectionUtils;
 import cn.hutool.core.util.StrUtil;
@@ -287,7 +288,8 @@ public class DccApprovalRouteAdminServiceImpl implements DccApprovalRouteAdminSe
         List<Long> candidateSourceIds = readCandidateSourceIds(node.getCandidateSourceIds(), node.getCandidateSourceId());
         List<Long> resolvedUserIds;
         Integer approvalMode;
-        if ("USER".equals(node.getCandidateSourceType())) {
+        if ("USER".equalsIgnoreCase(node.getCandidateSourceType())) {
+            validateUserCandidateIds(candidateSourceIds);
             resolvedUserIds = candidateSourceIds;
         } else {
             if (!"POSITION".equalsIgnoreCase(node.getCandidateSourceType())) {
@@ -309,6 +311,9 @@ public class DccApprovalRouteAdminServiceImpl implements DccApprovalRouteAdminSe
             if (resolvedUserIds.isEmpty() && !hasUploaderDerivedPosition) {
                 throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
             }
+            if (!resolvedUserIds.isEmpty()) {
+                validateUserCandidateIds(resolvedUserIds);
+            }
         }
         if (resolvedUserIds.isEmpty() && !"POSITION".equalsIgnoreCase(node.getCandidateSourceType())) {
             throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
@@ -326,6 +331,17 @@ public class DccApprovalRouteAdminServiceImpl implements DccApprovalRouteAdminSe
         respVO.setRequireAllApprovals(node.getRequireAllApprovals());
         respVO.setResolvedUserIds(resolvedUserIds);
         return respVO;
+    }
+
+    private void validateUserCandidateIds(List<Long> candidateSourceIds) {
+        if (candidateSourceIds.isEmpty()) {
+            throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+        }
+        try {
+            adminUserApi.validateUserList(candidateSourceIds);
+        } catch (ServiceException ex) {
+            throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+        }
     }
 
     private DccCategoryApprovalRouteNodeDO toRouteNode(Long routeId, DccApprovalRouteNodeSaveReqVO reqVO) {

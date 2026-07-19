@@ -19,11 +19,16 @@ import java.lang.reflect.Method;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentType.DCC_CONTROLLED_FILE;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentType.MES_ROUTE;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentCanonicalStatus.ACTIVE;
+import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentCanonicalStatus.DRAFT;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentCanonicalStatus.IN_REVIEW;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentCanonicalStatus.READY_TO_PUBLISH;
+import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentCanonicalStatus.WITHDRAWN;
+import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.ADOPT_ACTIVE;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.PUBLISH;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.SUBMIT;
+import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.WITHDRAW;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -47,6 +52,64 @@ class ControlledContentLifecycleCoreServiceTest {
     void setUp() {
         lifecycleCoreService = new ControlledContentLifecycleCoreService(versionRefMapper, transitionAuditMapper,
                 new ControlledContentStateMachine());
+    }
+
+    @Test
+    void createActiveRef_whenNoActiveExists_insertsActiveRefAndAudit() {
+        ControlledContentKey key = ControlledContentKey.of(122L, MES_ROUTE, "9001");
+        when(versionRefMapper.selectActive(122L, "MES_ROUTE", "9001")).thenReturn(null);
+
+        lifecycleCoreService.createActiveRef(key, 9001L, 1001L, "V1", "ACTIVE",
+                501L, "route active version adopted");
+
+        ArgumentCaptor<ControlledContentVersionRefDO> refCaptor =
+                ArgumentCaptor.forClass(ControlledContentVersionRefDO.class);
+        verify(versionRefMapper).insert(refCaptor.capture());
+        ControlledContentVersionRefDO ref = refCaptor.getValue();
+        assertEquals(122L, ref.getTenantId());
+        assertEquals("MES_ROUTE", ref.getContentType());
+        assertEquals("9001", ref.getContentKey());
+        assertEquals(9001L, ref.getNativeMasterId());
+        assertEquals(1001L, ref.getNativeVersionId());
+        assertEquals("V1", ref.getVersionNo());
+        assertEquals(ACTIVE.name(), ref.getCanonicalStatus());
+        assertEquals("ACTIVE", ref.getDomainStatus());
+        assertEquals(1, ref.getActiveUniqueFlag());
+
+        ArgumentCaptor<ControlledContentTransitionAuditDO> auditCaptor =
+                ArgumentCaptor.forClass(ControlledContentTransitionAuditDO.class);
+        verify(transitionAuditMapper).insert(auditCaptor.capture());
+        ControlledContentTransitionAuditDO audit = auditCaptor.getValue();
+        assertEquals(122L, audit.getTenantId());
+        assertEquals("MES_ROUTE", audit.getContentType());
+        assertEquals("9001", audit.getContentKey());
+        assertEquals(ACTIVE.name(), audit.getToStatus());
+        assertEquals(ADOPT_ACTIVE.name(), audit.getAction());
+        assertEquals(501L, audit.getActorId());
+    }
+
+    @Test
+    void createActiveRef_whenActiveAlreadyExists_failsFastWithoutInsert() {
+        ControlledContentKey key = ControlledContentKey.of(122L, MES_ROUTE, "9001");
+        when(versionRefMapper.selectActive(122L, "MES_ROUTE", "9001"))
+                .thenReturn(ControlledContentVersionRefDO.builder()
+                        .id(7001L)
+                        .tenantId(122L)
+                        .contentType("MES_ROUTE")
+                        .contentKey("9001")
+                        .versionNo("V1")
+                        .canonicalStatus(ACTIVE.name())
+                        .activeUniqueFlag(1)
+                        .build());
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> lifecycleCoreService.createActiveRef(key, 9001L, 1002L, "V2", "ACTIVE",
+                        501L, "duplicate active adoption"));
+
+        assertEquals("controlled content already has an active ref: V1/ACTIVE", exception.getMessage());
+        verify(versionRefMapper, never()).insert(org.mockito.ArgumentMatchers.any(ControlledContentVersionRefDO.class));
+        verify(transitionAuditMapper, never()).insert(
+                org.mockito.ArgumentMatchers.any(ControlledContentTransitionAuditDO.class));
     }
 
     @Test
@@ -222,6 +285,52 @@ class ControlledContentLifecycleCoreServiceTest {
     }
 
     @Test
+    void withdrawnCandidateShouldReleaseOpenCandidateSlot() {
+        ControlledContentKey key = ControlledContentKey.of(122L, DCC_CONTROLLED_FILE, "1001");
+        when(versionRefMapper.selectByNativeVersion(122L, "DCC_CONTROLLED_FILE", "1001", 2002L))
+                .thenReturn(ControlledContentVersionRefDO.builder()
+                        .id(31L)
+                        .tenantId(122L)
+                        .contentType("DCC_CONTROLLED_FILE")
+                        .contentKey("1001")
+                        .nativeVersionId(2002L)
+                        .versionNo("V2")
+                        .canonicalStatus(IN_REVIEW.name())
+                        .domainStatus("PENDING_DOC_CONTROL_REVIEW")
+                        .openCandidateUniqueFlag(1)
+                        .approvalProcessInstanceId("dcc-approval-2002")
+                        .build());
+        when(versionRefMapper.selectOpenCandidate(122L, "DCC_CONTROLLED_FILE", "1001")).thenReturn(null);
+        when(versionRefMapper.selectById(21L)).thenReturn(ControlledContentVersionRefDO.builder()
+                .id(21L)
+                .tenantId(122L)
+                .contentType("DCC_CONTROLLED_FILE")
+                .contentKey("1001")
+                .nativeVersionId(2001L)
+                .canonicalStatus(ACTIVE.name())
+                .activeUniqueFlag(1)
+                .build());
+
+        ControlledContentVersionRefDO withdrawnRef = lifecycleCoreService.transitionVersionRef(key, 2002L,
+                WITHDRAWN, "WITHDRAWN", WITHDRAW, 910272L, "applicant withdrawn",
+                "dcc-approval-2002");
+        lifecycleCoreService.createCandidateRef(key, 1001L, 2003L, "V3", "PENDING_DOC_CONTROL_REVIEW",
+                21L, 2001L, 910272L, "resubmitted as successor");
+
+        assertEquals(WITHDRAWN.name(), withdrawnRef.getCanonicalStatus());
+        assertNull(withdrawnRef.getOpenCandidateUniqueFlag());
+        ArgumentCaptor<ControlledContentVersionRefDO> refCaptor =
+                ArgumentCaptor.forClass(ControlledContentVersionRefDO.class);
+        verify(versionRefMapper).insert(refCaptor.capture());
+        ControlledContentVersionRefDO successor = refCaptor.getValue();
+        assertEquals(DRAFT.name(), successor.getCanonicalStatus());
+        assertEquals(1, successor.getOpenCandidateUniqueFlag());
+        assertEquals(21L, successor.getSourceVersionRefId());
+        assertEquals(2001L, successor.getSourceNativeVersionId());
+        verify(transitionAuditMapper, times(2)).insert(any(ControlledContentTransitionAuditDO.class));
+    }
+
+    @Test
     void transitionVersionRef_whenProfileDoesNotSupportAction_failsFastWithoutWrite() {
         ControlledContentKey key = ControlledContentKey.of(122L, DCC_CONTROLLED_FILE, "1001");
         when(versionRefMapper.selectByNativeVersion(122L, "DCC_CONTROLLED_FILE", "1001", 2002L))
@@ -289,7 +398,149 @@ class ControlledContentLifecycleCoreServiceTest {
     }
 
     @Test
+    void linkSuccessorRef_whenWithdrawnCandidateAndDraftSuccessor_recordsSuccessorIds() {
+        ControlledContentKey key = ControlledContentKey.of(122L, DCC_CONTROLLED_FILE, "1001");
+        ControlledContentVersionRefDO withdrawnRef = ControlledContentVersionRefDO.builder()
+                .id(31L)
+                .tenantId(122L)
+                .contentType("DCC_CONTROLLED_FILE")
+                .contentKey("1001")
+                .nativeVersionId(2002L)
+                .versionNo("V2")
+                .canonicalStatus(WITHDRAWN.name())
+                .openCandidateUniqueFlag(null)
+                .build();
+        ControlledContentVersionRefDO successorRef = ControlledContentVersionRefDO.builder()
+                .id(32L)
+                .tenantId(122L)
+                .contentType("DCC_CONTROLLED_FILE")
+                .contentKey("1001")
+                .nativeVersionId(2003L)
+                .versionNo("V3")
+                .canonicalStatus(DRAFT.name())
+                .openCandidateUniqueFlag(1)
+                .build();
+        when(versionRefMapper.selectByNativeVersion(122L, "DCC_CONTROLLED_FILE", "1001", 2002L))
+                .thenReturn(withdrawnRef);
+        when(versionRefMapper.selectByNativeVersion(122L, "DCC_CONTROLLED_FILE", "1001", 2003L))
+                .thenReturn(successorRef);
+        when(versionRefMapper.update(any(), any())).thenReturn(1);
+
+        lifecycleCoreService.linkSuccessorRef(key, 2002L, 2003L);
+
+        assertEquals(32L, withdrawnRef.getSuccessorVersionRefId());
+        assertEquals(2003L, withdrawnRef.getSuccessorNativeVersionId());
+        verify(versionRefMapper).update(any(), any());
+    }
+
+    @Test
+    void linkSuccessorRef_whenSourceAlreadyHasSuccessor_failsFastWithoutOverwrite() {
+        ControlledContentKey key = ControlledContentKey.of(122L, DCC_CONTROLLED_FILE, "1001");
+        when(versionRefMapper.selectByNativeVersion(122L, "DCC_CONTROLLED_FILE", "1001", 2002L))
+                .thenReturn(ControlledContentVersionRefDO.builder()
+                        .id(31L)
+                        .tenantId(122L)
+                        .contentType("DCC_CONTROLLED_FILE")
+                        .contentKey("1001")
+                        .nativeVersionId(2002L)
+                        .versionNo("V2")
+                        .canonicalStatus(WITHDRAWN.name())
+                        .successorVersionRefId(32L)
+                        .successorNativeVersionId(2003L)
+                        .build());
+        when(versionRefMapper.selectByNativeVersion(122L, "DCC_CONTROLLED_FILE", "1001", 2004L))
+                .thenReturn(ControlledContentVersionRefDO.builder()
+                        .id(33L)
+                        .tenantId(122L)
+                        .contentType("DCC_CONTROLLED_FILE")
+                        .contentKey("1001")
+                        .nativeVersionId(2004L)
+                        .versionNo("V4")
+                        .canonicalStatus(DRAFT.name())
+                        .openCandidateUniqueFlag(1)
+                        .build());
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> lifecycleCoreService.linkSuccessorRef(key, 2002L, 2004L));
+
+        assertEquals("controlled content successor already linked", exception.getMessage());
+        verify(versionRefMapper, never()).update(any(), any());
+    }
+
+    @Test
+    void linkSuccessorRef_whenSourceIsStillOpenCandidate_failsFastWithoutUpdate() {
+        ControlledContentKey key = ControlledContentKey.of(122L, DCC_CONTROLLED_FILE, "1001");
+        when(versionRefMapper.selectByNativeVersion(122L, "DCC_CONTROLLED_FILE", "1001", 2002L))
+                .thenReturn(ControlledContentVersionRefDO.builder()
+                        .id(31L)
+                        .tenantId(122L)
+                        .contentType("DCC_CONTROLLED_FILE")
+                        .contentKey("1001")
+                        .nativeVersionId(2002L)
+                        .versionNo("V2")
+                        .canonicalStatus(IN_REVIEW.name())
+                        .openCandidateUniqueFlag(1)
+                        .build());
+        when(versionRefMapper.selectByNativeVersion(122L, "DCC_CONTROLLED_FILE", "1001", 2003L))
+                .thenReturn(ControlledContentVersionRefDO.builder()
+                        .id(32L)
+                        .tenantId(122L)
+                        .contentType("DCC_CONTROLLED_FILE")
+                        .contentKey("1001")
+                        .nativeVersionId(2003L)
+                        .versionNo("V3")
+                        .canonicalStatus(DRAFT.name())
+                        .openCandidateUniqueFlag(1)
+                        .build());
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> lifecycleCoreService.linkSuccessorRef(key, 2002L, 2003L));
+
+        assertEquals("controlled content successor source must be withdrawn", exception.getMessage());
+        verify(versionRefMapper, never()).update(any(), any());
+    }
+
+    @Test
+    void linkSuccessorRef_whenConcurrentLinkWins_failsFastWithoutOverwrite() {
+        ControlledContentKey key = ControlledContentKey.of(122L, DCC_CONTROLLED_FILE, "1001");
+        ControlledContentVersionRefDO withdrawnRef = ControlledContentVersionRefDO.builder()
+                .id(31L)
+                .tenantId(122L)
+                .contentType("DCC_CONTROLLED_FILE")
+                .contentKey("1001")
+                .nativeVersionId(2002L)
+                .versionNo("V2")
+                .canonicalStatus(WITHDRAWN.name())
+                .openCandidateUniqueFlag(null)
+                .build();
+        ControlledContentVersionRefDO successorRef = ControlledContentVersionRefDO.builder()
+                .id(32L)
+                .tenantId(122L)
+                .contentType("DCC_CONTROLLED_FILE")
+                .contentKey("1001")
+                .nativeVersionId(2003L)
+                .versionNo("V3")
+                .canonicalStatus(DRAFT.name())
+                .openCandidateUniqueFlag(1)
+                .build();
+        when(versionRefMapper.selectByNativeVersion(122L, "DCC_CONTROLLED_FILE", "1001", 2002L))
+                .thenReturn(withdrawnRef);
+        when(versionRefMapper.selectByNativeVersion(122L, "DCC_CONTROLLED_FILE", "1001", 2003L))
+                .thenReturn(successorRef);
+        when(versionRefMapper.update(any(), any())).thenReturn(0);
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> lifecycleCoreService.linkSuccessorRef(key, 2002L, 2003L));
+
+        assertEquals("controlled content successor already linked", exception.getMessage());
+        assertNull(withdrawnRef.getSuccessorVersionRefId());
+        assertNull(withdrawnRef.getSuccessorNativeVersionId());
+    }
+
+    @Test
     void writeMethods_shouldBeTransactionalToKeepRefAndAuditAtomic() throws NoSuchMethodException {
+        assertTransactional("createActiveRef", ControlledContentKey.class, Long.class, Long.class, String.class,
+                String.class, Long.class, String.class);
         assertTransactional("createCandidateRef", ControlledContentKey.class, Long.class, Long.class, String.class,
                 String.class, Long.class, Long.class, Long.class, String.class);
         assertTransactional("transitionVersionRef", ControlledContentKey.class, Long.class,

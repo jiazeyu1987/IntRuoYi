@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileActionProjectionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileAccessExplanationRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadNameOptionRespVO;
@@ -135,6 +136,17 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private static final long PREVIEW_VIEWER_TOKEN_TTL_SECONDS = 900L;
     private static final DateTimeFormatter DOWNLOAD_EVENT_CODE_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd")
             .withZone(ZoneOffset.UTC);
+    private static final String ACTION_VIEW = "VIEW";
+    private static final String ACTION_PREVIEW = "PREVIEW";
+    private static final String ACTION_DOWNLOAD = "DOWNLOAD";
+    private static final String ACTION_WITHDRAW = "WITHDRAW";
+    private static final String ACTION_OBSOLETE = "OBSOLETE";
+    private static final String ACTION_MANUAL_RELEASE = "MANUAL_RELEASE";
+    private static final String ACTION_DELETE_WITHDRAWN_FLOW = "DELETE_WITHDRAWN_FLOW";
+    private static final String ACTION_RESUBMIT_WITHDRAWN_FLOW = "RESUBMIT_WITHDRAWN_FLOW";
+    private static final String ACTION_UPLOAD_TRAINING_RECORD = "UPLOAD_TRAINING_RECORD";
+    private static final String ACTION_ACKNOWLEDGE_TRAINING = "ACKNOWLEDGE_TRAINING";
+    private static final String ACTION_RETRY_FINALIZATION = "RETRY_FINALIZATION";
 
     @Resource
     private DccFileCategoryMapper categoryMapper;
@@ -1352,6 +1364,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                         && userId.equals(assignment.getUserId())
                         && !DccControlledFileTrainingStatusEnum.ACKNOWLEDGED.getCode().equals(assignment.getStatus())
                         && Boolean.TRUE.equals(assignment.getEligibleToAcknowledge())));
+        respVO.setActionProjection(buildActionProjection(userId, file, respVO.getCanPreview(), respVO.getCanDownload(),
+                respVO.getCanObsolete(), respVO.getCanManualRelease(), respVO.getHasPendingTrainingAcknowledgement()));
         respVO.setRouteSnapshots(includeRouteSnapshots
                 ? convertList(routeSnapshotMapper.selectListByControlledFileId(file.getId()), this::toSnapshotRespVO)
                 : List.of());
@@ -1423,9 +1437,134 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 .toList();
         respVO.setCurrentActiveVersionNo(resolveCurrentActiveVersionNo(file, chainFiles));
         respVO.setModifying(isActiveFileBeingModified(file, chainFiles));
+        respVO.setCanObsolete(DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
+                && permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                DccFileCategoryPermissionActionEnum.OBSOLETE));
+        respVO.setCanManualRelease(Boolean.FALSE);
         respVO.setVersionHistory(buildVersionHistory(userId, file, chainFiles, hasDirectoryManagementPermission,
                 currentViewMatrixAccessByCategory));
+        respVO.setActionProjection(buildActionProjection(userId, file, respVO.getCanPreview(), respVO.getCanDownload(),
+                respVO.getCanObsolete(), respVO.getCanManualRelease(), respVO.getHasPendingTrainingAcknowledgement()));
         return respVO;
+    }
+
+    private DccControlledFileActionProjectionRespVO buildActionProjection(Long userId, DccControlledFileDO file,
+                                                                          Boolean canPreview,
+                                                                          Boolean canDownload,
+                                                                          Boolean canObsolete,
+                                                                          Boolean canManualRelease,
+                                                                          Boolean hasPendingTrainingAcknowledgement) {
+        requireActionProjectionIdentity(file);
+        List<String> allowedActions = new ArrayList<>();
+        allowedActions.add(ACTION_VIEW);
+        String status = file.getStatus();
+        boolean requester = userId != null && userId.equals(file.getRequesterId());
+        boolean active = DccControlledFileStatusEnum.ACTIVE.getStatus().equals(status);
+        boolean superseded = DccControlledFileStatusEnum.SUPERSEDED.getStatus().equals(status);
+        boolean pendingWithdrawable = isWithdrawableWorkflowStatus(status);
+        boolean pendingOpenCandidate = isOpenCandidateActionStatus(status);
+        requirePendingRequestIdentity(file, pendingOpenCandidate);
+
+        if (active || superseded) {
+            addBinaryActions(allowedActions, canPreview, canDownload);
+        }
+        if (active && Boolean.TRUE.equals(canObsolete)) {
+            allowedActions.add(ACTION_OBSOLETE);
+        }
+        if (pendingWithdrawable && requester) {
+            allowedActions.add(ACTION_WITHDRAW);
+        }
+        if (DccControlledFileStatusEnum.PENDING_APPLICANT_TRAINING_RECORD.getStatus().equals(status)
+                && requester && Boolean.TRUE.equals(file.getNeedTraining())) {
+            allowedActions.add(ACTION_UPLOAD_TRAINING_RECORD);
+        } else if (DccControlledFileStatusEnum.WITHDRAWN.getStatus().equals(status)
+                && requester && file.getSupersededByFileId() == null) {
+            allowedActions.add(ACTION_DELETE_WITHDRAWN_FLOW);
+            allowedActions.add(ACTION_RESUBMIT_WITHDRAWN_FLOW);
+        } else if (DccControlledFileStatusEnum.PENDING_MANUAL_DISTRIBUTION.getStatus().equals(status)
+                && Boolean.TRUE.equals(canManualRelease)) {
+            allowedActions.add(ACTION_MANUAL_RELEASE);
+        } else if (DccControlledFileStatusEnum.TRAINING_IN_PROGRESS.getStatus().equals(status)
+                && Boolean.TRUE.equals(hasPendingTrainingAcknowledgement)) {
+            allowedActions.add(ACTION_ACKNOWLEDGE_TRAINING);
+        } else if (DccControlledFileStatusEnum.FINALIZATION_FAILED.getStatus().equals(status)) {
+            allowedActions.add(ACTION_RETRY_FINALIZATION);
+        }
+
+        DccControlledFileActionProjectionRespVO projection = new DccControlledFileActionProjectionRespVO();
+        projection.setActionLocked(!active);
+        projection.setActionLockReason(active ? null : resolveActionLockReason(status));
+        projection.setAllowedActions(allowedActions);
+        projection.setCanWithdraw(pendingWithdrawable && requester);
+        projection.setPendingRequestId(pendingOpenCandidate ? file.getId() : null);
+        projection.setPendingVersionNo(pendingOpenCandidate ? file.getVersionNo() : null);
+        return projection;
+    }
+
+    private void requireActionProjectionIdentity(DccControlledFileDO file) {
+        if (file == null) {
+            throw new IllegalStateException("DCC controlled file action projection requires file");
+        }
+        if (file.getId() == null) {
+            throw new IllegalStateException("DCC controlled file action projection requires controlledFileId");
+        }
+        if (StrUtil.isBlank(file.getStatus())) {
+            throw new IllegalStateException("DCC controlled file action projection requires status");
+        }
+    }
+
+    private void requirePendingRequestIdentity(DccControlledFileDO file, boolean pendingOpenCandidate) {
+        if (!pendingOpenCandidate || !requiresWorkflowPendingProcess(file.getStatus())) {
+            return;
+        }
+        if (StrUtil.isBlank(file.getProcessInstanceId())) {
+            throw new IllegalStateException("DCC controlled file action projection requires processInstanceId");
+        }
+    }
+
+    private void addBinaryActions(List<String> allowedActions, Boolean canPreview, Boolean canDownload) {
+        if (Boolean.TRUE.equals(canPreview)) {
+            allowedActions.add(ACTION_PREVIEW);
+        }
+        if (Boolean.TRUE.equals(canDownload)) {
+            allowedActions.add(ACTION_DOWNLOAD);
+        }
+    }
+
+    private boolean isOpenCandidateActionStatus(String status) {
+        return isWithdrawableWorkflowStatus(status)
+                || DccControlledFileStatusEnum.PENDING_APPLICANT_REWORK.getStatus().equals(status)
+                || DccControlledFileStatusEnum.FINALIZING.getStatus().equals(status)
+                || DccControlledFileStatusEnum.TRAINING_IN_PROGRESS.getStatus().equals(status)
+                || DccControlledFileStatusEnum.PENDING_MANUAL_DISTRIBUTION.getStatus().equals(status);
+    }
+
+    private boolean isWithdrawableWorkflowStatus(String status) {
+        return isPendingPreviewStatus(status)
+                || DccControlledFileStatusEnum.PENDING_APPLICANT_TRAINING_RECORD.getStatus().equals(status);
+    }
+
+    private boolean requiresWorkflowPendingProcess(String status) {
+        return isWithdrawableWorkflowStatus(status)
+                || DccControlledFileStatusEnum.PENDING_APPLICANT_REWORK.getStatus().equals(status);
+    }
+
+    private String resolveActionLockReason(String status) {
+        if (isOpenCandidateActionStatus(status)) {
+            return "Controlled file candidate is in workflow";
+        }
+        if (DccControlledFileStatusEnum.WITHDRAWN.getStatus().equals(status)) {
+            return "Controlled file workflow has been withdrawn";
+        }
+        if (DccControlledFileStatusEnum.OBSOLETE.getStatus().equals(status)
+                || DccControlledFileStatusEnum.SUPERSEDED.getStatus().equals(status)
+                || DccControlledFileStatusEnum.REJECTED.getStatus().equals(status)) {
+            return "Controlled file version is terminal";
+        }
+        if (DccControlledFileStatusEnum.FINALIZATION_FAILED.getStatus().equals(status)) {
+            return "Controlled file finalization failed";
+        }
+        return "Controlled file is not active";
     }
 
     private DccExternalFileReviewRespVO toExternalReviewRespVO(DccExternalFileReviewDO review) {

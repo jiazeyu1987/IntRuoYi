@@ -23,12 +23,15 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasur
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.enums.MesBizTypeConstants;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.client.MesMdClientService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
@@ -90,6 +93,8 @@ public class MesProTaskController {
     private MesProTaskScheduleExtMapper taskScheduleExtMapper;
     @Resource
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
+    @Resource
+    private MesProScheduleOrderMapper scheduleOrderMapper;
 
     @PostMapping("/create")
     @Operation(summary = "创建生产任务")
@@ -168,8 +173,17 @@ public class MesProTaskController {
         Map<Long, MesProTaskScheduleExtDO> taskExtMap = convertMap(
                 taskScheduleExtMapper.selectListByTaskIds(convertSet(allTasks, MesProTaskDO::getId)),
                 MesProTaskScheduleExtDO::getTaskId);
+        Map<Long, MesProScheduleOrderDO> activeScheduleOrderMap = convertMap(
+                scheduleOrderMapper.selectListByIds(taskExtMap.values().stream()
+                                .map(MesProTaskScheduleExtDO::getScheduleOrderId)
+                                .filter(Objects::nonNull)
+                                .collect(java.util.stream.Collectors.toSet()))
+                        .stream()
+                        .filter(this::isCurrentGanttScheduleOrder)
+                        .toList(),
+                MesProScheduleOrderDO::getId);
         List<MesProTaskDO> scheduledTasks = allTasks.stream()
-                .filter(task -> isScheduledGanttProcessTask(taskExtMap.get(task.getId())))
+                .filter(task -> isScheduledGanttProcessTask(taskExtMap.get(task.getId()), activeScheduleOrderMap))
                 .toList();
         if (CollUtil.isEmpty(scheduledTasks)) {
             return success(Collections.emptyList());
@@ -195,7 +209,9 @@ public class MesProTaskController {
         Map<Long, MesMdProductionLineDO> lineMap = productionLineService.getProductionLineMap(
                 convertSet(workstationMap.values(), MesMdWorkstationDO::getProductionLineId));
         Map<Long, MesProScheduleOrderProcessDO> scheduleOrderProcessMap = convertMap(
-                scheduleOrderProcessMapper.selectListByIds(taskExtMap.values().stream()
+                scheduleOrderProcessMapper.selectListByIds(scheduledTasks.stream()
+                        .map(task -> taskExtMap.get(task.getId()))
+                        .filter(Objects::nonNull)
                         .map(MesProTaskScheduleExtDO::getScheduleOrderProcessId)
                         .filter(Objects::nonNull)
                         .collect(java.util.stream.Collectors.toSet())),
@@ -234,7 +250,7 @@ public class MesProTaskController {
                 MesMdProductionLineDO line = ws != null ? lineMap.get(ws.getProductionLineId()) : null;
                 MesMdItemDO taskItem = itemMap.get(task.getItemId());
                 MesProTaskScheduleExtDO taskExt = taskExtMap.get(task.getId());
-                if (!isScheduledGanttProcessTask(taskExt)) {
+                if (!isScheduledGanttProcessTask(taskExt, activeScheduleOrderMap)) {
                     continue;
                 }
                 GanttDataRespVO tData = new GanttDataRespVO()
@@ -363,13 +379,23 @@ public class MesProTaskController {
         return new GanttTaskRange(startDate, endDate, workDays);
     }
 
-    private boolean isScheduledGanttProcessTask(MesProTaskScheduleExtDO taskExt) {
-        return taskExt != null && taskExt.getScheduleOrderProcessId() != null;
+    private boolean isScheduledGanttProcessTask(MesProTaskScheduleExtDO taskExt,
+                                                Map<Long, MesProScheduleOrderDO> activeScheduleOrderMap) {
+        return taskExt != null
+                && taskExt.getScheduleOrderId() != null
+                && taskExt.getScheduleOrderProcessId() != null
+                && activeScheduleOrderMap.containsKey(taskExt.getScheduleOrderId());
+    }
+
+    private boolean isCurrentGanttScheduleOrder(MesProScheduleOrderDO scheduleOrder) {
+        return scheduleOrder != null
+                && ObjUtil.notEqual(scheduleOrder.getStatus(), MesProScheduleOrderStatusEnum.FINISHED.getStatus())
+                && ObjUtil.notEqual(scheduleOrder.getStatus(), MesProScheduleOrderStatusEnum.CANCELED.getStatus());
     }
 
     private String resolveGanttTaskProcessName(MesProTaskDO task, MesProTaskScheduleExtDO taskExt,
                                                Map<Long, MesProScheduleOrderProcessDO> scheduleOrderProcessMap) {
-        if (!isScheduledGanttProcessTask(taskExt)) {
+        if (taskExt == null || taskExt.getScheduleOrderId() == null || taskExt.getScheduleOrderProcessId() == null) {
             throw new IllegalStateException("生产排产甘特图任务未参与排产，taskId=" + task.getId());
         }
         MesProScheduleOrderProcessDO scheduleOrderProcess =
@@ -377,6 +403,12 @@ public class MesProTaskController {
         if (scheduleOrderProcess == null) {
             throw new IllegalStateException("生产排产甘特图任务引用不存在的排产工序快照，taskId="
                     + task.getId() + "，scheduleOrderProcessId=" + taskExt.getScheduleOrderProcessId());
+        }
+        if (!Objects.equals(scheduleOrderProcess.getScheduleOrderId(), taskExt.getScheduleOrderId())) {
+            throw new IllegalStateException("生产排产甘特图任务排产工单和工序快照不一致，taskId="
+                    + task.getId() + "，scheduleOrderId=" + taskExt.getScheduleOrderId()
+                    + "，scheduleOrderProcessId=" + taskExt.getScheduleOrderProcessId()
+                    + "，processScheduleOrderId=" + scheduleOrderProcess.getScheduleOrderId());
         }
         String snapshotProcessName = StrUtil.trim(scheduleOrderProcess.getProcessName());
         if (StrUtil.isBlank(snapshotProcessName)) {

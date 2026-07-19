@@ -10,6 +10,9 @@ public interface MesProRouteFlowConfigService {
 
     List<MesProRouteFlowProcessConfigRespVO> getRouteFlowProcessConfigList(Long routeId, String useType);
 
+    List<MesProRouteFlowProcessConfigRespVO> getRouteFlowProcessConfigList(Long routeId, String useType,
+                                                                           Long routeVersionId);
+
     void saveRouteFlowConfig(@Valid MesProRouteFlowConfigSaveReqVO saveReqVO);
 
     void saveRouteFlowConfigForConfigPackageImport(@Valid MesProRouteFlowConfigSaveReqVO saveReqVO);

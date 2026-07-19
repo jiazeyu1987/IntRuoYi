@@ -28,6 +28,9 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionGateCommand;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionGateService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordFormSlotType;
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONArray;
+import com.alibaba.fastjson.JSONObject;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -63,6 +66,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLO
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_TYPE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE;
 
 @Service
 @Validated
@@ -88,6 +92,10 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     public static final String OWNER_ROLE_QUALITY = "QUALITY";
     public static final String OWNER_ROLE_EQUIPMENT = "EQUIPMENT";
     private static final BigDecimal DEFAULT_PRODUCTION_QUANTITY_FACTOR = new BigDecimal("1.000000");
+    private static final String SNAPSHOT_CONFIGS_KEY = "configSnapshots";
+    private static final String FLOW_GRAPH_KEY = "flowGraph";
+    private static final String BATCH_USE_CONFIGS_KEY = "batchUseConfigs";
+    private static final String SCHEDULE_USE_CONFIGS_KEY = "scheduleUseConfigs";
 
     @Resource
     private MesProRouteMapper routeMapper;
@@ -113,8 +121,18 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
 
     @Override
     public List<MesProRouteFlowProcessConfigRespVO> getRouteFlowProcessConfigList(Long routeId, String useType) {
+        return getRouteFlowProcessConfigList(routeId, useType, null);
+    }
+
+    @Override
+    public List<MesProRouteFlowProcessConfigRespVO> getRouteFlowProcessConfigList(
+            Long routeId, String useType, Long routeVersionId) {
         MesProRouteFlowConfigTypeEnum flowConfigType = validateUseType(useType);
         validateRouteExists(routeId);
+        if (routeVersionId != null) {
+            return getCandidateRouteFlowProcessConfigList(
+                    requireDraftCandidateVersion(routeVersionId, routeId), flowConfigType);
+        }
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(routeId);
         Map<Long, MesProRouteProcessDO> routeProcessMap =
                 convertMap(routeProcesses, MesProRouteProcessDO::getId);
@@ -190,6 +208,247 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             result.add(vo);
         }
         return result;
+    }
+
+    private List<MesProRouteFlowProcessConfigRespVO> getCandidateRouteFlowProcessConfigList(
+            MesProRouteVersionDO routeVersion,
+            MesProRouteFlowConfigTypeEnum flowConfigType) {
+        JSONObject configSnapshots = resolveCandidateConfigSnapshots(routeVersion);
+        JSONObject flowGraph = configSnapshots.getJSONObject(FLOW_GRAPH_KEY);
+        if (flowGraph == null) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+        }
+        List<MesProRouteProcessDO> routeProcesses = parseCandidateRouteProcesses(routeVersion, flowGraph);
+        Map<Long, MesProRouteFlowProcessConfigSaveReqVO> configMap = parseCandidateUseConfigMap(
+                routeVersion,
+                configSnapshots.get(flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH
+                        ? BATCH_USE_CONFIGS_KEY : SCHEDULE_USE_CONFIGS_KEY));
+        Map<Long, MesProProcessDO> processMap = convertMap(
+                processMapper.selectBatchIds(convertSet(routeProcesses, MesProRouteProcessDO::getProcessId)),
+                MesProProcessDO::getId);
+        Map<String, MesProBatchRecordReportDO> reportMap = loadReportMap(
+                collectCandidateBatchReportIds(flowConfigType, configMap));
+        List<MesProRouteFlowProcessConfigRespVO> result = new ArrayList<>(routeProcesses.size());
+        for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            MesProProcessDO process = processMap.get(routeProcess.getProcessId());
+            if (process == null) {
+                throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+            }
+            MesProRouteFlowProcessConfigSaveReqVO config = configMap.get(routeProcess.getId());
+            MesProRouteFlowProcessConfigRespVO vo = new MesProRouteFlowProcessConfigRespVO();
+            vo.setRouteProcessId(routeProcess.getId());
+            vo.setSort(routeProcess.getSort());
+            vo.setProcessCode(process.getCode());
+            vo.setProcessName(process.getName());
+            vo.setUseType(flowConfigType.getType());
+            vo.setRouteConfigEnabled(Boolean.TRUE);
+            vo.setBaseBatchRecordReportId(routeProcess.getBatchRecordReportId());
+            vo.setEnabled(Boolean.TRUE);
+            vo.setExecutionMode(null);
+            vo.setProductionQuantityFactor(config == null
+                    ? DEFAULT_PRODUCTION_QUANTITY_FACTOR
+                    : resolveProductionQuantityFactor(routeProcess.getId(), config.getProductionQuantityFactor()));
+            vo.setBatchRecordReports(flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH && config != null
+                    ? toCandidateBatchRecordRespList(config, reportMap)
+                    : Collections.emptyList());
+            vo.setRemark(config == null ? null : config.getRemark());
+            result.add(vo);
+        }
+        return result;
+    }
+
+    private JSONObject resolveCandidateConfigSnapshots(MesProRouteVersionDO routeVersion) {
+        if (routeVersion == null || StrUtil.isBlank(routeVersion.getRouteSnapshotJson())) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion == null ? null : routeVersion.getId());
+        }
+        JSONObject snapshot;
+        try {
+            snapshot = JSON.parseObject(routeVersion.getRouteSnapshotJson());
+        } catch (RuntimeException ex) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+        }
+        JSONObject configSnapshots = snapshot == null ? null : snapshot.getJSONObject(SNAPSHOT_CONFIGS_KEY);
+        if (configSnapshots == null) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+        }
+        return configSnapshots;
+    }
+
+    private List<MesProRouteProcessDO> parseCandidateRouteProcesses(MesProRouteVersionDO routeVersion,
+                                                                    JSONObject flowGraph) {
+        JSONArray nodes = flowGraph.getJSONArray("nodes");
+        if (nodes == null) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+        }
+        List<MesProRouteProcessDO> routeProcesses = new ArrayList<>();
+        for (Object value : nodes) {
+            JSONObject node = toCandidateJsonObject(routeVersion, value);
+            Long routeProcessId = node.getLong("routeProcessId");
+            if (routeProcessId == null) {
+                routeProcessId = node.getLong("clientRouteProcessId");
+            }
+            Long processId = node.getLong("processId");
+            Integer sort = node.getInteger("sort");
+            if (routeProcessId == null || processId == null || sort == null) {
+                throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+            }
+            routeProcesses.add(MesProRouteProcessDO.builder()
+                    .id(routeProcessId)
+                    .routeId(routeVersion.getRouteId())
+                    .processId(processId)
+                    .sort(sort)
+                    .keyFlag(Boolean.TRUE.equals(node.getBoolean("keyFlag")))
+                    .checkFlag(Boolean.TRUE.equals(node.getBoolean("checkFlag")))
+                    .batchRecordReportId(StrUtil.blankToDefault(node.getString("batchRecordReportId"), null))
+                    .build());
+        }
+        routeProcesses.sort(Comparator.comparing(
+                MesProRouteProcessDO::getSort, Comparator.nullsLast(Integer::compareTo)));
+        return routeProcesses;
+    }
+
+    private Map<Long, MesProRouteFlowProcessConfigSaveReqVO> parseCandidateUseConfigMap(
+            MesProRouteVersionDO routeVersion,
+            Object snapshot) {
+        if (snapshot == null) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+        }
+        Map<Long, MesProRouteFlowProcessConfigSaveReqVO> result = new LinkedHashMap<>();
+        if (snapshot instanceof JSONObject configsByRouteProcessId) {
+            for (Map.Entry<String, Object> entry : configsByRouteProcessId.entrySet()) {
+                JSONObject config = toCandidateJsonObject(routeVersion, entry.getValue());
+                if (config.getLong("routeProcessId") == null) {
+                    config.put("routeProcessId", parseCandidateRouteProcessIdKey(routeVersion, entry.getKey()));
+                }
+                addCandidateUseConfig(routeVersion, result, config);
+            }
+            return result;
+        }
+        if (snapshot instanceof JSONArray configs) {
+            for (Object value : configs) {
+                addCandidateUseConfig(routeVersion, result, toCandidateJsonObject(routeVersion, value));
+            }
+            return result;
+        }
+        throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+    }
+
+    private void addCandidateUseConfig(MesProRouteVersionDO routeVersion,
+                                       Map<Long, MesProRouteFlowProcessConfigSaveReqVO> result,
+                                       JSONObject config) {
+        Long routeProcessId = config.getLong("routeProcessId");
+        if (routeProcessId == null) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+        }
+        MesProRouteFlowProcessConfigSaveReqVO reqVO = new MesProRouteFlowProcessConfigSaveReqVO();
+        reqVO.setRouteProcessId(routeProcessId);
+        reqVO.setEnabled(config.getBoolean("enabled"));
+        reqVO.setExecutionMode(config.getString("executionMode"));
+        reqVO.setProductionQuantityFactor(config.getBigDecimal("productionQuantityFactor"));
+        reqVO.setBatchRecordReports(parseCandidateBatchRecordReports(config));
+        reqVO.setRemark(config.getString("remark"));
+        result.put(routeProcessId, reqVO);
+    }
+
+    private List<MesProRouteFlowBatchRecordSaveReqVO> parseCandidateBatchRecordReports(JSONObject config) {
+        JSONArray reports = config.getJSONArray("batchRecordReports");
+        if (reports == null) {
+            String reportId = StrUtil.blankToDefault(config.getString("batchRecordReportId"),
+                    config.getString("reportId"));
+            if (StrUtil.isBlank(reportId)) {
+                return Collections.emptyList();
+            }
+            return List.of(toCandidateBatchRecordSaveReqVO(config, 1));
+        }
+        List<MesProRouteFlowBatchRecordSaveReqVO> result = new ArrayList<>();
+        for (int index = 0; index < reports.size(); index++) {
+            JSONObject report = toCandidateJsonObject(null, reports.get(index));
+            String reportId = StrUtil.blankToDefault(report.getString("batchRecordReportId"),
+                    report.getString("reportId"));
+            if (StrUtil.isBlank(reportId)) {
+                continue;
+            }
+            result.add(toCandidateBatchRecordSaveReqVO(report, index + 1));
+        }
+        return result;
+    }
+
+    private MesProRouteFlowBatchRecordSaveReqVO toCandidateBatchRecordSaveReqVO(JSONObject report, int defaultSort) {
+        String reportId = StrUtil.blankToDefault(report.getString("batchRecordReportId"), report.getString("reportId"));
+        Integer reportSort = report.getInteger("reportSort");
+        return new MesProRouteFlowBatchRecordSaveReqVO()
+                .setBatchRecordReportId(reportId)
+                .setFormSlotType(report.getString("formSlotType"))
+                .setRecordCategory(report.getString("recordCategory"))
+                .setValidationProfile(report.getString("validationProfile"))
+                .setRequiredPolicy(report.getString("requiredPolicy"))
+                .setRequiredConditionJson(report.getString("requiredConditionJson"))
+                .setOwnerRoleKey(report.getString("ownerRoleKey"))
+                .setArchiveVisibility(report.getString("archiveVisibility"))
+                .setPermissionScopeId(report.getLong("permissionScopeId"))
+                .setReportSort(reportSort == null ? defaultSort : reportSort)
+                .setRemark(report.getString("remark"));
+    }
+
+    private Set<String> collectCandidateBatchReportIds(
+            MesProRouteFlowConfigTypeEnum flowConfigType,
+            Map<Long, MesProRouteFlowProcessConfigSaveReqVO> configMap) {
+        if (flowConfigType != MesProRouteFlowConfigTypeEnum.BATCH) {
+            return Collections.emptySet();
+        }
+        Set<String> reportIds = new LinkedHashSet<>();
+        configMap.values().stream()
+                .flatMap(config -> normalizeBatchRecordReports(config).stream())
+                .map(MesProRouteFlowBatchRecordSaveReqVO::getBatchRecordReportId)
+                .map(StrUtil::trim)
+                .filter(StrUtil::isNotBlank)
+                .forEach(reportIds::add);
+        return reportIds;
+    }
+
+    private List<MesProRouteFlowBatchRecordRespVO> toCandidateBatchRecordRespList(
+            MesProRouteFlowProcessConfigSaveReqVO config,
+            Map<String, MesProBatchRecordReportDO> reportMap) {
+        return normalizeBatchRecordReports(config).stream()
+                .map(report -> {
+                    MesProBatchRecordReportDO metadata = reportMap.get(StrUtil.trim(report.getBatchRecordReportId()));
+                    String formSlotType = resolveConfiguredFormSlotType(report, metadata);
+                    MesProRouteFlowBatchRecordRespVO vo = new MesProRouteFlowBatchRecordRespVO();
+                    vo.setBatchRecordReportId(StrUtil.trim(report.getBatchRecordReportId()));
+                    vo.setBatchRecordReportCode(metadata == null ? null : metadata.getReportCode());
+                    vo.setBatchRecordReportName(metadata == null ? null : metadata.getReportName());
+                    vo.setFormSlotType(formSlotType);
+                    vo.setRecordCategory(resolveRecordCategory(report.getRecordCategory(), formSlotType));
+                    vo.setValidationProfile(resolveValidationProfile(vo.getRecordCategory(), report.getValidationProfile()));
+                    vo.setPermissionScopeId(report.getPermissionScopeId());
+                    vo.setRequiredPolicy(resolveRequiredPolicy(report.getRequiredPolicy()));
+                    vo.setRequiredConditionJson(report.getRequiredConditionJson());
+                    vo.setOwnerRoleKey(resolveOwnerRoleKey(report.getOwnerRoleKey(), formSlotType));
+                    vo.setArchiveVisibility(resolveArchiveVisibility(report.getArchiveVisibility()));
+                    vo.setReportSort(report.getReportSort());
+                    vo.setRemark(report.getRemark());
+                    return vo;
+                })
+                .toList();
+    }
+
+    private Long parseCandidateRouteProcessIdKey(MesProRouteVersionDO routeVersion, String key) {
+        try {
+            return Long.valueOf(key);
+        } catch (RuntimeException ex) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+        }
+    }
+
+    private JSONObject toCandidateJsonObject(MesProRouteVersionDO routeVersion, Object value) {
+        if (value instanceof JSONObject jsonObject) {
+            return jsonObject;
+        }
+        JSONObject jsonObject = JSON.parseObject(JSON.toJSONString(value));
+        if (jsonObject == null) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion == null ? null : routeVersion.getId());
+        }
+        return jsonObject;
     }
 
     @Override

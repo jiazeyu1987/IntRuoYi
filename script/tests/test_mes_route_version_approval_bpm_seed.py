@@ -24,7 +24,9 @@ def test_route_version_approval_bpm_seed_exists_and_is_tenant_scoped():
     assert "工艺路线版本管理员" in sql
     assert "system_role" in sql
     assert "system_user_role" in sql
-    assert "u.`username` IN ('admin', 'aoteman')" in sql
+    assert "u.`username` IN ('admin', 'aoteman')" not in sql
+    assert "(u.tenant_id = 1 AND u.`username` = 'admin')" in sql
+    assert "(u.tenant_id = 122 AND u.`username` = 'aoteman')" in sql
     assert "@route_version_admin_user_id_tenant_1" in sql
     assert "@route_version_admin_user_id_tenant_122" in sql
     assert '"managerUserIds":[\', @route_version_admin_user_id_tenant_1, \']' in sql

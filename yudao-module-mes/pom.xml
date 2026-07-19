@@ -104,6 +104,7 @@
                         <configuration>
                             <testIncludes>
                                 <testInclude>**/MesProScheduleOrderControllerTest.java</testInclude>
+                                <testInclude>**/MesProScheduleOrderProgressServiceTest.java</testInclude>
                                 <testInclude>**/MesProScheduleOrderRespVOContractTest.java</testInclude>
                                 <testInclude>**/MesProAutoScheduleAlgorithmContractTest.java</testInclude>
                                 <testInclude>**/MesProAutoScheduleContractTest.java</testInclude>
@@ -133,6 +134,7 @@
                         <configuration>
                             <includes>
                                 <include>**/MesProScheduleOrderControllerTest.java</include>
+                                <include>**/MesProScheduleOrderProgressServiceTest.java</include>
                                 <include>**/MesProScheduleOrderRespVOContractTest.java</include>
                                 <include>**/MesProAutoScheduleAlgorithmContractTest.java</include>
                                 <include>**/MesProAutoScheduleContractTest.java</include>

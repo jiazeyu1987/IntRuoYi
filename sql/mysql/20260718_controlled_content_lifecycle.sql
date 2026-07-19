@@ -115,6 +115,25 @@ BEGIN
       SIGNAL SQLSTATE '45000'
         SET MESSAGE_TEXT = 'dcc master points to obsolete revision; repair current active before controlled content lifecycle migration';
     END IF;
+
+    IF EXISTS (
+      SELECT 1
+        FROM `dcc_controlled_file_master` master
+        LEFT JOIN `dcc_controlled_file` file
+          ON file.`id` = master.`current_active_controlled_file_id`
+         AND file.`tenant_id` = master.`tenant_id`
+       WHERE master.`deleted` = 0
+         AND master.`status` <> 'OBSOLETE_CHAIN'
+         AND master.`current_active_controlled_file_id` IS NOT NULL
+         AND (
+           file.`id` IS NULL
+           OR file.`deleted` <> 0
+           OR file.`status` <> 'ACTIVE'
+         )
+    ) THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'dcc master current active revision must be ACTIVE before controlled content lifecycle migration';
+    END IF;
   END IF;
 END$$
 DELIMITER ;

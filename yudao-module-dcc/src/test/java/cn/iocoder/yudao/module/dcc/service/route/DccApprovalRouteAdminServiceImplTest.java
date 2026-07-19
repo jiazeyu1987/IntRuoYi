@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.service.route;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRoutePageReqVO;
@@ -39,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.doThrow;
 
 @Import(DccApprovalRouteAdminServiceImpl.class)
 class DccApprovalRouteAdminServiceImplTest extends BaseDbUnitTest {
@@ -116,6 +118,59 @@ class DccApprovalRouteAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals("USER", preview.get(0).getCandidateSourceType());
         assertEquals(List.of(200L), preview.get(0).getCandidateSourceIds());
         assertEquals(List.of(200L), preview.get(0).getResolvedUserIds());
+    }
+
+    @Test
+    void testPreviewRoute_userCandidateInvalid_throwsApproverMissing() {
+        DccFileCategoryDO category = createCategory("FORM");
+        DccCategoryApprovalRouteDO route = createRoute(category.getId());
+
+        routeNodeMapper.insert(createRouteNode(route.getId(), 1, "DOC_CONTROL_REVIEW", "文控审核",
+                "USER", 200L, "ANY", false, 1));
+        routeNodeMapper.insert(createRouteNode(route.getId(), 2, "MATRIX_REVIEW", "会签审核",
+                "USER", 201L, "ALL", true, 2));
+        routeNodeMapper.insert(createRouteNode(route.getId(), 3, "MATRIX_APPROVAL", "会签批准",
+                "USER", 202L, "ALL", true, 3));
+        routeNodeMapper.insert(createRouteNode(route.getId(), 4, "DOC_CONTROL_APPROVAL", "文控批准",
+                "USER", 203L, "ANY", false, 4));
+        doThrow(new ServiceException(1_002_000_004, "user disabled"))
+                .when(adminUserApi).validateUserList(List.of(200L));
+
+        DccApprovalRoutePreviewReqVO reqVO = new DccApprovalRoutePreviewReqVO();
+        reqVO.setCategoryId(category.getId());
+
+        assertServiceException(() -> routeAdminService.previewRoute(reqVO), ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+    }
+
+    @Test
+    void testPreviewRoute_positionDirectUserInvalid_throwsApproverMissing() {
+        DccFileCategoryDO category = createCategory("FORM");
+        DccApprovalPositionDO position = createPosition("DOC_CONTROL", "文控");
+        positionAssignmentMapper.insert(DccPositionAssignmentDO.builder()
+                .id(randomLongId())
+                .positionId(position.getId())
+                .assignmentType("USER")
+                .userId(200L)
+                .active(Boolean.TRUE)
+                .changeReason("seed")
+                .build());
+        DccCategoryApprovalRouteDO route = createRoute(category.getId());
+
+        routeNodeMapper.insert(createRouteNode(route.getId(), 1, "DOC_CONTROL_REVIEW", "文控审核",
+                "POSITION", position.getId(), "ANY", false, 1));
+        routeNodeMapper.insert(createRouteNode(route.getId(), 2, "MATRIX_REVIEW", "会签审核",
+                "USER", 201L, "ALL", true, 2));
+        routeNodeMapper.insert(createRouteNode(route.getId(), 3, "MATRIX_APPROVAL", "会签批准",
+                "USER", 202L, "ALL", true, 3));
+        routeNodeMapper.insert(createRouteNode(route.getId(), 4, "DOC_CONTROL_APPROVAL", "文控批准",
+                "USER", 203L, "ANY", false, 4));
+        doThrow(new ServiceException(1_002_000_004, "user disabled"))
+                .when(adminUserApi).validateUserList(List.of(200L));
+
+        DccApprovalRoutePreviewReqVO reqVO = new DccApprovalRoutePreviewReqVO();
+        reqVO.setCategoryId(category.getId());
+
+        assertServiceException(() -> routeAdminService.previewRoute(reqVO), ROUTE_PREVIEW_APPROVER_NOT_FOUND);
     }
 
     @Test

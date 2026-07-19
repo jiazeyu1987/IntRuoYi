@@ -5,12 +5,14 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskAssignmentRuleRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskCloseRuleReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskReleaseApprovalRuleReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskStatsRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -23,6 +25,7 @@ public interface MesProEdhrWorkTaskService {
     String TASK_TYPE_REWORK = "REWORK";
     String TASK_TYPE_ARCHIVE = "ARCHIVE";
     String TASK_TYPE_CLOSE = "CLOSE";
+    String TASK_TYPE_RELEASE_APPROVE = "RELEASE_APPROVE";
 
     PageResult<MesProEdhrWorkTaskRespVO> getMyPage(MesProEdhrWorkTaskPageReqVO reqVO);
 
@@ -47,6 +50,10 @@ public interface MesProEdhrWorkTaskService {
 
     MesProEdhrWorkTaskAssignmentRuleRespVO saveCloseRule(MesProEdhrWorkTaskCloseRuleReqVO reqVO);
 
+    MesProEdhrWorkTaskAssignmentRuleRespVO getReleaseApprovalRuleByRoute(Long routeId);
+
+    MesProEdhrWorkTaskAssignmentRuleRespVO saveReleaseApprovalRule(MesProEdhrWorkTaskReleaseApprovalRuleReqVO reqVO);
+
     MesProEdhrWorkTaskDO validateWritableTask(Long workTaskId, Long executionId, String expectedTaskType);
 
     MesProEdhrWorkTaskDO validateWritableFillTaskForExecution(Long workTaskId, Long executionId);
@@ -61,9 +68,18 @@ public interface MesProEdhrWorkTaskService {
 
     void createArchiveTaskAfterBatchClose(MesProEdhrBatchExecutionDO batch);
 
+    MesProEdhrWorkTaskDO createReleaseApprovalTaskAfterSubmit(MesProEdhrReleaseTransactionDO transaction,
+                                                              MesProEdhrBatchExecutionDO batch);
+
     MesProEdhrWorkTaskDO validateArchiveTask(Long workTaskId, Long batchExecutionId);
 
     void completeArchiveTask(Long workTaskId, Long batchExecutionId);
+
+    MesProEdhrWorkTaskDO validateReleaseApprovalTask(Long workTaskId, Long releaseTransactionId);
+
+    void completeReleaseApprovalTask(Long workTaskId, Long releaseTransactionId, String result, String reason);
+
+    void cancelReleaseApprovalTask(Long releaseTransactionId, String reason);
 
     void bindExecution(Long batchTaskId, Long executionId);
 

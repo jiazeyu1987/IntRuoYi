@@ -17,12 +17,14 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionArchiveMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionArchiveMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +41,7 @@ import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServic
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CHANGE_REASON_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_PROCESS_DEFINITION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_RELEASE_STATUS_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -69,6 +72,8 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     private MesProEdhrBatchExecutionSignatureMapper batchSignatureMapper;
     @Resource
     private MesProEdhrRecordChangeEventMapper changeEventMapper;
+    @Resource
+    private MesProEdhrReleaseTransactionMapper releaseTransactionMapper;
 
     @MockitoBean
     private MesProBatchRecordExecutionSignatureService signatureService;
@@ -389,6 +394,70 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void voidBatchExecution_pendingRequestCanBeWithdrawnByRequester() {
+        MesProEdhrBatchExecutionDO batch = insertActiveBatchExecution();
+        when(processInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("void-process-withdraw");
+
+        EdhrRecordChangeRespVO request;
+        EdhrRecordChangeRespVO withdrawn;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            request = changeService.requestVoidBatchExecution(new EdhrRecordChangeRequestReqVO()
+                    .setBatchExecutionId(batch.getId())
+                    .setReasonCategory("ORDER_CANCELLED")
+                    .setReasonText("提交后只允许撤回作废申请，不允许继续正常操作。")
+                    .setPassword("request-pass"));
+            withdrawn = changeService.withdrawVoidBatchExecution(new EdhrRecordChangeApproveReqVO()
+                    .setChangeEventId(request.getId())
+                    .setComment("申请人撤回作废申请"));
+        }
+
+        assertEquals("VOID", withdrawn.getChangeType());
+        assertEquals("BATCH", withdrawn.getTargetScope());
+        assertEquals("REJECTED", withdrawn.getChangeStatus());
+        assertEquals(batch.getId(), withdrawn.getBatchExecutionId());
+        assertEquals(10, batchExecutionMapper.selectById(batch.getId()).getStatus());
+        verify(processInstanceApi).cancelProcessInstance(ACTOR_ID, "void-process-withdraw", "申请人撤回作废申请");
+
+        MesProEdhrRecordChangeEventDO event = changeEventMapper.selectById(request.getId());
+        assertEquals("REJECTED", event.getChangeStatus());
+        assertEquals(ACTOR_ID, event.getApprovedBy());
+        assertNotNull(event.getApprovedAt());
+        assertNull(event.getEffectiveAt());
+    }
+
+    @Test
+    void releasePendingApproval_blocksRecordChangeRequests() {
+        MesProEdhrBatchExecutionDO activeBatch = insertActiveBatchExecution();
+        insertPendingReleaseTransaction(activeBatch.getId());
+        MesProEdhrBatchExecutionDO closedBatch = insertClosedBatchExecution();
+        insertPendingReleaseTransaction(closedBatch.getId());
+        MesProBatchRecordExecutionDO execution = insertApprovedExecution();
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            assertServiceException(() -> changeService.requestVoidBatchExecution(new EdhrRecordChangeRequestReqVO()
+                            .setBatchExecutionId(activeBatch.getId())
+                            .setReasonCategory("ORDER_CANCELLED")
+                            .setReasonText("放行审批中不得再提交作废申请。")
+                            .setPassword("request-pass")),
+                    PRO_EDHR_RELEASE_STATUS_INVALID);
+            assertServiceException(() -> changeService.requestReopenBatch(new EdhrRecordChangeRequestReqVO()
+                            .setBatchExecutionId(closedBatch.getId())
+                            .setReasonCategory("PROCESS_DEVIATION")
+                            .setReasonText("放行审批中不得再提交重开申请。")
+                            .setPassword("request-pass")),
+                    PRO_EDHR_RELEASE_STATUS_INVALID);
+            assertServiceException(() -> changeService.requestSupplement(new EdhrRecordChangeRequestReqVO()
+                            .setBatchExecutionId(activeBatch.getId())
+                            .setExecutionId(execution.getId())
+                            .setReasonCategory("MISSING_NOTE")
+                            .setReasonText("放行审批中不得再提交补录申请。")
+                            .setPassword("request-pass")),
+                    PRO_EDHR_RELEASE_STATUS_INVALID);
+        }
+    }
+
+    @Test
     void voidBatchExecution_bpmProcessNotStartedFailsWithoutPersistingEvent() {
         MesProEdhrBatchExecutionDO batch = insertActiveBatchExecution();
         when(signatureService.recordSubmitSignature(eq(0L), eq("request-pass"), any()))
@@ -642,6 +711,16 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
                 .build();
         batchArchiveMapper.insert(archive);
         return archive;
+    }
+
+    private void insertPendingReleaseTransaction(Long batchExecutionId) {
+        releaseTransactionMapper.insert(new MesProEdhrReleaseTransactionDO()
+                .setBatchExecutionId(batchExecutionId)
+                .setReleaseCode("REL-PENDING-" + batchExecutionId)
+                .setReleaseStatus(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL)
+                .setBlockingCheckCount(0)
+                .setFailedCheckCount(0)
+                .setRequiredCheckCount(6));
     }
 
     private MockedStatic<SecurityFrameworkUtils> mockLoginUser() {

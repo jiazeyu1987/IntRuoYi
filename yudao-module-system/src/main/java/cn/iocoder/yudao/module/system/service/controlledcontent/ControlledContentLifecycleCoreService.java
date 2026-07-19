@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.system.dal.mysql.controlledcontent.ControlledCont
 import cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentCanonicalStatus;
 import cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,6 +17,8 @@ import java.util.Objects;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentCanonicalStatus.ACTIVE;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentCanonicalStatus.DRAFT;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentCanonicalStatus.SUPERSEDED;
+import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentCanonicalStatus.WITHDRAWN;
+import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.ADOPT_ACTIVE;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.CREATE_CANDIDATE;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.PUBLISH;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.SUPERSEDE_ACTIVE;
@@ -45,6 +48,40 @@ public class ControlledContentLifecycleCoreService {
         this.versionRefMapper = versionRefMapper;
         this.transitionAuditMapper = transitionAuditMapper;
         this.stateMachine = stateMachine;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ControlledContentVersionRefDO createActiveRef(ControlledContentKey key, Long nativeMasterId,
+                                                         Long nativeVersionId, String versionNo,
+                                                         String domainStatus, Long actorId, String reason) {
+        requireKey(key);
+        validateSupportedAction(key, ADOPT_ACTIVE);
+        ControlledContentVersionRefDO existingActive = versionRefMapper.selectActive(key.getTenantId(),
+                key.getContentType().name(), key.getContentKey());
+        if (existingActive != null) {
+            throw new IllegalStateException("controlled content already has an active ref: "
+                    + existingActive.getVersionNo() + "/" + existingActive.getCanonicalStatus());
+        }
+
+        LocalDateTime transitionTime = LocalDateTime.now();
+        ControlledContentVersionRefDO ref = ControlledContentVersionRefDO.builder()
+                .tenantId(key.getTenantId())
+                .contentType(key.getContentType().name())
+                .contentKey(key.getContentKey())
+                .nativeMasterId(nativeMasterId)
+                .nativeVersionId(nativeVersionId)
+                .versionNo(versionNo)
+                .canonicalStatus(ACTIVE.name())
+                .domainStatus(domainStatus)
+                .activeUniqueFlag(1)
+                .openCandidateUniqueFlag(null)
+                .lastTransitionTime(transitionTime)
+                .build();
+        versionRefMapper.insert(ref);
+
+        insertAudit(key, ref.getId(), null, ACTIVE, null, domainStatus, ADOPT_ACTIVE,
+                actorId, reason, null, transitionTime);
+        return ref;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -80,7 +117,12 @@ public class ControlledContentLifecycleCoreService {
                 .activeUniqueFlag(null)
                 .lastTransitionTime(transitionTime)
                 .build();
-        versionRefMapper.insert(ref);
+        try {
+            versionRefMapper.insert(ref);
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalStateException(
+                    "controlled content already has an open candidate: concurrent create candidate", ex);
+        }
 
         ControlledContentTransitionAuditDO audit = ControlledContentTransitionAuditDO.builder()
                 .tenantId(key.getTenantId())
@@ -302,11 +344,32 @@ public class ControlledContentLifecycleCoreService {
     public void linkSuccessorRef(ControlledContentKey key, Long nativeVersionId, Long successorNativeVersionId) {
         requireKey(key);
         ControlledContentVersionRefDO ref = requireRefByNativeVersion(key, nativeVersionId);
+        if (parseStatus(ref.getCanonicalStatus()) != WITHDRAWN) {
+            throw new IllegalStateException("controlled content successor source must be withdrawn");
+        }
+        if (ref.getSuccessorVersionRefId() != null || ref.getSuccessorNativeVersionId() != null) {
+            throw new IllegalStateException("controlled content successor already linked");
+        }
         ControlledContentVersionRefDO successorRef = requireRefByNativeVersion(key, successorNativeVersionId);
-        versionRefMapper.update(null, new UpdateWrapper<ControlledContentVersionRefDO>()
+        if (Objects.equals(ref.getId(), successorRef.getId())
+                || Objects.equals(nativeVersionId, successorNativeVersionId)) {
+            throw new IllegalStateException("controlled content successor must be another ref");
+        }
+        ControlledContentCanonicalStatus successorStatus = parseStatus(successorRef.getCanonicalStatus());
+        if (!stateMachine.isOpenCandidate(successorStatus)) {
+            throw new IllegalStateException("controlled content successor must be an open candidate");
+        }
+        int updatedRows = versionRefMapper.update(null, new UpdateWrapper<ControlledContentVersionRefDO>()
                 .eq("id", ref.getId())
+                .isNull("successor_version_ref_id")
+                .isNull("successor_native_version_id")
                 .set("successor_version_ref_id", successorRef.getId())
                 .set("successor_native_version_id", successorNativeVersionId));
+        if (updatedRows != 1) {
+            throw new IllegalStateException("controlled content successor already linked");
+        }
+        ref.setSuccessorVersionRefId(successorRef.getId());
+        ref.setSuccessorNativeVersionId(successorNativeVersionId);
     }
 
     private ControlledContentVersionRefDO requireRefByNativeVersion(ControlledContentKey key, Long nativeVersionId) {

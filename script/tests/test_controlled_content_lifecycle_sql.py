@@ -89,6 +89,21 @@ def test_controlled_content_lifecycle_migration_fails_fast_on_native_duplicates(
     assert "dcc_controlled_file" in sql
 
 
+def test_controlled_content_lifecycle_preflight_rejects_invalid_dcc_current_active_before_schema():
+    sql = read_text(MIGRATION)
+
+    preflight_end = sql.index("CALL ensure_controlled_content_lifecycle_preflight();")
+    schema_start = sql.index("CREATE PROCEDURE ensure_controlled_content_lifecycle_schema()")
+    preflight = sql[:preflight_end]
+    assert preflight_end < schema_start
+    assert "LEFT JOIN `dcc_controlled_file` file" in preflight
+    assert "master.`current_active_controlled_file_id` IS NOT NULL" in preflight
+    assert "file.`id` IS NULL" in preflight
+    assert "file.`deleted` <> 0" in preflight
+    assert "file.`status` <> 'ACTIVE'" in preflight
+    assert "dcc master current active revision must be ACTIVE before controlled content lifecycle migration" in preflight
+
+
 def test_controlled_content_lifecycle_migration_skips_obsolete_dcc_chains():
     sql = read_text(MIGRATION)
 

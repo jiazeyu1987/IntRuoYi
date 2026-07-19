@@ -2244,6 +2244,50 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
+    void manualFinish_shouldLockAggregateTotalByEnabledProcessCount() {
+        MesProScheduleOrderDO existing = MesProScheduleOrderDO.builder()
+                .id(900L)
+                .code("SCH-900")
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .frozen(Boolean.FALSE)
+                .totalQuantity(new BigDecimal("1200.000000"))
+                .quantity(new BigDecimal("1000.000000"))
+                .completedQuantity(new BigDecimal("490.000000"))
+                .uncompletedQuantity(new BigDecimal("710.000000"))
+                .progressPercent(new BigDecimal("40.833333"))
+                .build();
+        when(scheduleOrderMapper.selectById(900L)).thenReturn(existing);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(900L)).thenReturn(List.of(
+                MesProScheduleOrderProcessDO.builder().id(1001L).scheduleOrderId(900L)
+                        .enabled(Boolean.TRUE).build(),
+                MesProScheduleOrderProcessDO.builder().id(1002L).scheduleOrderId(900L)
+                        .enabled(Boolean.TRUE).build(),
+                MesProScheduleOrderProcessDO.builder().id(1003L).scheduleOrderId(900L)
+                        .enabled(Boolean.TRUE).build(),
+                MesProScheduleOrderProcessDO.builder().id(1004L).scheduleOrderId(900L)
+                        .enabled(Boolean.FALSE).build()
+        ));
+        MesProScheduleOrderActionReqVO reqVO = new MesProScheduleOrderActionReqVO();
+        reqVO.setId(900L);
+        reqVO.setReason("排产员确认完成");
+
+        try (MockedStatic<SecurityFrameworkUtils> mockedSecurity = org.mockito.Mockito.mockStatic(SecurityFrameworkUtils.class)) {
+            mockedSecurity.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(101L);
+            mockedSecurity.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("scheduler");
+
+            scheduleOrderService.manualFinish(reqVO);
+        }
+
+        ArgumentCaptor<MesProScheduleOrderDO> orderCaptor = ArgumentCaptor.forClass(MesProScheduleOrderDO.class);
+        verify(scheduleOrderMapper).updateById(orderCaptor.capture());
+        MesProScheduleOrderDO update = orderCaptor.getValue();
+        assertEquals(new BigDecimal("3000.000000"), update.getTotalQuantity());
+        assertEquals(new BigDecimal("3000.000000"), update.getCompletedQuantity());
+        assertEquals(BigDecimal.ZERO.setScale(6), update.getUncompletedQuantity());
+        assertEquals(new BigDecimal("100.000000"), update.getProgressPercent());
+    }
+
+    @Test
     void revokeManualFinish_shouldRecalculateFromRealProgressAndWriteTraceLog() {
         MesProScheduleOrderDO existing = MesProScheduleOrderDO.builder()
                 .id(900L)

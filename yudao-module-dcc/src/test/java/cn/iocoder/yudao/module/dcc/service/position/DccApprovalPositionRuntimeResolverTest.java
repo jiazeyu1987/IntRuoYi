@@ -90,6 +90,28 @@ class DccApprovalPositionRuntimeResolverTest extends BaseMockitoUnitTest {
                         updated_at_ms INTEGER NOT NULL
                     )
                     """);
+            statement.execute("""
+                    CREATE TABLE quality_system_positions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        name TEXT NOT NULL,
+                        in_signoff INTEGER NOT NULL DEFAULT 0,
+                        in_compiler INTEGER NOT NULL DEFAULT 0,
+                        in_approver INTEGER NOT NULL DEFAULT 0,
+                        seeded_from_json INTEGER NOT NULL DEFAULT 0,
+                        created_at_ms INTEGER NOT NULL,
+                        updated_at_ms INTEGER NOT NULL
+                    )
+                    """);
+            statement.execute("""
+                    CREATE TABLE quality_system_position_assignments (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        position_id INTEGER NOT NULL,
+                        user_id TEXT,
+                        employee_user_id TEXT,
+                        created_at_ms INTEGER NOT NULL,
+                        updated_at_ms INTEGER NOT NULL
+                    )
+                    """);
         }
         DccIntAuthProperties properties = new DccIntAuthProperties();
         properties.setDbPath(dbPath.toString());
@@ -159,7 +181,31 @@ class DccApprovalPositionRuntimeResolverTest extends BaseMockitoUnitTest {
 
         assertServiceException(() -> resolver.resolveUserIds(900334L, 99L, false),
                 APPROVAL_POSITION_UPLOADER_MAPPING_INVALID,
-                "部门授权代表 has no confirmed runtime source in IntAuth");
+                "部门授权代表 requires an assigned IntAuth quality system approver");
+    }
+
+    @Test
+    void resolveUserIds_authorizedRepresentative_mapsQualitySystemApproverAssignmentToLocalUser() throws Exception {
+        insertQualitySystemPositionAssignment("编制部门负责人或授权代表", "authorized-auth", null);
+        insertIntAuthUser("authorized-auth", "authorized", null, null, 10L);
+        when(positionMapper.selectById(900334L)).thenReturn(position(900334L, "部门授权代表"));
+        when(adminUserService.getUserByUsername("authorized")).thenReturn(localUser(103L, "authorized"));
+
+        List<Long> result = resolver.resolveUserIds(900334L, 99L, false);
+
+        assertEquals(List.of(103L), result);
+    }
+
+    @Test
+    void resolveUserIds_authorizedRepresentative_mapsOrgEmployeeAssignmentToLocalUser() throws Exception {
+        insertQualitySystemPositionAssignment("编制部门负责人或授权代表", null, "emp-authorized");
+        insertIntAuthUser("authorized-auth", "authorized", null, "emp-authorized", 10L);
+        when(positionMapper.selectById(900334L)).thenReturn(position(900334L, "授权代表"));
+        when(adminUserService.getUserByUsername("authorized")).thenReturn(localUser(103L, "authorized"));
+
+        List<Long> result = resolver.resolveUserIds(900334L, 99L, false);
+
+        assertEquals(List.of(103L), result);
     }
 
     private void insertIntAuthUser(String userId, String username, String managerUserId,
@@ -185,7 +231,36 @@ class DccApprovalPositionRuntimeResolverTest extends BaseMockitoUnitTest {
                     departmentId == null ? "NULL" : String.valueOf(departmentId),
                     username,
                     employeeUserId == null ? "NULL" : "'" + employeeUserId + "'"
-            ));
+                    ));
+        }
+    }
+
+    private void insertQualitySystemPositionAssignment(String positionName, String userId,
+                                                       String employeeUserId) throws Exception {
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + dbPath);
+             Statement statement = connection.createStatement()) {
+            statement.execute(String.format("""
+                    INSERT INTO quality_system_positions (
+                        name, in_signoff, in_compiler, in_approver, seeded_from_json, created_at_ms, updated_at_ms
+                    ) VALUES (
+                        '%s', 0, 0, 1, 1, 1, 1
+                    )
+                    """, positionName));
+            long positionId;
+            try (var resultSet = statement.executeQuery("SELECT last_insert_rowid()")) {
+                resultSet.next();
+                positionId = resultSet.getLong(1);
+            }
+            statement.execute(String.format("""
+                    INSERT INTO quality_system_position_assignments (
+                        position_id, user_id, employee_user_id, created_at_ms, updated_at_ms
+                    ) VALUES (
+                        %d, %s, %s, 1, 1
+                    )
+                    """,
+                    positionId,
+                    userId == null ? "NULL" : "'" + userId + "'",
+                    employeeUserId == null ? "NULL" : "'" + employeeUserId + "'"));
         }
     }
 

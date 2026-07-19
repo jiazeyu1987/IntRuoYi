@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord;
 
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeApproveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeRequestReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeRespVO;
@@ -36,6 +37,8 @@ class MesProEdhrRecordChangeContractTest {
                 "/void-execution/approve", "mes:pro-edhr-change:approve");
         assertPost("requestVoidBatchExecution", new Class[]{EdhrRecordChangeRequestReqVO.class},
                 "/void-batch-execution/request", "mes:pro-edhr-change:void");
+        assertPost("withdrawVoidBatchExecution", new Class[]{EdhrRecordChangeApproveReqVO.class},
+                "/void-batch-execution/withdraw", "mes:pro-edhr-change:void");
         assertPost("requestReopenBatch", new Class[]{EdhrRecordChangeRequestReqVO.class},
                 "/reopen-batch/request", "mes:pro-edhr-change:reopen");
         assertPost("approveReopenBatch", new Class[]{EdhrRecordChangeApproveReqVO.class},
@@ -69,6 +72,8 @@ class MesProEdhrRecordChangeContractTest {
         MesProEdhrRecordChangeService.class.getDeclaredMethod("approveVoidExecution", EdhrRecordChangeApproveReqVO.class);
         MesProEdhrRecordChangeService.class.getDeclaredMethod("requestVoidBatchExecution",
                 EdhrRecordChangeRequestReqVO.class);
+        MesProEdhrRecordChangeService.class.getDeclaredMethod("withdrawVoidBatchExecution",
+                EdhrRecordChangeApproveReqVO.class);
         MesProEdhrRecordChangeService.class.getDeclaredMethod("handleVoidBatchExecutionApprovalCallback",
                 String.class, String.class, String.class, String.class, Long.class);
         MesProEdhrRecordChangeService.class.getDeclaredMethod("requestReopenBatch", EdhrRecordChangeRequestReqVO.class);
@@ -115,6 +120,10 @@ class MesProEdhrRecordChangeContractTest {
         requireGetter(EdhrRecordChangeRespVO.class, "getPreviousArchiveHash");
         requireGetter(EdhrRecordChangeRespVO.class, "getNewArchiveHash");
         requireGetter(EdhrRecordChangeRespVO.class, "getEffectiveAt");
+        requireGetter(EdhrBatchExecutionRespVO.class, "getPendingVoidChangeEventId");
+        requireGetter(EdhrBatchExecutionRespVO.class, "getPendingVoidChangeCode");
+        requireGetter(EdhrBatchExecutionRespVO.class, "getPendingVoidProcessInstanceId");
+        requireGetter(EdhrBatchExecutionRespVO.class, "getCanWithdrawVoidRequest");
     }
 
     private static void assertPost(String methodName, Class<?>[] parameterTypes, String path, String permission)

@@ -110,6 +110,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -1473,6 +1474,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .title("Pending snapshot visible")
                 .fileNumber("SOP-956")
                 .versionNo("2.0")
+                .processInstanceId("pi-956")
                 .status(DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus())
                 .effectiveDate(LocalDate.of(2026, 6, 22))
                 .build());
@@ -1511,6 +1513,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .title("Pending snapshot future")
                 .fileNumber("SOP-956")
                 .versionNo("2.0")
+                .processInstanceId("pi-956")
                 .status(DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus())
                 .effectiveDate(LocalDate.of(2026, 6, 22))
                 .build());
@@ -1583,6 +1586,305 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         DccControlledFileRespVO respVO = queryService.getControlledFile(99L, 906L);
 
         assertTrue(Boolean.TRUE.equals(respVO.getModifying()));
+    }
+
+    @Test
+    void pendingApplicantProjectionShouldBeConsistentBetweenDetailAndPage() {
+        DccControlledFileDO pendingFile = DccControlledFileDO.builder()
+                .id(1001L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(99L)
+                .title("Pending applicant projection")
+                .versionNo("2.0")
+                .processInstanceId("pi-1001")
+                .status(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus())
+                .build();
+        when(controlledFileMapper.selectById(1001L)).thenReturn(pendingFile);
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(List.of(pendingFile));
+
+        DccControlledFileRespVO detail = queryService.getControlledFile(99L, 1001L);
+        PageResult<DccControlledFileRespVO> page = queryService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(1L, page.getTotal());
+        var detailProjection = detail.getActionProjection();
+        var pageProjection = page.getList().get(0).getActionProjection();
+        assertEquals(detailProjection, pageProjection);
+        assertTrue(Boolean.TRUE.equals(detailProjection.getActionLocked()));
+        assertNotNull(detailProjection.getActionLockReason());
+        assertEquals(List.of("VIEW", "WITHDRAW"), detailProjection.getAllowedActions());
+        assertTrue(Boolean.TRUE.equals(detailProjection.getCanWithdraw()));
+        assertEquals(1001L, detailProjection.getPendingRequestId());
+        assertEquals("2.0", detailProjection.getPendingVersionNo());
+    }
+
+    @Test
+    void pendingNonApplicantProjectionShouldLockWithdraw() {
+        DccControlledFileDO pendingFile = DccControlledFileDO.builder()
+                .id(1002L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .title("Pending non applicant projection")
+                .versionNo("2.0")
+                .processInstanceId("pi-1002")
+                .status(DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus())
+                .build();
+        when(controlledFileMapper.selectById(1002L)).thenReturn(pendingFile);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        DccControlledFilePageReqVO reqVO = pageReq();
+        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(List.of(pendingFile));
+
+        DccControlledFileRespVO detail = queryService.getControlledFile(99L, 1002L);
+
+        var projection = detail.getActionProjection();
+        assertPageProjectionMatches(99L, reqVO, detail);
+        assertTrue(Boolean.TRUE.equals(projection.getActionLocked()));
+        assertNotNull(projection.getActionLockReason());
+        assertEquals(List.of("VIEW"), projection.getAllowedActions());
+        assertFalse(Boolean.TRUE.equals(projection.getCanWithdraw()));
+        assertEquals(1002L, projection.getPendingRequestId());
+        assertEquals("2.0", projection.getPendingVersionNo());
+    }
+
+    @Test
+    void pendingApplicantTrainingRecordProjectionShouldExposeUploadAction() {
+        DccControlledFileDO pendingFile = DccControlledFileDO.builder()
+                .id(1013L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(99L)
+                .title("Pending training record projection")
+                .versionNo("2.0")
+                .processInstanceId("pi-1013")
+                .needTraining(true)
+                .status(DccControlledFileStatusEnum.PENDING_APPLICANT_TRAINING_RECORD.getStatus())
+                .build();
+        when(controlledFileMapper.selectById(1013L)).thenReturn(pendingFile);
+        DccControlledFilePageReqVO reqVO = pageReq();
+        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(List.of(pendingFile));
+
+        DccControlledFileRespVO detail = queryService.getControlledFile(99L, 1013L);
+
+        var projection = detail.getActionProjection();
+        assertPageProjectionMatches(99L, reqVO, detail);
+        assertTrue(Boolean.TRUE.equals(projection.getActionLocked()));
+        assertEquals(List.of("VIEW", "WITHDRAW", "UPLOAD_TRAINING_RECORD"), projection.getAllowedActions());
+        assertTrue(Boolean.TRUE.equals(projection.getCanWithdraw()));
+        assertEquals(1013L, projection.getPendingRequestId());
+        assertEquals("2.0", projection.getPendingVersionNo());
+    }
+
+    @Test
+    void withdrawnApplicantProjectionShouldAllowOnlyWithdrawnFlowActions() {
+        DccControlledFileDO reusableWithdrawnFile = DccControlledFileDO.builder()
+                .id(1003L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(99L)
+                .title("Withdrawn without successor")
+                .versionNo("2.0")
+                .status(DccControlledFileStatusEnum.WITHDRAWN.getStatus())
+                .build();
+        DccControlledFileDO succeededWithdrawnFile = DccControlledFileDO.builder()
+                .id(1004L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(99L)
+                .title("Withdrawn with successor")
+                .versionNo("2.0")
+                .status(DccControlledFileStatusEnum.WITHDRAWN.getStatus())
+                .supersededByFileId(1005L)
+                .build();
+        when(controlledFileMapper.selectById(1003L)).thenReturn(reusableWithdrawnFile);
+        when(controlledFileMapper.selectById(1004L)).thenReturn(succeededWithdrawnFile);
+        DccControlledFilePageReqVO reqVO = pageReq();
+        when(controlledFileMapper.selectWorkflowList(reqVO))
+                .thenReturn(List.of(reusableWithdrawnFile, succeededWithdrawnFile));
+
+        DccControlledFileRespVO reusableResp = queryService.getControlledFile(99L, 1003L);
+        DccControlledFileRespVO succeededResp = queryService.getControlledFile(99L, 1004L);
+        var reusableProjection = reusableResp.getActionProjection();
+        var succeededProjection = succeededResp.getActionProjection();
+
+        assertPageProjectionMatches(99L, reqVO, reusableResp);
+        assertPageProjectionMatches(99L, reqVO, succeededResp);
+        assertTrue(Boolean.TRUE.equals(reusableProjection.getActionLocked()));
+        assertFalse(Boolean.TRUE.equals(reusableProjection.getCanWithdraw()));
+        assertEquals(List.of("VIEW", "DELETE_WITHDRAWN_FLOW", "RESUBMIT_WITHDRAWN_FLOW"),
+                reusableProjection.getAllowedActions());
+        assertNull(reusableProjection.getPendingRequestId());
+        assertEquals(List.of("VIEW"), succeededProjection.getAllowedActions());
+        assertFalse(succeededProjection.getAllowedActions().contains("DELETE_WITHDRAWN_FLOW"));
+        assertFalse(succeededProjection.getAllowedActions().contains("RESUBMIT_WITHDRAWN_FLOW"));
+    }
+
+    @Test
+    void terminalProjectionShouldNotExposeOrdinaryActions() {
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        DccControlledFileDO obsoleteFile = DccControlledFileDO.builder()
+                .id(1006L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(99L)
+                .title("Obsolete projection")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.OBSOLETE.getStatus())
+                .build();
+        DccControlledFileDO supersededFile = DccControlledFileDO.builder()
+                .id(1007L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(99L)
+                .publishedFileId(7007L)
+                .title("Superseded projection")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.SUPERSEDED.getStatus())
+                .build();
+        when(controlledFileMapper.selectById(1006L)).thenReturn(obsoleteFile);
+        when(controlledFileMapper.selectById(1007L)).thenReturn(supersededFile);
+        DccControlledFilePageReqVO reqVO = pageReq();
+        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(List.of(obsoleteFile, supersededFile));
+        Set<String> ordinaryActions = Set.of("WITHDRAW", "OBSOLETE", "MANUAL_RELEASE",
+                "DELETE_WITHDRAWN_FLOW", "RESUBMIT_WITHDRAWN_FLOW", "EDIT", "SUBMIT_RELEASE", "DISTRIBUTE");
+
+        DccControlledFileRespVO obsoleteResp = queryService.getControlledFile(99L, 1006L);
+        DccControlledFileRespVO supersededResp = queryService.getControlledFile(99L, 1007L);
+        var obsoleteProjection = obsoleteResp.getActionProjection();
+        var supersededProjection = supersededResp.getActionProjection();
+
+        assertPageProjectionMatches(99L, reqVO, obsoleteResp);
+        assertPageProjectionMatches(99L, reqVO, supersededResp);
+        assertTrue(Boolean.TRUE.equals(obsoleteProjection.getActionLocked()));
+        assertTrue(Boolean.TRUE.equals(supersededProjection.getActionLocked()));
+        assertEquals(List.of("VIEW"), obsoleteProjection.getAllowedActions());
+        assertEquals(List.of("VIEW", "PREVIEW"), supersededProjection.getAllowedActions());
+        assertTrue(ordinaryActions.stream().noneMatch(obsoleteProjection.getAllowedActions()::contains));
+        assertTrue(ordinaryActions.stream().noneMatch(supersededProjection.getAllowedActions()::contains));
+    }
+
+    @Test
+    void activeProjectionShouldExposeObsoleteOnlyWhenAllowed() {
+        DccControlledFileDO obsoleteAllowedFile = DccControlledFileDO.builder()
+                .id(1008L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(99L)
+                .publishedFileId(7008L)
+                .title("Active obsolete allowed")
+                .versionNo("3.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build();
+        DccControlledFileDO obsoleteDeniedFile = DccControlledFileDO.builder()
+                .id(1009L)
+                .categoryId(11L)
+                .directoryId(20L)
+                .requesterId(99L)
+                .publishedFileId(7009L)
+                .title("Active obsolete denied")
+                .versionNo("3.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build();
+        when(controlledFileMapper.selectById(1008L)).thenReturn(obsoleteAllowedFile);
+        when(controlledFileMapper.selectById(1009L)).thenReturn(obsoleteDeniedFile);
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.OBSOLETE))
+                .thenReturn(true);
+        when(permissionSupport.hasCategoryPermission(11L, 99L, DccFileCategoryPermissionActionEnum.OBSOLETE))
+                .thenReturn(false);
+        DccControlledFilePageReqVO reqVO = pageReq();
+        when(controlledFileMapper.selectWorkflowList(reqVO))
+                .thenReturn(List.of(obsoleteAllowedFile, obsoleteDeniedFile));
+
+        DccControlledFileRespVO allowedResp = queryService.getControlledFile(99L, 1008L);
+        DccControlledFileRespVO deniedResp = queryService.getControlledFile(99L, 1009L);
+
+        assertPageProjectionMatches(99L, reqVO, allowedResp);
+        assertPageProjectionMatches(99L, reqVO, deniedResp);
+        assertFalse(Boolean.TRUE.equals(allowedResp.getActionProjection().getActionLocked()));
+        assertEquals(List.of("VIEW", "PREVIEW", "OBSOLETE"), allowedResp.getActionProjection().getAllowedActions());
+        assertTrue(Boolean.TRUE.equals(allowedResp.getCanObsolete()));
+        assertFalse(Boolean.TRUE.equals(deniedResp.getActionProjection().getActionLocked()));
+        assertEquals(List.of("VIEW", "PREVIEW"), deniedResp.getActionProjection().getAllowedActions());
+        assertFalse(Boolean.TRUE.equals(deniedResp.getCanObsolete()));
+    }
+
+    @Test
+    void pendingProjectionShouldFailFastWhenStableIdentityMissing() {
+        when(controlledFileMapper.selectById(1010L)).thenReturn(DccControlledFileDO.builder()
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(99L)
+                .title("Pending projection without file id")
+                .versionNo("2.0")
+                .processInstanceId("pi-1010")
+                .status(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus())
+                .build());
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> queryService.getControlledFile(99L, 1010L));
+
+        assertTrue(ex.getMessage().contains("controlledFileId"));
+    }
+
+    @Test
+    void pendingProjectionShouldFailFastWhenPendingProcessInstanceMissing() {
+        when(controlledFileMapper.selectById(1011L)).thenReturn(DccControlledFileDO.builder()
+                .id(1011L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(99L)
+                .title("Pending projection without process instance")
+                .versionNo("2.0")
+                .status(DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus())
+                .build());
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> queryService.getControlledFile(99L, 1011L));
+
+        assertTrue(ex.getMessage().contains("processInstanceId"));
+    }
+
+    @Test
+    void activeProjectionShouldBeConsistentBetweenDetailPageAndBrowserPage() {
+        DccControlledFileDO activeFile = DccControlledFileDO.builder()
+                .id(1012L)
+                .masterId(812L)
+                .categoryId(12L)
+                .directoryId(20L)
+                .requesterId(99L)
+                .publishedFileId(7012L)
+                .title("Active browser projection")
+                .versionNo("3.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build();
+        when(controlledFileMapper.selectById(1012L)).thenReturn(activeFile);
+        DccControlledFilePageReqVO pageReqVO = new DccControlledFilePageReqVO();
+        pageReqVO.setPageNo(1);
+        pageReqVO.setPageSize(10);
+        DccControlledFilePageReqVO browserReqVO = new DccControlledFilePageReqVO();
+        browserReqVO.setPageNo(1);
+        browserReqVO.setPageSize(10);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(controlledFileMapper.selectWorkflowList(pageReqVO)).thenReturn(List.of(activeFile));
+        when(controlledFileMapper.selectBrowserSummaryList(browserReqVO)).thenReturn(List.of(activeFile));
+        when(controlledFileMapper.selectListByMasterId(812L)).thenReturn(List.of(activeFile));
+        when(permissionSupport.hasCategoryPermission(12L, 99L, DccFileCategoryPermissionActionEnum.OBSOLETE))
+                .thenReturn(true);
+        when(projectCodeAssignmentMapper.selectActiveProjectCodeIdsByAssigneeUserId(eq(99L), any(LocalDateTime.class)))
+                .thenReturn(List.of());
+
+        DccControlledFileRespVO detail = queryService.getControlledFile(99L, 1012L);
+        DccControlledFileRespVO pageRow = queryService.getControlledFilePage(99L, pageReqVO).getList().get(0);
+        DccControlledFileRespVO browserRow = queryService.getControlledFileBrowserPage(99L, browserReqVO)
+                .getList().get(0);
+
+        assertEquals(detail.getActionProjection(), pageRow.getActionProjection());
+        assertEquals(detail.getActionProjection(), browserRow.getActionProjection());
+        assertEquals(List.of("VIEW", "PREVIEW", "DOWNLOAD", "OBSOLETE"),
+                detail.getActionProjection().getAllowedActions());
     }
 
     @Test
@@ -2761,6 +3063,23 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .active(Boolean.TRUE)
                 .sort(1)
                 .build();
+    }
+
+    private DccControlledFilePageReqVO pageReq() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        return reqVO;
+    }
+
+    private void assertPageProjectionMatches(Long userId, DccControlledFilePageReqVO reqVO,
+                                             DccControlledFileRespVO detail) {
+        PageResult<DccControlledFileRespVO> page = queryService.getControlledFilePage(userId, reqVO);
+        DccControlledFileRespVO pageRow = page.getList().stream()
+                .filter(row -> detail.getId().equals(row.getId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(detail.getActionProjection(), pageRow.getActionProjection());
     }
 
     private void stubEmptyDetailRelations(Long controlledFileId) {

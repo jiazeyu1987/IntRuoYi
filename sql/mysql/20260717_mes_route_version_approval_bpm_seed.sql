@@ -65,8 +65,8 @@ JOIN system_role r
   ON r.code = 'mes_route_version_admin'
  AND r.tenant_id = u.tenant_id
  AND r.deleted = b'0'
-WHERE u.`username` IN ('admin', 'aoteman')
-  AND u.tenant_id IN (1, 122)
+WHERE ((u.tenant_id = 1 AND u.`username` = 'admin')
+    OR (u.tenant_id = 122 AND u.`username` = 'aoteman'))
   AND u.deleted = b'0'
   AND NOT EXISTS (
       SELECT 1 FROM system_user_role ur

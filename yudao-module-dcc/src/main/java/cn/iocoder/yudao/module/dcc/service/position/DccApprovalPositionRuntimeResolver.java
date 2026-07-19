@@ -22,6 +22,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_POSITION_NOT_EXISTS;
@@ -60,7 +61,7 @@ public class DccApprovalPositionRuntimeResolver {
             return resolveDirectManagerUserIds(position.getName(), submitterUserId);
         }
         if (DccUploaderDerivedPositionSupport.isAuthorizedRepresentativePositionName(position.getName())) {
-            throw mappingInvalid(position.getName(), "authorized_representative_source_missing");
+            return resolveAuthorizedRepresentativeUserIds(position.getName());
         }
         if (DccUploaderDerivedPositionSupport.isDepartmentScopedPositionName(position.getName())) {
             return resolveDepartmentScopedUserIds(position.getName(), submitterUserId);
@@ -105,6 +106,54 @@ public class DccApprovalPositionRuntimeResolver {
             resolvedUserIds.add(localManager.getId());
         }
         return new ArrayList<>(resolvedUserIds);
+    }
+
+    private List<Long> resolveAuthorizedRepresentativeUserIds(String positionName) {
+        Set<String> sourceNames = new LinkedHashSet<>();
+        sourceNames.add(StrUtil.trimToEmpty(positionName));
+        sourceNames.add("部门授权代表");
+        sourceNames.add("授权代表");
+        sourceNames.add("编制部门负责人或授权代表");
+        sourceNames.removeIf(StrUtil::isBlank);
+        String placeholders = sourceNames.stream().map(item -> "?").collect(Collectors.joining(", "));
+        try (Connection connection = openIntAuthConnection();
+             PreparedStatement statement = connection.prepareStatement("""
+                     SELECT a.user_id, a.employee_user_id
+                     FROM quality_system_positions p
+                     JOIN quality_system_position_assignments a ON a.position_id = p.id
+                     WHERE p.in_approver = 1
+                       AND p.name IN (%s)
+                     ORDER BY p.id ASC, a.id ASC
+                     """.formatted(placeholders))) {
+            int index = 1;
+            for (String sourceName : sourceNames) {
+                statement.setString(index++, sourceName);
+            }
+            Set<Long> resolvedUserIds = new LinkedHashSet<>();
+            try (ResultSet resultSet = statement.executeQuery()) {
+                while (resultSet.next()) {
+                    String userId = StrUtil.trimToNull(resultSet.getString("user_id"));
+                    String employeeUserId = StrUtil.trimToNull(resultSet.getString("employee_user_id"));
+                    if (userId == null && employeeUserId == null) {
+                        throw mappingInvalid(positionName, "intauth_authorized_representative_missing");
+                    }
+                    IntAuthUser authUser = userId != null
+                            ? requireIntAuthUserByUserId(userId, positionName,
+                                    "intauth_authorized_representative_missing")
+                            : requireIntAuthUserByEmployeeUserId(employeeUserId, positionName,
+                                    "intauth_authorized_representative_missing");
+                    AdminUserDO localUser = requireLocalEnabledUserByUsername(authUser.username(), positionName,
+                            "local_authorized_representative_missing");
+                    resolvedUserIds.add(localUser.getId());
+                }
+            }
+            if (resolvedUserIds.isEmpty()) {
+                throw mappingInvalid(positionName, "authorized_representative_assignment_missing");
+            }
+            return new ArrayList<>(resolvedUserIds);
+        } catch (SQLException ex) {
+            throw intAuthOrgSourceInvalid(positionName + ":" + ex.getMessage());
+        }
     }
 
     private AdminUserDO requireLocalEnabledUserById(Long userId, String positionName, String reason) {
@@ -255,8 +304,8 @@ public class DccApprovalPositionRuntimeResolver {
 
     private String describeMappingInvalid(String positionName, String reason) {
         return switch (reason) {
-            case "authorized_representative_source_missing" ->
-                    StrUtil.format("{} has no confirmed runtime source in IntAuth", positionName);
+            case "authorized_representative_assignment_missing" ->
+                    StrUtil.format("{} requires an assigned IntAuth quality system approver", positionName);
             case "direct_manager_missing" ->
                     StrUtil.format("{} requires the submitter to have a direct manager in IntAuth", positionName);
             case "department_missing" ->
@@ -279,6 +328,12 @@ public class DccApprovalPositionRuntimeResolver {
                             positionName);
             case "local_department_manager_missing" ->
                     StrUtil.format("{} cannot resolve because a department manager is not mapped to an enabled local user",
+                            positionName);
+            case "intauth_authorized_representative_missing" ->
+                    StrUtil.format("{} cannot resolve because an assigned IntAuth quality system approver is missing or inactive",
+                            positionName);
+            case "local_authorized_representative_missing" ->
+                    StrUtil.format("{} cannot resolve because an assigned IntAuth quality system approver is not mapped to an enabled local user",
                             positionName);
             default -> StrUtil.format("{} cannot resolve because {}", positionName, reason);
         };

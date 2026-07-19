@@ -3,6 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTROLLER = ROOT / "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/task/MesProTaskController.java"
+SCHEDULE_ORDER_MAPPER = ROOT / "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/mysql/pro/scheduleorder/MesProScheduleOrderMapper.java"
 SCHEDULE_ORDER_PROCESS_MAPPER = ROOT / "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/mysql/pro/scheduleorder/MesProScheduleOrderProcessMapper.java"
 
 
@@ -13,6 +14,7 @@ def require_contains(source: str, needle: str, message: str) -> None:
 
 def main() -> None:
     controller = CONTROLLER.read_text(encoding="utf-8")
+    schedule_order_mapper = SCHEDULE_ORDER_MAPPER.read_text(encoding="utf-8")
     mapper = SCHEDULE_ORDER_PROCESS_MAPPER.read_text(encoding="utf-8")
 
     require_contains(
@@ -27,13 +29,53 @@ def main() -> None:
     )
     require_contains(
         controller,
+        "import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;",
+        "gantt controller must load schedule orders to match the current schedule-order pool.",
+    )
+    require_contains(
+        controller,
+        "import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;",
+        "gantt controller must use the schedule-order status enum for active membership.",
+    )
+    require_contains(
+        controller,
         "import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;",
         "gantt controller must inject the schedule-order process mapper.",
     )
     require_contains(
         controller,
+        "import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;",
+        "gantt controller must inject the schedule-order mapper.",
+    )
+    require_contains(
+        controller,
         "private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;",
         "gantt controller must have a schedule-order process mapper dependency.",
+    )
+    require_contains(
+        controller,
+        "private MesProScheduleOrderMapper scheduleOrderMapper;",
+        "gantt controller must have a schedule-order mapper dependency.",
+    )
+    require_contains(
+        controller,
+        "Map<Long, MesProScheduleOrderDO> activeScheduleOrderMap = convertMap(",
+        "gantt-list must build the current active schedule-order pool before filtering tasks.",
+    )
+    require_contains(
+        controller,
+        "scheduleOrderMapper.selectListByIds(",
+        "gantt-list must load schedule orders by task extension scheduleOrderId.",
+    )
+    require_contains(
+        controller,
+        "MesProTaskScheduleExtDO::getScheduleOrderId",
+        "gantt-list must derive schedule-order ids from task schedule extensions.",
+    )
+    require_contains(
+        controller,
+        ".filter(this::isCurrentGanttScheduleOrder)",
+        "gantt-list must filter schedule orders to the active current pool.",
     )
     require_contains(
         controller,
@@ -57,8 +99,8 @@ def main() -> None:
     )
     require_contains(
         controller,
-        "isScheduledGanttProcessTask(taskExtMap.get(task.getId()))",
-        "gantt-list must define scheduled participation from task schedule extensions.",
+        "isScheduledGanttProcessTask(taskExtMap.get(task.getId()), activeScheduleOrderMap)",
+        "gantt-list must define scheduled participation from task schedule extensions and active schedule orders.",
     )
     require_contains(
         controller,
@@ -92,18 +134,48 @@ def main() -> None:
     )
     require_contains(
         controller,
-        "if (!isScheduledGanttProcessTask(taskExt))",
+        "if (!isScheduledGanttProcessTask(taskExt, activeScheduleOrderMap))",
         "tasks without schedule participation must not be emitted as current schedule rows.",
     )
     require_contains(
         controller,
-        "private boolean isScheduledGanttProcessTask(MesProTaskScheduleExtDO taskExt)",
+        "Map<Long, MesProScheduleOrderDO> activeScheduleOrderMap)",
         "gantt controller must centralize the scheduled participation guard.",
     )
     require_contains(
         controller,
-        "return taskExt != null && taskExt.getScheduleOrderProcessId() != null;",
-        "gantt controller must require schedule extension snapshots for every task row.",
+        "taskExt.getScheduleOrderId() != null",
+        "gantt controller must require schedule-order id snapshots for every task row.",
+    )
+    require_contains(
+        controller,
+        "activeScheduleOrderMap.containsKey(taskExt.getScheduleOrderId())",
+        "gantt controller must only keep task rows that belong to the active schedule-order pool.",
+    )
+    require_contains(
+        controller,
+        "private boolean isCurrentGanttScheduleOrder(MesProScheduleOrderDO scheduleOrder)",
+        "gantt controller must centralize active schedule-order membership.",
+    )
+    require_contains(
+        controller,
+        "MesProScheduleOrderStatusEnum.FINISHED.getStatus()",
+        "gantt controller must exclude finished schedule orders from the current schedule view.",
+    )
+    require_contains(
+        controller,
+        "MesProScheduleOrderStatusEnum.CANCELED.getStatus()",
+        "gantt controller must exclude canceled schedule orders from the current schedule view.",
+    )
+    require_contains(
+        controller,
+        "scheduleOrderProcess.getScheduleOrderId(), taskExt.getScheduleOrderId()",
+        "gantt controller must verify process snapshots belong to the task's active schedule order.",
+    )
+    require_contains(
+        controller,
+        "生产排产甘特图任务排产工单和工序快照不一致",
+        "schedule-order/process mismatches must fail fast instead of leaking stale rows.",
     )
     require_contains(
         controller,
@@ -130,6 +202,11 @@ def main() -> None:
         mapper,
         ".in(MesProScheduleOrderProcessDO::getId, ids)",
         "schedule-order process mapper batch loader must query ids explicitly.",
+    )
+    require_contains(
+        schedule_order_mapper,
+        "default List<MesProScheduleOrderDO> selectListByIds(Collection<Long> ids)",
+        "schedule-order mapper must support batch loading by ids.",
     )
 
     print("PASS: mes pro task gantt process contract")

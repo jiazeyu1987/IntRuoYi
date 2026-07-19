@@ -1,8 +1,9 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.hutool.core.util.StrUtil;
-import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
 import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.instance.BpmProcessInstanceCancelReqVO;
@@ -210,6 +211,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Resource
     private DccControlledContentAdapter platformAdapter;
+    @Resource
+    private DccControlledFileQueryService queryService;
 
     @Override
     public List<DccControlledFileRoutePreviewRespVO> previewRoute(Long userId, Long categoryId) {
@@ -219,7 +222,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     }
 
     @Override
-    public DccControlledFileCurrentVersionRespVO getCurrentVersionByFileNumber(String fileNumber) {
+    public DccControlledFileCurrentVersionRespVO getCurrentVersionByFileNumber(Long userId, String fileNumber) {
         String normalizedFileNumber = normalizeFileNumber(fileNumber);
         List<DccControlledFileMasterDO> masters = controlledFileMasterMapper.selectListByFileNumber(normalizedFileNumber);
         if (masters == null || masters.isEmpty()) {
@@ -249,6 +252,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         FileTrace sourceFileTrace = resolveFileTrace(activeFile.getSourceFileId());
         FileTrace publishedFileTrace = resolveFileTrace(activeFile.getPublishedFileId());
         FileTrace stampedFileTrace = resolveFileTrace(activeFile.getStampedFileId());
+        DccControlledFileRespVO projectedDetail = queryService.getControlledFile(userId, activeFile.getId());
         return DccControlledFileCurrentVersionRespVO.builder()
                 .fileNumber(activeFile.getFileNumber())
                 .matched(Boolean.TRUE)
@@ -275,6 +279,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .productCode(activeFile.getProductCode())
                 .productName(activeFile.getProductName())
                 .modifying(chainFiles.stream().anyMatch(this::isUnfinishedWorkflowVersion))
+                .actionProjection(projectedDetail.getActionProjection())
                 .build();
     }
 
@@ -859,12 +864,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (normalizedUserIds.size() != userIds.size()) {
             throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
         }
-        Set<Long> existingUserIds = adminUserApi.getUserList(normalizedUserIds).stream()
-                .map(AdminUserRespDTO::getId)
-                .collect(Collectors.toSet());
-        if (!existingUserIds.containsAll(normalizedUserIds)) {
-            throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
-        }
+        validateUserCandidateIds(normalizedUserIds);
     }
 
     private LinkedHashSet<Long> replaceCurrentUserWithAssignee(LinkedHashSet<Long> resolvedUserIds,
@@ -1586,6 +1586,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private List<Long> resolveApprovers(DccCategoryApprovalRouteNodeDO routeNode, Long submitterUserId) {
         List<Long> candidateSourceIds = readCandidateSourceIds(routeNode.getCandidateSourceIds(), routeNode.getCandidateSourceId());
         if ("USER".equalsIgnoreCase(routeNode.getCandidateSourceType())) {
+            validateUserCandidateIds(candidateSourceIds);
             return candidateSourceIds;
         }
         if (!"POSITION".equalsIgnoreCase(routeNode.getCandidateSourceType())) {
@@ -1604,7 +1605,19 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (userIds.isEmpty()) {
             throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
         }
+        validateUserCandidateIds(userIds);
         return new ArrayList<>(userIds);
+    }
+
+    private void validateUserCandidateIds(Collection<Long> candidateSourceIds) {
+        if (candidateSourceIds.isEmpty()) {
+            throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+        }
+        try {
+            adminUserApi.validateUserList(candidateSourceIds);
+        } catch (ServiceException ex) {
+            throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+        }
     }
 
     private List<Long> resolveAssignmentUsers(DccPositionAssignmentDO assignment) {

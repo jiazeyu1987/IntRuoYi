@@ -7,6 +7,7 @@ import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 
+import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.ADOPT_ACTIVE;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.APPROVE;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.CANCEL;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.CREATE_CANDIDATE;
@@ -31,13 +32,13 @@ public record ControlledContentTransitionProfile(
     private static final Map<ControlledContentType, ControlledContentTransitionProfile> PROFILES = Map.of(
             MES_ROUTE, new ControlledContentTransitionProfile(
                     MES_ROUTE,
-                    EnumSet.of(CREATE_CANDIDATE, SUBMIT, WITHDRAW, CANCEL, APPROVE, REQUEST_REWORK, REJECT,
-                            PUBLISH, SUPERSEDE_ACTIVE)),
+                    EnumSet.of(ADOPT_ACTIVE, CREATE_CANDIDATE, SUBMIT, WITHDRAW, CANCEL, APPROVE,
+                            REQUEST_REWORK, REJECT, PUBLISH, SUPERSEDE_ACTIVE)),
             DCC_CONTROLLED_FILE, new ControlledContentTransitionProfile(
                     DCC_CONTROLLED_FILE,
-                    EnumSet.of(CREATE_CANDIDATE, SUBMIT, WITHDRAW, CANCEL, APPROVE, REQUEST_REWORK, REJECT,
-                            START_FINALIZATION, RETRY_FINALIZATION, FINALIZE_SUCCESS, FINALIZE_FAILED,
-                            SUPERSEDE_ACTIVE, OBSOLETE_ACTIVE)));
+                    EnumSet.of(ADOPT_ACTIVE, CREATE_CANDIDATE, SUBMIT, WITHDRAW, CANCEL, APPROVE,
+                            REQUEST_REWORK, REJECT, START_FINALIZATION, RETRY_FINALIZATION, FINALIZE_SUCCESS,
+                            FINALIZE_FAILED, SUPERSEDE_ACTIVE, OBSOLETE_ACTIVE)));
 
     public ControlledContentTransitionProfile {
         if (contentType == null) {

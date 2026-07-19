@@ -2,14 +2,18 @@ package cn.iocoder.yudao.module.mes.approval;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskReviewContext;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseApproveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrReleaseService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,6 +27,9 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -31,6 +38,8 @@ class MesProEdhrApprovalTaskAdapterTest {
 
     @Mock
     private MesProEdhrWorkTaskService workTaskService;
+    @Mock
+    private MesProEdhrReleaseService releaseService;
     @InjectMocks
     private MesProEdhrApprovalTaskAdapter adapter;
 
@@ -183,6 +192,72 @@ class MesProEdhrApprovalTaskAdapterTest {
         assertEquals(List.of("EDHR:EDHR_WORK_TASK:92", "EDHR:EDHR_WORK_TASK:91"),
                 page.getList().stream().map(ApprovalTaskSummary::getId).toList());
         assertEquals(Boolean.TRUE, page.getList().get(0).getRequiresSignature());
+    }
+
+    @Test
+    void pageTodoMapsReleaseApprovalTaskToReviewableApprovalCenterSummary() {
+        MesProEdhrWorkTaskRespVO task = new MesProEdhrWorkTaskRespVO()
+                .setId(166L)
+                .setTaskCode("EDHR-REL-TASK-166")
+                .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_RELEASE_APPROVE)
+                .setBatchExecutionId(7100L)
+                .setBusinessScopeType("RELEASE_TRANSACTION")
+                .setBusinessScopeId(9100L)
+                .setBatchCode("BATCH-REL-001")
+                .setWorkOrderCode("WO-REL-001")
+                .setProcessName("最终放行审批")
+                .setAssigneeUserId(188L)
+                .setStatus("TODO")
+                .setCreateTime(LocalDateTime.parse("2026-07-19T10:20:00"));
+        when(workTaskService.getApprovalCenterTodoPage(
+                org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskPageReqVO.class),
+                org.mockito.ArgumentMatchers.eq(false)))
+                .thenReturn(new PageResult<>(List.of(task), 1L));
+        when(workTaskService.getApprovalCenterCandidateSignatureTodoPage(
+                org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskPageReqVO.class),
+                org.mockito.ArgumentMatchers.eq(false)))
+                .thenReturn(PageResult.empty());
+
+        ApprovalTaskSummary summary = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.EDHR, "BATCH-REL-001", 1, 10))
+                .getList().get(0);
+
+        assertEquals("EDHR:EDHR_WORK_TASK:166", summary.getId());
+        assertEquals("BATCH-REL-001 / 最终放行审批", summary.getBusinessTitle());
+        assertEquals("RELEASE_APPROVE", summary.getCurrentNodeCode());
+        assertNull(summary.getProcessInstanceId());
+        assertEquals(Boolean.TRUE, summary.getRequiresSignature());
+        assertEquals("/mes/pro/feedback/edhr-batch-execution/detail", summary.getDetailRoute());
+        assertEquals("7100", summary.getDetailQuery().get("id"));
+        assertEquals("166", summary.getDetailQuery().get("workTaskId"));
+        assertEquals("approval", summary.getDetailQuery().get("focus"));
+        assertEquals("9100", summary.getDetailQuery().get("releaseTransactionId"));
+        assertEquals(Set.of("APPROVE", "REJECT", "PROCESS_IN_MODULE"), summary.getAvailableActions());
+    }
+
+    @Test
+    void reviewApprovesReleaseTaskThroughExistingReleaseDomainService() {
+        MesProEdhrWorkTaskDO task = new MesProEdhrWorkTaskDO()
+                .setId(177L)
+                .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_RELEASE_APPROVE)
+                .setBusinessScopeType("RELEASE_TRANSACTION")
+                .setBusinessScopeId(9200L);
+        when(workTaskService.validateReleaseApprovalTask(177L, null)).thenReturn(task);
+
+        ApprovalTaskReviewContext context = ApprovalTaskReviewContext.of(188L, ApprovalModuleCode.EDHR,
+                "EDHR_WORK_TASK", "177", "177", null, ApprovalTaskReviewResult.APPROVE,
+                "符合放行要求", "111111", false);
+        context.setSignatureImageFileUrl("http://localhost/signature/177.png");
+        adapter.review(context);
+
+        ArgumentCaptor<MesProEdhrReleaseApproveReqVO> captor =
+                ArgumentCaptor.forClass(MesProEdhrReleaseApproveReqVO.class);
+        verify(releaseService).approve(captor.capture());
+        assertEquals(9200L, captor.getValue().getReleaseTransactionId());
+        assertEquals("APPROVAL-CENTER-APPROVE-177", captor.getValue().getIdempotencyKey());
+        assertEquals("符合放行要求", captor.getValue().getApprovalOpinion());
+        assertNotEquals("http://localhost/signature/177.png", captor.getValue().getSignoffEvidenceHash());
+        assertTrue(captor.getValue().getSignoffEvidenceHash().matches("[0-9a-f]{64}"));
     }
 
 }

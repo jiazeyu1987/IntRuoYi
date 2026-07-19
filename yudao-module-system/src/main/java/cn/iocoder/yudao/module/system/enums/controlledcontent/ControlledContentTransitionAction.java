@@ -5,6 +5,7 @@ package cn.iocoder.yudao.module.system.enums.controlledcontent;
  */
 public enum ControlledContentTransitionAction {
 
+    ADOPT_ACTIVE,
     CREATE_CANDIDATE,
     SUBMIT,
     WITHDRAW,

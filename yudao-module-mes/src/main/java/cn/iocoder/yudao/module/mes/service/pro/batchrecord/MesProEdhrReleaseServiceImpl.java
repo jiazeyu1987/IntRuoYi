@@ -23,6 +23,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseCheckItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionEventDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
@@ -106,6 +107,8 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     private MesProEdhrReleaseCheckItemMapper releaseCheckItemMapper;
     @Resource
     private MesProEdhrReleaseTransactionEventMapper releaseTransactionEventMapper;
+    @Resource
+    private MesProEdhrWorkTaskService workTaskService;
 
     @Override
     public PageResult<MesProEdhrReleaseRespVO> getPage(MesProEdhrReleasePageReqVO reqVO) {
@@ -270,6 +273,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 .setSubmittedBy(actorUserId)
                 .setSubmittedAt(occurredAt));
         transaction = releaseTransactionMapper.selectById(transaction.getId());
+        workTaskService.createReleaseApprovalTaskAfterSubmit(transaction, requireBatchExecution(transaction.getBatchExecutionId()));
         recordTransactionEvent(transaction, EVENT_TYPE_SUBMIT, fromStatus, STATUS_PENDING_APPROVAL,
                 actorUserId, reason, null, idempotencyKey, null, occurredAt);
         return toResp(requireBatchExecution(transaction.getBatchExecutionId()), transaction);
@@ -289,6 +293,8 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
 
         MesProEdhrReleaseTransactionDO transaction = requireTransaction(reqVO.getReleaseTransactionId());
         requirePendingApproval(transaction);
+        MesProEdhrWorkTaskDO approvalTask =
+                workTaskService.validateReleaseApprovalTask(null, transaction.getId());
         String fromStatus = transaction.getReleaseStatus();
         LocalDateTime occurredAt = now();
         Long actorUserId = SecurityFrameworkUtils.getLoginUserId();
@@ -303,6 +309,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 .setApprovalSignoffEvidenceHash(signoffEvidenceHash)
                 .setApprovalOpinion(opinion));
         transaction = releaseTransactionMapper.selectById(transaction.getId());
+        workTaskService.completeReleaseApprovalTask(approvalTask.getId(), transaction.getId(), "APPROVE", opinion);
         recordTransactionEvent(transaction, EVENT_TYPE_APPROVE, fromStatus, STATUS_RELEASED,
                 actorUserId, null, opinion, idempotencyKey, signoffEvidenceHash, occurredAt);
         return toResp(requireBatchExecution(transaction.getBatchExecutionId()), transaction);
@@ -322,6 +329,8 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
 
         MesProEdhrReleaseTransactionDO transaction = requireTransaction(reqVO.getReleaseTransactionId());
         requirePendingApproval(transaction);
+        MesProEdhrWorkTaskDO approvalTask =
+                workTaskService.validateReleaseApprovalTask(null, transaction.getId());
         String fromStatus = transaction.getReleaseStatus();
         LocalDateTime occurredAt = now();
         Long actorUserId = SecurityFrameworkUtils.getLoginUserId();
@@ -333,6 +342,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 .setRejectedAt(occurredAt)
                 .setRejectReason(reason));
         transaction = releaseTransactionMapper.selectById(transaction.getId());
+        workTaskService.completeReleaseApprovalTask(approvalTask.getId(), transaction.getId(), "REJECT", reason);
         recordTransactionEvent(transaction, EVENT_TYPE_REJECT, fromStatus, STATUS_REJECTED,
                 actorUserId, reason, null, idempotencyKey, null, occurredAt);
         return toResp(requireBatchExecution(transaction.getBatchExecutionId()), transaction);
@@ -363,6 +373,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 .setWithdrawnAt(occurredAt)
                 .setWithdrawReason(reason));
         transaction = releaseTransactionMapper.selectById(transaction.getId());
+        workTaskService.cancelReleaseApprovalTask(transaction.getId(), reason);
         recordTransactionEvent(transaction, EVENT_TYPE_WITHDRAW, fromStatus, STATUS_WITHDRAWN,
                 actorUserId, reason, null, idempotencyKey, null, occurredAt);
         return toResp(requireBatchExecution(transaction.getBatchExecutionId()), transaction);

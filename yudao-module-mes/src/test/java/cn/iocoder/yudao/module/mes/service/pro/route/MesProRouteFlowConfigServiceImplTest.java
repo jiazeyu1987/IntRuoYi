@@ -121,6 +121,49 @@ class MesProRouteFlowConfigServiceImplTest {
     }
 
     @Test
+    void getRouteFlowProcessConfigList_shouldReadDraftCandidateUseConfigSnapshot() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeVersionMapper.selectById(1002L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(1002L)
+                .routeId(10L)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 10,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "nodes": [
+                                {"routeProcessId": 100, "processId": 1000, "sort": 1, "keyFlag": true, "checkFlag": false}
+                              ]
+                            },
+                            "scheduleUseConfigs": [
+                              {"routeProcessId": 100, "enabled": true, "productionQuantityFactor": 2.5, "remark": "候选排产配置"}
+                            ]
+                          }
+                        }
+                        """)
+                .build());
+        doReturn(List.of(MesProProcessDO.builder().id(1000L).code("P1000").name("候选工序").build()))
+                .when(processMapper).selectBatchIds(anyCollection());
+
+        List<MesProRouteFlowProcessConfigRespVO> result =
+                service.getRouteFlowProcessConfigList(
+                        10L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType(), 1002L);
+
+        assertEquals(1, result.size());
+        assertEquals(100L, result.get(0).getRouteProcessId());
+        assertEquals("P1000", result.get(0).getProcessCode());
+        assertEquals("候选工序", result.get(0).getProcessName());
+        assertEquals(new BigDecimal("2.500000"), result.get(0).getProductionQuantityFactor());
+        assertEquals("候选排产配置", result.get(0).getRemark());
+        verify(routeProcessMapper, never()).selectListByRouteId(10L);
+        verify(routeFlowProcessConfigMapper, never()).selectListByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
+    }
+
+    @Test
     void saveRouteFlowConfig_shouldWriteDraftCandidateScheduleUseSnapshotWithoutMutatingActiveBindings() {
         MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
         MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()

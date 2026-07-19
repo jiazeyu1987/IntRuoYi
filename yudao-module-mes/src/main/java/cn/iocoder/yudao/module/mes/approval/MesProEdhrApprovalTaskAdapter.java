@@ -1,19 +1,24 @@
 package cn.iocoder.yudao.module.mes.approval;
 
+import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskReviewContext;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseApproveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRejectReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrReleaseService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskService;
 import org.springframework.stereotype.Component;
 
@@ -42,9 +47,12 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
     );
 
     private final MesProEdhrWorkTaskService workTaskService;
+    private final MesProEdhrReleaseService releaseService;
 
-    public MesProEdhrApprovalTaskAdapter(MesProEdhrWorkTaskService workTaskService) {
+    public MesProEdhrApprovalTaskAdapter(MesProEdhrWorkTaskService workTaskService,
+                                         MesProEdhrReleaseService releaseService) {
         this.workTaskService = workTaskService;
+        this.releaseService = releaseService;
     }
 
     @Override
@@ -114,6 +122,32 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
                 .toList();
     }
 
+    @Override
+    public void review(ApprovalTaskReviewContext context) {
+        requireSourceTaskType(context.getSourceTaskType());
+        Long workTaskId = parseRequiredLong(context.getSourceTaskId(),
+                "APPROVAL_BUSINESS_KEY_REQUIRED: eDHR work task id is required");
+        MesProEdhrWorkTaskDO task = workTaskService.validateReleaseApprovalTask(workTaskId, null);
+        Long releaseTransactionId = task.getBusinessScopeId();
+        if (ApprovalTaskReviewResult.APPROVE.equals(context.getResult())) {
+            releaseService.approve(new MesProEdhrReleaseApproveReqVO()
+                    .setReleaseTransactionId(releaseTransactionId)
+                    .setIdempotencyKey(buildReviewIdempotencyKey(context.getResult(), workTaskId))
+                    .setSignoffEvidenceHash(buildSignoffEvidenceHash(context))
+                    .setApprovalOpinion(context.getReason()));
+            return;
+        }
+        if (ApprovalTaskReviewResult.REJECT.equals(context.getResult())) {
+            releaseService.reject(new MesProEdhrReleaseRejectReqVO()
+                    .setReleaseTransactionId(releaseTransactionId)
+                    .setIdempotencyKey(buildReviewIdempotencyKey(context.getResult(), workTaskId))
+                    .setRejectReason(context.getReason()));
+            return;
+        }
+        throw new IllegalArgumentException("APPROVAL_REVIEW_RESULT_UNSUPPORTED: EDHR release "
+                + context.getResult());
+    }
+
     private PageResult<ApprovalTaskSummary> pageTodo(ApprovalTaskQueryContext context) {
         MesProEdhrWorkTaskPageReqVO reqVO = toMergedTodoReqVO(context);
         PageResult<MesProEdhrWorkTaskRespVO> workTaskPage =
@@ -164,7 +198,15 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
         }
         Map<String, String> detailQuery = new LinkedHashMap<>();
         detailQuery.put("workTaskId", String.valueOf(task.getId()));
-        if (task.getExecutionId() != null) {
+        if (isReleaseApprovalTask(task)) {
+            if (task.getBatchExecutionId() != null) {
+                detailQuery.put("id", String.valueOf(task.getBatchExecutionId()));
+            }
+            detailQuery.put("focus", "approval");
+            if (task.getBusinessScopeId() != null) {
+                detailQuery.put("releaseTransactionId", String.valueOf(task.getBusinessScopeId()));
+            }
+        } else if (task.getExecutionId() != null) {
             detailQuery.put("executionId", String.valueOf(task.getExecutionId()));
         }
         return ApprovalTaskSummary.builder()
@@ -176,17 +218,17 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
                 .businessTitle(resolveTitle(task))
                 .businessCode(task.getTaskCode())
                 .businessStatus(task.getStatus())
-                .currentNodeCode(task.getSignatureCellKey())
+                .currentNodeCode(hasText(task.getSignatureCellKey()) ? task.getSignatureCellKey() : task.getTaskType())
                 .currentNodeName(task.getProcessName())
                 .assigneeUserId(task.getAssigneeUserId())
-                .processInstanceId(task.getExecutionId() == null ? null : String.valueOf(task.getExecutionId()))
+                .processInstanceId(resolveProcessInstanceId(task))
                 .taskCreatedAt(task.getCreateTime())
                 .taskCompletedAt(task.getCompletedAt())
-                .approvalResult(resolveApprovalResult(task.getStatus()))
-                .requiresSignature(task.getSignatureCellKey() != null)
-                .detailRoute("/mes/pro/edhr-work-task")
+                .approvalResult(resolveApprovalResult(task))
+                .requiresSignature(isReleaseApprovalTask(task) || hasText(task.getSignatureCellKey()))
+                .detailRoute(resolveDetailRoute(task))
                 .detailQuery(detailQuery)
-                .availableActions(Set.of("PROCESS_IN_MODULE"))
+                .availableActions(resolveAvailableActions(task))
                 .capabilities(CAPABILITIES)
                 .build();
     }
@@ -203,8 +245,8 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
                 .businessKey(String.valueOf(task.getId()))
                 .nodeCode(hasText(task.getSignatureCellKey()) ? task.getSignatureCellKey() : task.getTaskType())
                 .nodeName(hasText(task.getProcessName()) ? task.getProcessName() : task.getTaskType())
-                .action(resolveAction(task.getStatus()))
-                .actionLabel(resolveActionLabel(task.getStatus()))
+                .action(resolveAction(task))
+                .actionLabel(resolveActionLabel(task))
                 .actorUserId(task.getAssigneeUserId())
                 .actedAt(resolveActedAt(task))
                 .comment(resolveComment(task))
@@ -222,6 +264,27 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
             return task.getTaskCode();
         }
         return "eDHR 工作任务 #" + task.getId();
+    }
+
+    private static String resolveProcessInstanceId(MesProEdhrWorkTaskRespVO task) {
+        if (isReleaseApprovalTask(task)) {
+            return null;
+        }
+        return task.getExecutionId() == null ? null : String.valueOf(task.getExecutionId());
+    }
+
+    private static String resolveDetailRoute(MesProEdhrWorkTaskRespVO task) {
+        if (isReleaseApprovalTask(task)) {
+            return "/mes/pro/feedback/edhr-batch-execution/detail";
+        }
+        return "/mes/pro/edhr-work-task";
+    }
+
+    private static Set<String> resolveAvailableActions(MesProEdhrWorkTaskRespVO task) {
+        if (isReleaseApprovalTask(task) && isProcessableStatus(task.getStatus())) {
+            return Set.of("APPROVE", "REJECT", "PROCESS_IN_MODULE");
+        }
+        return Set.of("PROCESS_IN_MODULE");
     }
 
     private static boolean hasText(String value) {
@@ -274,46 +337,49 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
         }
     }
 
-    private static String resolveAction(String status) {
-        if (MesProEdhrWorkTaskStatus.DONE.equals(status)) {
-            return "APPROVED";
+    private static String resolveAction(MesProEdhrWorkTaskDO task) {
+        if (MesProEdhrWorkTaskStatus.DONE.equals(task.getStatus())) {
+            return isReleaseRejected(task) ? "REJECTED" : "APPROVED";
         }
-        if (MesProEdhrWorkTaskStatus.OVERDUE.equals(status)) {
+        if (MesProEdhrWorkTaskStatus.OVERDUE.equals(task.getStatus())) {
             return "OVERDUE";
         }
-        if (MesProEdhrWorkTaskStatus.CANCELED.equals(status)) {
+        if (MesProEdhrWorkTaskStatus.CANCELED.equals(task.getStatus())) {
             return "CANCELLED";
         }
-        if (MesProEdhrWorkTaskStatus.DOING.equals(status)) {
+        if (MesProEdhrWorkTaskStatus.DOING.equals(task.getStatus())) {
             return "STARTED";
         }
-        if (MesProEdhrWorkTaskStatus.TODO.equals(status)) {
+        if (MesProEdhrWorkTaskStatus.TODO.equals(task.getStatus())) {
             return "CURRENT";
         }
-        return status;
+        return task.getStatus();
     }
 
-    private static ApprovalTaskReviewResult resolveApprovalResult(String status) {
-        return MesProEdhrWorkTaskStatus.DONE.equals(status) ? ApprovalTaskReviewResult.APPROVE : null;
-    }
-
-    private static String resolveActionLabel(String status) {
-        if (MesProEdhrWorkTaskStatus.DONE.equals(status)) {
-            return "审批通过";
+    private static ApprovalTaskReviewResult resolveApprovalResult(MesProEdhrWorkTaskRespVO task) {
+        if (!MesProEdhrWorkTaskStatus.DONE.equals(task.getStatus())) {
+            return null;
         }
-        if (MesProEdhrWorkTaskStatus.OVERDUE.equals(status)) {
+        return isReleaseRejected(task) ? ApprovalTaskReviewResult.REJECT : ApprovalTaskReviewResult.APPROVE;
+    }
+
+    private static String resolveActionLabel(MesProEdhrWorkTaskDO task) {
+        if (MesProEdhrWorkTaskStatus.DONE.equals(task.getStatus())) {
+            return isReleaseRejected(task) ? "审批驳回" : "审批通过";
+        }
+        if (MesProEdhrWorkTaskStatus.OVERDUE.equals(task.getStatus())) {
             return "已逾期";
         }
-        if (MesProEdhrWorkTaskStatus.CANCELED.equals(status)) {
+        if (MesProEdhrWorkTaskStatus.CANCELED.equals(task.getStatus())) {
             return "已取消";
         }
-        if (MesProEdhrWorkTaskStatus.DOING.equals(status)) {
+        if (MesProEdhrWorkTaskStatus.DOING.equals(task.getStatus())) {
             return "处理中";
         }
-        if (MesProEdhrWorkTaskStatus.TODO.equals(status)) {
+        if (MesProEdhrWorkTaskStatus.TODO.equals(task.getStatus())) {
             return "待处理";
         }
-        return status;
+        return task.getStatus();
     }
 
     private static LocalDateTime resolveActedAt(MesProEdhrWorkTaskDO task) {
@@ -331,11 +397,48 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
 
     private static String resolveComment(MesProEdhrWorkTaskDO task) {
         if (hasText(task.getReason())) {
-            return task.getReason();
+            return stripReviewResultPrefix(task.getReason());
         }
         if (hasText(task.getRemark())) {
             return task.getRemark();
         }
         return task.getOverdueReason();
+    }
+
+    private static String buildReviewIdempotencyKey(ApprovalTaskReviewResult result, Long workTaskId) {
+        return "APPROVAL-CENTER-" + result.name() + "-" + workTaskId;
+    }
+
+    private static String buildSignoffEvidenceHash(ApprovalTaskReviewContext context) {
+        if (!hasText(context.getSignatureImageFileUrl())) {
+            throw new IllegalStateException("APPROVAL_SIGNATURE_EVIDENCE_REQUIRED: EDHR release approval");
+        }
+        return DigestUtil.sha256Hex(context.getSignatureImageFileUrl());
+    }
+
+    private static boolean isProcessableStatus(String status) {
+        return MesProEdhrWorkTaskStatus.TODO.equals(status) || MesProEdhrWorkTaskStatus.OVERDUE.equals(status);
+    }
+
+    private static boolean isReleaseApprovalTask(MesProEdhrWorkTaskRespVO task) {
+        return task != null && MesProEdhrWorkTaskService.TASK_TYPE_RELEASE_APPROVE.equals(task.getTaskType());
+    }
+
+    private static boolean isReleaseRejected(MesProEdhrWorkTaskRespVO task) {
+        return isReleaseApprovalTask(task) && hasText(task.getReason()) && task.getReason().startsWith("REJECT:");
+    }
+
+    private static boolean isReleaseRejected(MesProEdhrWorkTaskDO task) {
+        return task != null
+                && MesProEdhrWorkTaskService.TASK_TYPE_RELEASE_APPROVE.equals(task.getTaskType())
+                && hasText(task.getReason())
+                && task.getReason().startsWith("REJECT:");
+    }
+
+    private static String stripReviewResultPrefix(String reason) {
+        if (reason.startsWith("APPROVE:") || reason.startsWith("REJECT:")) {
+            return reason.substring(reason.indexOf(':') + 1);
+        }
+        return reason;
     }
 }

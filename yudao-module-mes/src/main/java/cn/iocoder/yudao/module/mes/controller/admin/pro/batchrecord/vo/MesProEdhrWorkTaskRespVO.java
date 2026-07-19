@@ -19,6 +19,10 @@ public class MesProEdhrWorkTaskRespVO {
 
     private Long batchTaskId;
 
+    private String businessScopeType;
+
+    private Long businessScopeId;
+
     private Long executionId;
 
     private Long sourceExecutionId;

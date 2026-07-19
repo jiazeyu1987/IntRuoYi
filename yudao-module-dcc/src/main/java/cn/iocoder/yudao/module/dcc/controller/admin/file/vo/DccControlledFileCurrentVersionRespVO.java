@@ -83,4 +83,7 @@ public class DccControlledFileCurrentVersionRespVO {
 
     @Schema(description = "Whether the same version chain has an unfinished workflow")
     private Boolean modifying;
+
+    @Schema(description = "Backend controlled action projection for the current version")
+    private DccControlledFileActionProjectionRespVO actionProjection;
 }
