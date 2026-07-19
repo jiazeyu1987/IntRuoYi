@@ -619,6 +619,66 @@ class MesProProcessServiceImplTest {
     }
 
     @Test
+    void getProcessWithCapacity_shouldIgnoreDeletedRouteWhenRouteUnscoped() {
+        Long processId = 56L;
+        Long routeId = 942000L;
+        Long deletedRouteId = 942900L;
+        MesProProcessDO process = MesProProcessDO.builder()
+                .id(processId)
+                .code("PROC-UNSCOPED-DETAIL")
+                .name("无路线筛选工序详情")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .manualShiftCapacity(new BigDecimal("120"))
+                .build();
+        when(processMapper.selectById(processId)).thenReturn(process);
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(942001L).routeId(routeId).processId(processId).sort(1).build(),
+                MesProRouteProcessDO.builder().id(942901L).routeId(deletedRouteId).processId(processId).sort(2).build()
+        ));
+        when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                MesProRouteDO.builder().id(routeId).code("RT-ACTIVE").name("有效路线").build()
+        ));
+
+        MesProProcessRespVO detail = processService.getProcessWithCapacity(processId, null);
+
+        assertEquals(1, detail.getRouteList().size());
+        assertEquals(routeId, detail.getRouteList().get(0).getId());
+        assertEquals(942001L, detail.getRouteList().get(0).getRouteProcessId());
+    }
+
+    @Test
+    void getProcessPageWithCapacity_shouldIgnoreDeletedRouteWhenRouteUnscoped() {
+        Long processId = 57L;
+        Long routeId = 943000L;
+        Long deletedRouteId = 943900L;
+        MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
+        MesProProcessDO process = MesProProcessDO.builder()
+                .id(processId)
+                .code("PROC-UNSCOPED-PAGE")
+                .name("无路线筛选分页工序")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .manualShiftCapacity(new BigDecimal("120"))
+                .build();
+        when(processMapper.selectPage(reqVO)).thenReturn(new PageResult<>(List.of(process), 1L));
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(943001L).routeId(routeId).processId(processId).sort(1).build(),
+                MesProRouteProcessDO.builder().id(943901L).routeId(deletedRouteId).processId(processId).sort(2).build()
+        ));
+        when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                MesProRouteDO.builder().id(routeId).code("RT-ACTIVE-PAGE").name("有效分页路线").build()
+        ));
+
+        PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(1, result.getList().get(0).getRouteList().size());
+        assertEquals(routeId, result.getList().get(0).getRouteList().get(0).getId());
+        assertEquals(943001L, result.getList().get(0).getRouteList().get(0).getRouteProcessId());
+    }
+
+    @Test
     void getProcessWithCapacity_shouldAttachRouteScopedBatchRecordFormsOnly() {
         Long processId = 50L;
         Long routeId = 940000L;

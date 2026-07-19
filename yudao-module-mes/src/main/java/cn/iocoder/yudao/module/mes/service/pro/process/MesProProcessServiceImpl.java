@@ -357,26 +357,12 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         if (CollUtil.isEmpty(processIds)) {
             return Collections.emptyMap();
         }
-        List<MesProRouteProcessDO> routeProcesses = routeProcessService.getRouteProcessListByProcessIds(processIds);
+        RouteProcessContext routeProcessContext = buildRouteProcessContext(processIds, capacityRouteId);
+        List<MesProRouteProcessDO> routeProcesses = routeProcessContext.routeProcesses();
         if (CollUtil.isEmpty(routeProcesses)) {
             return Collections.emptyMap();
         }
-        if (capacityRouteId != null) {
-            routeProcesses = routeProcesses.stream()
-                    .filter(routeProcess -> capacityRouteId.equals(routeProcess.getRouteId()))
-                    .toList();
-            if (CollUtil.isEmpty(routeProcesses)) {
-                return Collections.emptyMap();
-            }
-        }
-        List<Long> routeIds = routeProcesses.stream()
-                .map(MesProRouteProcessDO::getRouteId)
-                .filter(ObjUtil::isNotNull)
-                .distinct()
-                .toList();
-        Map<Long, MesProRouteDO> routeMap = CollUtil.isEmpty(routeIds) ? Collections.emptyMap()
-                : routeMapper.selectBatchIds(routeIds).stream()
-                .collect(Collectors.toMap(MesProRouteDO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
+        Map<Long, MesProRouteDO> routeMap = routeProcessContext.routeMap();
         List<MesProRouteProcessDO> capacityRouteProcesses = routeProcesses;
         Set<Long> capacityRouteProcessIds = capacityRouteProcesses.stream()
                 .map(MesProRouteProcessDO::getId)
@@ -402,6 +388,30 @@ public class MesProProcessServiceImpl implements MesProProcessService {
             result.computeIfAbsent(processId, key -> new ArrayList<>()).add(routeRespVO);
         }
         return result;
+    }
+
+    private RouteProcessContext buildRouteProcessContext(Collection<Long> processIds, Long routeId) {
+        if (CollUtil.isEmpty(processIds)) {
+            return RouteProcessContext.empty();
+        }
+        List<MesProRouteProcessDO> routeProcesses = routeProcessService.getRouteProcessListByProcessIds(processIds);
+        if (CollUtil.isEmpty(routeProcesses)) {
+            return RouteProcessContext.empty();
+        }
+        if (routeId != null) {
+            List<MesProRouteProcessDO> scopedRouteProcesses = routeProcesses.stream()
+                    .filter(routeProcess -> routeId.equals(routeProcess.getRouteId()))
+                    .toList();
+            return new RouteProcessContext(scopedRouteProcesses, buildRouteMap(scopedRouteProcesses));
+        }
+        Map<Long, MesProRouteDO> routeMap = buildRouteMap(routeProcesses);
+        if (CollUtil.isEmpty(routeMap)) {
+            return RouteProcessContext.empty();
+        }
+        List<MesProRouteProcessDO> visibleRouteProcesses = routeProcesses.stream()
+                .filter(routeProcess -> routeMap.containsKey(routeProcess.getRouteId()))
+                .toList();
+        return new RouteProcessContext(visibleRouteProcesses, routeMap);
     }
 
     private void applyRouteCapacityConflict(MesProProcessRespVO respVO,
@@ -438,12 +448,7 @@ public class MesProProcessServiceImpl implements MesProProcessService {
             return Collections.emptyMap();
         }
         Map<Long, MutableWorkstationSummary> result = new LinkedHashMap<>();
-        List<MesProRouteProcessDO> routeProcesses = routeProcessService.getRouteProcessListByProcessIds(processIds);
-        if (routeId != null && CollUtil.isNotEmpty(routeProcesses)) {
-            routeProcesses = routeProcesses.stream()
-                    .filter(routeProcess -> routeId.equals(routeProcess.getRouteId()))
-                    .toList();
-        }
+        List<MesProRouteProcessDO> routeProcesses = buildRouteProcessContext(processIds, routeId).routeProcesses();
         Set<Long> routeProcessBoundProcessIds = addRouteProcessWorkstationsToSummary(result, routeProcesses);
         addWorkstationsToSummary(result, workstationService.getWorkstationListByProcessIds(processIds),
                 routeProcessBoundProcessIds);
@@ -537,22 +542,15 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         if (CollUtil.isEmpty(processIds)) {
             return Collections.emptyMap();
         }
-        List<MesProRouteProcessDO> routeProcesses = routeProcessService.getRouteProcessListByProcessIds(processIds);
+        RouteProcessContext routeProcessContext = buildRouteProcessContext(processIds, routeId);
+        List<MesProRouteProcessDO> routeProcesses = routeProcessContext.routeProcesses();
         if (CollUtil.isEmpty(routeProcesses)) {
             return Collections.emptyMap();
-        }
-        if (routeId != null) {
-            routeProcesses = routeProcesses.stream()
-                    .filter(routeProcess -> routeId.equals(routeProcess.getRouteId()))
-                    .toList();
-            if (CollUtil.isEmpty(routeProcesses)) {
-                return Collections.emptyMap();
-            }
         }
         Map<Long, Long> processIdByRouteProcessId = routeProcesses.stream()
                 .collect(Collectors.toMap(MesProRouteProcessDO::getId, MesProRouteProcessDO::getProcessId,
                         (a, b) -> a, LinkedHashMap::new));
-        Map<Long, MesProRouteDO> routeMap = buildRouteMap(routeProcesses);
+        Map<Long, MesProRouteDO> routeMap = routeProcessContext.routeMap();
         Set<Long> routeProcessIds = processIdByRouteProcessId.keySet();
         List<MesProRouteFlowProcessConfigDO> flowConfigs =
                 routeFlowProcessConfigMapper.selectListByRouteProcessIdsAndUseType(routeProcessIds, ROUTE_FLOW_TYPE_SCHEDULE);
@@ -634,17 +632,10 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         if (CollUtil.isEmpty(processIds)) {
             return Collections.emptyMap();
         }
-        List<MesProRouteProcessDO> routeProcesses = routeProcessService.getRouteProcessListByProcessIds(processIds);
+        RouteProcessContext routeProcessContext = buildRouteProcessContext(processIds, routeId);
+        List<MesProRouteProcessDO> routeProcesses = routeProcessContext.routeProcesses();
         if (CollUtil.isEmpty(routeProcesses)) {
             return Collections.emptyMap();
-        }
-        if (routeId != null) {
-            routeProcesses = routeProcesses.stream()
-                    .filter(routeProcess -> routeId.equals(routeProcess.getRouteId()))
-                    .toList();
-            if (CollUtil.isEmpty(routeProcesses)) {
-                return Collections.emptyMap();
-            }
         }
         Map<Long, Long> processIdByRouteProcessId = routeProcesses.stream()
                 .collect(Collectors.toMap(MesProRouteProcessDO::getId, MesProRouteProcessDO::getProcessId,
@@ -652,7 +643,7 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         Map<Long, Long> routeIdByRouteProcessId = routeProcesses.stream()
                 .collect(Collectors.toMap(MesProRouteProcessDO::getId, MesProRouteProcessDO::getRouteId,
                         (a, b) -> a, LinkedHashMap::new));
-        Map<Long, MesProRouteDO> routeMap = buildRouteMap(routeProcesses);
+        Map<Long, MesProRouteDO> routeMap = routeProcessContext.routeMap();
         Set<Long> routeProcessIds = processIdByRouteProcessId.keySet();
         List<MesProRouteFlowProcessConfigDO> configs =
                 routeFlowProcessConfigMapper.selectListByRouteProcessIdsAndUseType(routeProcessIds, ROUTE_FLOW_TYPE_BATCH);
@@ -892,6 +883,14 @@ public class MesProProcessServiceImpl implements MesProProcessService {
     }
 
     private record BatchRecordFormLink(String reportId, String reportName) {
+    }
+
+    private record RouteProcessContext(List<MesProRouteProcessDO> routeProcesses,
+                                       Map<Long, MesProRouteDO> routeMap) {
+
+        private static RouteProcessContext empty() {
+            return new RouteProcessContext(Collections.emptyList(), Collections.emptyMap());
+        }
     }
 
     private static class MutableWorkstationSummary {
