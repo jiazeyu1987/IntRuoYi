@@ -589,6 +589,36 @@ class MesProProcessServiceImplTest {
     }
 
     @Test
+    void getProcessWithCapacity_shouldIgnoreUnrelatedDeletedRouteWhenRouteScoped() {
+        Long processId = 55L;
+        Long routeId = 941000L;
+        Long deletedRouteId = 941900L;
+        MesProProcessDO process = MesProProcessDO.builder()
+                .id(processId)
+                .code("PROC-ROUTE-SCOPED")
+                .name("路线内工序详情")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .manualShiftCapacity(new BigDecimal("120"))
+                .build();
+        when(processMapper.selectById(processId)).thenReturn(process);
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(941901L).routeId(deletedRouteId).processId(processId).sort(1).build(),
+                MesProRouteProcessDO.builder().id(941001L).routeId(routeId).processId(processId).sort(2).build()
+        ));
+        when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                MesProRouteDO.builder().id(routeId).code("RT-SCOPED").name("当前路线").build()
+        ));
+
+        MesProProcessRespVO detail = processService.getProcessWithCapacity(processId, routeId);
+
+        assertEquals(1, detail.getRouteList().size());
+        assertEquals(routeId, detail.getRouteList().get(0).getId());
+        assertEquals(941001L, detail.getRouteList().get(0).getRouteProcessId());
+        verify(routeMapper, never()).selectBatchIds(argThat(ids -> ids != null && ids.contains(deletedRouteId)));
+    }
+
+    @Test
     void getProcessWithCapacity_shouldAttachRouteScopedBatchRecordFormsOnly() {
         Long processId = 50L;
         Long routeId = 940000L;

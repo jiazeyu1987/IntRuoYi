@@ -361,6 +361,14 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         if (CollUtil.isEmpty(routeProcesses)) {
             return Collections.emptyMap();
         }
+        if (capacityRouteId != null) {
+            routeProcesses = routeProcesses.stream()
+                    .filter(routeProcess -> capacityRouteId.equals(routeProcess.getRouteId()))
+                    .toList();
+            if (CollUtil.isEmpty(routeProcesses)) {
+                return Collections.emptyMap();
+            }
+        }
         List<Long> routeIds = routeProcesses.stream()
                 .map(MesProRouteProcessDO::getRouteId)
                 .filter(ObjUtil::isNotNull)
@@ -369,10 +377,7 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         Map<Long, MesProRouteDO> routeMap = CollUtil.isEmpty(routeIds) ? Collections.emptyMap()
                 : routeMapper.selectBatchIds(routeIds).stream()
                 .collect(Collectors.toMap(MesProRouteDO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
-        List<MesProRouteProcessDO> capacityRouteProcesses = capacityRouteId == null ? routeProcesses
-                : routeProcesses.stream()
-                .filter(routeProcess -> capacityRouteId.equals(routeProcess.getRouteId()))
-                .toList();
+        List<MesProRouteProcessDO> capacityRouteProcesses = routeProcesses;
         Set<Long> capacityRouteProcessIds = capacityRouteProcesses.stream()
                 .map(MesProRouteProcessDO::getId)
                 .filter(ObjUtil::isNotNull)
