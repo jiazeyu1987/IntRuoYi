@@ -225,8 +225,6 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private DccControlledFileQueryService queryService;
     @Resource
     private DccControlledContentAdapter platformAdapter;
-    @Resource
-    private DccControlledFileQueryService queryService;
 
     @Override
     public List<DccControlledFileRoutePreviewRespVO> previewRoute(Long userId, Long categoryId) {

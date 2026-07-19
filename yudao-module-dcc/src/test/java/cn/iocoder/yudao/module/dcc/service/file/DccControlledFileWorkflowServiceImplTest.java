@@ -209,8 +209,6 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Mock
     private DccControlledContentAdapter platformAdapter;
-    @Mock
-    private DccControlledFileQueryService queryService;
 
     @InjectMocks
     private DccControlledFileWorkflowServiceImpl workflowService;
