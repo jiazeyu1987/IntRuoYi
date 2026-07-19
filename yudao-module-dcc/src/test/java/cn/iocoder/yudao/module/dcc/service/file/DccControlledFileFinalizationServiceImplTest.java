@@ -373,6 +373,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         verify(trainingMapper, never()).insert(any(DccControlledFileTrainingDO.class));
         verify(trainingAssignmentMapper, never()).insert(any(DccControlledFileTrainingAssignmentDO.class));
         verify(messageJobMapper, never()).insert(any(DccControlledFileMessageJobDO.class));
+        verify(platformAdapter).recordFinalized(null, file, null, "dcc-finalization:992");
     }
 
     @Test
@@ -411,6 +412,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         verify(trainingMapper, never()).insert(any(DccControlledFileTrainingDO.class));
         verify(trainingAssignmentMapper, never()).insert(any(DccControlledFileTrainingAssignmentDO.class));
         verify(messageJobMapper, never()).insert(any(DccControlledFileMessageJobDO.class));
+        verify(platformAdapter).recordFinalized(null, file, null, "dcc-finalization:993");
     }
 
     @Test

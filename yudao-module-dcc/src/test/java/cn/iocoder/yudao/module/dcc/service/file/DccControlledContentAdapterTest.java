@@ -109,6 +109,31 @@ class DccControlledContentAdapterTest {
     }
 
     @Test
+    void recordApprovedUploadFinalizationStarted_shouldCreateAndAdvanceCandidateFromFormCenterApproval() {
+        DccControlledFileDO candidate = finalizingFile(2002L);
+        ControlledContentKey key = dccKey();
+        when(lifecycleCoreService.getActiveRef(key)).thenReturn(null);
+
+        adapter.recordApprovedUploadFinalizationStarted(candidate, 501L, "form-process-1", "effect-idem-1");
+
+        verify(lifecycleCoreService).createCandidateRef(key, 1001L, 2002L, "V2.0",
+                DccControlledFileStatusEnum.FINALIZING.getStatus(), null, null,
+                501L, "dcc form-center upload approved");
+        verify(lifecycleCoreService).transitionVersionRef(key, 2002L, ControlledContentCanonicalStatus.IN_REVIEW,
+                DccControlledFileStatusEnum.FINALIZING.getStatus(), ControlledContentTransitionAction.SUBMIT,
+                501L, "dcc form-center upload approved", "form-process-1");
+        verify(lifecycleCoreService).transitionVersionRefByDomainEvent(key, 2002L,
+                ControlledContentCanonicalStatus.IN_REVIEW, ControlledContentCanonicalStatus.READY_TO_PUBLISH,
+                DccControlledFileStatusEnum.FINALIZING.getStatus(), ControlledContentTransitionAction.APPROVE,
+                501L, "dcc form-center upload approved", "form-process-1", "effect-idem-1:approve");
+        verify(lifecycleCoreService).transitionVersionRefByDomainEvent(key, 2002L,
+                ControlledContentCanonicalStatus.READY_TO_PUBLISH, ControlledContentCanonicalStatus.FINALIZING,
+                DccControlledFileStatusEnum.FINALIZING.getStatus(), ControlledContentTransitionAction.START_FINALIZATION,
+                501L, "dcc form-center upload finalization started", "form-process-1",
+                "effect-idem-1:start-finalization");
+    }
+
+    @Test
     void recordObsoleted_shouldReleasePlatformActiveWithStableEventKey() {
         DccControlledFileDO active = activeFile(2001L);
 

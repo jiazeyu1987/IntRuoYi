@@ -257,7 +257,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     }
 
     private void finalizeRevision(Long fileId, boolean skipGovernance) {
-        finalizeRevision(fileId, skipGovernance, null, skipGovernance ? null : "dcc-finalization:" + fileId);
+        finalizeRevision(fileId, skipGovernance, null, "dcc-finalization:" + fileId);
     }
 
     private void finalizeRevision(Long fileId, boolean skipGovernance, Long actorId, String eventKey) {
@@ -283,7 +283,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         }
         PublishedArtifact publishedArtifact = resolveStampedPublishedArtifact(file, skipGovernance);
         if (skipGovernance) {
-            activateRevisionWithoutGovernance(file, master, publishedArtifact);
+            activateRevisionWithoutGovernance(file, master, publishedArtifact, actorId, eventKey);
             return;
         }
         List<ResolvedDistributionPlan> distributionPlans = resolveDistributionPlans(file, category,
@@ -419,7 +419,10 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
 
     private void activateRevisionWithoutGovernance(DccControlledFileDO file,
                                                    DccControlledFileMasterDO master,
-                                                   PublishedArtifact publishedArtifact) {
+                                                   PublishedArtifact publishedArtifact,
+                                                   Long actorId,
+                                                   String eventKey) {
+        DccControlledFileDO previousActive = resolvePreviousActiveRevision(master, file.getId());
         supersedePreviousActiveRevision(master, file.getId());
         controlledFileMapper.updateById(DccControlledFileDO.builder()
                 .id(file.getId())
@@ -436,6 +439,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                 .currentActiveControlledFileId(file.getId())
                 .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
                 .build());
+        platformAdapter.recordFinalized(previousActive, file, actorId, eventKey);
     }
 
     private List<ResolvedDistributionPlan> resolveDistributionPlans(DccControlledFileDO file,

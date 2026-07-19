@@ -83,6 +83,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.flowable.task.api.Task;
 import org.junit.jupiter.api.AfterEach;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -194,12 +195,21 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledContentAdapter platformAdapter;
 
+    private final DccControlledFileApprovalRouteAssigneeResolver approvalRouteAssigneeResolver =
+            new DccControlledFileApprovalRouteAssigneeResolver();
+
     @InjectMocks
     private DccControlledFileWorkflowServiceImpl workflowService;
 
     @BeforeEach
     void setDefaultUploadTicketBindings() {
         TenantContextHolder.setTenantId(1L);
+        ReflectionTestUtils.setField(approvalRouteAssigneeResolver, "routeMapper", routeMapper);
+        ReflectionTestUtils.setField(approvalRouteAssigneeResolver, "routeNodeMapper", routeNodeMapper);
+        ReflectionTestUtils.setField(approvalRouteAssigneeResolver, "positionAssignmentMapper", positionAssignmentMapper);
+        ReflectionTestUtils.setField(approvalRouteAssigneeResolver, "positionRuntimeResolver", positionRuntimeResolver);
+        ReflectionTestUtils.setField(approvalRouteAssigneeResolver, "adminUserApi", adminUserApi);
+        ReflectionTestUtils.setField(workflowService, "approvalRouteAssigneeResolver", approvalRouteAssigneeResolver);
         lenient().when(uploadTicketService.resolveForBinding(any(DccUploadTicketResolveCommand.class)))
                 .thenAnswer(invocation -> {
                     DccUploadTicketResolveCommand command = invocation.getArgument(0);
@@ -707,6 +717,36 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         verify(finalizationService).activateWithoutApproval(901L, true);
         verify(bpmProcessInstanceApi, never()).createProcessInstance(any(Long.class), any());
         verify(routeSnapshotMapper, never()).insert(any(DccControlledFileRouteSnapshotDO.class));
+    }
+
+    @Test
+    void submitControlledFileWithoutApproval_formCenterApprovalRegistersPlatformCandidateBeforeFinalization() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
+        mockCommonSubmitDependencies();
+        when(directoryMapper.selectEnabledList()).thenReturn(List.of(
+                directory(20L, null, "01.图纸"),
+                directory(21L, 20L, "二级目录")));
+        doAnswer(invocation -> {
+            DccControlledFileMasterDO master = invocation.getArgument(0);
+            master.setId(700L);
+            return 1;
+        }).when(controlledFileMasterMapper).insert(any(DccControlledFileMasterDO.class));
+        doAnswer(invocation -> {
+            DccControlledFileDO file = invocation.getArgument(0);
+            file.setId(901L);
+            return 1;
+        }).when(controlledFileMapper).insert(any(DccControlledFileDO.class));
+
+        Long fileId = workflowService.submitControlledFileWithoutApproval(99L, reqVO,
+                "form-process-1", "effect-idem-1");
+
+        assertEquals(901L, fileId);
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(platformAdapter).recordApprovedUploadFinalizationStarted(fileCaptor.capture(), eq(99L),
+                eq("form-process-1"), eq("effect-idem-1"));
+        assertEquals(901L, fileCaptor.getValue().getId());
+        assertEquals("form-process-1", fileCaptor.getValue().getProcessInstanceId());
+        verify(finalizationService).activateWithoutApproval(901L, true);
     }
 
     @Test

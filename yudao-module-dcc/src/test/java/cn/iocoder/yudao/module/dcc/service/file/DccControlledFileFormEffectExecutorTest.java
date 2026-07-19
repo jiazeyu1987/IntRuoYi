@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.dcc.service.file;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.bpm.formcenter.model.BusinessActionContext;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormActionInstance;
+import cn.iocoder.yudao.module.bpm.formcenter.model.FormBpmBinding;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormActionPolicy;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormActionResolution;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormPolicyType;
@@ -38,8 +39,10 @@ class DccControlledFileFormEffectExecutorTest extends BaseMockitoUnitTest {
 
     @Test
     void executeDccUpload_submitsControlledFileWithoutStartingSecondApproval() {
-        when(workflowService.submitControlledFileWithoutApproval(eq(99L), any())).thenReturn(900L);
+        when(workflowService.submitControlledFileWithoutApproval(eq(99L), any(), eq("form-process-1"),
+                eq("IDEM-DCC-1"))).thenReturn(900L);
         FormActionInstance instance = dccUploadInstance();
+        instance.setBpmBinding(new FormBpmBinding("form-process-1", "task-1"));
 
         FormBusinessEffectResult result = executor.execute(instance, "IDEM-DCC-1");
 
@@ -47,7 +50,8 @@ class DccControlledFileFormEffectExecutorTest extends BaseMockitoUnitTest {
         assertEquals("900", result.getResultRef());
         ArgumentCaptor<DccControlledFileSubmitReqVO> submitCaptor =
                 ArgumentCaptor.forClass(DccControlledFileSubmitReqVO.class);
-        verify(workflowService).submitControlledFileWithoutApproval(eq(99L), submitCaptor.capture());
+        verify(workflowService).submitControlledFileWithoutApproval(eq(99L), submitCaptor.capture(),
+                eq("form-process-1"), eq("IDEM-DCC-1"));
         DccControlledFileSubmitReqVO submitReqVO = submitCaptor.getValue();
         assertEquals(10L, submitReqVO.getCategoryId());
         assertEquals("session-1", submitReqVO.getSessionId());

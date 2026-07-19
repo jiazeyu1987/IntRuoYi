@@ -77,6 +77,8 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
     private FormCenterRuntimeService formCenterRuntimeService;
     @Resource
     private DccControlledFilePendingActionGuard pendingActionGuard;
+    @Resource
+    private DccControlledFileApprovalRouteAssigneeResolver approvalRouteAssigneeResolver;
 
     @Override
     public void precheckObsoleteControlledFile(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO) {
@@ -99,7 +101,11 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
 
         FormInstanceSubmitReqVO submitReqVO = new FormInstanceSubmitReqVO();
         submitReqVO.setFormData(formData);
-        submitReqVO.setStartUserSelectAssignees(reqVO.getStartUserSelectAssignees());
+        Map<String, List<Long>> startUserSelectAssignees = reqVO.getStartUserSelectAssignees();
+        if (startUserSelectAssignees == null || startUserSelectAssignees.isEmpty()) {
+            startUserSelectAssignees = approvalRouteAssigneeResolver.resolveStartUserSelectAssignees(file, userId);
+        }
+        submitReqVO.setStartUserSelectAssignees(startUserSelectAssignees);
         return formCenterRuntimeService.submitInstance(draft.getId(), submitReqVO, userId);
     }
 
@@ -136,7 +142,7 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
                     .build());
         }
 
-        for (Long recipientUserId : resolveAffectedRecipientUserIds(file.getId())) {
+        for (Long recipientUserId : resolveObsoleteNotificationRecipientUserIds(file, userId)) {
             DccControlledFileMessageJobDO messageJob = DccControlledFileMessageJobDO.builder()
                     .businessType(MESSAGE_BUSINESS_TYPE_OBSOLETE)
                     .businessId(file.getId())
@@ -203,6 +209,14 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
         return params;
     }
 
+    private Set<Long> resolveObsoleteNotificationRecipientUserIds(DccControlledFileDO file, Long operatorUserId) {
+        Set<Long> userIds = resolveAffectedRecipientUserIds(file.getId());
+        if (userIds.isEmpty()) {
+            addFirstPresent(userIds, file.getRequesterId(), file.getSubmitterId(), operatorUserId);
+        }
+        return userIds;
+    }
+
     private Set<Long> resolveAffectedRecipientUserIds(Long controlledFileId) {
         Set<Long> userIds = new LinkedHashSet<>();
         distributionMapper.selectListByControlledFileId(controlledFileId).forEach(distribution ->
@@ -214,5 +228,14 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
                         .map(DccControlledFileTrainingAssignmentDO::getUserId)
                         .forEach(userIds::add));
         return userIds;
+    }
+
+    private void addFirstPresent(Set<Long> userIds, Long... candidateUserIds) {
+        for (Long userId : candidateUserIds) {
+            if (userId != null) {
+                userIds.add(userId);
+                return;
+            }
+        }
     }
 }

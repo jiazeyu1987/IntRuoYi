@@ -39,8 +39,10 @@ public class DccControlledFileFormEffectExecutor
             return FormBusinessEffectResult.failure("DCC_UPLOAD executor only accepts DCC CONTROLLED_FILE UPLOAD actions");
         }
         try {
+            String approvalProcessInstanceId = instance.getBpmBinding() == null
+                    ? null : instance.getBpmBinding().getProcessInstanceId();
             Long fileId = workflowService.submitControlledFileWithoutApproval(instance.getApplicantUserId(),
-                    toSubmitReqVO(instance.getFormData()));
+                    toSubmitReqVO(instance.getFormData()), approvalProcessInstanceId, idempotencyKey);
             return FormBusinessEffectResult.success(String.valueOf(fileId));
         } catch (IllegalArgumentException ex) {
             return FormBusinessEffectResult.failure(ex.getMessage());

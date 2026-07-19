@@ -79,6 +79,8 @@ class DccControlledFileObsoleteServiceTest extends BaseMockitoUnitTest {
     private FormCenterRuntimeService formCenterRuntimeService;
     @Mock
     private DccControlledFilePendingActionGuard pendingActionGuard;
+    @Mock
+    private DccControlledFileApprovalRouteAssigneeResolver approvalRouteAssigneeResolver;
 
     private DccControlledFileMessageDeliveryService messageDeliveryService;
     @InjectMocks
@@ -152,6 +154,47 @@ class DccControlledFileObsoleteServiceTest extends BaseMockitoUnitTest {
         verify(obsoleteAuditMapper, never()).insert(any(DccControlledFileObsoleteAuditDO.class));
         verify(obsoleteFileStorageService, never()).moveControlledFileArtifactsToObsoleteFolder(any());
         verify(platformAdapter, never()).recordObsoleted(any(), any(), any(), any());
+    }
+
+    @Test
+    void obsoleteControlledFile_derivesStartUserSelectAssigneesFromDccRouteWhenRequestOmitted() {
+        DccControlledFileObsoleteReqVO reqVO = new DccControlledFileObsoleteReqVO();
+        reqVO.setReason("Superseded by FI-001 V2.0");
+        reqVO.setIdempotencyKey("DCC-OBSOLETE-900-V1-AUTO");
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(900L)
+                .masterId(700L)
+                .categoryId(10L)
+                .productCode("PRD-001")
+                .versionNo("V1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build();
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.OBSOLETE))
+                .thenReturn(true);
+        when(approvalRouteAssigneeResolver.resolveStartUserSelectAssignees(file, 99L))
+                .thenReturn(Map.of("DOC_CONTROL_REVIEW", List.of(914518L)));
+        FormInstanceRespVO draft = new FormInstanceRespVO();
+        draft.setId(38L);
+        draft.setStatus("DRAFT");
+        FormInstanceRespVO submitted = new FormInstanceRespVO();
+        submitted.setId(38L);
+        submitted.setStatus("IN_APPROVAL");
+        submitted.setBpmProcessInstanceId("process-38");
+        when(formCenterRuntimeService.createInstance(any(FormInstanceCreateReqVO.class), eq(99L))).thenReturn(draft);
+        when(formCenterRuntimeService.submitInstance(eq(38L), any(FormInstanceSubmitReqVO.class), eq(99L)))
+                .thenReturn(submitted);
+
+        FormInstanceRespVO result = obsoleteService.obsoleteControlledFile(99L, 900L, reqVO);
+
+        assertEquals("IN_APPROVAL", result.getStatus());
+        verify(approvalRouteAssigneeResolver).resolveStartUserSelectAssignees(file, 99L);
+        ArgumentCaptor<FormInstanceSubmitReqVO> submitCaptor = ArgumentCaptor.forClass(FormInstanceSubmitReqVO.class);
+        verify(formCenterRuntimeService).submitInstance(eq(38L), submitCaptor.capture(), eq(99L));
+        assertEquals(Map.of("DOC_CONTROL_REVIEW", List.of(914518L)),
+                submitCaptor.getValue().getStartUserSelectAssignees());
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+        verify(obsoleteAuditMapper, never()).insert(any(DccControlledFileObsoleteAuditDO.class));
     }
 
     @Test
@@ -256,6 +299,41 @@ class DccControlledFileObsoleteServiceTest extends BaseMockitoUnitTest {
         verify(platformAdapter).recordObsoleted(
                 org.mockito.ArgumentMatchers.argThat(file -> Long.valueOf(900L).equals(file.getId())),
                 eq(99L), eq("Superseded by FI-001 V2.0"), eq("dcc-obsolete:900"));
+    }
+
+    @Test
+    void applyApprovedObsoleteControlledFile_withoutAffectedRecipientsNotifiesRequester() {
+        DccControlledFileObsoleteReqVO reqVO = new DccControlledFileObsoleteReqVO();
+        reqVO.setReason("No longer used");
+        when(controlledFileMapper.selectById(902L)).thenReturn(DccControlledFileDO.builder()
+                .id(902L)
+                .masterId(702L)
+                .categoryId(10L)
+                .requesterId(701L)
+                .submitterId(702L)
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        when(controlledFileMasterMapper.selectById(702L)).thenReturn(DccControlledFileMasterDO.builder()
+                .id(702L)
+                .currentActiveControlledFileId(902L)
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build());
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.OBSOLETE))
+                .thenReturn(true);
+        when(distributionMapper.selectListByControlledFileId(902L)).thenReturn(List.of());
+        when(trainingMapper.selectListByControlledFileId(902L)).thenReturn(List.of());
+        when(messageJobMapper.insert(org.mockito.ArgumentMatchers.any(DccControlledFileMessageJobDO.class))).thenReturn(1);
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class)))
+                .thenReturn(9003L);
+
+        obsoleteService.applyApprovedObsoleteControlledFile(99L, 902L, reqVO);
+
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(messageJobMapper).insert(org.mockito.ArgumentMatchers.any(DccControlledFileMessageJobDO.class));
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(701L, notifyCaptor.getValue().getUserId());
+        assertEquals("dcc_obsolete", notifyCaptor.getValue().getTemplateCode());
     }
 
     @Test

@@ -38,9 +38,6 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistribu
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureDO;
-import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccPositionAssignmentDO;
-import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteDO;
-import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteNodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryPermissionRuleMapper;
@@ -51,9 +48,6 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
-import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMapper;
-import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
-import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessSubjectTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileDistributionStatusEnum;
@@ -66,7 +60,6 @@ import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
-import cn.iocoder.yudao.module.dcc.service.position.DccApprovalPositionRuntimeResolver;
 import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketBoundFile;
 import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketMarkBoundCommand;
 import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketResolveCommand;
@@ -161,12 +154,6 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Resource
     private DccCategoryDirectoryBindingMapper categoryDirectoryBindingMapper;
     @Resource
-    private DccCategoryApprovalRouteMapper routeMapper;
-    @Resource
-    private DccCategoryApprovalRouteNodeMapper routeNodeMapper;
-    @Resource
-    private DccPositionAssignmentMapper positionAssignmentMapper;
-    @Resource
     private DccFileDirectoryMapper directoryMapper;
     @Resource
     private DccControlledFileMapper controlledFileMapper;
@@ -197,8 +184,6 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Resource
     private DccSignatureVerificationService signatureVerificationService;
     @Resource
-    private DccApprovalPositionRuntimeResolver positionRuntimeResolver;
-    @Resource
     private DccControlledFileFinalizationService finalizationService;
     @Resource
     private DccUploadTicketService uploadTicketService;
@@ -210,12 +195,15 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Resource
     private DccControlledContentAdapter platformAdapter;
+    @Resource
+    private DccControlledFileApprovalRouteAssigneeResolver approvalRouteAssigneeResolver;
 
     @Override
     public List<DccControlledFileRoutePreviewRespVO> previewRoute(Long userId, Long categoryId) {
         DccFileCategoryDO category = validateCategory(categoryId);
         validateCategoryUploadPermission(category.getId(), userId);
-        return convertList(resolveRoute(category.getId(), userId).nodes(), this::toRoutePreviewRespVO);
+        return convertList(approvalRouteAssigneeResolver.resolveRoute(category.getId(), userId).nodes(),
+                this::toRoutePreviewRespVO);
     }
 
     @Override
@@ -296,13 +284,13 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                                       String processDefinitionKey, boolean requireUploadTickets) {
         PreparedSubmitContext context = prepareSubmitContext(userId, reqVO, true, true, ignoredControlledFileId,
                 requireUploadTickets);
-        ResolvedRoute resolvedRoute = applySelectedSignoffUsers(
-                resolveRoute(context.category().getId(), userId), reqVO.getSelectedSignoffUserIds());
+        DccControlledFileApprovalRouteAssigneeResolver.ResolvedRoute resolvedRoute = applySelectedSignoffUsers(
+                approvalRouteAssigneeResolver.resolveRoute(context.category().getId(), userId), reqVO.getSelectedSignoffUserIds());
         DccControlledFileDO file = insertControlledFile(context, userId,
                 toPendingStatus(resolvedRoute.nodes().get(0).stageNo()), processDefinitionKey);
         bindSubmitTickets(context, userId, file.getId());
 
-        for (ResolvedRouteNode routeNode : resolvedRoute.nodes()) {
+        for (DccControlledFileApprovalRouteAssigneeResolver.ResolvedRouteNode routeNode : resolvedRoute.nodes()) {
             routeSnapshotMapper.insert(DccControlledFileRouteSnapshotDO.builder()
                     .controlledFileId(file.getId())
                     .routeVersionNo(resolvedRoute.route().getVersionNo())
@@ -324,11 +312,11 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         variables.put("controlledFileId", file.getId());
         variables.put("categoryId", file.getCategoryId());
         variables.put("directoryId", file.getDirectoryId());
-        Map<String, List<Long>> startUserSelectAssignees = buildStartUserSelectAssigneeMap(resolvedRoute.nodes());
+        Map<String, List<Long>> startUserSelectAssignees = approvalRouteAssigneeResolver.buildStartUserSelectAssigneeMap(resolvedRoute.nodes());
         variables.put(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_START_USER_SELECT_ASSIGNEES,
                 startUserSelectAssignees);
         variables.put(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_APPROVE_USER_SELECT_ASSIGNEES,
-                buildApproveUserSelectAssigneeMap(resolvedRoute.nodes()));
+                approvalRouteAssigneeResolver.buildApproveUserSelectAssigneeMap(resolvedRoute.nodes()));
         String processInstanceId = bpmProcessInstanceApi.createProcessInstance(userId, new BpmProcessInstanceCreateReqDTO()
                 .setProcessDefinitionKey(processDefinitionKey)
                 .setBusinessKey(String.valueOf(file.getId()))
@@ -346,11 +334,39 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long submitControlledFileWithoutApproval(Long userId, DccControlledFileSubmitReqVO reqVO) {
+        return submitControlledFileWithoutApprovalInternal(userId, reqVO, null, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long submitControlledFileWithoutApproval(Long userId, DccControlledFileSubmitReqVO reqVO,
+                                                    String approvalProcessInstanceId, String platformEventKey) {
+        return submitControlledFileWithoutApprovalInternal(userId, reqVO, approvalProcessInstanceId, platformEventKey);
+    }
+
+    private Long submitControlledFileWithoutApprovalInternal(Long userId, DccControlledFileSubmitReqVO reqVO,
+                                                            String approvalProcessInstanceId,
+                                                            String platformEventKey) {
         replaceExistingVersionOneForNasTransfer(reqVO);
         PreparedSubmitContext context = prepareSubmitContext(userId, reqVO, false, false, null, false);
         DccControlledFileDO file = insertControlledFile(context, userId,
                 DccControlledFileStatusEnum.FINALIZING.getStatus(), null);
+        String normalizedProcessInstanceId = StrUtil.trim(approvalProcessInstanceId);
+        if (StrUtil.isBlank(normalizedProcessInstanceId)) {
+            normalizedProcessInstanceId = null;
+        }
+        if (normalizedProcessInstanceId != null) {
+            controlledFileMapper.updateById(DccControlledFileDO.builder()
+                    .id(file.getId())
+                    .processInstanceId(normalizedProcessInstanceId)
+                    .build());
+            file.setProcessInstanceId(normalizedProcessInstanceId);
+        }
         bindSubmitTickets(context, userId, file.getId());
+        String normalizedEventKey = StrUtil.blankToDefault(platformEventKey,
+                "dcc-upload-without-approval:" + file.getId());
+        platformAdapter.recordApprovedUploadFinalizationStarted(file, userId, normalizedProcessInstanceId,
+                normalizedEventKey);
         finalizationService.activateWithoutApproval(file.getId(), true);
         return file.getId();
     }
@@ -1506,29 +1522,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         return childrenByParentId;
     }
 
-    private ResolvedRoute resolveRoute(Long categoryId, Long submitterUserId) {
-        DccCategoryApprovalRouteDO route = routeMapper.selectLatestActiveByCategoryId(categoryId);
-        if (route == null) {
-            throw exception(CONTROLLED_FILE_ROUTE_NOT_CONFIGURED);
-        }
-        List<DccCategoryApprovalRouteNodeDO> routeNodes = routeNodeMapper.selectListByRouteId(route.getId()).stream()
-                .sorted(Comparator.comparing(DccCategoryApprovalRouteNodeDO::getStageOrder, Comparator.nullsLast(Integer::compareTo))
-                        .thenComparing(DccCategoryApprovalRouteNodeDO::getSort, Comparator.nullsLast(Integer::compareTo))
-                        .thenComparing(DccCategoryApprovalRouteNodeDO::getStageNo))
-                .toList();
-        if (routeNodes.isEmpty()) {
-            throw exception(CONTROLLED_FILE_ROUTE_NOT_CONFIGURED);
-        }
-        List<ResolvedRouteNode> resolvedNodes = routeNodes.stream()
-                .map(routeNode -> resolveRouteNode(routeNode, submitterUserId))
-                .toList();
-        if (toPendingStatus(resolvedNodes.get(0).stageNo()) == null) {
-            throw exception(CONTROLLED_FILE_ROUTE_NOT_CONFIGURED);
-        }
-        return new ResolvedRoute(route, resolvedNodes);
-    }
-
-    private ResolvedRoute applySelectedSignoffUsers(ResolvedRoute resolvedRoute, List<Long> selectedSignoffUserIds) {
+    private DccControlledFileApprovalRouteAssigneeResolver.ResolvedRoute applySelectedSignoffUsers(
+            DccControlledFileApprovalRouteAssigneeResolver.ResolvedRoute resolvedRoute, List<Long> selectedSignoffUserIds) {
         if (selectedSignoffUserIds == null || selectedSignoffUserIds.isEmpty()) {
             return resolvedRoute;
         }
@@ -1539,11 +1534,11 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
         }
         requireExistingUsers(normalizedUserIds);
-        List<ResolvedRouteNode> updatedNodes = new ArrayList<>();
+        List<DccControlledFileApprovalRouteAssigneeResolver.ResolvedRouteNode> updatedNodes = new ArrayList<>();
         boolean replaced = false;
-        for (ResolvedRouteNode node : resolvedRoute.nodes()) {
+        for (DccControlledFileApprovalRouteAssigneeResolver.ResolvedRouteNode node : resolvedRoute.nodes()) {
             if (DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode().equals(node.stageCode())) {
-                updatedNodes.add(new ResolvedRouteNode(
+                updatedNodes.add(new DccControlledFileApprovalRouteAssigneeResolver.ResolvedRouteNode(
                         node.stageNo(),
                         node.stageCode(),
                         node.stageName(),
@@ -1563,60 +1558,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (!replaced) {
             throw exception(CONTROLLED_FILE_ROUTE_NOT_CONFIGURED);
         }
-        return new ResolvedRoute(resolvedRoute.route(), updatedNodes);
-    }
-
-    private ResolvedRouteNode resolveRouteNode(DccCategoryApprovalRouteNodeDO routeNode, Long submitterUserId) {
-        List<Long> resolvedUserIds = resolveApprovers(routeNode, submitterUserId);
-        return new ResolvedRouteNode(
-                routeNode.getStageNo(),
-                routeNode.getStageCode(),
-                routeNode.getStageName(),
-                routeNode.getStageOrder(),
-                routeNode.getCandidateSourceType(),
-                routeNode.getCandidateSourceId(),
-                readCandidateSourceIds(routeNode.getCandidateSourceIds(), routeNode.getCandidateSourceId()),
-                routeNode.getApproveMethod(),
-                routeNode.getApproveRatio(),
-                routeNode.getRequireAllApprovals(),
-                resolvedUserIds
-        );
-    }
-
-    private List<Long> resolveApprovers(DccCategoryApprovalRouteNodeDO routeNode, Long submitterUserId) {
-        List<Long> candidateSourceIds = readCandidateSourceIds(routeNode.getCandidateSourceIds(), routeNode.getCandidateSourceId());
-        if ("USER".equalsIgnoreCase(routeNode.getCandidateSourceType())) {
-            return candidateSourceIds;
-        }
-        if (!"POSITION".equalsIgnoreCase(routeNode.getCandidateSourceType())) {
-            throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
-        }
-        LinkedHashSet<Long> userIds = new LinkedHashSet<>();
-        for (Long positionId : candidateSourceIds) {
-            if (positionRuntimeResolver.isUploaderDerivedPosition(positionId)) {
-                userIds.addAll(positionRuntimeResolver.resolveUserIds(positionId, submitterUserId, false));
-                continue;
-            }
-            positionAssignmentMapper.selectActiveListByPositionId(positionId).stream()
-                    .flatMap(assignment -> resolveAssignmentUsers(assignment).stream())
-                    .forEach(userIds::add);
-        }
-        if (userIds.isEmpty()) {
-            throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
-        }
-        return new ArrayList<>(userIds);
-    }
-
-    private List<Long> resolveAssignmentUsers(DccPositionAssignmentDO assignment) {
-        if (assignment.getUserId() != null) {
-            return List.of(assignment.getUserId());
-        }
-        if ("POST".equalsIgnoreCase(assignment.getAssignmentType()) && assignment.getSystemPostId() != null) {
-            return adminUserApi.getUserListByPostIds(List.of(assignment.getSystemPostId())).stream()
-                    .map(AdminUserRespDTO::getId)
-                    .toList();
-        }
-        return List.of();
+        return new DccControlledFileApprovalRouteAssigneeResolver.ResolvedRoute(resolvedRoute.route(), updatedNodes);
     }
 
     private ValidatedTaskActionContext validateTaskAction(Long userId, Long controlledFileId, String taskId,
@@ -1953,7 +1895,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         return respVO;
     }
 
-    private DccControlledFileRoutePreviewRespVO toRoutePreviewRespVO(ResolvedRouteNode node) {
+    private DccControlledFileRoutePreviewRespVO toRoutePreviewRespVO(
+            DccControlledFileApprovalRouteAssigneeResolver.ResolvedRouteNode node) {
         DccControlledFileRoutePreviewRespVO respVO = new DccControlledFileRoutePreviewRespVO();
         respVO.setStageNo(node.stageNo());
         respVO.setStageCode(node.stageCode());
@@ -1967,14 +1910,6 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         respVO.setRequireAllApprovals(node.requireAllApprovals());
         respVO.setResolvedUserIds(node.resolvedUserIds());
         return respVO;
-    }
-
-    private record ResolvedRoute(DccCategoryApprovalRouteDO route, List<ResolvedRouteNode> nodes) {
-    }
-
-    private record ResolvedRouteNode(Integer stageNo, String stageCode, String stageName, Integer stageOrder,
-                                     String candidateSourceType, Long candidateSourceId, List<Long> candidateSourceIds, String approveMethod,
-                                     Integer approveRatio, Boolean requireAllApprovals, List<Long> resolvedUserIds) {
     }
 
     private record ValidatedTaskActionContext(DccControlledFileDO file, DccControlledFileStageCodeEnum stageCode,
@@ -2008,20 +1943,6 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
 
     private String joinIds(List<Long> ids) {
         return ids.stream().map(String::valueOf).collect(Collectors.joining(","));
-    }
-
-    private Map<String, List<Long>> buildStartUserSelectAssigneeMap(List<ResolvedRouteNode> nodes) {
-        return nodes.stream()
-                .filter(node -> DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode().equals(node.stageCode()))
-                .collect(Collectors.toMap(ResolvedRouteNode::stageCode,
-                        ResolvedRouteNode::resolvedUserIds, (left, right) -> left, HashMap::new));
-    }
-
-    private Map<String, List<Long>> buildApproveUserSelectAssigneeMap(List<ResolvedRouteNode> nodes) {
-        return nodes.stream()
-                .filter(node -> !DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode().equals(node.stageCode()))
-                .collect(Collectors.toMap(ResolvedRouteNode::stageCode,
-                ResolvedRouteNode::resolvedUserIds, (left, right) -> left, HashMap::new));
     }
 
     private Map<String, List<Long>> buildStageAssigneeMapFromSnapshots(List<DccControlledFileRouteSnapshotDO> snapshots) {
