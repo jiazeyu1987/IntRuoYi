@@ -92,6 +92,40 @@ class DccFileTypeTaxonomyAdminServiceImplTest extends BaseDbUnitTest {
                 FILE_TYPE_TAXONOMY_INACTIVE);
     }
 
+    @Test
+    void listActiveDescendantIds_shouldIncludeSelectedNodeAndActiveChildrenOnly() {
+        Long level1 = createTaxonomy(null, "DESC-TECH", "技术文档-范围", 1);
+        Long level2 = createTaxonomy(level1, "DESC-PLAN", "策划文件-范围", 2);
+        Long level3 = createTaxonomy(level2, "DESC-BOOK", "项目策划书-范围", 3);
+        Long level4Active = createTaxonomy(level3, "DESC-DRAFT", "草案-范围", 4);
+        Long level4Inactive = createTaxonomy(level3, "DESC-OLD", "停用-范围", 5);
+        DccFileTypeTaxonomyDO inactive = taxonomyMapper.selectById(level4Inactive);
+        inactive.setActive(Boolean.FALSE);
+        taxonomyMapper.updateById(inactive);
+
+        List<Long> descendantIds = taxonomyAdminService.listActiveDescendantIds(level3);
+
+        assertEquals(List.of(level3, level4Active), descendantIds);
+    }
+
+    @Test
+    void listActiveDescendantPathsAndResolveByPath_shouldSupportLegacyControlledFiles() {
+        Long level1 = createTaxonomy(null, "PATH-TECH", "技术文档-路径", 1);
+        Long level2 = createTaxonomy(level1, "PATH-PLAN", "策划文件-路径", 2);
+        Long level3 = createTaxonomy(level2, "PATH-BOOK", "项目策划书-路径", 3);
+        Long level4 = createTaxonomy(level3, "PATH-DRAFT", "草案-路径", 4);
+
+        List<DccFileTypeTaxonomyPath> paths = taxonomyAdminService.listActiveDescendantPaths(level3);
+
+        assertEquals(List.of(level3, level4), paths.stream().map(DccFileTypeTaxonomyPath::id).toList());
+        assertEquals(level3, taxonomyAdminService.resolveActiveIdByPath(
+                "技术文档-路径", "策划文件-路径", "项目策划书-路径", null, null));
+        assertEquals(level4, taxonomyAdminService.resolveActiveIdByPath(
+                "技术文档-路径", "策划文件-路径", "项目策划书-路径", "草案-路径", null));
+        assertNull(taxonomyAdminService.resolveActiveIdByPath(
+                "技术文档-路径", "策划文件-路径", "不存在", null, null));
+    }
+
     private Long createTaxonomy(Long parentId, String code, String name, int sort) {
         return taxonomyAdminService.createTaxonomy(req(parentId, code, name, sort));
     }

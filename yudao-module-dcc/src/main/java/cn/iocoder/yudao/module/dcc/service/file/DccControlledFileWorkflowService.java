@@ -27,6 +27,10 @@ public interface DccControlledFileWorkflowService {
 
     Long submitControlledFileWithoutApproval(Long userId, DccControlledFileSubmitReqVO reqVO);
 
+    PageResult<DccControlledFileRespVO> getUploadRevisionCandidates(Long userId, Long dccProjectCodeId,
+                                                                    Long fileTypeTaxonomyId, String keyword,
+                                                                    Integer pageNo, Integer pageSize);
+
     PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO);
 
     DccControlledFileRespVO getControlledFile(Long id);

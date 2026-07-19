@@ -258,6 +258,51 @@ class DccControlledFileMapperTest extends BaseDbUnitTest {
         assertEquals(List.of(direct.getId(), ledgerOnly.getId()), ids);
     }
 
+    @Test
+    void selectWorkflowList_fileTypeTaxonomyPathsIncludeLegacyNameOnlyRows() {
+        DccControlledFileDO idMatched = insertControlledFile(714L, "分类ID文件", "taxonomy-id.pdf", "TX-ID");
+        DccControlledFileDO pathMatched = insertControlledFile(715L, "历史路径文件", "taxonomy-path.pdf", "TX-PATH");
+        DccControlledFileDO childPathMatched = insertControlledFile(716L, "历史子路径文件", "taxonomy-child.pdf", "TX-CHILD");
+        DccControlledFileDO inactiveChildPath = insertControlledFile(717L, "停用子路径文件", "taxonomy-inactive.pdf", "TX-INACTIVE");
+        executeUpdate("UPDATE dcc_controlled_file SET file_type_taxonomy_id = ? WHERE id = ?",
+                8803L, idMatched.getId());
+        executeUpdate("""
+                UPDATE dcc_controlled_file
+                   SET file_type_taxonomy_id = NULL,
+                       file_type_level1 = ?, file_type_level2 = ?, file_type_level3 = ?, file_type_level4 = NULL,
+                       file_type_level5 = NULL
+                 WHERE id = ?
+                """, "一级", "二级", "三级", pathMatched.getId());
+        executeUpdate("""
+                UPDATE dcc_controlled_file
+                   SET file_type_taxonomy_id = NULL,
+                       file_type_level1 = ?, file_type_level2 = ?, file_type_level3 = ?, file_type_level4 = ?,
+                       file_type_level5 = NULL
+                 WHERE id = ?
+                """, "一级", "二级", "三级", "四级", childPathMatched.getId());
+        executeUpdate("""
+                UPDATE dcc_controlled_file
+                   SET file_type_taxonomy_id = NULL,
+                       file_type_level1 = ?, file_type_level2 = ?, file_type_level3 = ?, file_type_level4 = ?,
+                       file_type_level5 = NULL
+                 WHERE id = ?
+                """, "一级", "二级", "三级", "停用四级", inactiveChildPath.getId());
+
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(20);
+        reqVO.setFileTypeTaxonomyIds(List.of(8803L, 8804L));
+        reqVO.setFileTypeTaxonomyPaths(List.of(
+                new DccControlledFilePageReqVO.FileTypeTaxonomyPathFilter("一级", "二级", "三级", null, null),
+                new DccControlledFilePageReqVO.FileTypeTaxonomyPathFilter("一级", "二级", "三级", "四级", null)));
+
+        List<Long> ids = controlledFileMapper.selectWorkflowList(reqVO).stream()
+                .map(DccControlledFileDO::getId)
+                .toList();
+
+        assertEquals(List.of(childPathMatched.getId(), pathMatched.getId(), idMatched.getId()), ids);
+    }
+
     private DccControlledFileDO insertControlledFile(Long masterId, String title, String fileName, String fileNumber) {
         executeUpdate("""
                 INSERT INTO dcc_controlled_file_master

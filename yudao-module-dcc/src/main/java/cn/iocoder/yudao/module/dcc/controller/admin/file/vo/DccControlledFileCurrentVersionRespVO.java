@@ -81,6 +81,27 @@ public class DccControlledFileCurrentVersionRespVO {
     @Schema(description = "Product name")
     private String productName;
 
+    @Schema(description = "DCC project code id")
+    private Long dccProjectCodeId;
+
+    @Schema(description = "DCC file type taxonomy id")
+    private Long fileTypeTaxonomyId;
+
+    @Schema(description = "DCC file type level 1")
+    private String fileTypeLevel1;
+
+    @Schema(description = "DCC file type level 2")
+    private String fileTypeLevel2;
+
+    @Schema(description = "DCC file type level 3")
+    private String fileTypeLevel3;
+
+    @Schema(description = "DCC file type level 4")
+    private String fileTypeLevel4;
+
+    @Schema(description = "DCC file type level 5")
+    private String fileTypeLevel5;
+
     @Schema(description = "Whether the same version chain has an unfinished workflow")
     private Boolean modifying;
 }

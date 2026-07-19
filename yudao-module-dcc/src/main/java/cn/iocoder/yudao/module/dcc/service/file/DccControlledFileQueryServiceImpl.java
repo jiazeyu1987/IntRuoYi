@@ -66,6 +66,7 @@ import cn.iocoder.yudao.module.dcc.service.download.DccDownloadFileBinary;
 import cn.iocoder.yudao.module.dcc.service.download.DccDownloadPolicyContext;
 import cn.iocoder.yudao.module.dcc.service.download.DccDownloadPolicyDecision;
 import cn.iocoder.yudao.module.dcc.service.download.DccDownloadPolicyService;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyAdminService;
 import cn.iocoder.yudao.module.dcc.service.preview.DccControlledPreviewAccessService;
 import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessRequest;
 import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessResult;
@@ -200,6 +201,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private DccProjectCodeAssignmentMapper projectCodeAssignmentMapper;
     @Resource
     private DccProjectCodeAssignmentFileMapper projectCodeAssignmentFileMapper;
+    @Resource
+    private DccFileTypeTaxonomyAdminService fileTypeTaxonomyAdminService;
     @Override
     public PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO) {
         Set<Long> requestedDirectoryIds = resolveRequestedDirectoryIds(reqVO);
@@ -1136,6 +1139,11 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         copiedReqVO.setIncludeDescendantDirectories(reqVO.getIncludeDescendantDirectories());
         copiedReqVO.setLatestVersionOnly(reqVO.getLatestVersionOnly());
         copiedReqVO.setDccProjectCodeId(reqVO.getDccProjectCodeId());
+        copiedReqVO.setFileTypeTaxonomyId(reqVO.getFileTypeTaxonomyId());
+        copiedReqVO.setFileTypeTaxonomyIds(reqVO.getFileTypeTaxonomyIds());
+        copiedReqVO.setRecognitionStatus(reqVO.getRecognitionStatus());
+        copiedReqVO.setBatchRecognitionTaskId(reqVO.getBatchRecognitionTaskId());
+        copiedReqVO.setQuickFilter(reqVO.getQuickFilter());
         return copiedReqVO;
     }
 
@@ -1295,6 +1303,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setProjectCodeRecognitionText(file.getProjectCodeRecognitionText());
         respVO.setProjectCodeRecognizedBy(file.getProjectCodeRecognizedBy());
         respVO.setProjectCodeRecognizedTime(file.getProjectCodeRecognizedTime());
+        respVO.setFileTypeTaxonomyId(resolveResponseFileTypeTaxonomyId(file));
         respVO.setFileTypeLevel1(file.getFileTypeLevel1());
         respVO.setFileTypeLevel2(file.getFileTypeLevel2());
         respVO.setFileTypeLevel3(file.getFileTypeLevel3());
@@ -1394,6 +1403,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setProjectCodeRecognitionText(file.getProjectCodeRecognitionText());
         respVO.setProjectCodeRecognizedBy(file.getProjectCodeRecognizedBy());
         respVO.setProjectCodeRecognizedTime(file.getProjectCodeRecognizedTime());
+        respVO.setFileTypeTaxonomyId(resolveResponseFileTypeTaxonomyId(file));
         respVO.setFileTypeLevel1(file.getFileTypeLevel1());
         respVO.setFileTypeLevel2(file.getFileTypeLevel2());
         respVO.setFileTypeLevel3(file.getFileTypeLevel3());
@@ -2015,6 +2025,23 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             throw exception(CONTROLLED_FILE_CATEGORY_DISABLED);
         }
         return category;
+    }
+
+    private Long resolveResponseFileTypeTaxonomyId(DccControlledFileDO file) {
+        if (file.getFileTypeTaxonomyId() != null) {
+            return file.getFileTypeTaxonomyId();
+        }
+        if (StrUtil.isBlank(file.getFileTypeLevel1())
+                || StrUtil.isBlank(file.getFileTypeLevel2())
+                || StrUtil.isBlank(file.getFileTypeLevel3())) {
+            return null;
+        }
+        return fileTypeTaxonomyAdminService.resolveActiveIdByPath(
+                file.getFileTypeLevel1(),
+                file.getFileTypeLevel2(),
+                file.getFileTypeLevel3(),
+                file.getFileTypeLevel4(),
+                file.getFileTypeLevel5());
     }
 
     private void recordAccess(Long fileId, Long userId, DccAccessTypeEnum accessType, boolean allowed, String reason) {

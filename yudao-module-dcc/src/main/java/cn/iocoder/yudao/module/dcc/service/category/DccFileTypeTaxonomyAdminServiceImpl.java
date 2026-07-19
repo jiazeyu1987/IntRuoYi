@@ -88,19 +88,73 @@ public class DccFileTypeTaxonomyAdminServiceImpl implements DccFileTypeTaxonomyA
 
     @Override
     public List<DccFileTypeTaxonomyDO> getTaxonomyList() {
-        return taxonomyMapper.selectList().stream()
-                .sorted(Comparator
-                        .comparing(DccFileTypeTaxonomyDO::getLevelNo, Comparator.nullsLast(Integer::compareTo))
-                        .thenComparing(DccFileTypeTaxonomyDO::getSort, Comparator.nullsLast(Integer::compareTo))
-                        .thenComparing(DccFileTypeTaxonomyDO::getId, Comparator.nullsLast(Long::compareTo)))
-                .toList();
+        return sortTaxonomies(taxonomyMapper.selectList());
     }
 
     @Override
     public DccFileTypeTaxonomyPath resolveActivePath(Long id) {
         DccFileTypeTaxonomyDO current = validateExists(id);
-        Map<Long, DccFileTypeTaxonomyDO> byId = new LinkedHashMap<>();
-        taxonomyMapper.selectList().forEach(item -> byId.put(item.getId(), item));
+        Map<Long, DccFileTypeTaxonomyDO> byId = buildTaxonomyMap();
+        return buildActivePath(current, byId);
+    }
+
+    @Override
+    public List<Long> listActiveDescendantIds(Long id) {
+        resolveActivePath(id);
+        List<DccFileTypeTaxonomyDO> activeRows = sortTaxonomies(taxonomyMapper.selectList()).stream()
+                .filter(item -> Boolean.TRUE.equals(item.getActive()))
+                .toList();
+        Map<Long, List<DccFileTypeTaxonomyDO>> childrenByParentId = new LinkedHashMap<>();
+        for (DccFileTypeTaxonomyDO row : activeRows) {
+            childrenByParentId.computeIfAbsent(row.getParentId(), key -> new ArrayList<>()).add(row);
+        }
+        List<Long> descendantIds = new ArrayList<>();
+        collectActiveDescendantIds(id, childrenByParentId, new HashSet<>(), descendantIds);
+        return descendantIds;
+    }
+
+    @Override
+    public List<DccFileTypeTaxonomyPath> listActiveDescendantPaths(Long id) {
+        List<Long> descendantIds = listActiveDescendantIds(id);
+        Map<Long, DccFileTypeTaxonomyDO> byId = buildTaxonomyMap();
+        return descendantIds.stream()
+                .map(descendantId -> {
+                    DccFileTypeTaxonomyDO row = byId.get(descendantId);
+                    if (row == null) {
+                        throw exception(FILE_TYPE_TAXONOMY_NOT_EXISTS);
+                    }
+                    return buildActivePath(row, byId);
+                })
+                .toList();
+    }
+
+    @Override
+    public Long resolveActiveIdByPath(String level1, String level2, String level3, String level4, String level5) {
+        DccFileTypeTaxonomyPath expected = new DccFileTypeTaxonomyPath(null,
+                normalizeName(level1), normalizeName(level2), normalizeName(level3),
+                normalizeName(level4), normalizeName(level5));
+        if (StrUtil.isBlank(expected.level1())
+                || StrUtil.isBlank(expected.level2())
+                || StrUtil.isBlank(expected.level3())) {
+            return null;
+        }
+        Map<Long, DccFileTypeTaxonomyDO> byId = buildTaxonomyMap();
+        return sortTaxonomies(List.copyOf(byId.values())).stream()
+                .filter(item -> Boolean.TRUE.equals(item.getActive()))
+                .map(item -> buildActivePath(item, byId))
+                .filter(path -> Objects.equals(normalizeName(path.level1()), expected.level1())
+                        && Objects.equals(normalizeName(path.level2()), expected.level2())
+                        && Objects.equals(normalizeName(path.level3()), expected.level3())
+                        && Objects.equals(normalizeName(path.level4()), expected.level4())
+                        && Objects.equals(normalizeName(path.level5()), expected.level5()))
+                .map(DccFileTypeTaxonomyPath::id)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private DccFileTypeTaxonomyPath buildActivePath(DccFileTypeTaxonomyDO current,
+                                                    Map<Long, DccFileTypeTaxonomyDO> byId) {
+        Long originalId = current == null ? null : current.getId();
         List<String> names = new ArrayList<>();
         Set<Long> visited = new HashSet<>();
         while (current != null && !ROOT_PARENT_ID.equals(current.getParentId())) {
@@ -128,8 +182,22 @@ public class DccFileTypeTaxonomyAdminServiceImpl implements DccFileTypeTaxonomyA
         if (names.isEmpty() || names.size() > MAX_LEVEL_NO) {
             throw exception(FILE_TYPE_TAXONOMY_LEVEL_INVALID);
         }
-        return new DccFileTypeTaxonomyPath(id, level(names, 0), level(names, 1), level(names, 2),
+        return new DccFileTypeTaxonomyPath(originalId,
+                level(names, 0), level(names, 1), level(names, 2),
                 level(names, 3), level(names, 4));
+    }
+
+    private void collectActiveDescendantIds(Long id,
+                                            Map<Long, List<DccFileTypeTaxonomyDO>> childrenByParentId,
+                                            Set<Long> visited,
+                                            List<Long> descendantIds) {
+        if (id == null || !visited.add(id)) {
+            throw exception(FILE_TYPE_TAXONOMY_LEVEL_INVALID);
+        }
+        descendantIds.add(id);
+        for (DccFileTypeTaxonomyDO child : childrenByParentId.getOrDefault(id, List.of())) {
+            collectActiveDescendantIds(child.getId(), childrenByParentId, visited, descendantIds);
+        }
     }
 
     private void normalizeForCreate(DccFileTypeTaxonomyDO taxonomy) {
@@ -158,6 +226,12 @@ public class DccFileTypeTaxonomyAdminServiceImpl implements DccFileTypeTaxonomyA
         return taxonomy;
     }
 
+    private Map<Long, DccFileTypeTaxonomyDO> buildTaxonomyMap() {
+        Map<Long, DccFileTypeTaxonomyDO> byId = new LinkedHashMap<>();
+        taxonomyMapper.selectList().forEach(item -> byId.put(item.getId(), item));
+        return byId;
+    }
+
     private void validateDuplicateSibling(DccFileTypeTaxonomyDO taxonomy) {
         Long parentId = normalizeParentId(taxonomy.getParentId());
         String code = StrUtil.trim(taxonomy.getCode());
@@ -184,5 +258,18 @@ public class DccFileTypeTaxonomyAdminServiceImpl implements DccFileTypeTaxonomyA
 
     private String level(List<String> names, int index) {
         return names.size() > index ? names.get(index) : null;
+    }
+
+    private String normalizeName(String name) {
+        return StrUtil.trimToNull(name);
+    }
+
+    private List<DccFileTypeTaxonomyDO> sortTaxonomies(List<DccFileTypeTaxonomyDO> rows) {
+        return rows.stream()
+                .sorted(Comparator
+                        .comparing(DccFileTypeTaxonomyDO::getLevelNo, Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(DccFileTypeTaxonomyDO::getSort, Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(DccFileTypeTaxonomyDO::getId, Comparator.nullsLast(Long::compareTo)))
+                .toList();
     }
 }

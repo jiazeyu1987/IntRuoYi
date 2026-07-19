@@ -38,6 +38,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccPositionAssignmentDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteNodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
@@ -51,6 +52,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
@@ -61,6 +63,9 @@ import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStageCodeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyAdminService;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyPath;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
 import cn.iocoder.yudao.module.dcc.service.position.DccApprovalPositionRuntimeResolver;
 import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketBoundFile;
@@ -110,6 +115,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_NOT_LEAF;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TASK_TARGET_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TRAINING_RECORD_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_TICKET_INVALID;
@@ -121,6 +127,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.EXTERNAL_FILE_REVIEW_ENDPOINT_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_TYPE_TAXONOMY_LEVEL_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.ROUTE_PREVIEW_APPROVER_NOT_FOUND;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -167,6 +174,12 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     private FileMapper fileMapper;
     @Mock
     private FileService fileService;
+    @Mock
+    private DccProjectCodeMapper projectCodeMapper;
+    @Mock
+    private DccFileTypeTaxonomyAdminService fileTypeTaxonomyAdminService;
+    @Mock
+    private DccControlledFileQueryService queryService;
     @Mock
     private BpmProcessInstanceApi bpmProcessInstanceApi;
     @Mock
@@ -217,6 +230,20 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 any(DccFileCategoryPermissionActionEnum.class))).thenReturn(true);
         lenient().when(controlledFileMasterMapper.selectByIdForUpdate(any(Long.class))).thenAnswer(invocation ->
                 DccControlledFileMasterDO.builder().id(invocation.getArgument(0)).build());
+        lenient().when(projectCodeMapper.selectById(3000L)).thenReturn(DccProjectCodeDO.builder()
+                .id(3000L)
+                .projectName("验证项目")
+                .projectCode("PRJ-20260719")
+                .status(DccProjectCodeStatusConstants.ENABLE)
+                .build());
+        lenient().when(fileTypeTaxonomyAdminService.resolveActivePath(8803L))
+                .thenReturn(defaultTaxonomyPath());
+        lenient().when(fileTypeTaxonomyAdminService.listActiveDescendantIds(8803L))
+                .thenReturn(List.of(8803L, 8804L));
+        lenient().when(fileTypeTaxonomyAdminService.listActiveDescendantPaths(8803L))
+                .thenReturn(List.of(
+                        new DccFileTypeTaxonomyPath(8803L, "一级", "二级", "三级", null, null),
+                        new DccFileTypeTaxonomyPath(8804L, "一级", "二级", "三级", "四级", null)));
     }
 
     @AfterEach
@@ -282,6 +309,13 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(101L, fileCaptor.getValue().getDrawingPdfFileId());
         assertEquals("PRD20260525001", fileCaptor.getValue().getProductCode());
         assertEquals("离心泵", fileCaptor.getValue().getProductName());
+        assertEquals(3000L, fileCaptor.getValue().getDccProjectCodeId());
+        assertEquals(8803L, fileCaptor.getValue().getFileTypeTaxonomyId());
+        assertEquals("一级", fileCaptor.getValue().getFileTypeLevel1());
+        assertEquals("二级", fileCaptor.getValue().getFileTypeLevel2());
+        assertEquals("三级", fileCaptor.getValue().getFileTypeLevel3());
+        assertEquals("四级", fileCaptor.getValue().getFileTypeLevel4());
+        assertNull(fileCaptor.getValue().getFileTypeLevel5());
         assertEquals(Boolean.FALSE, fileCaptor.getValue().getNeedTraining());
         assertEquals("CONTROLLED_FILE", fileCaptor.getValue().getProcessType());
         assertEquals(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus(), fileCaptor.getValue().getStatus());
@@ -320,6 +354,36 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 "UT-ORIGINAL", 99L, "session-1", "SOURCE", 900L));
         verify(uploadTicketService).markBound(new DccUploadTicketMarkBoundCommand(
                 "UT-DRAWING", 99L, "session-1", "DRAWING_PDF", 900L));
+    }
+
+    @Test
+    void submitControlledFile_missingProjectOrTaxonomy_failsBeforeInsert() {
+        DccControlledFileSubmitReqVO missingProjectReqVO = buildSubmitReqVO("V1.0");
+        missingProjectReqVO.setDccProjectCodeId(null);
+
+        assertServiceException(() -> workflowService.submitControlledFile(99L, missingProjectReqVO),
+                CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
+
+        DccControlledFileSubmitReqVO missingTaxonomyReqVO = buildSubmitReqVO("V1.0");
+        missingTaxonomyReqVO.setFileTypeTaxonomyId(null);
+
+        assertServiceException(() -> workflowService.submitControlledFile(99L, missingTaxonomyReqVO),
+                CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
+        verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
+        verify(bpmProcessInstanceApi, never()).createProcessInstance(any(Long.class), any());
+    }
+
+    @Test
+    void submitControlledFile_taxonomyMustReachThirdLevel() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
+        when(fileTypeTaxonomyAdminService.resolveActivePath(8803L))
+                .thenReturn(new DccFileTypeTaxonomyPath(8803L, "一级", "二级", null, null, null));
+
+        assertServiceException(() -> workflowService.submitControlledFile(99L, reqVO),
+                FILE_TYPE_TAXONOMY_LEVEL_INVALID);
+
+        verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
+        verify(bpmProcessInstanceApi, never()).createProcessInstance(any(Long.class), any());
     }
 
     @Test
@@ -383,6 +447,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     void submitControlledFile_unfinishedSameNumberWorkflow_throwsInProgress() {
         DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.1");
         reqVO.setChangeType(DccControlledFileChangeTypeEnum.REVISION.getCode());
+        reqVO.setRevisionTargetControlledFileId(800L);
         mockCommonSubmitDependencies();
         DccControlledFileMasterDO master = DccControlledFileMasterDO.builder()
                 .id(700L)
@@ -397,6 +462,9 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .id(800L)
                 .masterId(700L)
                 .versionNo("V1.0")
+                .fileNumber("SOP-001")
+                .dccProjectCodeId(3000L)
+                .fileTypeTaxonomyId(8803L)
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .sourceFileId(88L)
                 .originalFileId(88L)
@@ -424,6 +492,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     void submitControlledFile_revisionRequiresUniqueCurrentVersionAndPersistsOriginalPath() {
         DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.1");
         reqVO.setChangeType(DccControlledFileChangeTypeEnum.REVISION.getCode());
+        reqVO.setRevisionTargetControlledFileId(800L);
         reqVO.setFileName("SOP-001-修订");
         mockCommonSubmitDependencies();
         DccControlledFileMasterDO master = DccControlledFileMasterDO.builder()
@@ -443,12 +512,16 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .fileName("SOP-001")
                 .fileNumber("SOP-001")
                 .versionNo("V1.0")
+                .dccProjectCodeId(3000L)
+                .fileTypeTaxonomyId(8803L)
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .sourceFileId(88L)
                 .originalFileId(88L)
                 .build();
         when(controlledFileMasterMapper.selectListByFileNumber("SOP-001")).thenReturn(List.of(master));
         when(controlledFileMapper.selectById(800L)).thenReturn(activeFile);
+        when(controlledFileMapper.selectAssociatedFilesByProjectCodeId(3000L, List.of(800L)))
+                .thenReturn(List.of(activeFile));
         lenient().when(controlledFileMapper.selectListByMasterId(700L)).thenReturn(List.of(activeFile));
         mockSingleStageRoute();
         doAnswer(invocation -> {
@@ -466,6 +539,158 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(DccControlledFileChangeTypeEnum.REVISION.getCode(), fileCaptor.getValue().getChangeType());
         assertEquals(88L, fileCaptor.getValue().getOriginalFileId());
         assertEquals(100L, fileCaptor.getValue().getSourceFileId());
+        assertEquals(3000L, fileCaptor.getValue().getDccProjectCodeId());
+        assertEquals(8803L, fileCaptor.getValue().getFileTypeTaxonomyId());
+    }
+
+    @Test
+    void submitControlledFile_revisionTargetIsRequiredAndMustMatchProjectAndTaxonomyScope() {
+        DccControlledFileSubmitReqVO missingTargetReqVO = buildSubmitReqVO("V1.1");
+        missingTargetReqVO.setChangeType(DccControlledFileChangeTypeEnum.REVISION.getCode());
+        mockCommonSubmitDependencies();
+        DccControlledFileMasterDO master = DccControlledFileMasterDO.builder()
+                .id(700L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .currentActiveControlledFileId(800L)
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build();
+        DccControlledFileDO activeFile = DccControlledFileDO.builder()
+                .id(800L)
+                .masterId(700L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .versionNo("V1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .sourceFileId(88L)
+                .originalFileId(88L)
+                .dccProjectCodeId(3000L)
+                .fileTypeTaxonomyId(8803L)
+                .build();
+        when(controlledFileMasterMapper.selectListByFileNumber("SOP-001")).thenReturn(List.of(master));
+        when(controlledFileMapper.selectById(800L)).thenReturn(activeFile);
+        lenient().when(controlledFileMapper.selectListByMasterId(700L)).thenReturn(List.of(activeFile));
+
+        assertServiceException(() -> workflowService.submitControlledFile(99L, missingTargetReqVO),
+                CONTROLLED_FILE_TASK_TARGET_INVALID);
+
+        DccControlledFileSubmitReqVO mismatchProjectReqVO = buildSubmitReqVO("V1.1");
+        mismatchProjectReqVO.setChangeType(DccControlledFileChangeTypeEnum.REVISION.getCode());
+        mismatchProjectReqVO.setRevisionTargetControlledFileId(800L);
+        when(controlledFileMapper.selectAssociatedFilesByProjectCodeId(3000L, List.of(800L)))
+                .thenReturn(List.of());
+
+        assertServiceException(() -> workflowService.submitControlledFile(99L, mismatchProjectReqVO),
+                CONTROLLED_FILE_TASK_TARGET_INVALID);
+
+        DccControlledFileSubmitReqVO mismatchTaxonomyReqVO = buildSubmitReqVO("V1.1");
+        mismatchTaxonomyReqVO.setChangeType(DccControlledFileChangeTypeEnum.REVISION.getCode());
+        mismatchTaxonomyReqVO.setRevisionTargetControlledFileId(800L);
+        DccControlledFileDO taxonomyMismatchFile = DccControlledFileDO.builder()
+                .id(800L)
+                .masterId(700L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .versionNo("V1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .sourceFileId(88L)
+                .originalFileId(88L)
+                .dccProjectCodeId(3000L)
+                .fileTypeTaxonomyId(9900L)
+                .build();
+        when(controlledFileMapper.selectById(800L)).thenReturn(taxonomyMismatchFile);
+        when(controlledFileMapper.selectAssociatedFilesByProjectCodeId(3000L, List.of(800L)))
+                .thenReturn(List.of(taxonomyMismatchFile));
+
+        assertServiceException(() -> workflowService.submitControlledFile(99L, mismatchTaxonomyReqVO),
+                CONTROLLED_FILE_TASK_TARGET_INVALID);
+
+        verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
+        verify(bpmProcessInstanceApi, never()).createProcessInstance(any(Long.class), any());
+    }
+
+    @Test
+    void getUploadRevisionCandidates_buildsFixedActiveLatestProjectTaxonomyQuery() {
+        DccControlledFileRespVO candidate = new DccControlledFileRespVO();
+        candidate.setId(800L);
+        candidate.setFileName("SOP-001");
+        PageResult<DccControlledFileRespVO> pageResult = new PageResult<>(List.of(candidate), 1L);
+        when(queryService.getControlledFilePage(eq(99L), any(DccControlledFilePageReqVO.class)))
+                .thenReturn(pageResult);
+
+        PageResult<DccControlledFileRespVO> result =
+                workflowService.getUploadRevisionCandidates(99L, 3000L, 8803L, " SOP ", 2, 20);
+
+        assertEquals(pageResult, result);
+        ArgumentCaptor<DccControlledFilePageReqVO> reqCaptor =
+                ArgumentCaptor.forClass(DccControlledFilePageReqVO.class);
+        verify(queryService).getControlledFilePage(eq(99L), reqCaptor.capture());
+        assertEquals(2, reqCaptor.getValue().getPageNo());
+        assertEquals(20, reqCaptor.getValue().getPageSize());
+        assertEquals("SOP", reqCaptor.getValue().getKeyword());
+        assertEquals(3000L, reqCaptor.getValue().getDccProjectCodeId());
+        assertEquals(List.of(8803L, 8804L), reqCaptor.getValue().getFileTypeTaxonomyIds());
+        assertEquals(2, reqCaptor.getValue().getFileTypeTaxonomyPaths().size());
+        assertEquals("三级", reqCaptor.getValue().getFileTypeTaxonomyPaths().get(0).getLevel3());
+        assertEquals("四级", reqCaptor.getValue().getFileTypeTaxonomyPaths().get(1).getLevel4());
+        assertEquals(DccControlledFileStatusEnum.ACTIVE.getStatus(), reqCaptor.getValue().getStatus());
+        assertEquals(DccControlledFileProcessTypeEnum.CONTROLLED_FILE.getCode(), reqCaptor.getValue().getProcessType());
+        assertEquals(Boolean.TRUE, reqCaptor.getValue().getLatestVersionOnly());
+    }
+
+    @Test
+    void submitControlledFile_revisionTargetMayMatchLegacyFileTypePathWhenIdIsMissing() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.1");
+        reqVO.setChangeType(DccControlledFileChangeTypeEnum.REVISION.getCode());
+        reqVO.setRevisionTargetControlledFileId(800L);
+        mockCommonSubmitDependencies();
+        DccControlledFileMasterDO master = DccControlledFileMasterDO.builder()
+                .id(700L)
+                .categoryId(10L)
+                .directoryId(21L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .currentActiveControlledFileId(800L)
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build();
+        DccControlledFileDO legacyActiveFile = DccControlledFileDO.builder()
+                .id(800L)
+                .masterId(700L)
+                .categoryId(10L)
+                .directoryId(21L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .versionNo("V1.0")
+                .dccProjectCodeId(3000L)
+                .fileTypeLevel1("一级")
+                .fileTypeLevel2("二级")
+                .fileTypeLevel3("三级")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .sourceFileId(88L)
+                .originalFileId(88L)
+                .build();
+        when(controlledFileMasterMapper.selectListByFileNumber("SOP-001")).thenReturn(List.of(master));
+        when(controlledFileMapper.selectById(800L)).thenReturn(legacyActiveFile);
+        when(controlledFileMapper.selectAssociatedFilesByProjectCodeId(3000L, List.of(800L)))
+                .thenReturn(List.of(legacyActiveFile));
+        when(fileTypeTaxonomyAdminService.resolveActiveIdByPath("一级", "二级", "三级", null, null))
+                .thenReturn(8803L);
+        lenient().when(controlledFileMapper.selectListByMasterId(700L)).thenReturn(List.of(legacyActiveFile));
+        mockSingleStageRoute();
+        doAnswer(invocation -> {
+            DccControlledFileDO file = invocation.getArgument(0);
+            file.setId(911L);
+            return 1;
+        }).when(controlledFileMapper).insert(any(DccControlledFileDO.class));
+        when(bpmProcessInstanceApi.createProcessInstance(any(Long.class), any())).thenReturn("proc-revision-legacy");
+
+        Long fileId = workflowService.submitControlledFile(99L, reqVO);
+
+        assertEquals(911L, fileId);
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).insert(fileCaptor.capture());
+        assertEquals(8803L, fileCaptor.getValue().getFileTypeTaxonomyId());
+        assertEquals(3000L, fileCaptor.getValue().getDccProjectCodeId());
     }
 
     @Test
@@ -2824,6 +3049,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setDrawingPdfUploadTicket("UT-DRAWING");
         reqVO.setProductMasterId(5000L);
         reqVO.setProductCode("PRD20260525001");
+        reqVO.setDccProjectCodeId(3000L);
+        reqVO.setFileTypeTaxonomyId(8803L);
         reqVO.setNeedTraining(Boolean.FALSE);
         reqVO.setProcessType("CONTROLLED_FILE");
         reqVO.setChangeType(DccControlledFileChangeTypeEnum.NEW.getCode());
@@ -2845,6 +3072,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setDrawingPdfFileId(101L);
         reqVO.setProductMasterId(5000L);
         reqVO.setProductCode("PRD20260525001");
+        reqVO.setDccProjectCodeId(3000L);
+        reqVO.setFileTypeTaxonomyId(8803L);
         reqVO.setNeedTraining(Boolean.FALSE);
         reqVO.setProcessType("CONTROLLED_FILE");
         reqVO.setChangeType(DccControlledFileChangeTypeEnum.NEW.getCode());
@@ -2865,6 +3094,10 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .nameCn("离心泵")
                 .status("ENABLE")
                 .build();
+    }
+
+    private DccFileTypeTaxonomyPath defaultTaxonomyPath() {
+        return new DccFileTypeTaxonomyPath(8803L, "一级", "二级", "三级", "四级", null);
     }
 
     private DccFileDirectoryDO directory(Long id, Long parentId, String name) {

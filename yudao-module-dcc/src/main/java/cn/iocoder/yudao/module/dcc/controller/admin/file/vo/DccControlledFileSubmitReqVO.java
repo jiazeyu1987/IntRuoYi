@@ -41,6 +41,12 @@ public class DccControlledFileSubmitReqVO {
 
     private String productCode;
 
+    private Long dccProjectCodeId;
+
+    private Long fileTypeTaxonomyId;
+
+    private Long revisionTargetControlledFileId;
+
     private Boolean needTraining;
 
     private String processType;
