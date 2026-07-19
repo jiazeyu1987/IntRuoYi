@@ -49,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @Import(DccFileCategoryAdminServiceImpl.class)
@@ -80,6 +81,8 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
     private DataSource dataSource;
     @MockitoBean
     private DccIntAuthFileCategoryClient intAuthFileCategoryClient;
+    @MockitoBean
+    private DccFileTypeTaxonomyAdminService fileTypeTaxonomyAdminService;
 
     @Test
     void getCategoryList_readsLocalTableWithoutCallingIntAuth() {
@@ -149,6 +152,26 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
         DccFileCategoryDO category = categoryMapper.selectById(categoryId);
         assertEquals("LOCAL", category.getSource());
         assertEquals("INPUT", category.getLifecycleStage());
+    }
+
+    @Test
+    void createCategory_withFileTypeTaxonomy_validatesActiveTaxonomyPath() {
+        DccFileCategorySaveReqVO reqVO = new DccFileCategorySaveReqVO();
+        reqVO.setCode("LOCAL-TAXONOMY");
+        reqVO.setName("Local Taxonomy");
+        reqVO.setActive(Boolean.TRUE);
+        reqVO.setSort(1);
+        reqVO.setSource("LOCAL");
+        reqVO.setLifecycleStage("PLAN");
+        reqVO.setFileTypeTaxonomyId(8801L);
+        when(fileTypeTaxonomyAdminService.resolveActivePath(8801L)).thenReturn(new DccFileTypeTaxonomyPath(
+                8801L, "技术文档", "01 plan 策划", "项目策划书", "草案", "归档件"));
+
+        Long categoryId = categoryAdminService.createCategory(reqVO);
+
+        DccFileCategoryDO category = categoryMapper.selectById(categoryId);
+        assertEquals(8801L, category.getFileTypeTaxonomyId());
+        verify(fileTypeTaxonomyAdminService).resolveActivePath(8801L);
     }
 
     @Test

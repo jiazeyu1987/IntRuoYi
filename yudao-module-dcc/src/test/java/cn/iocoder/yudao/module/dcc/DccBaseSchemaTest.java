@@ -27,6 +27,8 @@ class DccBaseSchemaTest {
             "create_time", "update_time", "creator", "updater", "deleted", "tenant_id");
     private static final Map<String, List<String>> REQUIRED_FOUNDATION_COLUMNS = Map.ofEntries(
             Map.entry("dcc_file_category", List.of("description", "distribution_required", "training_required")),
+            Map.entry("dcc_file_type_taxonomy", List.of("parent_id", "level_no", "code", "name", "active", "sort",
+                    "remark")),
             Map.entry("dcc_file_category_permission_rule", List.of(
                     "category_id", "action_type", "subject_type", "subject_id", "active", "remark")),
             Map.entry("dcc_file_category_distribution_rule", List.of(
@@ -783,6 +785,67 @@ class DccBaseSchemaTest {
             assertTrue(baseSchema.contains(stage), "DCC base schema must document lifecycle stage " + stage);
             assertTrue(repairSchema.contains(stage), "DCC runtime repair schema must backfill lifecycle stage " + stage);
         }
+    }
+
+    @Test
+    void mysqlSchemaShouldSupportDccFileTypeTaxonomyConfig() throws Exception {
+        Path projectDir = findProjectDir();
+        Path migrationFile = projectDir.resolve("sql/mysql/20260719_dcc_file_type_taxonomy.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC file type taxonomy migration must exist");
+
+        String migrationSchema = Files.readString(migrationFile);
+        assertSchemaIsNonDestructive(migrationSchema, "DCC file type taxonomy config migration");
+        assertFalse(migrationSchema.contains("ADD COLUMN IF NOT EXISTS"),
+                "DCC file type taxonomy migration must use information_schema + PREPARE for MySQL-compatible idempotent columns");
+        assertTrue(migrationSchema.contains("information_schema.COLUMNS"),
+                "DCC file type taxonomy migration must check column existence before adding taxonomy references");
+        assertTrue(migrationSchema.contains("PREPARE dcc_file_category_taxonomy_column_stmt"),
+                "DCC file type taxonomy migration must add reference columns through prepared idempotent DDL");
+        assertTrue(migrationSchema.contains("COLLATE utf8mb4_unicode_ci"),
+                "DCC file type taxonomy migration must compare Chinese menu names with explicit collation");
+
+        String runtimeSchema = readDccRuntimeSchema(projectDir);
+        assertSchemaIsNonDestructive(runtimeSchema, "DCC file type taxonomy config");
+        assertTrue(runtimeSchema.contains("CREATE TABLE IF NOT EXISTS `dcc_file_type_taxonomy`"),
+                "runtime schema must create DCC file type taxonomy table");
+        assertSchemaHasColumns(runtimeSchema, "dcc_file_type_taxonomy",
+                List.of("parent_id", "level_no", "code", "name", "active", "sort", "remark"));
+        assertSchemaHasColumns(runtimeSchema, "dcc_file_category", List.of("file_type_taxonomy_id"));
+        assertSchemaHasColumns(runtimeSchema, "dcc_controlled_file", List.of("file_type_taxonomy_id"));
+        assertSchemaHasColumns(runtimeSchema, "dcc_controlled_file_recognition_record",
+                List.of("file_type_taxonomy_id"));
+        assertTrue(runtimeSchema.contains("uk_dcc_file_type_taxonomy_tenant_code_deleted"),
+                "DCC file type taxonomy must enforce tenant-scoped code uniqueness");
+        assertTrue(runtimeSchema.contains("uk_dcc_file_type_taxonomy_sibling_name_deleted"),
+                "DCC file type taxonomy must prevent duplicate sibling names");
+        assertTrue(runtimeSchema.contains("idx_dcc_file_type_taxonomy_parent"),
+                "DCC file type taxonomy must index tree queries");
+        assertTrue(runtimeSchema.contains("idx_dcc_file_category_taxonomy"),
+                "DCC file categories must index taxonomy references");
+        assertTrue(runtimeSchema.contains("idx_dcc_controlled_file_taxonomy"),
+                "DCC controlled files must index taxonomy references");
+        assertTrue(runtimeSchema.contains("idx_dcc_recognition_record_taxonomy"),
+                "DCC recognition records must index taxonomy references");
+
+        String testSchema = Files.readString(testSchemaFile);
+        assertTrue(testSchema.contains("CREATE TABLE IF NOT EXISTS `dcc_file_type_taxonomy`"),
+                "DCC test schema must include file type taxonomy table");
+        assertSchemaHasColumns(testSchema, "dcc_file_type_taxonomy",
+                List.of("parent_id", "level_no", "code", "name", "active", "sort", "remark"));
+        assertSchemaHasColumns(testSchema, "dcc_file_category", List.of("file_type_taxonomy_id"));
+        assertSchemaHasColumns(testSchema, "dcc_controlled_file", List.of("file_type_taxonomy_id"));
+        assertSchemaHasColumns(testSchema, "dcc_controlled_file_recognition_record",
+                List.of("file_type_taxonomy_id"));
+        assertTrue(testSchema.contains("idx_dcc_file_type_taxonomy_parent"),
+                "DCC test schema must index taxonomy tree queries");
+        assertTrue(testSchema.contains("idx_dcc_file_category_taxonomy"),
+                "DCC test schema must index category taxonomy references");
+        assertTrue(testSchema.contains("idx_dcc_controlled_file_taxonomy"),
+                "DCC test schema must index controlled-file taxonomy references");
+        assertTrue(testSchema.contains("idx_dcc_recognition_record_taxonomy"),
+                "DCC test schema must index recognition-record taxonomy references");
     }
 
     @Test

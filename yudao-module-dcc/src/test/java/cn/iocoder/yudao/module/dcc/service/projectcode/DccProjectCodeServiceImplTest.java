@@ -25,6 +25,8 @@ import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryLifecycleStageEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportActionConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportStatusConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyAdminService;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyPath;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -90,6 +92,8 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
     private DccFileCategoryMapper categoryMapper;
     @MockitoBean
     private DccControlledFileQueryService controlledFileQueryService;
+    @MockitoBean
+    private DccFileTypeTaxonomyAdminService fileTypeTaxonomyAdminService;
     @MockitoBean
     private PermissionApi permissionApi;
 
@@ -396,6 +400,32 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
         assertEquals("技术文档", updated.getFileTypeLevel1());
         assertEquals(DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), updated.getFileTypeLevel2());
         assertEquals("项目策划书", updated.getFileTypeLevel3());
+    }
+
+    @Test
+    void classifyAssociatedFileByNameShouldPersistConfiguredTaxonomyPathWhenCategoryBound() {
+        Long userId = 1L;
+        DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
+        insertCategory("DCC_FVM_DHF_005", "项目策划书", DccFileCategoryLifecycleStageEnum.PLAN, 8801L);
+        DccControlledFileDO file = insertControlledFile(projectCode.getId(), "A-001",
+                "IRPTCA-项目策划书-V1.pdf", null, null);
+        mockVisibleAssociatedFiles(userId, file);
+        when(fileTypeTaxonomyAdminService.resolveActivePath(8801L)).thenReturn(new DccFileTypeTaxonomyPath(
+                8801L, "技术文档", "01 plan 策划", "项目策划书", "草案", "归档件"));
+
+        DccProjectCodeAssociatedFileAiCategoryRespVO result =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), file.getId());
+
+        assertTrue(Boolean.TRUE.equals(result.getMatched()));
+        assertEquals("01 plan 策划", result.getTargetStage());
+        assertEquals("项目策划书", result.getTargetFileType());
+        DccControlledFileDO updated = controlledFileMapper.selectById(file.getId());
+        assertEquals(8801L, updated.getFileTypeTaxonomyId());
+        assertEquals("技术文档", updated.getFileTypeLevel1());
+        assertEquals("01 plan 策划", updated.getFileTypeLevel2());
+        assertEquals("项目策划书", updated.getFileTypeLevel3());
+        assertEquals("草案", updated.getFileTypeLevel4());
+        assertEquals("归档件", updated.getFileTypeLevel5());
     }
 
     @Test
@@ -992,6 +1022,11 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
     }
 
     private void insertCategory(String code, String name, DccFileCategoryLifecycleStageEnum lifecycleStage) {
+        insertCategory(code, name, lifecycleStage, null);
+    }
+
+    private void insertCategory(String code, String name, DccFileCategoryLifecycleStageEnum lifecycleStage,
+                                Long fileTypeTaxonomyId) {
         categoryMapper.insert(DccFileCategoryDO.builder()
                 .code(code)
                 .name(name)
@@ -999,6 +1034,7 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 .sort(1)
                 .source("FVM")
                 .lifecycleStage(lifecycleStage.getCode())
+                .fileTypeTaxonomyId(fileTypeTaxonomyId)
                 .distributionRequired(Boolean.FALSE)
                 .trainingRequired(Boolean.FALSE)
                 .build());

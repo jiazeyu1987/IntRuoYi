@@ -31,6 +31,8 @@ public class DccFileCategorySaveReqVO {
     @NotBlank(message = "类别阶段不能为空")
     private String lifecycleStage;
 
+    private Long fileTypeTaxonomyId;
+
     private Boolean distributionRequired;
     private Boolean trainingRequired;
 }

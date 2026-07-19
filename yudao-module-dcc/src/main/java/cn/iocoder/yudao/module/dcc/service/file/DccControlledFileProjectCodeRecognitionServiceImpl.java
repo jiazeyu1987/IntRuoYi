@@ -19,6 +19,8 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRe
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAliasMappingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryLifecycleStageEnum;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyAdminService;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyPath;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
@@ -84,6 +86,8 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
     private DccFileDirectoryMapper directoryMapper;
     @Resource
     private DccFileCategoryMapper categoryMapper;
+    @Resource
+    private DccFileTypeTaxonomyAdminService fileTypeTaxonomyAdminService;
     @Resource
     private FileService fileService;
     @Resource
@@ -184,6 +188,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                         .recognitionVersion(recognitionVersion)
                         .status(RECOGNITION_STATUS_UNKNOWN_DCC_BASIC_DATA)
                         .batchTaskId(claimTaskId)
+                        .fileTypeTaxonomyId(fileTypeLevels.taxonomyId())
                         .fileTypeLevel1(fileTypeLevels.level1())
                         .fileTypeLevel2(fileTypeLevels.level2())
                         .fileTypeLevel3(fileTypeLevels.level3())
@@ -228,6 +233,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                     .projectCodeRecognitionText(matchText)
                     .projectCodeRecognizedBy(userId)
                     .projectCodeRecognizedTime(recognizedTime)
+                    .fileTypeTaxonomyId(fileTypeLevels.taxonomyId())
                     .fileTypeLevel1(fileTypeLevels.level1())
                     .fileTypeLevel2(fileTypeLevels.level2())
                     .fileTypeLevel3(fileTypeLevels.level3())
@@ -250,6 +256,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                     .recognizedProductName(projectName)
                     .matchType(matchType)
                     .matchText(matchText)
+                    .fileTypeTaxonomyId(fileTypeLevels.taxonomyId())
                     .fileTypeLevel1(fileTypeLevels.level1())
                     .fileTypeLevel2(fileTypeLevels.level2())
                     .fileTypeLevel3(fileTypeLevels.level3())
@@ -744,6 +751,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                 .matchedProjectCodeId(matched.getId())
                 .matchType(result.matchType().name())
                 .matchText(StrUtil.trim(result.matchText()))
+                .fileTypeTaxonomyId(fileTypeLevels.taxonomyId())
                 .fileTypeLevel1(fileTypeLevels.level1())
                 .fileTypeLevel2(fileTypeLevels.level2())
                 .fileTypeLevel3(fileTypeLevels.level3())
@@ -985,12 +993,12 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
 
     private FileTypeLevels resolveFileTypeLevels(DirectoryContext directoryContext, String sourceFileName) {
         if (directoryContext.segments().stream().anyMatch(this::isQmsRootDirectory)) {
-            return new FileTypeLevels("QMS文档", null, null, null, null);
+            return new FileTypeLevels(null, "QMS文档", null, null, null, null);
         }
         if (directoryContext.segments().stream().anyMatch(this::isTechnicalRootDirectory)) {
             return resolveTechnicalFileTypeLevels(directoryContext, sourceFileName);
         }
-        return new FileTypeLevels(null, null, null, null, null);
+        return new FileTypeLevels(null, null, null, null, null, null);
     }
 
     private boolean isQmsRootDirectory(String segment) {
@@ -1006,7 +1014,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
     private FileTypeLevels resolveTechnicalFileTypeLevels(DirectoryContext directoryContext, String sourceFileName) {
         List<DccFileCategoryDO> categories = categoryMapper.selectList();
         if (CollUtil.isEmpty(categories)) {
-            return new FileTypeLevels("技术文档", null, null, null, null);
+            return new FileTypeLevels(null, "技术文档", null, null, null, null);
         }
         DccFileCategoryDO matchedCategory = categories.stream()
                 .filter(category -> Boolean.TRUE.equals(category.getActive()))
@@ -1014,15 +1022,21 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                 .findFirst()
                 .orElse(null);
         if (matchedCategory == null) {
-            return new FileTypeLevels("技术文档", null, null, null, null);
+            return new FileTypeLevels(null, "技术文档", null, null, null, null);
+        }
+        if (matchedCategory.getFileTypeTaxonomyId() != null) {
+            DccFileTypeTaxonomyPath path =
+                    fileTypeTaxonomyAdminService.resolveActivePath(matchedCategory.getFileTypeTaxonomyId());
+            return new FileTypeLevels(path.id(), path.level1(), path.level2(), path.level3(),
+                    path.level4(), path.level5());
         }
         String categoryName = StrUtil.trimToNull(matchedCategory.getName());
         String lifecycleStage = StrUtil.trimToNull(matchedCategory.getLifecycleStage());
         String lifecycleStageLabel = resolveLifecycleStageLabel(lifecycleStage);
         if (lifecycleStageLabel != null) {
-            return new FileTypeLevels("技术文档", lifecycleStageLabel, categoryName, null, null);
+            return new FileTypeLevels(null, "技术文档", lifecycleStageLabel, categoryName, null, null);
         }
-        return new FileTypeLevels("技术文档", categoryName, null, null, null);
+        return new FileTypeLevels(null, "技术文档", categoryName, null, null, null);
     }
 
     private boolean matchesFileCategory(DirectoryContext directoryContext, String sourceFileName,
@@ -1094,6 +1108,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
     private record ProjectAliasRuleMatch(DccProjectCodeAliasMappingDO mapping, String normalizedAliasText) {
     }
 
-    private record FileTypeLevels(String level1, String level2, String level3, String level4, String level5) {
+    private record FileTypeLevels(Long taxonomyId, String level1, String level2, String level3,
+                                  String level4, String level5) {
     }
 }

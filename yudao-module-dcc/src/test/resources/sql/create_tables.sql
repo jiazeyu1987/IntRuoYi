@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category` (
   `remark` VARCHAR(255) NULL,
   `description` VARCHAR(255) NULL,
   `lifecycle_stage` VARCHAR(32) NOT NULL,
+  `file_type_taxonomy_id` BIGINT NULL,
   `distribution_required` TINYINT NOT NULL DEFAULT 0,
   `training_required` TINYINT NOT NULL DEFAULT 0,
   `tenant_id` BIGINT NOT NULL DEFAULT 0,
@@ -55,7 +56,29 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category` (
   `updater` VARCHAR(64) NULL,
   `deleted` TINYINT NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  CONSTRAINT `uk_dcc_file_category_tenant_code` UNIQUE (`tenant_id`, `code`)
+  CONSTRAINT `uk_dcc_file_category_tenant_code` UNIQUE (`tenant_id`, `code`),
+  KEY `idx_dcc_file_category_taxonomy` (`tenant_id`, `file_type_taxonomy_id`, `deleted`)
+);
+
+CREATE TABLE IF NOT EXISTS `dcc_file_type_taxonomy` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `parent_id` BIGINT NOT NULL DEFAULT 0,
+  `level_no` TINYINT NOT NULL,
+  `code` VARCHAR(64) NOT NULL,
+  `name` VARCHAR(128) NOT NULL,
+  `active` TINYINT NOT NULL DEFAULT 1,
+  `sort` INT NOT NULL DEFAULT 0,
+  `remark` VARCHAR(255) NULL,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  CONSTRAINT `uk_dcc_file_type_taxonomy_tenant_code_deleted` UNIQUE (`tenant_id`, `code`, `deleted`),
+  CONSTRAINT `uk_dcc_file_type_taxonomy_sibling_name_deleted` UNIQUE (`tenant_id`, `parent_id`, `name`, `deleted`),
+  KEY `idx_dcc_file_type_taxonomy_parent` (`tenant_id`, `parent_id`, `deleted`)
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_file_category_permission_rule` (
@@ -285,6 +308,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   `project_code_recognition_text` VARCHAR(255) NULL,
   `project_code_recognized_by` BIGINT NULL,
   `project_code_recognized_time` DATETIME NULL,
+  `file_type_taxonomy_id` BIGINT NULL,
   `file_type_level1` VARCHAR(64) NULL,
   `file_type_level2` VARCHAR(128) NULL,
   `file_type_level3` VARCHAR(128) NULL,
@@ -320,6 +344,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   `deleted` TINYINT NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `idx_dcc_controlled_file_project_code` (`tenant_id`, `dcc_project_code_id`),
+  KEY `idx_dcc_controlled_file_taxonomy` (`tenant_id`, `file_type_taxonomy_id`, `deleted`),
   KEY `idx_dcc_controlled_file_type_level` (`tenant_id`, `file_type_level1`, `file_type_level2`)
 );
 
@@ -1352,6 +1377,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_record` (
   `failure_stage` varchar(64) DEFAULT NULL,
   `failure_code` varchar(64) DEFAULT NULL,
   `failure_message` varchar(2048) DEFAULT NULL,
+  `file_type_taxonomy_id` bigint DEFAULT NULL,
   `file_type_level1` varchar(64) DEFAULT NULL,
   `file_type_level2` varchar(128) DEFAULT NULL,
   `file_type_level3` varchar(128) DEFAULT NULL,
@@ -1370,7 +1396,8 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_record` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_dcc_file_recognition_record_biz`
     (`controlled_file_id`, `recognition_scope`, `recognition_method`, `recognition_version`),
-  KEY `idx_dcc_file_recognition_record_batch` (`tenant_id`, `batch_task_id`)
+  KEY `idx_dcc_file_recognition_record_batch` (`tenant_id`, `batch_task_id`),
+  KEY `idx_dcc_recognition_record_taxonomy` (`tenant_id`, `file_type_taxonomy_id`, `deleted`)
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_claim` (

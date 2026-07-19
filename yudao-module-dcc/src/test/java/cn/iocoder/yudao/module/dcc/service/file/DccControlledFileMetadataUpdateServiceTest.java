@@ -14,6 +14,8 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyAdminService;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyPath;
 import cn.iocoder.yudao.module.dcc.service.projectcode.assignment.DccProjectCodeAssignmentAuthorization;
 import cn.iocoder.yudao.module.dcc.service.projectcode.assignment.DccProjectCodeAssignmentService;
 import cn.iocoder.yudao.module.dcc.service.projectcode.assignmentaudit.DccProjectCodeMetadataChangeAuditService;
@@ -60,6 +62,8 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
     private PermissionApi permissionApi;
     @Mock
     private MdmProductApi productApi;
+    @Mock
+    private DccFileTypeTaxonomyAdminService fileTypeTaxonomyAdminService;
     @Mock
     private DccProjectCodeAssignmentService projectCodeAssignmentService;
     @Mock
@@ -111,6 +115,36 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         assertEquals(null, fileCaptor.getValue().getStatus());
         assertEquals(null, fileCaptor.getValue().getProcessInstanceId());
         verify(metadataChangeAuditService).recordMetadataChange(any());
+    }
+
+    @Test
+    void updateMetadata_withConfiguredFileTypeTaxonomyWritesResolvedFiveLevelPath() {
+        DccControlledFileMetadataUpdateReqVO reqVO = updateReq();
+        reqVO.setFileTypeTaxonomyId(8801L);
+        reqVO.setFileTypeLevel1("手工一级");
+        reqVO.setFileTypeLevel2("手工二级");
+        reqVO.setFileTypeLevel3("手工三级");
+        reqVO.setFileTypeLevel4("手工四级");
+        reqVO.setFileTypeLevel5("手工五级");
+        DccControlledFileDO file = activeFile();
+        mockDocControl();
+        mockTargetCategoryAndDirectory();
+        when(fileTypeTaxonomyAdminService.resolveActivePath(8801L)).thenReturn(new DccFileTypeTaxonomyPath(
+                8801L, "技术文档", "01 plan 策划", "项目策划书", "草案", "归档件"));
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+        when(controlledFileMasterMapper.selectById(700L)).thenReturn(oldMaster());
+        when(controlledFileMapper.selectListByMasterId(700L)).thenReturn(List.of(file));
+
+        metadataUpdateService.updateMetadata(99L, 900L, reqVO);
+
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).updateById(fileCaptor.capture());
+        assertEquals(8801L, fileCaptor.getValue().getFileTypeTaxonomyId());
+        assertEquals("技术文档", fileCaptor.getValue().getFileTypeLevel1());
+        assertEquals("01 plan 策划", fileCaptor.getValue().getFileTypeLevel2());
+        assertEquals("项目策划书", fileCaptor.getValue().getFileTypeLevel3());
+        assertEquals("草案", fileCaptor.getValue().getFileTypeLevel4());
+        assertEquals("归档件", fileCaptor.getValue().getFileTypeLevel5());
     }
 
     @Test

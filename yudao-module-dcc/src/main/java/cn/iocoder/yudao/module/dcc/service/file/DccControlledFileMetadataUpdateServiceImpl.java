@@ -14,6 +14,8 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyAdminService;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyPath;
 import cn.iocoder.yudao.module.dcc.service.projectcode.assignment.DccProjectCodeAssignmentAuthorization;
 import cn.iocoder.yudao.module.dcc.service.projectcode.assignment.DccProjectCodeAssignmentService;
 import cn.iocoder.yudao.module.dcc.service.projectcode.assignmentaudit.DccProjectCodeMetadataChangeAuditService;
@@ -62,6 +64,8 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
     private PermissionApi permissionApi;
     @Resource
     private MdmProductApi productApi;
+    @Resource
+    private DccFileTypeTaxonomyAdminService fileTypeTaxonomyAdminService;
     @Resource
     private DccProjectCodeAssignmentService projectCodeAssignmentService;
     @Resource
@@ -120,6 +124,7 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
                 .productName(metadata.productName())
                 .dccProjectCodeId(metadata.dccProjectCodeId())
                 .needTraining(metadata.needTraining())
+                .fileTypeTaxonomyId(metadata.fileTypeTaxonomyId())
                 .fileTypeLevel1(metadata.fileTypeLevel1())
                 .fileTypeLevel2(metadata.fileTypeLevel2())
                 .fileTypeLevel3(metadata.fileTypeLevel3())
@@ -148,7 +153,8 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
         }
         String fileNumber = StrUtil.trimToEmpty(reqVO.getFileNumber());
         Long dccProjectCodeId = normalizeProjectCodeId(reqVO.getDccProjectCodeId());
-        FileTypeLevels fileTypeLevels = normalizeFileTypeLevels(reqVO);
+        ResolvedFileTypeTaxonomy fileTypeTaxonomy = resolveFileTypeTaxonomy(reqVO);
+        FileTypeLevels fileTypeLevels = fileTypeTaxonomy.levels();
         if (reqVO.getProductMasterId() == null) {
             if (StrUtil.isNotBlank(reqVO.getProductCode()) || StrUtil.isNotBlank(reqVO.getProductName())) {
                 throw exception(CONTROLLED_FILE_PRODUCT_MASTER_INVALID);
@@ -163,6 +169,7 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
                     reqVO.getDirectoryId(),
                     dccProjectCodeId,
                     reqVO.getNeedTraining(),
+                    fileTypeTaxonomy.id(),
                     fileTypeLevels.level1(),
                     fileTypeLevels.level2(),
                     fileTypeLevels.level3(),
@@ -181,6 +188,7 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
                 reqVO.getDirectoryId(),
                 dccProjectCodeId,
                 reqVO.getNeedTraining(),
+                fileTypeTaxonomy.id(),
                 fileTypeLevels.level1(),
                 fileTypeLevels.level2(),
                 fileTypeLevels.level3(),
@@ -205,6 +213,16 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
                 StrUtil.trimToNull(reqVO.getFileTypeLevel3()),
                 StrUtil.trimToNull(reqVO.getFileTypeLevel4()),
                 StrUtil.trimToNull(reqVO.getFileTypeLevel5()));
+    }
+
+
+    private ResolvedFileTypeTaxonomy resolveFileTypeTaxonomy(DccControlledFileMetadataUpdateReqVO reqVO) {
+        if (reqVO.getFileTypeTaxonomyId() == null) {
+            return new ResolvedFileTypeTaxonomy(null, normalizeFileTypeLevels(reqVO));
+        }
+        DccFileTypeTaxonomyPath path = fileTypeTaxonomyAdminService.resolveActivePath(reqVO.getFileTypeTaxonomyId());
+        return new ResolvedFileTypeTaxonomy(reqVO.getFileTypeTaxonomyId(), new FileTypeLevels(
+                path.level1(), path.level2(), path.level3(), path.level4(), path.level5()));
     }
 
     private MdmProductRespDTO resolveDccProduct(Long productMasterId) {
@@ -302,11 +320,15 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
 
     private record NormalizedMetadata(Long productMasterId, String productName, String fileName, String productCode,
                                       String fileNumber, Long categoryId, Long directoryId, Long dccProjectCodeId,
-                                      Boolean needTraining, String fileTypeLevel1, String fileTypeLevel2,
-                                      String fileTypeLevel3, String fileTypeLevel4, String fileTypeLevel5) {
+                                      Boolean needTraining, Long fileTypeTaxonomyId, String fileTypeLevel1,
+                                      String fileTypeLevel2, String fileTypeLevel3, String fileTypeLevel4,
+                                      String fileTypeLevel5) {
     }
 
     private record FileTypeLevels(String level1, String level2, String level3, String level4, String level5) {
+    }
+
+    private record ResolvedFileTypeTaxonomy(Long id, FileTypeLevels levels) {
     }
 
 }

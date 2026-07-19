@@ -32,6 +32,8 @@ import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportStatusConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMetadataUpdateService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyAdminService;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyPath;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -152,6 +154,8 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     @Resource
     private DccControlledFileQueryService controlledFileQueryService;
     @Resource
+    private DccFileTypeTaxonomyAdminService fileTypeTaxonomyAdminService;
+    @Resource
     private PermissionApi permissionApi;
 
     @Override
@@ -260,16 +264,35 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
             return toAiCategoryResp(controlledFile, target);
         }
         LambdaUpdateWrapper<DccControlledFileDO> updateWrapper = new LambdaUpdateWrapper<DccControlledFileDO>()
-                .eq(DccControlledFileDO::getId, fileId)
-                .set(DccControlledFileDO::getFileTypeLevel2, target.stage())
-                .set(DccControlledFileDO::getFileTypeLevel3, target.fileType());
+                .eq(DccControlledFileDO::getId, fileId);
+        if (target.taxonomyId() != null) {
+            updateWrapper
+                    .set(DccControlledFileDO::getFileTypeTaxonomyId, target.taxonomyId())
+                    .set(DccControlledFileDO::getFileTypeLevel1, target.level1())
+                    .set(DccControlledFileDO::getFileTypeLevel2, target.level2())
+                    .set(DccControlledFileDO::getFileTypeLevel3, target.level3())
+                    .set(DccControlledFileDO::getFileTypeLevel4, target.level4())
+                    .set(DccControlledFileDO::getFileTypeLevel5, target.level5());
+            applyOriginalValueCondition(updateWrapper, DccControlledFileDO::getFileTypeTaxonomyId,
+                    controlledFile.getFileTypeTaxonomyId());
+            applyOriginalValueCondition(updateWrapper, DccControlledFileDO::getFileTypeLevel1,
+                    controlledFile.getFileTypeLevel1());
+            applyOriginalValueCondition(updateWrapper, DccControlledFileDO::getFileTypeLevel4,
+                    controlledFile.getFileTypeLevel4());
+            applyOriginalValueCondition(updateWrapper, DccControlledFileDO::getFileTypeLevel5,
+                    controlledFile.getFileTypeLevel5());
+        } else {
+            updateWrapper
+                    .set(DccControlledFileDO::getFileTypeLevel2, target.stage())
+                    .set(DccControlledFileDO::getFileTypeLevel3, target.fileType());
+            if (StrUtil.trimToNull(controlledFile.getFileTypeLevel1()) == null) {
+                updateWrapper.set(DccControlledFileDO::getFileTypeLevel1, TECHNICAL_FILE_TYPE_LEVEL1);
+            }
+        }
         applyOriginalValueCondition(updateWrapper, DccControlledFileDO::getFileTypeLevel2,
                 controlledFile.getFileTypeLevel2());
         applyOriginalValueCondition(updateWrapper, DccControlledFileDO::getFileTypeLevel3,
                 controlledFile.getFileTypeLevel3());
-        if (StrUtil.trimToNull(controlledFile.getFileTypeLevel1()) == null) {
-            updateWrapper.set(DccControlledFileDO::getFileTypeLevel1, TECHNICAL_FILE_TYPE_LEVEL1);
-        }
         if (controlledFileMapper.update(null, updateWrapper) == 0) {
             throw exception(PROJECT_CODE_ASSOCIATED_FILE_CONCURRENT_MODIFICATION);
         }
@@ -402,13 +425,27 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
             return FileTypeCategoryTarget.ambiguous("匹配到多个同分分类：" + categoryNames);
         }
         DccFileCategoryDO matchedCategory = bestCategories.get(0);
-        return new FileTypeCategoryTarget(
-                resolveLifecycleStageLabel(matchedCategory.getLifecycleStage()),
-                StrUtil.trim(matchedCategory.getName()),
-                true,
-                false,
-                "MATCHED",
-                null);
+        if (matchedCategory.getFileTypeTaxonomyId() != null) {
+            DccFileTypeTaxonomyPath path =
+                    fileTypeTaxonomyAdminService.resolveActivePath(matchedCategory.getFileTypeTaxonomyId());
+            return new FileTypeCategoryTarget(
+                    StrUtil.trim(path.level2()),
+                    StrUtil.trim(path.level3()),
+                    true,
+                    false,
+                    "MATCHED",
+                    null,
+                    path.id(),
+                    path.level1(),
+                    path.level2(),
+                    path.level3(),
+                    path.level4(),
+                    path.level5());
+        }
+        String stage = resolveLifecycleStageLabel(matchedCategory.getLifecycleStage());
+        String fileType = StrUtil.trim(matchedCategory.getName());
+        return new FileTypeCategoryTarget(stage, fileType, true, false, "MATCHED", null,
+                null, TECHNICAL_FILE_TYPE_LEVEL1, stage, fileType, null, null);
     }
 
     private int categoryMatchScore(List<String> fileMatchTexts, DccFileCategoryDO category) {
@@ -958,15 +995,18 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     }
 
     private record FileTypeCategoryTarget(String stage, String fileType, boolean matched, boolean ambiguous,
-                                          String status, String message) {
+                                          String status, String message, Long taxonomyId, String level1,
+                                          String level2, String level3, String level4, String level5) {
 
         private static FileTypeCategoryTarget unclassified() {
             return new FileTypeCategoryTarget(UNCLASSIFIED_STAGE, UNCLASSIFIED_FILE_TYPE, false, false,
-                    "UNCLASSIFIED", "未匹配到启用的文件分类规则");
+                    "UNCLASSIFIED", "未匹配到启用的文件分类规则",
+                    null, TECHNICAL_FILE_TYPE_LEVEL1, UNCLASSIFIED_STAGE, UNCLASSIFIED_FILE_TYPE, null, null);
         }
 
         private static FileTypeCategoryTarget ambiguous(String message) {
-            return new FileTypeCategoryTarget(null, null, false, true, "AMBIGUOUS", message);
+            return new FileTypeCategoryTarget(null, null, false, true, "AMBIGUOUS", message,
+                    null, null, null, null, null, null);
         }
     }
 

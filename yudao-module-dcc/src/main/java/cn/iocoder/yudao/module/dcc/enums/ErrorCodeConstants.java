@@ -256,5 +256,21 @@ public interface ErrorCodeConstants {
             "电子签名记录不存在: {}");
     ErrorCode SIGNATURE_GOVERNANCE_RECORD_PDF_EXPORT_FAILED = new ErrorCode(1_080_000_175,
             "电子签名 PDF 导出失败: {}");
+    ErrorCode FILE_TYPE_TAXONOMY_NOT_EXISTS = new ErrorCode(1_080_000_180,
+            "DCC file type taxonomy does not exist");
+    ErrorCode FILE_TYPE_TAXONOMY_PARENT_NOT_EXISTS = new ErrorCode(1_080_000_181,
+            "DCC file type taxonomy parent does not exist");
+    ErrorCode FILE_TYPE_TAXONOMY_LEVEL_INVALID = new ErrorCode(1_080_000_182,
+            "DCC file type taxonomy supports only level 1 to 5");
+    ErrorCode FILE_TYPE_TAXONOMY_DUPLICATE_SIBLING = new ErrorCode(1_080_000_183,
+            "DCC file type taxonomy sibling name or code already exists");
+    ErrorCode FILE_TYPE_TAXONOMY_INACTIVE = new ErrorCode(1_080_000_184,
+            "DCC file type taxonomy path is inactive");
+    ErrorCode FILE_TYPE_TAXONOMY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_185,
+            "DCC file type taxonomy cannot be deleted because child nodes still exist");
+    ErrorCode FILE_TYPE_TAXONOMY_DELETE_REFERENCED = new ErrorCode(1_080_000_186,
+            "DCC file type taxonomy cannot be deleted because DCC categories or files still reference it");
+    ErrorCode FILE_TYPE_TAXONOMY_PARENT_CHANGE_FORBIDDEN = new ErrorCode(1_080_000_187,
+            "DCC file type taxonomy parent cannot be changed");
 
 }

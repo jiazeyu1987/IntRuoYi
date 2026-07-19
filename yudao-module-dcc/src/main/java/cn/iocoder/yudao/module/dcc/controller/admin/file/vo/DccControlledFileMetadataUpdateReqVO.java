@@ -19,6 +19,8 @@ public class DccControlledFileMetadataUpdateReqVO {
 
     private Boolean needTraining;
 
+    private Long fileTypeTaxonomyId;
+
     private String fileTypeLevel1;
 
     private String fileTypeLevel2;

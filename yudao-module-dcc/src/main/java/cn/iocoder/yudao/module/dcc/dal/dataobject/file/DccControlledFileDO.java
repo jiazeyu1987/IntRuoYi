@@ -48,6 +48,7 @@ public class DccControlledFileDO extends BaseDO {
     private String projectCodeRecognitionText;
     private Long projectCodeRecognizedBy;
     private LocalDateTime projectCodeRecognizedTime;
+    private Long fileTypeTaxonomyId;
     private String fileTypeLevel1;
     private String fileTypeLevel2;
     private String fileTypeLevel3;

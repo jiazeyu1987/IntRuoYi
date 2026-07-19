@@ -19,6 +19,7 @@ public interface DccControlledFileRecognitionRecordMapper extends BaseMapperX<Dc
                 status, batch_task_id, matched_project_code_id, matched_project_alias_id,
                 matched_project_alias_text, matched_project_alias_source, recognized_product_code, recognized_product_name,
                 match_type, match_text, failure_stage, failure_code, failure_message,
+                file_type_taxonomy_id,
                 file_type_level1, file_type_level2, file_type_level3,
                 file_type_level4, file_type_level5, recognized_by, recognized_time, source_file_id,
                 creator, updater, deleted
@@ -27,6 +28,7 @@ public interface DccControlledFileRecognitionRecordMapper extends BaseMapperX<Dc
                 #{status}, #{batchTaskId}, #{matchedProjectCodeId}, #{matchedProjectAliasId},
                 #{matchedProjectAliasText}, #{matchedProjectAliasSource}, #{recognizedProductCode}, #{recognizedProductName},
                 #{matchType}, #{matchText}, #{failureStage}, #{failureCode}, #{failureMessage},
+                #{fileTypeTaxonomyId},
                 #{fileTypeLevel1}, #{fileTypeLevel2}, #{fileTypeLevel3},
                 #{fileTypeLevel4}, #{fileTypeLevel5}, #{recognizedBy}, #{recognizedTime}, #{sourceFileId},
                 '', '', 0
@@ -45,6 +47,7 @@ public interface DccControlledFileRecognitionRecordMapper extends BaseMapperX<Dc
                 failure_stage = VALUES(failure_stage),
                 failure_code = VALUES(failure_code),
                 failure_message = VALUES(failure_message),
+                file_type_taxonomy_id = VALUES(file_type_taxonomy_id),
                 file_type_level1 = VALUES(file_type_level1),
                 file_type_level2 = VALUES(file_type_level2),
                 file_type_level3 = VALUES(file_type_level3),

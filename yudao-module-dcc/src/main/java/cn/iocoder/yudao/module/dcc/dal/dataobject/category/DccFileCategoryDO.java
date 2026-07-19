@@ -33,6 +33,7 @@ public class DccFileCategoryDO extends BaseDO {
     private String remark;
     private String description;
     private String lifecycleStage;
+    private Long fileTypeTaxonomyId;
     private Boolean distributionRequired;
     private Boolean trainingRequired;
 

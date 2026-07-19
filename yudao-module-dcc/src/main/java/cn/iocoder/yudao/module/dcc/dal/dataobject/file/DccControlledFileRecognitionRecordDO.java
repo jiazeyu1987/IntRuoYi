@@ -60,6 +60,8 @@ public class DccControlledFileRecognitionRecordDO extends BaseDO {
 
     private String failureMessage;
 
+    private Long fileTypeTaxonomyId;
+
     private String fileTypeLevel1;
 
     private String fileTypeLevel2;

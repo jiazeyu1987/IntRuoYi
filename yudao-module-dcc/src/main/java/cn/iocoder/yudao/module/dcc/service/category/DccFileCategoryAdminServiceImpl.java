@@ -79,6 +79,8 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
     private DccControlledFileUploadPolicyMapper uploadPolicyMapper;
     @Resource
     private DccIntAuthFileCategoryClient intAuthFileCategoryClient;
+    @Resource
+    private DccFileTypeTaxonomyAdminService fileTypeTaxonomyAdminService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -86,6 +88,7 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
         DccFileCategoryDO category = BeanUtils.toBean(reqVO, DccFileCategoryDO.class);
         applyLocalSourceDefault(category);
         normalizeAndValidateLifecycleStage(category);
+        validateFileTypeTaxonomy(category.getFileTypeTaxonomyId());
         applyRequirementDefaults(category);
         categoryMapper.insert(category);
         return category.getId();
@@ -97,6 +100,7 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
         validateCategoryExists(reqVO.getId());
         DccFileCategoryDO category = BeanUtils.toBean(reqVO, DccFileCategoryDO.class);
         normalizeAndValidateLifecycleStage(category);
+        validateFileTypeTaxonomy(category.getFileTypeTaxonomyId());
         categoryMapper.updateById(category);
     }
 
@@ -284,6 +288,13 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
             throw exception(FILE_CATEGORY_LIFECYCLE_STAGE_INVALID, stage);
         }
         category.setLifecycleStage(normalizedStage);
+    }
+
+    private void validateFileTypeTaxonomy(Long fileTypeTaxonomyId) {
+        if (fileTypeTaxonomyId == null) {
+            return;
+        }
+        fileTypeTaxonomyAdminService.resolveActivePath(fileTypeTaxonomyId);
     }
 
     public static String resolveLifecycleStageForCategory(String code, String name) {

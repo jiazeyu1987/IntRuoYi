@@ -20,6 +20,8 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAliasMapp
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryLifecycleStageEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyAdminService;
+import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyPath;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
@@ -70,6 +72,8 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     private DccFileDirectoryMapper directoryMapper;
     @Mock
     private DccFileCategoryMapper categoryMapper;
+    @Mock
+    private DccFileTypeTaxonomyAdminService fileTypeTaxonomyAdminService;
     @Mock
     private DccControlledFileRecognitionRecordMapper recognitionRecordMapper;
     @Mock
@@ -668,6 +672,41 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         assertEquals("项目立项书", record.getFileTypeLevel3());
         assertNull(record.getFileTypeLevel4());
         assertNull(record.getFileTypeLevel5());
+    }
+
+    @Test
+    void recognizeProjectCode_matchedCategoryWithTaxonomyUsesConfiguredFiveLevelPath() throws Exception {
+        DccProjectCodeDO project = projectCode(242L, "冠脉球囊扩张导管", "IRPTCA");
+        mockReadableFile(fileInDirectory(1003L),
+                sourceFile("05 项目立项书 R&D-IRPTCA-005.pdf"),
+                null,
+                List.of(project));
+        mockTechnicalDirectoryPath();
+        DccFileCategoryDO category = category(300L, "DCC_FVM_DHF_004", "项目立项书",
+                DccFileCategoryLifecycleStageEnum.PLAN.getCode());
+        category.setFileTypeTaxonomyId(8801L);
+        when(categoryMapper.selectList()).thenReturn(List.of(category));
+        when(fileTypeTaxonomyAdminService.resolveActivePath(8801L)).thenReturn(new DccFileTypeTaxonomyPath(
+                8801L, "技术文档", "01 plan 策划", "项目策划书", "草案", "归档件"));
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        recognitionService.recognizeProjectCode(99L, 900L);
+
+        DccControlledFileDO updated = captureUpdatedFile();
+        assertEquals(8801L, updated.getFileTypeTaxonomyId());
+        assertEquals("技术文档", updated.getFileTypeLevel1());
+        assertEquals("01 plan 策划", updated.getFileTypeLevel2());
+        assertEquals("项目策划书", updated.getFileTypeLevel3());
+        assertEquals("草案", updated.getFileTypeLevel4());
+        assertEquals("归档件", updated.getFileTypeLevel5());
+
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals(8801L, record.getFileTypeTaxonomyId());
+        assertEquals("技术文档", record.getFileTypeLevel1());
+        assertEquals("01 plan 策划", record.getFileTypeLevel2());
+        assertEquals("项目策划书", record.getFileTypeLevel3());
+        assertEquals("草案", record.getFileTypeLevel4());
+        assertEquals("归档件", record.getFileTypeLevel5());
     }
 
     @Test
