@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.dcc.service.file;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.DccControlledFileController;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkOverlayRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
@@ -310,13 +311,17 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
     void obsoleteControlledFile_delegatesToObsoleteServiceWithoutPassword() {
         DccControlledFileObsoleteReqVO reqVO = new DccControlledFileObsoleteReqVO();
         reqVO.setReason("Replace with newer revision");
+        FormInstanceRespVO submitted = new FormInstanceRespVO();
+        submitted.setId(37L);
+        submitted.setStatus("IN_APPROVAL");
+        when(obsoleteService.obsoleteControlledFile(99L, 902L, reqVO)).thenReturn(submitted);
 
         try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
             securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
 
-            CommonResult<Boolean> result = controller.obsoleteControlledFile(902L, reqVO);
+            CommonResult<FormInstanceRespVO> result = controller.obsoleteControlledFile(902L, reqVO);
 
-            assertTrue(Boolean.TRUE.equals(result.getData()));
+            assertEquals("IN_APPROVAL", result.getData().getStatus());
             verify(obsoleteService).obsoleteControlledFile(99L, 902L, reqVO);
         }
     }

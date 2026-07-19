@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccApprovalPrintHtmlRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileAccessExplanationRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
@@ -785,10 +786,9 @@ public class DccControlledFileController {
     @PostMapping("/{id:\\d+}/obsolete")
     @Operation(summary = "Obsolete an active controlled file")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
-    public CommonResult<Boolean> obsoleteControlledFile(@PathVariable("id") Long id,
+    public CommonResult<FormInstanceRespVO> obsoleteControlledFile(@PathVariable("id") Long id,
                                                         @Valid @RequestBody DccControlledFileObsoleteReqVO reqVO) {
-        obsoleteService.obsoleteControlledFile(getLoginUserId(), id, reqVO);
-        return success(true);
+        return success(obsoleteService.obsoleteControlledFile(getLoginUserId(), id, reqVO));
     }
 
     @PostMapping("/{id:\\d+}/training-acknowledge")
