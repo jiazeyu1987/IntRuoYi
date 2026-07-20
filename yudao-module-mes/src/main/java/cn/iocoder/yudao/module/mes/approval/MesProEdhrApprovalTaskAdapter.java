@@ -35,6 +35,9 @@ import java.util.Set;
 public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
 
     private static final String SOURCE_TASK_TYPE = "EDHR_WORK_TASK";
+    private static final String EDHR_WORK_TASK_ROUTE = "/mes/pro/feedback/edhr-work-task";
+    private static final String EDHR_APPROVAL_DETAIL_ROUTE = "/mes/pro/feedback/edhr-approval/detail";
+    private static final String EDHR_BATCH_EXECUTION_DETAIL_ROUTE = "/mes/pro/feedback/edhr-batch-execution/detail";
     private static final Set<ApprovalTaskViewType> SUPPORTED_VIEWS = Set.of(
             ApprovalTaskViewType.TODO,
             ApprovalTaskViewType.DONE
@@ -207,6 +210,7 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
         } else if (task.getExecutionId() != null) {
             detailQuery.put("executionId", String.valueOf(task.getExecutionId()));
         }
+        Map<String, String> decisionDetailQuery = resolveDecisionDetailQuery(task, detailQuery);
         return ApprovalTaskSummary.builder()
                 .id("EDHR:" + SOURCE_TASK_TYPE + ":" + task.getId())
                 .moduleCode(ApprovalModuleCode.EDHR)
@@ -226,6 +230,8 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
                 .requiresSignature(isReleaseApprovalTask(task) || hasText(task.getSignatureCellKey()))
                 .detailRoute(resolveDetailRoute(task))
                 .detailQuery(detailQuery)
+                .decisionDetailRoute(resolveDecisionDetailRoute(task))
+                .decisionDetailQuery(decisionDetailQuery)
                 .availableActions(resolveAvailableActions(task))
                 .capabilities(CAPABILITIES)
                 .build();
@@ -273,9 +279,32 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
 
     private static String resolveDetailRoute(MesProEdhrWorkTaskRespVO task) {
         if (isReleaseApprovalTask(task)) {
-            return "/mes/pro/feedback/edhr-batch-execution/detail";
+            return EDHR_BATCH_EXECUTION_DETAIL_ROUTE;
         }
-        return "/mes/pro/edhr-work-task";
+        return EDHR_WORK_TASK_ROUTE;
+    }
+
+    private static String resolveDecisionDetailRoute(MesProEdhrWorkTaskRespVO task) {
+        if (isReleaseApprovalTask(task)) {
+            return EDHR_BATCH_EXECUTION_DETAIL_ROUTE;
+        }
+        return task.getExecutionId() == null ? null : EDHR_APPROVAL_DETAIL_ROUTE;
+    }
+
+    private static Map<String, String> resolveDecisionDetailQuery(MesProEdhrWorkTaskRespVO task,
+                                                                  Map<String, String> detailQuery) {
+        if (isReleaseApprovalTask(task)) {
+            return new LinkedHashMap<>(detailQuery);
+        }
+        Map<String, String> query = new LinkedHashMap<>();
+        if (task.getExecutionId() != null) {
+            query.put("id", String.valueOf(task.getExecutionId()));
+        }
+        query.put("workTaskId", String.valueOf(task.getId()));
+        if (hasText(task.getBpmTaskId())) {
+            query.put("bpmTaskId", task.getBpmTaskId());
+        }
+        return query;
     }
 
     private static Set<String> resolveAvailableActions(MesProEdhrWorkTaskRespVO task) {

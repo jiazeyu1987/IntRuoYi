@@ -89,9 +89,13 @@ class MesProEdhrApprovalTaskAdapterTest {
         assertEquals("QA_APPROVE", summary.getCurrentNodeCode());
         assertEquals("880", summary.getProcessInstanceId());
         assertEquals(Boolean.TRUE, summary.getRequiresSignature());
-        assertEquals("/mes/pro/edhr-work-task", summary.getDetailRoute());
+        assertEquals("/mes/pro/feedback/edhr-work-task", summary.getDetailRoute());
         assertEquals("66", summary.getDetailQuery().get("workTaskId"));
         assertEquals("880", summary.getDetailQuery().get("executionId"));
+        assertEquals("/mes/pro/feedback/edhr-approval/detail", summary.getDecisionDetailRoute());
+        assertEquals("880", summary.getDecisionDetailQuery().get("id"));
+        assertEquals("66", summary.getDecisionDetailQuery().get("workTaskId"));
+        assertEquals("bpm-task-66", summary.getDecisionDetailQuery().get("bpmTaskId"));
         assertEquals(Set.of("PROCESS_IN_MODULE"), summary.getAvailableActions());
 
         ArgumentCaptor<MesProEdhrWorkTaskPageReqVO> captor =
@@ -299,6 +303,11 @@ class MesProEdhrApprovalTaskAdapterTest {
         assertEquals("166", summary.getDetailQuery().get("workTaskId"));
         assertEquals("approval", summary.getDetailQuery().get("focus"));
         assertEquals("9100", summary.getDetailQuery().get("releaseTransactionId"));
+        assertEquals("/mes/pro/feedback/edhr-batch-execution/detail", summary.getDecisionDetailRoute());
+        assertEquals("7100", summary.getDecisionDetailQuery().get("id"));
+        assertEquals("166", summary.getDecisionDetailQuery().get("workTaskId"));
+        assertEquals("approval", summary.getDecisionDetailQuery().get("focus"));
+        assertEquals("9100", summary.getDecisionDetailQuery().get("releaseTransactionId"));
         assertEquals(Set.of("APPROVE", "REJECT", "PROCESS_IN_MODULE"), summary.getAvailableActions());
     }
 
