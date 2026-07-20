@@ -113,6 +113,33 @@ class ApprovalCenterServiceImplTest {
     }
 
     @Test
+    void getTaskPageKeepsGlobalTotalStableAcrossPagesWhenProvidersHaveDifferentTotals() {
+        List<ApprovalTaskSummary> edhrRows = rows(ApprovalModuleCode.EDHR, "edhr", 20,
+                LocalDateTime.parse("2026-07-20T12:00:00"));
+        List<ApprovalTaskSummary> feedbackRows = rows(ApprovalModuleCode.MES_FEEDBACK, "feedback", 24,
+                LocalDateTime.parse("2026-07-20T11:00:00"));
+        List<ApprovalTaskQueryContext> capturedContexts = new ArrayList<>();
+        ApprovalTaskProvider edhr = pagedProvider(ApprovalModuleCode.EDHR, edhrRows, capturedContexts::add);
+        ApprovalTaskProvider feedback = pagedProvider(ApprovalModuleCode.MES_FEEDBACK, feedbackRows,
+                capturedContexts::add);
+        ApprovalCenterService service = new ApprovalCenterServiceImpl(
+                new ApprovalTaskProviderRegistry(List.of(edhr, feedback)), permissionApi, adminUserApi,
+                signatureRecordService);
+
+        PageResult<ApprovalTaskSummary> page = service.getTaskPage(100L, new ApprovalTaskQuery()
+                .setViewType(ApprovalTaskViewType.TODO)
+                .setPageNo(2)
+                .setPageSize(20));
+
+        assertEquals(44L, page.getTotal());
+        assertEquals(20, page.getList().size());
+        assertTrue(page.getList().stream().allMatch(row -> row.getId().startsWith("feedback-")));
+        assertEquals(2, capturedContexts.size());
+        assertTrue(capturedContexts.stream().allMatch(context -> context.getPageNo() == 1));
+        assertTrue(capturedContexts.stream().allMatch(context -> context.getPageSize() == 40));
+    }
+
+    @Test
     void getTaskPageEnrichesAssigneeUserNameForVisibleRows() {
         ApprovalTaskSummary row = summary("bpm-todo-row", LocalDateTime.parse("2026-07-18T19:17:59"))
                 .setAssigneeUserId(910272L);
@@ -414,6 +441,64 @@ class ApprovalCenterServiceImplTest {
         };
     }
 
+    private static ApprovalTaskProvider pagedProvider(ApprovalModuleCode moduleCode,
+                                                      List<ApprovalTaskSummary> rows,
+                                                      Consumer<ApprovalTaskQueryContext> contextRecorder) {
+        return new ApprovalTaskProvider() {
+
+            @Override
+            public ApprovalModuleCode getModuleCode() {
+                return moduleCode;
+            }
+
+            @Override
+            public String getModuleName() {
+                return moduleCode.name();
+            }
+
+            @Override
+            public String getProviderCode() {
+                return moduleCode.name().toLowerCase() + "-provider";
+            }
+
+            @Override
+            public String getProviderVersion() {
+                return "phase1";
+            }
+
+            @Override
+            public Set<ApprovalTaskViewType> getSupportedViewTypes() {
+                return Set.of(ApprovalTaskViewType.TODO);
+            }
+
+            @Override
+            public Set<ApprovalTaskCapability> getCapabilities() {
+                return Set.of(ApprovalTaskCapability.TIMELINE);
+            }
+
+            @Override
+            public boolean isVisibleTo(Long loginUserId) {
+                return true;
+            }
+
+            @Override
+            public PageResult<ApprovalTaskSummary> page(ApprovalTaskQueryContext context) {
+                contextRecorder.accept(context);
+                int safePageNo = context.getPageNo() == null || context.getPageNo() < 1 ? 1 : context.getPageNo();
+                int safePageSize = context.getPageSize() == null || context.getPageSize() < 1
+                        ? 10 : context.getPageSize();
+                int fromIndex = Math.min((safePageNo - 1) * safePageSize, rows.size());
+                int toIndex = Math.min(fromIndex + safePageSize, rows.size());
+                return new PageResult<>(rows.subList(fromIndex, toIndex), (long) rows.size());
+            }
+
+            @Override
+            public List<ApprovalTaskTimelineEntry> listTimeline(ApprovalTaskTimelineQueryContext context) {
+                return List.of();
+            }
+        };
+    }
+
     private static ApprovalTaskProvider reviewProvider(ApprovalModuleCode moduleCode,
                                                        Predicate<Long> visibilityPredicate,
                                                        Consumer<ApprovalTaskReviewContext> reviewer) {
@@ -482,5 +567,23 @@ class ApprovalCenterServiceImplTest {
                 .taskCreatedAt(taskCreatedAt)
                 .capabilities(Set.of(ApprovalTaskCapability.TIMELINE))
                 .build();
+    }
+
+    private static List<ApprovalTaskSummary> rows(ApprovalModuleCode moduleCode, String prefix, int count,
+                                                  LocalDateTime firstTaskCreatedAt) {
+        List<ApprovalTaskSummary> rows = new ArrayList<>();
+        for (int i = 1; i <= count; i++) {
+            rows.add(ApprovalTaskSummary.builder()
+                    .id(prefix + "-" + i)
+                    .moduleCode(moduleCode)
+                    .sourceTaskType("TEST_TASK")
+                    .sourceTaskId(prefix + "-" + i)
+                    .businessTitle(prefix + "-" + i)
+                    .detailRoute("/test/detail")
+                    .taskCreatedAt(firstTaskCreatedAt.minusMinutes(i))
+                    .capabilities(Set.of(ApprovalTaskCapability.TIMELINE))
+                    .build());
+        }
+        return rows;
     }
 }

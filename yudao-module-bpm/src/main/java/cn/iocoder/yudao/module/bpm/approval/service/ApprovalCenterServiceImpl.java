@@ -80,14 +80,18 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
         if (matchedProviders.isEmpty()) {
             throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: no provider supports " + viewType);
         }
-        List<ApprovalTaskSummary> rows = matchedProviders.stream()
-                .flatMap(provider -> requirePage(provider.page(toContext(loginUserId, provider, safeQuery, globalView)))
-                        .getList().stream())
+        ApprovalTaskQuery globalWindowQuery = toGlobalWindowQuery(safeQuery);
+        List<PageResult<ApprovalTaskSummary>> providerPages = matchedProviders.stream()
+                .map(provider -> requirePage(provider.page(toContext(loginUserId, provider, globalWindowQuery,
+                        globalView))))
+                .toList();
+        List<ApprovalTaskSummary> rows = providerPages.stream()
+                .flatMap(page -> page.getList().stream())
                 .sorted(Comparator.comparing(ApprovalCenterServiceImpl::sortTime,
                         Comparator.nullsLast(Comparator.reverseOrder())))
                 .toList();
         enrichAssigneeUserNames(rows);
-        return pageRows(rows, safeQuery.getPageNo(), safeQuery.getPageSize());
+        return pageRows(rows, safeQuery.getPageNo(), safeQuery.getPageSize(), sumTotal(providerPages));
     }
 
     @Override
@@ -196,16 +200,47 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
     private static PageResult<ApprovalTaskSummary> requirePage(PageResult<ApprovalTaskSummary> page) {
         Objects.requireNonNull(page, "APPROVAL_ADAPTER_PAGE_REQUIRED");
         Objects.requireNonNull(page.getList(), "APPROVAL_ADAPTER_PAGE_LIST_REQUIRED");
+        Objects.requireNonNull(page.getTotal(), "APPROVAL_ADAPTER_PAGE_TOTAL_REQUIRED");
         return page;
+    }
+
+    private static ApprovalTaskQuery toGlobalWindowQuery(ApprovalTaskQuery query) {
+        int safePageNo = safePageNo(query.getPageNo());
+        int safePageSize = safePageSize(query.getPageSize());
+        long requestedRows = (long) safePageNo * safePageSize;
+        int globalWindowSize = requestedRows > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) requestedRows;
+        return new ApprovalTaskQuery()
+                .setViewType(query.getViewType())
+                .setModuleCode(query.getModuleCode())
+                .setKeyword(query.getKeyword())
+                .setPageNo(1)
+                .setPageSize(globalWindowSize);
     }
 
     private static PageResult<ApprovalTaskSummary> pageRows(List<ApprovalTaskSummary> rows,
                                                             Integer pageNo, Integer pageSize) {
-        int safePageNo = pageNo == null || pageNo < 1 ? 1 : pageNo;
-        int safePageSize = pageSize == null || pageSize < 1 ? 10 : pageSize;
+        return pageRows(rows, pageNo, pageSize, (long) rows.size());
+    }
+
+    private static PageResult<ApprovalTaskSummary> pageRows(List<ApprovalTaskSummary> rows,
+                                                            Integer pageNo, Integer pageSize, Long total) {
+        int safePageNo = safePageNo(pageNo);
+        int safePageSize = safePageSize(pageSize);
         int fromIndex = Math.min((safePageNo - 1) * safePageSize, rows.size());
         int toIndex = Math.min(fromIndex + safePageSize, rows.size());
-        return new PageResult<>(rows.subList(fromIndex, toIndex), (long) rows.size());
+        return new PageResult<>(rows.subList(fromIndex, toIndex), total);
+    }
+
+    private static int safePageNo(Integer pageNo) {
+        return pageNo == null || pageNo < 1 ? 1 : pageNo;
+    }
+
+    private static int safePageSize(Integer pageSize) {
+        return pageSize == null || pageSize < 1 ? 10 : pageSize;
+    }
+
+    private static long sumTotal(List<PageResult<ApprovalTaskSummary>> pages) {
+        return pages.stream().mapToLong(PageResult::getTotal).sum();
     }
 
     private PageResult<ApprovalTaskSummary> enrichAssigneeUserNames(PageResult<ApprovalTaskSummary> page) {
