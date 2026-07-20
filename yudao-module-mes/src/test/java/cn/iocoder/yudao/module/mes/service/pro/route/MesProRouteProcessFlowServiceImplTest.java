@@ -298,6 +298,61 @@ class MesProRouteProcessFlowServiceImplTest {
     }
 
     @Test
+    void saveGraph_shouldSyncDraftCandidateScheduleConfigSnapshotForCreatedProcess() {
+        Long routeId = 9020L;
+        Long candidateRouteVersionId = 9920L;
+        when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
+        when(routeVersionMapper.selectById(candidateRouteVersionId)).thenReturn(MesProRouteVersionDO.builder()
+                .id(candidateRouteVersionId)
+                .routeId(routeId)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 9020,
+                          "configSnapshots": {
+                            "scheduleConfigs": {
+                              "21": {
+                                "routeVersionId": 9920,
+                                "routeProcessId": 21,
+                                "sort": 1,
+                                "capacityMode": "MANUAL_OVERRIDE",
+                                "hourlyCapacity": 12.5,
+                                "nightShiftEnabled": true
+                              }
+                            }
+                          }
+                        }
+                        """)
+                .build());
+        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
+                process(21L, routeId, 201L, 1, true)
+        ));
+        when(processService.getProcess(202L)).thenReturn(processDefinition(202L, "PROC-202", "候选新增工序"));
+        when(flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId)).thenReturn(3L);
+
+        MesProRouteProcessFlowSaveReqVO reqVO = saveReq(routeId, 3L,
+                List.of(edge(21L, -1L)),
+                List.of(layout(21L, 10, 20), layout(-1L, 220, 20)));
+        reqVO.setRouteVersionId(candidateRouteVersionId);
+        reqVO.setRouteProcessCreates(List.of(draftCreate(-1L, routeId, 202L, 2)));
+
+        MesProRouteProcessFlowValidationRespVO result = flowService.saveGraph(reqVO);
+
+        assertTrue(result.getValid());
+        verify(routeCandidateConfigService).saveConfigSnapshot(eq(candidateRouteVersionId), eq("scheduleConfigs"),
+                argThat(snapshot -> snapshot.toString().contains("\"21\"")
+                        && snapshot.toString().contains("\"hourlyCapacity\":12.5")
+                        && snapshot.toString().contains("\"-1\"")
+                        && snapshot.toString().contains("\"routeProcessId\":-1")
+                        && snapshot.toString().contains("\"sort\":2")
+                        && snapshot.toString().contains("\"capacityMode\":\"RESOURCE_CALCULATED\"")
+                        && snapshot.toString().contains("\"nightShiftEnabled\":false")));
+        verify(routeCandidateConfigService).saveConfigSnapshot(eq(candidateRouteVersionId), eq("flowGraph"), any());
+        verify(routeProcessService, never()).createRouteProcess(any(MesProRouteProcessSaveReqVO.class));
+    }
+
+    @Test
     void saveGraph_shouldRejectPendingApprovalCandidateSnapshotWriteWithoutMutatingActiveGraph() {
         Long routeId = 9013L;
         Long candidateRouteVersionId = 9913L;

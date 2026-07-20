@@ -27,6 +27,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdg
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowLayoutMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
@@ -76,6 +77,7 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
     private static final String BOUNDARY_TYPE_END = "END";
     private static final String SNAPSHOT_CONFIGS_KEY = "configSnapshots";
     private static final String FLOW_GRAPH_KEY = "flowGraph";
+    private static final String SCHEDULE_CONFIGS_KEY = "scheduleConfigs";
     private static final Set<String> READABLE_CANDIDATE_STATUSES = Set.of(
             MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT,
             MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL,
@@ -368,6 +370,8 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
             DraftRouteProcessValidation routeProcessDraftValidation = validateRouteProcessDraftChanges(reqVO);
             routeCandidateConfigService.saveConfigSnapshot(candidateVersion.getId(), "flowGraph",
                     buildCandidateFlowGraphSnapshot(reqVO, nextVersion, routeProcessDraftValidation.routeProcesses()));
+            routeCandidateConfigService.saveConfigSnapshot(candidateVersion.getId(), SCHEDULE_CONFIGS_KEY,
+                    buildCandidateScheduleConfigSnapshot(candidateVersion, routeProcessDraftValidation.routeProcesses()));
             return mark(new MesProRouteProcessFlowValidationRespVO(), true, STATUS_VALID, nextVersion, List.of());
         }
         Map<Long, Long> persistedRouteProcessIdMap = persistRouteProcessDraftChanges(reqVO);
@@ -477,6 +481,108 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
         node.put("keyFlag", Boolean.TRUE.equals(routeProcess.getKeyFlag()));
         node.put("checkFlag", Boolean.TRUE.equals(routeProcess.getCheckFlag()));
         return node;
+    }
+
+    private JSONObject buildCandidateScheduleConfigSnapshot(MesProRouteVersionDO candidateVersion,
+                                                            List<MesProRouteProcessDO> routeProcesses) {
+        JSONObject existingConfigs = resolveCandidateScheduleConfigMap(candidateVersion);
+        JSONObject result = new JSONObject(true);
+        routeProcesses.stream()
+                .sorted(Comparator.comparing(MesProRouteProcessDO::getSort, Comparator.nullsLast(Integer::compareTo)))
+                .forEach(routeProcess -> {
+                    String routeProcessKey = String.valueOf(routeProcess.getId());
+                    JSONObject existingConfig = existingConfigs.getJSONObject(routeProcessKey);
+                    if (existingConfig == null) {
+                        existingConfig = findScheduleConfigBySort(existingConfigs, routeProcess.getSort());
+                    }
+                    JSONObject config = existingConfig == null
+                            ? buildDefaultScheduleConfigSnapshot(candidateVersion, routeProcess)
+                            : copyScheduleConfigSnapshot(existingConfig, candidateVersion, routeProcess);
+                    result.put(routeProcessKey, config);
+                });
+        return result;
+    }
+
+    private JSONObject resolveCandidateScheduleConfigMap(MesProRouteVersionDO candidateVersion) {
+        if (StrUtil.isBlank(candidateVersion.getRouteSnapshotJson())) {
+            return new JSONObject(true);
+        }
+        JSONObject snapshot = JSON.parseObject(candidateVersion.getRouteSnapshotJson());
+        JSONObject configSnapshots = snapshot == null ? null : snapshot.getJSONObject(SNAPSHOT_CONFIGS_KEY);
+        Object scheduleConfigs = configSnapshots == null ? null : configSnapshots.get(SCHEDULE_CONFIGS_KEY);
+        JSONObject result = new JSONObject(true);
+        if (scheduleConfigs == null) {
+            return result;
+        }
+        if (scheduleConfigs instanceof JSONObject configsByRouteProcessId) {
+            for (Map.Entry<String, Object> entry : configsByRouteProcessId.entrySet()) {
+                JSONObject config = toScheduleConfigJson(entry.getValue());
+                if (config.getLong("routeProcessId") == null) {
+                    config.put("routeProcessId", Long.valueOf(entry.getKey()));
+                }
+                result.put(String.valueOf(config.getLong("routeProcessId")), config);
+            }
+            return result;
+        }
+        for (Object value : (JSONArray) scheduleConfigs) {
+            JSONObject config = toScheduleConfigJson(value);
+            Long routeProcessId = config.getLong("routeProcessId");
+            if (routeProcessId != null) {
+                result.put(String.valueOf(routeProcessId), config);
+            }
+        }
+        return result;
+    }
+
+    private JSONObject toScheduleConfigJson(Object value) {
+        if (value instanceof JSONObject jsonObject) {
+            return jsonObject;
+        }
+        return JSON.parseObject(JSON.toJSONString(value));
+    }
+
+    private JSONObject findScheduleConfigBySort(JSONObject configs, Integer sort) {
+        if (sort == null) {
+            return null;
+        }
+        for (Object value : configs.values()) {
+            JSONObject config = toScheduleConfigJson(value);
+            if (Objects.equals(sort, config.getInteger("sort"))) {
+                return config;
+            }
+        }
+        return null;
+    }
+
+    private JSONObject copyScheduleConfigSnapshot(JSONObject sourceConfig, MesProRouteVersionDO candidateVersion,
+                                                  MesProRouteProcessDO routeProcess) {
+        JSONObject config = new JSONObject(true);
+        config.putAll(sourceConfig);
+        config.put("routeVersionId", candidateVersion.getId());
+        config.put("routeId", candidateVersion.getRouteId());
+        config.put("routeProcessId", routeProcess.getId());
+        config.put("sort", routeProcess.getSort());
+        config.put("itemId", null);
+        return config;
+    }
+
+    private JSONObject buildDefaultScheduleConfigSnapshot(MesProRouteVersionDO candidateVersion,
+                                                          MesProRouteProcessDO routeProcess) {
+        JSONObject config = new JSONObject(true);
+        config.put("id", null);
+        config.put("routeVersionId", candidateVersion.getId());
+        config.put("routeId", candidateVersion.getRouteId());
+        config.put("routeProcessId", routeProcess.getId());
+        config.put("sort", routeProcess.getSort());
+        config.put("capacityMode", MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode());
+        config.put("hourlyCapacity", null);
+        config.put("infiniteDurationQuantityFactor", null);
+        config.put("infiniteDurationBaseMinutes", null);
+        config.put("nightShiftEnabled", Boolean.FALSE);
+        config.put("calendarRuleId", null);
+        config.put("configVersion", null);
+        config.put("remark", null);
+        return config;
     }
 
     @Override
