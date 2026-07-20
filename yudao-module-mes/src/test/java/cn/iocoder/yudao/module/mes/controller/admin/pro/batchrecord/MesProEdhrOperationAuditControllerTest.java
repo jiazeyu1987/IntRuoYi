@@ -4,6 +4,10 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrOperationAuditPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrOperationAuditRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionGateService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrOperationAuditService;
 import org.junit.jupiter.api.Test;
@@ -20,6 +24,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionErrorCodeConstants.PRO_EDHR_PERMISSION_CONTEXT_MISSING;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionErrorCodeConstants.PRO_EDHR_PERMISSION_SCOPE_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -38,6 +43,10 @@ class MesProEdhrOperationAuditControllerTest {
     private MesProEdhrOperationAuditService auditService;
     @Mock
     private MesProEdhrPermissionGateService permissionGateService;
+    @Mock
+    private MesProEdhrBatchExecutionTaskMapper batchTaskMapper;
+    @Mock
+    private MesProBatchRecordExecutionMapper executionMapper;
     @InjectMocks
     private MesProEdhrOperationAuditController controller;
 
@@ -45,15 +54,15 @@ class MesProEdhrOperationAuditControllerTest {
     void pageAndGet_delegateToAuditService() {
         MesProEdhrOperationAuditRespVO event = new MesProEdhrOperationAuditRespVO()
                 .setId(1L)
-                .setObjectType("BATCH_EXECUTION")
-                .setObjectId("1001")
+                .setObjectType("RECORD_TABLE")
+                .setObjectId("RPT-1001")
                 .setOperationType("OPEN")
                 .setResultStatus("SUCCESS")
                 .setOccurredAt(LocalDateTime.of(2026, 6, 15, 16, 30));
         MesProEdhrOperationAuditPageReqVO reqVO = new MesProEdhrOperationAuditPageReqVO()
                 .setBatchExecutionId(1001L)
-                .setObjectType("BATCH_EXECUTION")
-                .setObjectId("1001");
+                .setObjectType("RECORD_TABLE")
+                .setObjectId("RPT-1001");
         when(auditService.getPage(reqVO)).thenReturn(new PageResult<>(List.of(event), 1L));
         when(auditService.get(1L)).thenReturn(event);
 
@@ -63,10 +72,97 @@ class MesProEdhrOperationAuditControllerTest {
         verify(auditService).getPage(reqVO);
         verify(auditService).get(1L);
         verify(permissionGateService, times(2)).requireAbility(argThat(command ->
-                "BATCH_EXECUTION".equals(command.getObjectType())
-                        && "1001".equals(command.getObjectId())
+                "RECORD_TABLE".equals(command.getObjectType())
+                        && "RPT-1001".equals(command.getObjectId())
                         && "AUDIT_VIEW".equals(command.getAbility())
                         && "mes:pro-edhr-operation-audit:query".equals(command.getPermissionCode())));
+    }
+
+    @Test
+    void page_batchExecutionAuditUsesTaskPermissionScopeForAuditView() {
+        MesProEdhrOperationAuditPageReqVO reqVO = new MesProEdhrOperationAuditPageReqVO()
+                .setBatchExecutionId(900000000525L)
+                .setObjectType("BATCH_EXECUTION")
+                .setObjectId("900000000525");
+        MesProEdhrOperationAuditRespVO event = new MesProEdhrOperationAuditRespVO()
+                .setId(9001L)
+                .setObjectType("BATCH_EXECUTION")
+                .setObjectId("900000000525")
+                .setBatchExecutionId(900000000525L)
+                .setOperationType("VIEW")
+                .setResultStatus("SUCCESS");
+        when(batchTaskMapper.selectListByBatchExecutionId(900000000525L))
+                .thenReturn(List.of(new MesProEdhrBatchExecutionTaskDO()
+                        .setId(3160L)
+                        .setBatchExecutionId(900000000525L)
+                        .setExecutionId(784L)
+                        .setPermissionScopeId(801L)
+                        .setRouteProcessId(900025L)
+                        .setBatchRecordReportId("RPT-1")
+                        .setRecordCategory("BATCH_RECORD")));
+        when(auditService.getPage(reqVO)).thenReturn(new PageResult<>(List.of(event), 1L));
+
+        assertSame(event, controller.page(reqVO).getData().getList().get(0));
+
+        verify(permissionGateService).requireAbility(argThat(command ->
+                Long.valueOf(801L).equals(command.getScopeId())
+                        && "BATCH_EXECUTION_TASK".equals(command.getObjectType())
+                        && "3160".equals(command.getObjectId())
+                        && Long.valueOf(900000000525L).equals(command.getBatchExecutionId())
+                        && Long.valueOf(784L).equals(command.getExecutionId())
+                        && "AUDIT_VIEW".equals(command.getAbility())
+                        && "mes:pro-edhr-operation-audit:query".equals(command.getPermissionCode())));
+    }
+
+    @Test
+    void page_recordExecutionAuditUsesExecutionPermissionScopeForAuditView() {
+        MesProEdhrOperationAuditPageReqVO reqVO = new MesProEdhrOperationAuditPageReqVO()
+                .setObjectType("BATCH_RECORD_EXECUTION")
+                .setObjectId("784")
+                .setExecutionId(784L);
+        MesProEdhrOperationAuditRespVO event = new MesProEdhrOperationAuditRespVO()
+                .setId(9100L)
+                .setObjectType("BATCH_RECORD_EXECUTION")
+                .setObjectId("784")
+                .setExecutionId(784L)
+                .setOperationType("FIELD_SAVE")
+                .setResultStatus("SUCCESS");
+        when(executionMapper.selectById(784L)).thenReturn(new MesProBatchRecordExecutionDO()
+                .setId(784L)
+                .setRouteId(900025L)
+                .setRouteProcessId(900026L)
+                .setBatchRecordReportId("RPT-1")
+                .setRecordCategory("BATCH_RECORD")
+                .setPermissionScopeId(801L));
+        when(auditService.getPage(reqVO)).thenReturn(new PageResult<>(List.of(event), 1L));
+
+        assertSame(event, controller.page(reqVO).getData().getList().get(0));
+
+        verify(permissionGateService).requireAbility(argThat(command ->
+                Long.valueOf(801L).equals(command.getScopeId())
+                        && "BATCH_RECORD_EXECUTION".equals(command.getObjectType())
+                        && "784".equals(command.getObjectId())
+                        && Long.valueOf(784L).equals(command.getExecutionId())
+                        && Long.valueOf(900025L).equals(command.getRouteId())
+                        && Long.valueOf(900026L).equals(command.getRouteProcessId())
+                        && "AUDIT_VIEW".equals(command.getAbility())));
+    }
+
+    @Test
+    void page_batchExecutionAuditWithoutPermissionScopeFailsFast() {
+        MesProEdhrOperationAuditPageReqVO reqVO = new MesProEdhrOperationAuditPageReqVO()
+                .setBatchExecutionId(900000000525L)
+                .setObjectType("BATCH_EXECUTION")
+                .setObjectId("900000000525");
+        when(batchTaskMapper.selectListByBatchExecutionId(900000000525L))
+                .thenReturn(List.of(new MesProEdhrBatchExecutionTaskDO()
+                        .setId(3160L)
+                        .setBatchExecutionId(900000000525L)));
+
+        ServiceException exception = assertThrows(ServiceException.class, () -> controller.page(reqVO));
+
+        assertEquals(PRO_EDHR_PERMISSION_SCOPE_REQUIRED.getCode(), exception.getCode());
+        verify(auditService, never()).getPage(any());
     }
 
     @Test
