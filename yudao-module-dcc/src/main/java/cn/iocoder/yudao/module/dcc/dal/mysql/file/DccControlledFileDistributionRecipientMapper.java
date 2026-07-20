@@ -12,4 +12,8 @@ public interface DccControlledFileDistributionRecipientMapper extends BaseMapper
     default List<DccControlledFileDistributionRecipientDO> selectListByDistributionId(Long distributionId) {
         return selectList(DccControlledFileDistributionRecipientDO::getDistributionId, distributionId);
     }
+
+    default List<DccControlledFileDistributionRecipientDO> selectListByUserId(Long userId) {
+        return selectList(DccControlledFileDistributionRecipientDO::getUserId, userId);
+    }
 }

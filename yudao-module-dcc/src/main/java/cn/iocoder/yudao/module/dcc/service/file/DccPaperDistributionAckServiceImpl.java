@@ -5,10 +5,13 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccPaperDistribution
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMessageJobDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionRecipientMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMessageJobMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileDistributionStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMessageJobStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
@@ -20,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +39,8 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 @Validated
 public class DccPaperDistributionAckServiceImpl implements DccPaperDistributionAckService {
 
+    private static final String MESSAGE_BUSINESS_TYPE_DISTRIBUTION = "DISTRIBUTION";
+    private static final String MESSAGE_TEMPLATE_DISTRIBUTION = "dcc_distribution";
     private static final Set<String> ACK_ALLOWED_FILE_STATUSES = Set.of(
             DccControlledFileStatusEnum.ACTIVE.getStatus(),
             DccControlledFileStatusEnum.SUPERSEDED.getStatus(),
@@ -49,6 +55,10 @@ public class DccPaperDistributionAckServiceImpl implements DccPaperDistributionA
     private DccControlledFileDistributionRecipientMapper distributionRecipientMapper;
     @Resource
     private DccControlledFileCategoryPermissionSupport permissionSupport;
+    @Resource
+    private DccControlledFileMessageJobMapper messageJobMapper;
+    @Resource
+    private DccControlledFileMessageDeliveryService messageDeliveryService;
     @Resource
     private AdminUserApi adminUserApi;
 
@@ -111,7 +121,7 @@ public class DccPaperDistributionAckServiceImpl implements DccPaperDistributionA
             return;
         }
         LocalDateTime acknowledgedAt = LocalDateTime.now();
-        replacePaperRecipients(distribution.getId(), normalizedRecipientUserIds);
+        replacePaperRecipients(file, distribution.getId(), normalizedRecipientUserIds);
         distributionMapper.updateById(DccControlledFileDistributionDO.builder()
                 .id(distribution.getId())
                 .status(DccControlledFileDistributionStatusEnum.ACKNOWLEDGED.getCode())
@@ -131,14 +141,41 @@ public class DccPaperDistributionAckServiceImpl implements DccPaperDistributionA
                         List::copyOf));
     }
 
-    private void replacePaperRecipients(Long distributionId, List<Long> recipientUserIds) {
+    private void replacePaperRecipients(DccControlledFileDO file, Long distributionId, List<Long> recipientUserIds) {
         distributionRecipientMapper.delete(DccControlledFileDistributionRecipientDO::getDistributionId, distributionId);
         for (Long recipientUserId : recipientUserIds) {
+            DccControlledFileMessageJobDO messageJob = createDistributionMessageJob(file, distributionId,
+                    recipientUserId);
             distributionRecipientMapper.insert(DccControlledFileDistributionRecipientDO.builder()
                     .distributionId(distributionId)
                     .userId(recipientUserId)
+                    .messageJobId(messageJob.getId())
                     .build());
         }
+    }
+
+    private DccControlledFileMessageJobDO createDistributionMessageJob(DccControlledFileDO file, Long distributionId,
+                                                                       Long recipientUserId) {
+        DccControlledFileMessageJobDO messageJob = DccControlledFileMessageJobDO.builder()
+                .businessType(MESSAGE_BUSINESS_TYPE_DISTRIBUTION)
+                .businessId(distributionId)
+                .templateCode(MESSAGE_TEMPLATE_DISTRIBUTION)
+                .recipientUserId(recipientUserId)
+                .status(DccControlledFileMessageJobStatusEnum.PENDING.getCode())
+                .build();
+        messageJobMapper.insert(messageJob);
+        messageDeliveryService.dispatchMessageJob(messageJob, buildDistributionNotifyParams(file));
+        return messageJob;
+    }
+
+    private Map<String, Object> buildDistributionNotifyParams(DccControlledFileDO file) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("title", StrUtil.blankToDefault(file.getTitle(), file.getFileName()));
+        params.put("version", StrUtil.blankToDefault(file.getVersionNo(), "-"));
+        if (file.getEffectiveDate() != null) {
+            params.put("effectiveDate", file.getEffectiveDate().toString());
+        }
+        return params;
     }
 
     @Override

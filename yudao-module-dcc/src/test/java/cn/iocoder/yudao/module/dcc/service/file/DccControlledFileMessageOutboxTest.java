@@ -101,6 +101,8 @@ class DccControlledFileMessageOutboxTest extends BaseMockitoUnitTest {
     private NotifyMessageSendApi notifyMessageSendApi;
     @Mock
     private PermissionApi permissionApi;
+    @Mock
+    private DccControlledContentAdapter platformAdapter;
 
     private DccControlledFileMessageDeliveryService messageDeliveryService;
     @InjectMocks
@@ -118,6 +120,7 @@ class DccControlledFileMessageOutboxTest extends BaseMockitoUnitTest {
         ReflectionTestUtils.setField(messageDeliveryService, "distributionMapper", distributionMapper);
         ReflectionTestUtils.setField(messageDeliveryService, "trainingMapper", trainingMapper);
         ReflectionTestUtils.setField(finalizationService, "messageDeliveryService", messageDeliveryService);
+        ReflectionTestUtils.setField(finalizationService, "platformAdapter", platformAdapter);
         lenient().doAnswer(invocation -> {
             Consumer<TransactionStatus> action = invocation.getArgument(0);
             action.accept(null);
