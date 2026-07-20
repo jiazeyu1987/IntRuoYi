@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.schedule;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.*;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.GanttLinkRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.MesProAutoScheduleService;
@@ -60,12 +61,12 @@ public class MesProAutoScheduleController {
     }
 
     @PostMapping("/replan/apply")
-    @Operation(summary = "执行当前范围重排")
+    @Operation(summary = "提交当前范围重排审批")
     @PreAuthorize("@ss.hasPermission('mes:pro-auto-schedule:replan')")
-    public CommonResult<MesProAutoScheduleApplyRespVO> replanApply(
+    public CommonResult<FormInstanceRespVO> replanApply(
             @Valid @RequestBody MesProAutoScheduleReplanReqVO reqVO) {
         validateScope(reqVO);
-        return success(autoScheduleService.replanApply(reqVO));
+        return success(autoScheduleService.replanSubmitApproval(reqVO));
     }
 
     @GetMapping("/replan/explanation/latest")

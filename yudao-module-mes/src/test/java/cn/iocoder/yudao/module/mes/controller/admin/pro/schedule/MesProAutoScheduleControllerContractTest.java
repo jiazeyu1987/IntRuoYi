@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.schedule;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleDependencyReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanReqVO;
@@ -100,6 +101,23 @@ class MesProAutoScheduleControllerContractTest {
 
         assertEquals("排产工单编号列表不能为空", exception.getMessage());
         verifyNoInteractions(autoScheduleService);
+    }
+
+    @Test
+    void replanApply_shouldSubmitFormCenterApprovalInsteadOfDirectDomainApply() {
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        reqVO.setIdempotencyKey("M5-REPLAN-501");
+        FormInstanceRespVO submitted = new FormInstanceRespVO();
+        submitted.setId(51L);
+        submitted.setStatus("IN_APPROVAL");
+        submitted.setBpmProcessInstanceId("process-51");
+        when(autoScheduleService.replanSubmitApproval(reqVO)).thenReturn(submitted);
+
+        CommonResult<FormInstanceRespVO> response = controller.replanApply(reqVO);
+
+        assertEquals(0, response.getCode());
+        assertEquals(submitted, response.getData());
+        verify(autoScheduleService).replanSubmitApproval(reqVO);
     }
 
     @Test

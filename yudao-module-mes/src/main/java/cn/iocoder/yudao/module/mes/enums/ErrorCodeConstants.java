@@ -181,6 +181,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_AUTO_SCHEDULE_ORDER_NOT_SCHEDULABLE = new ErrorCode(1_040_250_018, "排产范围包含不可自动排产、已冻结或不存在的排产工单：{}");
     ErrorCode PRO_AUTO_SCHEDULE_ORDER_BLOCKED = new ErrorCode(1_040_250_019, "排产工单{}排产失败：{}");
     ErrorCode PRO_AUTO_SCHEDULE_ROUTE_VERSION_REQUIRED = new ErrorCode(1_040_250_020, "排产工单缺少冻结工艺路线版本，scheduleOrderId={}");
+    ErrorCode PRO_AUTO_SCHEDULE_REPLAN_SCOPE_LOCKED = new ErrorCode(1_040_250_021, "排产重排范围已有审批中申请：{}");
 
     // ========== MES 排程日历（1-040-260-000） ==========
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_MONTH = new ErrorCode(1_040_260_000, "排程日历月份格式无效");
