@@ -16,6 +16,8 @@ public interface MesProAutoScheduleService {
 
     MesProAutoScheduleApplyRespVO replanApply(@Valid MesProAutoScheduleReplanReqVO reqVO);
 
+    MesProAutoScheduleApplyRespVO replanApplyAfterApproval(@Valid MesProAutoScheduleReplanReqVO reqVO);
+
     MesProAutoScheduleApplyRespVO replanApplyForNightly(@Valid MesProAutoScheduleReplanReqVO reqVO);
 
     MesProReplanExplanationRespVO getLatestReplanExplanation();

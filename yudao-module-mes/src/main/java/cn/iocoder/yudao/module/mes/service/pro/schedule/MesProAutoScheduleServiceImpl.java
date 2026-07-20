@@ -531,6 +531,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public MesProAutoScheduleApplyRespVO replanApplyAfterApproval(MesProAutoScheduleReplanReqVO reqVO) {
+        return applyInternal(reqVO, OPERATION_REPLAN_APPLY, REPLAN_TRIGGER_MANUAL);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public MesProAutoScheduleApplyRespVO replanApplyForNightly(MesProAutoScheduleReplanReqVO reqVO) {
         return applyInternal(reqVO, OPERATION_REPLAN_APPLY, REPLAN_TRIGGER_NIGHTLY);
     }
