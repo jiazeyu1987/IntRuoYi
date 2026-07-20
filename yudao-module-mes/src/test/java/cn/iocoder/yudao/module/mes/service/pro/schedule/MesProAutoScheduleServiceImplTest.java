@@ -109,7 +109,6 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHE
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_PRODUCTION_MATERIAL_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_ROUTE_VERSION_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORKSTATION_PROCESS_MISMATCH;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -2725,7 +2724,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void replanPreview_shouldRejectUnrelatedBoundWorkstationProcessMismatch() {
+    void replanPreview_shouldAllowExplicitBoundWorkstationFromDifferentProcess() {
         workOrder.setQuantity(new BigDecimal("2"));
         MesProRouteProcessDO changedRouteProcess = MesProRouteProcessDO.builder()
                 .id(3L)
@@ -2737,8 +2736,8 @@ class MesProAutoScheduleServiceImplTest {
                 .waitTime(0)
                 .build();
         scheduleOrderProcess.setRouteProcessId(3L);
-        scheduleOrderProcess.setProcessId(300L);
-        scheduleOrderProcess.setProcessName("吹球囊成型");
+        scheduleOrderProcess.setProcessId(301L);
+        scheduleOrderProcess.setProcessName("吹球囊成型-复用工作站");
         scheduleOrderProcess.setEnabled(Boolean.TRUE);
         scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
         scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
@@ -2749,10 +2748,31 @@ class MesProAutoScheduleServiceImplTest {
         workstation.setProcessId(302L);
         when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(changedRouteProcess));
         when(workstationMapper.selectByIds(any())).thenReturn(List.of(workstation));
+        when(processService.getProcessMap(any())).thenReturn(Map.of(
+                300L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder()
+                        .id(300L).name("吹球囊成型").build(),
+                301L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder()
+                        .id(301L).name("吹球囊成型-复用工作站").build(),
+                302L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder()
+                        .id(302L).name("原工作站工序").build()));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(workstationCapacityService.getCapacityMetrics(any(), any()))
+                .thenReturn(Map.of(30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE)));
 
-        ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.replanPreview(buildReplanReq()));
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
 
-        assertEquals(PRO_WORKSTATION_PROCESS_MISMATCH.getCode(), ex.getCode());
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
+        var generatedTask = preview.getTasks().stream()
+                .filter(task -> readRequiredStringField(task, "id").contains("_preview_"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("WS-1", readRequiredField(generatedTask, "workstation", String.class));
+        assertEquals("吹球囊成型-复用工作站", readRequiredField(generatedTask, "process", String.class));
     }
 
     @Test

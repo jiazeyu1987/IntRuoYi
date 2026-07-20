@@ -261,12 +261,6 @@ public class MesProRouteProcessController {
                         "路线工序绑定的工作站不存在: routeProcessId=%s, workstationId=%s",
                         routeProcess.getId(), routeProcess.getWorkstationId()));
             }
-            if (!Objects.equals(workstation.getProcessId(), routeProcess.getProcessId())) {
-                throw new IllegalStateException(String.format(Locale.ROOT,
-                        "路线工序绑定的工作站工序不一致: routeProcessId=%s, processId=%s, workstationId=%s, workstationProcessId=%s",
-                        routeProcess.getId(), routeProcess.getProcessId(),
-                        workstation.getId(), workstation.getProcessId()));
-            }
         }
         Set<String> batchRecordReportIds = new LinkedHashSet<>();
         list.stream()
@@ -344,10 +338,13 @@ public class MesProRouteProcessController {
     }
 
     private MesMdWorkstationDO resolvePrimaryWorkstation(MesProRouteProcessDO routeProcess,
-                                                         List<MesMdWorkstationDO> processWorkstations,
-                                                         Map<Long, MesMdWorkstationDO> workstationById) {
+                                                          List<MesMdWorkstationDO> processWorkstations,
+                                                          Map<Long, MesMdWorkstationDO> workstationById) {
         if (routeProcess != null && routeProcess.getWorkstationId() != null) {
-            return workstationById.get(routeProcess.getWorkstationId());
+            return processWorkstations.stream()
+                    .filter(workstation -> Objects.equals(workstation.getId(), routeProcess.getWorkstationId()))
+                    .findFirst()
+                    .orElse(workstationById.get(routeProcess.getWorkstationId()));
         }
         if (CollUtil.isEmpty(processWorkstations)) {
             return null;
@@ -362,9 +359,16 @@ public class MesProRouteProcessController {
                                                                      Map<Long, MesMdWorkstationDO> workstationById) {
         if (routeProcess != null && routeProcess.getWorkstationId() != null) {
             MesMdWorkstationDO workstation = workstationById.get(routeProcess.getWorkstationId());
-            return workstation == null ? Collections.emptyList() : List.of(workstation);
+            return workstation == null ? Collections.emptyList()
+                    : List.of(copyWorkstationForRouteProcess(workstation, routeProcess.getProcessId()));
         }
         return processWorkstations;
+    }
+
+    private MesMdWorkstationDO copyWorkstationForRouteProcess(MesMdWorkstationDO workstation, Long processId) {
+        MesMdWorkstationDO copy = BeanUtils.toBean(workstation, MesMdWorkstationDO.class);
+        copy.setProcessId(processId);
+        return copy;
     }
 
     private RouteProcessRelationMaps buildRouteProcessRelationMaps(
@@ -687,7 +691,10 @@ public class MesProRouteProcessController {
         Map<Long, List<MesMdWorkstationMachineDO>> machineBindingMap =
                 convertMultiMap(machineBindings, MesMdWorkstationMachineDO::getWorkstationId);
         Set<Long> machineryIds = convertSet(machineBindings, MesMdWorkstationMachineDO::getMachineryId);
-        Set<Long> processIds = convertSet(workstations, MesMdWorkstationDO::getProcessId);
+        Set<Long> processIds = routeProcessMap.values().stream()
+                .map(MesProRouteProcessDO::getProcessId)
+                .filter(Objects::nonNull)
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
         Map<Long, MesDvMachineryDO> machineryMap = machineryService.getMachineryMap(machineryIds);
         Map<String, MesDvMachineryProcessDO> machineryProcessMap = buildMachineryProcessMap(
                 machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(

@@ -352,16 +352,8 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
             addIssue(preview, null, "BLOCKED_NO_WORKSTATION", "Bound workstation missing", null, null);
             return preview;
         }
-        Map<Long, Long> processIdentityMap = loadProcessIdentityMap(routeProcess.getProcessId());
-        Long normalizedWorkstationProcessId = normalizeProcessIdentity(workstation.getProcessId(), processIdentityMap);
-        if (!Objects.equals(normalizedWorkstationProcessId, routeProcess.getProcessId())) {
-            preview.setCapacitySource(CAPACITY_SOURCE_UNCONFIGURED);
-            addIssue(preview, null, "BLOCKED_WORKSTATION_PROCESS_MISMATCH",
-                    "Bound workstation process mismatch", null, null);
-            return preview;
-        }
-        workstation.setProcessId(normalizedWorkstationProcessId);
-        List<MesMdWorkstationDO> workstations = List.of(workstation);
+        List<MesMdWorkstationDO> workstations = List.of(
+                copyWorkstationForRouteProcess(workstation, routeProcess.getProcessId()));
 
         List<Long> workstationIds = workstations.stream()
                 .map(MesMdWorkstationDO::getId)
@@ -468,19 +460,10 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         return preview;
     }
 
-    private Map<Long, Long> loadProcessIdentityMap(Long processId) {
-        if (processId == null || processId <= 0) {
-            return Collections.emptyMap();
-        }
-        Map<Long, Long> identityMap = routeProcessService.getProcessIdentityMap(List.of(processId));
-        return identityMap == null ? Collections.emptyMap() : identityMap;
-    }
-
-    private Long normalizeProcessIdentity(Long processId, Map<Long, Long> processIdentityMap) {
-        if (processId == null || processIdentityMap == null) {
-            return processId;
-        }
-        return processIdentityMap.getOrDefault(processId, processId);
+    private MesMdWorkstationDO copyWorkstationForRouteProcess(MesMdWorkstationDO workstation, Long processId) {
+        MesMdWorkstationDO copy = BeanUtils.toBean(workstation, MesMdWorkstationDO.class);
+        copy.setProcessId(processId);
+        return copy;
     }
 
     private Map<String, MesDvMachineryProcessDO> buildMachineryProcessMap(List<MesDvMachineryProcessDO> rows) {

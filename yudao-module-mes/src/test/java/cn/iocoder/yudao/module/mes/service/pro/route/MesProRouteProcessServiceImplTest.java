@@ -23,7 +23,6 @@ import java.util.Map;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_IDENTITY_AMBIGUOUS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_IDENTITY_NOT_FOUND;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORKSTATION_PROCESS_MISMATCH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -69,7 +68,7 @@ class MesProRouteProcessServiceImplTest {
     }
 
     @Test
-    void createRouteProcess_shouldRejectWorkstationWhenProcessDoesNotMatch() {
+    void createRouteProcess_shouldPersistExplicitBoundWorkstationEvenWhenProcessDiffers() {
         MesProRouteProcessSaveReqVO reqVO = buildRouteProcessSaveReqVO();
         reqVO.setWorkstationId(3001L);
         when(routeService.getRoute(1001L)).thenReturn(MesProRouteDO.builder().id(1001L).build());
@@ -79,11 +78,11 @@ class MesProRouteProcessServiceImplTest {
                 .processId(9999L)
                 .build());
 
-        ServiceException ex = assertThrows(ServiceException.class,
-                () -> routeProcessService.createRouteProcess(reqVO));
+        routeProcessService.createRouteProcess(reqVO);
 
-        assertEquals(PRO_WORKSTATION_PROCESS_MISMATCH.getCode(), ex.getCode());
-        verify(routeProcessMapper, never()).insert(any(MesProRouteProcessDO.class));
+        ArgumentCaptor<MesProRouteProcessDO> captor = ArgumentCaptor.forClass(MesProRouteProcessDO.class);
+        verify(routeProcessMapper).insert(captor.capture());
+        assertEquals(3001L, captor.getValue().getWorkstationId());
     }
 
     private MesProRouteProcessSaveReqVO buildRouteProcessSaveReqVO() {

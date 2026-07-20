@@ -6,6 +6,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.*;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightIssueRespVO;
@@ -1619,21 +1620,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         List<MesProRouteProcessDO> allRouteProcesses = computation.routeProcessesByWorkOrderId.values().stream()
                 .flatMap(Collection::stream)
                 .toList();
-        for (MesProRouteProcessDO routeProcess : allRouteProcesses) {
-            if (routeProcess.getWorkstationId() == null) {
-                continue;
-            }
-            MesMdWorkstationDO workstation = computation.workstationMap.get(routeProcess.getWorkstationId());
-            if (workstation == null) {
-                continue;
-            }
-            if (!isBoundWorkstationProcessMatched(computation, routeProcess, workstation)) {
-                throw exception(PRO_WORKSTATION_PROCESS_MISMATCH);
-            }
-            if (!ObjUtil.equal(workstation.getProcessId(), routeProcess.getProcessId())) {
-                workstation.setProcessId(routeProcess.getProcessId());
-            }
-        }
         Map<Long, List<MesMdWorkstationDO>> workstationsByProcessId = computation.workstationMap.values().stream()
                 .collect(Collectors.groupingBy(MesMdWorkstationDO::getProcessId, LinkedHashMap::new, Collectors.toList()));
         for (MesProRouteProcessDO routeProcess : allRouteProcesses) {
@@ -1644,8 +1630,15 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             }
             MesMdWorkstationDO workstation = computation.workstationMap.get(routeProcess.getWorkstationId());
             computation.workstationsByRouteProcessId.put(routeProcess.getId(),
-                    workstation == null ? Collections.emptyList() : List.of(workstation));
+                    workstation == null ? Collections.emptyList()
+                            : List.of(copyWorkstationForRouteProcess(workstation, routeProcess.getProcessId())));
         }
+    }
+
+    private MesMdWorkstationDO copyWorkstationForRouteProcess(MesMdWorkstationDO workstation, Long processId) {
+        MesMdWorkstationDO copy = BeanUtils.toBean(workstation, MesMdWorkstationDO.class);
+        copy.setProcessId(processId);
+        return copy;
     }
 
     private boolean isBoundWorkstationProcessMatched(ScheduleComputation computation,
@@ -1671,7 +1664,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
     private void refreshLineResourceData(ScheduleComputation computation) {
         List<MesMdWorkstationDO> workstations = new ArrayList<>(computation.workstationMap.values());
-        Set<Long> lineIds = workstations.stream()
+        List<MesMdWorkstationDO> resourcePoolWorkstations = buildResourcePoolWorkstations(computation, workstations);
+        Set<Long> lineIds = resourcePoolWorkstations.stream()
                 .map(MesMdWorkstationDO::getProductionLineId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -1705,12 +1699,28 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 computation.shiftMap.put(shift.getId(), shift);
             }
         }
-        computation.processResourcePoolByLineProcessKey = buildProcessResourcePools(computation, workstations);
+        computation.processResourcePoolByLineProcessKey = buildProcessResourcePools(computation, resourcePoolWorkstations);
         computation.calendarContext = buildCalendarContext(computation, capacityPlanList, capacityActualList,
                 computation.calendarSummary, true);
         computation.processCalendarContextByRuleId = buildProcessCalendarContexts(computation, capacityPlanList,
                 capacityActualList);
         computation.shiftWindowsByLineId = buildShiftWindows(computation, capacityPlanList, capacityActualList);
+    }
+
+    private List<MesMdWorkstationDO> buildResourcePoolWorkstations(ScheduleComputation computation,
+                                                                   Collection<MesMdWorkstationDO> workstations) {
+        Map<String, MesMdWorkstationDO> result = new LinkedHashMap<>();
+        if (CollUtil.isNotEmpty(workstations)) {
+            workstations.forEach(workstation -> result.put(workstationContextKey(workstation), workstation));
+        }
+        computation.workstationsByRouteProcessId.values().stream()
+                .flatMap(Collection::stream)
+                .forEach(workstation -> result.put(workstationContextKey(workstation), workstation));
+        return new ArrayList<>(result.values());
+    }
+
+    private String workstationContextKey(MesMdWorkstationDO workstation) {
+        return workstation.getId() + ":" + workstation.getProcessId();
     }
 
     private void ensurePlannedCapacityCoverage(ScheduleComputation computation,
@@ -1970,9 +1980,15 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private boolean isUsableProtectedTaskReplacementWorkstation(ScheduleComputation computation,
                                                                 MesProRouteProcessDO routeProcess,
                                                                 MesMdWorkstationDO workstation) {
-        return workstation != null
-                && ObjUtil.equal(workstation.getStatus(), CommonStatusEnum.ENABLE.getStatus())
-                && isBoundWorkstationProcessMatched(computation, routeProcess, workstation);
+        if (workstation == null || !ObjUtil.equal(workstation.getStatus(), CommonStatusEnum.ENABLE.getStatus())) {
+            return false;
+        }
+        if (routeProcess != null
+                && routeProcess.getWorkstationId() != null
+                && ObjUtil.equal(routeProcess.getWorkstationId(), workstation.getId())) {
+            return true;
+        }
+        return isBoundWorkstationProcessMatched(computation, routeProcess, workstation);
     }
 
     private void collectLineAvailabilityFromExistingTasks(ScheduleComputation computation) {

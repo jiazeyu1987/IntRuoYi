@@ -118,7 +118,10 @@
                                 <testInclude>**/MesProSchedulerWorkbenchSmokeTestServiceImplTest.java</testInclude>
                                 <testInclude>**/MesKingdeeProductionMaterialListQueryServiceImplTest.java</testInclude>
                                 <testInclude>**/MesProRouteProcessControllerTest.java</testInclude>
+                                <testInclude>**/MesProRouteProcessServiceImplTest.java</testInclude>
+                                <testInclude>**/MesProRouteProcessControllerWorkstationViewTest.java</testInclude>
                                 <testInclude>**/MesProRouteScheduleConfigServiceTest.java</testInclude>
+                                <testInclude>**/MesProRouteScheduleConfigServiceImplTest.java</testInclude>
                             </testIncludes>
                             <testExcludes>
                                 <testExclude>**/*Edhr*.java</testExclude>
@@ -148,7 +151,10 @@
                                 <include>**/MesProSchedulerWorkbenchSmokeTestServiceImplTest.java</include>
                                 <include>**/MesKingdeeProductionMaterialListQueryServiceImplTest.java</include>
                                 <include>**/MesProRouteProcessControllerTest.java</include>
+                                <include>**/MesProRouteProcessServiceImplTest.java</include>
+                                <include>**/MesProRouteProcessControllerWorkstationViewTest.java</include>
                                 <include>**/MesProRouteScheduleConfigServiceTest.java</include>
+                                <include>**/MesProRouteScheduleConfigServiceImplTest.java</include>
                             </includes>
                             <excludes>
                                 <exclude>**/*Edhr*.java</exclude>

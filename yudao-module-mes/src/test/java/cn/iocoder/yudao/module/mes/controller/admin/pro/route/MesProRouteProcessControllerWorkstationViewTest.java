@@ -535,6 +535,35 @@ class MesProRouteProcessControllerWorkstationViewTest {
     }
 
     @Test
+    void getRouteProcessListByRoute_allowsExplicitBoundWorkstationFromDifferentProcess() {
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(986L).routeId(26L).processId(922986L).workstationId(802L).sort(1).build();
+        when(routeProcessService.getRouteProcessListByRouteId(26L)).thenReturn(List.of(routeProcess));
+        when(processService.getProcessList(any()))
+                .thenReturn(List.of(MesProProcessDO.builder().id(922986L).code("P986").name("复用工位工序").build()));
+        when(workstationService.getWorkstationListByProcessIds(any())).thenReturn(List.of());
+        when(workstationService.getWorkstationList(any()))
+                .thenReturn(List.of(MesMdWorkstationDO.builder()
+                        .id(802L)
+                        .processId(922111L)
+                        .code("WS-SHARED")
+                        .name("共享工作站")
+                        .singleStandardHourlyCapacity(new BigDecimal("5"))
+                        .shiftHours(new BigDecimal("8"))
+                        .build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(List.of());
+
+        CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(26L, null);
+
+        MesProRouteProcessRespVO vo = response.getData().get(0);
+        assertEquals(802L, vo.getWorkstationId());
+        assertEquals("WS-SHARED", vo.getWorkstationCode());
+        assertEquals(0, vo.getShiftHours().compareTo(new BigDecimal("8")));
+        assertEquals(0, vo.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("5")));
+        assertEquals(0, vo.getProcessShiftCapacityTotal().compareTo(new BigDecimal("40")));
+    }
+
+    @Test
     void getRouteProcessListByRoute_exposesShiftHoursConflictWithoutSystemException() {
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
                 .id(917L).routeId(24L).processId(922917L).sort(1).build();
