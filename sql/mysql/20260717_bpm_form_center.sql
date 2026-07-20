@@ -193,8 +193,8 @@ BEGIN
     (605071217, '策略发布', 'form:policy:publish', 3, 3, 605071214, '', '', '', '', 0, b'1', b'1', b'1'),
     (605071218, 'BPM回调处理', 'form:bpm-callback:handle', 3, 4, 605071209, '', '', '', '', 0, b'1', b'1', b'1'),
     (605071219, '实例快照查询', 'form:instance:snapshot:query', 3, 5, 605071209, '', '', '', '', 0, b'1', b'1', b'1'),
-    (605071220, '生效待处理查询', 'form:effect:query', 3, 6, 605071209, '', '', '', '', 0, b'1', b'1', b'1'),
-    (605071221, '生效重试', 'form:effect:retry', 3, 7, 605071209, '', '', '', '', 0, b'1', b'1', b'1');
+    (605071220, '生效待处理', 'form:effect:query', 2, 4, 605071200, 'effect', 'ep:warning', 'form-center/effect/index', 'FormCenterEffect', 0, b'1', b'1', b'1'),
+    (605071221, '生效重试', 'form:effect:retry', 3, 1, 605071220, '', '', '', '', 0, b'1', b'1', b'1');
 
   IF EXISTS (
     SELECT 1

@@ -119,6 +119,16 @@ def test_form_center_migration_creates_runtime_menu_and_permissions() -> None:
     assert "'FormCenterBusinessAction'" in text
     assert "'form-center/policy/index'" in text
     assert "'FormCenterPolicy'" in text
+    assert "'form-center/effect/index'" in text
+    assert "'FormCenterEffect'" in text
+    assert re.search(
+        r"\(605071220,\s*'生效待处理',\s*'form:effect:query',\s*2,\s*4,\s*605071200,\s*'effect',",
+        text,
+    )
+    assert re.search(
+        r"\(605071221,\s*'生效重试',\s*'form:effect:retry',\s*3,\s*1,\s*605071220,",
+        text,
+    )
     assert "`parent_id` = 1186" in text or ", 1186, 'form-center'," in text
 
 
