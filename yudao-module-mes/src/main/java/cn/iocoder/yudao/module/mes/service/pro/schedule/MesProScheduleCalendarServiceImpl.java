@@ -8,6 +8,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProReplanExplanationRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.holiday.MesCalHolidayDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanDO;
@@ -22,6 +23,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarSimulationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProReplanExplanationSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
@@ -34,6 +36,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdProductionLineMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.cal.plan.MesCalPlanShiftMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProCapacityPlanMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProReplanExplanationSnapshotMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarSimulationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleIssueMapper;
@@ -110,6 +113,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     private MesProFeedbackMapper feedbackMapper;
     @Resource
     private MesProTaskScheduleExtMapper taskScheduleExtMapper;
+    @Resource
+    private MesProReplanExplanationSnapshotMapper replanExplanationSnapshotMapper;
     @Resource
     private MesProScheduleIssueMapper scheduleIssueMapper;
     @Resource
@@ -848,15 +853,31 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .filter(item -> !ObjUtil.equal(item.getStatus(), cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum.FINISHED.getStatus()))
                 .filter(item -> !ObjUtil.equal(item.getStatus(), cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum.CANCELED.getStatus()))
                 .toList();
+        Set<Long> latestReplanScheduleOrderIds = resolveLatestAppliedReplanScheduleOrderIds();
+        if (CollUtil.isNotEmpty(latestReplanScheduleOrderIds)) {
+            activeScheduleOrders = activeScheduleOrders.stream()
+                    .filter(item -> latestReplanScheduleOrderIds.contains(item.getId()))
+                    .toList();
+        }
         Map<Long, MesProScheduleOrderDO> scheduleOrderMapByWorkOrderId = activeScheduleOrders.stream()
                 .filter(item -> item.getWorkOrderId() != null)
                 .collect(Collectors.toMap(MesProScheduleOrderDO::getWorkOrderId, Function.identity(), (first, ignored) -> first, LinkedHashMap::new));
+        Set<Long> activeScheduleOrderIds = activeScheduleOrders.stream()
+                .map(MesProScheduleOrderDO::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
         Set<Long> activeWorkOrderIds = activeScheduleOrders.stream()
                 .map(item -> item.getWorkOrderId())
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, MesProTaskScheduleExtDO> taskExtMapBeforeEnd = CollUtil.isEmpty(latestReplanScheduleOrderIds)
+                ? Collections.emptyMap()
+                : taskScheduleExtMapper.selectListByTaskIds(tasksBeforeEnd.stream().map(MesProTaskDO::getId).toList()).stream()
+                .collect(Collectors.toMap(MesProTaskScheduleExtDO::getTaskId, item -> item, (first, ignored) -> first));
         List<MesProTaskDO> activeTasksBeforeEnd = tasksBeforeEnd.stream()
                 .filter(task -> task.getWorkOrderId() != null && activeWorkOrderIds.contains(task.getWorkOrderId()))
+                .filter(task -> CollUtil.isEmpty(latestReplanScheduleOrderIds)
+                        || taskBelongsToScheduleOrderScope(task, taskExtMapBeforeEnd, activeScheduleOrderIds))
                 .toList();
         if (activeTasksBeforeEnd.isEmpty()) {
             return buildEmptyCalendarContext(rule, simulation, ruleMap, holidayDateSet);
@@ -995,6 +1016,31 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
                 Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
                 0, null, false);
+    }
+
+    private Set<Long> resolveLatestAppliedReplanScheduleOrderIds() {
+        MesProReplanExplanationSnapshotDO snapshot = replanExplanationSnapshotMapper.selectLatest();
+        if (snapshot == null || StrUtil.isBlank(snapshot.getSnapshotJson())) {
+            return Collections.emptySet();
+        }
+        MesProReplanExplanationRespVO explanation = JsonUtils.parseObject(
+                snapshot.getSnapshotJson(), MesProReplanExplanationRespVO.class);
+        if (explanation == null || CollUtil.isEmpty(explanation.getOrders())) {
+            return Collections.emptySet();
+        }
+        return explanation.getOrders().stream()
+                .map(MesProReplanExplanationRespVO.OrderItem::getScheduleOrderId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    private boolean taskBelongsToScheduleOrderScope(MesProTaskDO task,
+                                                    Map<Long, MesProTaskScheduleExtDO> taskExtMap,
+                                                    Set<Long> activeScheduleOrderIds) {
+        MesProTaskScheduleExtDO ext = taskExtMap.get(task.getId());
+        return ext != null
+                && ext.getScheduleOrderId() != null
+                && activeScheduleOrderIds.contains(ext.getScheduleOrderId());
     }
 
     private Map<Long, LocalDate> buildFirstStartDateByWorkOrder(List<MesProTaskDO> tasksBeforeEnd) {
