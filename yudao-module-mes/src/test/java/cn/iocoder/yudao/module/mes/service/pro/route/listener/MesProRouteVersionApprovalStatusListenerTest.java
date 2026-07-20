@@ -71,6 +71,17 @@ class MesProRouteVersionApprovalStatusListenerTest {
                 "BPM-fbede791-8138-11f1-80b5-00155d3585b8-2", "APPROVED", null, 501L);
     }
 
+    @Test
+    void platformBusinessApprovalEvent_shouldBeIgnoredByPrivateRouteVersionListener() {
+        BpmProcessInstanceStatusEvent event = routeVersionEvent(BpmProcessInstanceStatusEnum.APPROVE.getStatus())
+                .setBusinessKey("BUSINESS_APPROVAL:3001");
+
+        listener.onApplicationEvent(event);
+
+        verify(approvalService, never()).handleApprovalCallback("fbede791-8138-11f1-80b5-00155d3585b8",
+                "BPM-fbede791-8138-11f1-80b5-00155d3585b8-2", "APPROVED", null, 501L);
+    }
+
     private static BpmProcessInstanceStatusEvent routeVersionEvent(Integer status) {
         return new BpmProcessInstanceStatusEvent(new Object())
                 .setId("fbede791-8138-11f1-80b5-00155d3585b8")

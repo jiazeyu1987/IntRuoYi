@@ -5,7 +5,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.version.MesProR
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.version.MesProRouteVersionCreateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.version.MesProRouteVersionRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
-import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionLifecycleService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionBusinessApprovalSubmitService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionWorkflowService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,7 +26,7 @@ import static org.mockito.Mockito.when;
 class MesProRouteVersionControllerTest {
 
     @Mock
-    private MesProRouteVersionLifecycleService lifecycleService;
+    private MesProRouteVersionBusinessApprovalSubmitService businessApprovalSubmitService;
     @Mock
     private MesProRouteVersionWorkflowService workflowService;
 
@@ -34,7 +34,7 @@ class MesProRouteVersionControllerTest {
     private MesProRouteVersionController controller;
 
     @Test
-    void publishCandidate_shouldDelegateToLifecycleServiceAndReturnPublishedVersion() {
+    void publishCandidate_shouldDelegateToPlatformBusinessApprovalAndReturnCurrentVersion() {
         LocalDateTime publishedTime = LocalDateTime.of(2026, 7, 15, 15, 30);
         MesProRouteVersionDO published = MesProRouteVersionDO.builder()
                 .id(1002L)
@@ -45,7 +45,7 @@ class MesProRouteVersionControllerTest {
                 .sourceRouteVersionId(1001L)
                 .publishedTime(publishedTime)
                 .build();
-        when(lifecycleService.publishCandidate(1002L)).thenReturn(published);
+        when(businessApprovalSubmitService.publishCandidate(1002L)).thenReturn(published);
 
         CommonResult<MesProRouteVersionRespVO> response = controller.publishCandidate(1002L);
 
@@ -57,7 +57,7 @@ class MesProRouteVersionControllerTest {
         assertEquals("ACTIVE", data.getLifecycleStatus());
         assertEquals(1001L, data.getSourceRouteVersionId());
         assertEquals(publishedTime, data.getPublishedTime());
-        verify(lifecycleService).publishCandidate(1002L);
+        verify(businessApprovalSubmitService).publishCandidate(1002L);
     }
 
     @Test

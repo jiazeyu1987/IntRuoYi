@@ -26,6 +26,7 @@ import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledC
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.OBSOLETE_ACTIVE;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.PUBLISH;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.REJECT;
+import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.REGISTER_ACTIVE;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.REQUEST_REWORK;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.RETRY_FINALIZATION;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.START_FINALIZATION;
@@ -44,6 +45,7 @@ public class ControlledContentStateMachine {
             DRAFT, REWORK, IN_REVIEW, READY_TO_PUBLISH, FINALIZING, FINALIZATION_FAILED);
 
     private static final Set<TransitionRule> ALLOWED_TRANSITIONS = Set.of(
+            new TransitionRule(null, ACTIVE, REGISTER_ACTIVE),
             new TransitionRule(DRAFT, IN_REVIEW, SUBMIT),
             new TransitionRule(REWORK, IN_REVIEW, SUBMIT),
             new TransitionRule(IN_REVIEW, READY_TO_PUBLISH, APPROVE),
@@ -56,6 +58,7 @@ public class ControlledContentStateMachine {
             new TransitionRule(READY_TO_PUBLISH, CANCELLED, CANCEL),
             new TransitionRule(REJECTED, CANCELLED, CANCEL),
             new TransitionRule(READY_TO_PUBLISH, FINALIZING, START_FINALIZATION),
+            new TransitionRule(READY_TO_PUBLISH, IN_REVIEW, SUBMIT),
             new TransitionRule(READY_TO_PUBLISH, ACTIVE, PUBLISH),
             new TransitionRule(FINALIZING, ACTIVE, FINALIZE_SUCCESS),
             new TransitionRule(FINALIZING, FINALIZATION_FAILED, FINALIZE_FAILED),

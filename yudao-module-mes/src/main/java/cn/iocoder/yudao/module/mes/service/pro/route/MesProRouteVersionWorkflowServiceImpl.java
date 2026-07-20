@@ -2,9 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
-import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
-import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.version.MesProRouteVersionBlockerRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.version.MesProRouteVersionCreateReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
@@ -16,10 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
-import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -38,7 +34,6 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VER
 public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersionWorkflowService {
 
     public static final String ROUTE_VERSION_APPROVAL_PROCESS_DEFINITION_KEY = "mes-route-version-approval-v1";
-    private static final String ROUTE_VERSION_APPROVAL_BUSINESS_TYPE = "MES_ROUTE_VERSION_APPROVAL";
 
     @Resource
     private MesProRouteVersionMapper routeVersionMapper;
@@ -127,30 +122,23 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
         }
         Long submitterUserId = requireLoginUserId();
         LocalDateTime submittedTime = LocalDateTime.now();
-        String processInstanceId = bpmProcessInstanceApi.createProcessInstance(submitterUserId,
-                buildRouteVersionApprovalProcessCreateReq(candidate, submitterUserId, submittedTime));
-        if (StrUtil.isBlank(processInstanceId)) {
-            throw exception(PRO_ROUTE_VERSION_APPROVAL_PROCESS_NOT_STARTED,
-                    ROUTE_VERSION_APPROVAL_PROCESS_DEFINITION_KEY);
-        }
-        String approvalProcessInstanceId = StrUtil.trim(processInstanceId);
+        candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL);
+        candidate.setSubmittedBy(submitterUserId);
+        candidate.setSubmittedTime(submittedTime);
+        candidate.setApprovalProcessInstanceId(null);
+        platformAdapter.recordSubmitted(candidate, submitterUserId, null);
+
         MesProRouteVersionDO update = new MesProRouteVersionDO();
         update.setId(candidate.getId());
-        update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL);
+        update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH);
         update.setSubmittedBy(submitterUserId);
         update.setSubmittedTime(submittedTime);
-        update.setApprovalProcessInstanceId(approvalProcessInstanceId);
-        try {
-            routeVersionMapper.updateById(update);
-            candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL);
-            candidate.setSubmittedBy(update.getSubmittedBy());
-            candidate.setSubmittedTime(update.getSubmittedTime());
-            candidate.setApprovalProcessInstanceId(update.getApprovalProcessInstanceId());
-            platformAdapter.recordSubmitted(candidate, submitterUserId, approvalProcessInstanceId);
-        } catch (RuntimeException ex) {
-            cancelCreatedRouteVersionApprovalProcess(submitterUserId, processInstanceId, candidate.getId(), ex);
-            throw ex;
-        }
+        update.setApprovalProcessInstanceId(null);
+        routeVersionMapper.updateById(update);
+        candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH);
+        candidate.setApprovalProcessInstanceId(null);
+        platformAdapter.recordApproved(candidate, submitterUserId,
+                "ROUTE_VERSION_READY_TO_PUBLISH:" + candidate.getId() + ":" + submittedTime);
         return candidate;
     }
 
@@ -259,36 +247,6 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
             throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE, routeId, maxVersionNo);
         }
         return "V" + (Integer.parseInt(normalized.substring(1)) + 1);
-    }
-
-    private BpmProcessInstanceCreateReqDTO buildRouteVersionApprovalProcessCreateReq(MesProRouteVersionDO candidate,
-                                                                                     Long submitterUserId,
-                                                                                     LocalDateTime submittedTime) {
-        Map<String, Object> variables = new HashMap<>();
-        variables.put("businessType", ROUTE_VERSION_APPROVAL_BUSINESS_TYPE);
-        variables.put("routeId", candidate.getRouteId());
-        variables.put("routeVersionId", candidate.getId());
-        variables.put("versionNo", candidate.getVersionNo());
-        variables.put("sourceRouteVersionId", candidate.getSourceRouteVersionId());
-        variables.put("submittedBy", submitterUserId);
-        variables.put("submittedAt", submittedTime.toString());
-        variables.put("tenantId", TenantContextHolder.getTenantId());
-        variables.put("allowSubmitterApproval", true);
-        return new BpmProcessInstanceCreateReqDTO()
-                .setProcessDefinitionKey(ROUTE_VERSION_APPROVAL_PROCESS_DEFINITION_KEY)
-                .setBusinessKey(String.valueOf(candidate.getId()))
-                .setVariables(variables);
-    }
-
-    private void cancelCreatedRouteVersionApprovalProcess(Long userId, String processInstanceId, Long routeVersionId,
-                                                         RuntimeException submitFailure) {
-        try {
-            bpmProcessInstanceApi.cancelProcessInstance(userId, processInstanceId,
-                    "route version approval submit compensation: routeVersionId=" + routeVersionId);
-        } catch (RuntimeException compensationFailure) {
-            compensationFailure.addSuppressed(submitFailure);
-            throw compensationFailure;
-        }
     }
 
     private String buildChangeSummary(String changeReason) {

@@ -1,0 +1,173 @@
+package cn.iocoder.yudao.module.bpm.businessapproval.service;
+
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalException;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicy;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicyMode;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicyResolution;
+import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicyRespVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicySaveReqVO;
+import cn.iocoder.yudao.module.bpm.dal.dataobject.businessapproval.BusinessApprovalPolicyDO;
+import cn.iocoder.yudao.module.bpm.dal.mysql.businessapproval.BusinessApprovalPolicyMapper;
+import jakarta.annotation.Resource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+@Import({
+        BusinessApprovalPolicyAdministrationService.class,
+        PersistentBusinessApprovalPolicyResolveService.class,
+        BusinessApprovalPolicyAdministrationServiceTest.Config.class
+})
+class BusinessApprovalPolicyAdministrationServiceTest extends BaseDbUnitTest {
+
+    @Resource
+    private BusinessApprovalPolicyAdministrationService policyService;
+
+    @Resource
+    private PersistentBusinessApprovalPolicyResolveService resolveService;
+
+    @Resource
+    private BusinessApprovalPolicyMapper policyMapper;
+
+    @BeforeEach
+    void setUp() {
+        TenantContextHolder.setTenantId(122L);
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContextHolder.clear();
+    }
+
+    @Test
+    void savePolicyStoresDraftWithTenantAndExplicitMode() {
+        BusinessApprovalPolicyRespVO respVO = policyService.savePolicy(directReq());
+
+        BusinessApprovalPolicyDO policyDO = policyMapper.selectById(respVO.getId());
+        assertEquals(122L, policyDO.getTenantId());
+        assertEquals(BusinessApprovalPolicyMode.DIRECT.name(), policyDO.getPolicyMode());
+        assertEquals("DRAFT", policyDO.getStatus());
+    }
+
+    @Test
+    void publishDirectPolicyDoesNotRequireProcessDefinitionKey() {
+        BusinessApprovalPolicyRespVO respVO = policyService.savePolicy(directReq());
+
+        policyService.publishPolicy(respVO.getId());
+
+        BusinessApprovalPolicyDO policyDO = policyMapper.selectById(respVO.getId());
+        assertEquals(BusinessApprovalPolicy.STATUS_PUBLISHED, policyDO.getStatus());
+        assertEquals(null, policyDO.getProcessDefinitionKey());
+    }
+
+    @Test
+    void disablePublishedPolicyRemovesItFromResolution() {
+        BusinessApprovalPolicyRespVO respVO = policyService.savePolicy(bpmRequiredReq("mes-route-version-approval-v1"));
+        policyService.publishPolicy(respVO.getId());
+
+        policyService.disablePolicy(respVO.getId());
+
+        BusinessApprovalPolicyDO policyDO = policyMapper.selectById(respVO.getId());
+        assertEquals("DISABLED", policyDO.getStatus());
+        BusinessApprovalException ex = assertThrows(BusinessApprovalException.class,
+                () -> resolveService.resolve(BusinessApprovalPolicyResolveServiceTest.baseContext().build()));
+        assertEquals(BusinessApprovalErrorCode.BUSINESS_APPROVAL_POLICY_NOT_FOUND, ex.getErrorCode());
+    }
+
+    @Test
+    void publishBpmRequiredPolicyRequiresProcessDefinitionKey() {
+        BusinessApprovalPolicyRespVO respVO = policyService.savePolicy(bpmRequiredReq(null));
+
+        BusinessApprovalException ex = assertThrows(BusinessApprovalException.class,
+                () -> policyService.publishPolicy(respVO.getId()));
+
+        assertEquals(BusinessApprovalErrorCode.BUSINESS_APPROVAL_PROCESS_DEFINITION_MISSING, ex.getErrorCode());
+        assertEquals("DRAFT", policyMapper.selectById(respVO.getId()).getStatus());
+    }
+
+    @Test
+    void publishFailsWhenExecutorIsNotRegistered() {
+        BusinessApprovalPolicySaveReqVO reqVO = directReq();
+        reqVO.setEffectExecutorCode("UNKNOWN_EXECUTOR");
+        BusinessApprovalPolicyRespVO respVO = policyService.savePolicy(reqVO);
+
+        BusinessApprovalException ex = assertThrows(BusinessApprovalException.class,
+                () -> policyService.publishPolicy(respVO.getId()));
+
+        assertEquals(BusinessApprovalErrorCode.BUSINESS_APPROVAL_EXECUTOR_MISSING, ex.getErrorCode());
+    }
+
+    @Test
+    void publishFailsWhenSameActionAlreadyHasPublishedPolicy() {
+        policyService.publishPolicy(policyService.savePolicy(directReq()).getId());
+        BusinessApprovalPolicyRespVO second = policyService.savePolicy(directReq());
+
+        BusinessApprovalException ex = assertThrows(BusinessApprovalException.class,
+                () -> policyService.publishPolicy(second.getId()));
+
+        assertEquals(BusinessApprovalErrorCode.BUSINESS_APPROVAL_POLICY_CONFLICT, ex.getErrorCode());
+    }
+
+    @Test
+    void persistentResolveReadsOnlyPublishedPolicy() {
+        BusinessApprovalPolicyRespVO respVO = policyService.savePolicy(bpmRequiredReq("mes-route-version-approval-v1"));
+        BusinessApprovalException beforePublish = assertThrows(BusinessApprovalException.class,
+                () -> resolveService.resolve(BusinessApprovalPolicyResolveServiceTest.baseContext().build()));
+        assertEquals(BusinessApprovalErrorCode.BUSINESS_APPROVAL_POLICY_NOT_FOUND, beforePublish.getErrorCode());
+
+        policyService.publishPolicy(respVO.getId());
+
+        BusinessApprovalPolicyResolution resolution =
+                resolveService.resolve(BusinessApprovalPolicyResolveServiceTest.baseContext().build());
+        assertEquals(BusinessApprovalPolicyMode.BPM_REQUIRED, resolution.getMode());
+        assertEquals("mes-route-version-approval-v1", resolution.getProcessDefinitionKey());
+    }
+
+    private BusinessApprovalPolicySaveReqVO directReq() {
+        BusinessApprovalPolicySaveReqVO reqVO = baseReq();
+        reqVO.setPolicyMode(BusinessApprovalPolicyMode.DIRECT.name());
+        reqVO.setProcessDefinitionKey(null);
+        return reqVO;
+    }
+
+    private BusinessApprovalPolicySaveReqVO bpmRequiredReq(String processDefinitionKey) {
+        BusinessApprovalPolicySaveReqVO reqVO = baseReq();
+        reqVO.setPolicyMode(BusinessApprovalPolicyMode.BPM_REQUIRED.name());
+        reqVO.setProcessDefinitionKey(processDefinitionKey);
+        return reqVO;
+    }
+
+    private BusinessApprovalPolicySaveReqVO baseReq() {
+        BusinessApprovalPolicySaveReqVO reqVO = new BusinessApprovalPolicySaveReqVO();
+        reqVO.setDataDomain("MES");
+        reqVO.setSystemCode("MES");
+        reqVO.setObjectType("ROUTE_VERSION");
+        reqVO.setActionCode("PUBLISH");
+        reqVO.setObjectState("READY_TO_PUBLISH");
+        reqVO.setEffectExecutorCode("MES_ROUTE_VERSION_PUBLISH");
+        reqVO.setRemark("route version publish");
+        return reqVO;
+    }
+
+    @TestConfiguration
+    static class Config {
+
+        @Bean
+        BusinessApprovalEffectExecutorRegistry businessApprovalEffectExecutorRegistry() {
+            return new BusinessApprovalEffectExecutorRegistry(List.of(
+                    new RecordingExecutor("MES_ROUTE_VERSION_PUBLISH")));
+        }
+
+    }
+
+}

@@ -7,7 +7,6 @@ import cn.hutool.core.util.ObjUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
-import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRoutePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteRespVO;
@@ -92,9 +91,6 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private static final String ROUTE_VERSION_STATUS_DRAFT = "DRAFT";
     private static final String ROUTE_VERSION_STATUS_PENDING_APPROVAL = "PENDING_APPROVAL";
     private static final String ROUTE_VERSION_STATUS_READY_TO_PUBLISH = "READY_TO_PUBLISH";
-    private static final String ACTIVE_REF_REASON_INITIAL_ROUTE = "route initial active version";
-    private static final String ACTIVE_REF_REASON_COPIED_ROUTE = "route copied active version";
-    private static final String ACTIVE_REF_REASON_REPAIRED_ROUTE = "route repaired active version";
     private static final List<String> PENDING_ROUTE_VERSION_STATUSES = List.of(
             ROUTE_VERSION_STATUS_READY_TO_PUBLISH,
             ROUTE_VERSION_STATUS_PENDING_APPROVAL,
@@ -145,7 +141,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     @Resource
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
     @Resource
-    private MesProRouteControlledContentAdapter controlledContentAdapter;
+    private MesProRouteControlledContentAdapter platformAdapter;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -222,7 +218,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         copyRouteFlowConfigs(sourceRouteId, targetRoute.getId(), copiedRouteProcessIds);
         routeProcessFlowService.copyGraph(sourceRouteId, targetRoute.getId(), copiedRouteProcessIds);
         refreshRouteVersionSnapshot(targetRoute, targetVersion.getId());
-        recordActiveRouteVersion(targetVersion, ACTIVE_REF_REASON_COPIED_ROUTE);
+        registerActiveVersionRef(targetVersion);
         return targetRoute.getId();
     }
 
@@ -387,17 +383,15 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     }
 
     private MesProRouteVersionDO createInitialRouteVersion(MesProRouteDO route) {
-        MesProRouteVersionDO version = createRouteVersion(route, "V1", null);
-        recordActiveRouteVersion(version, ACTIVE_REF_REASON_INITIAL_ROUTE);
-        return version;
+        MesProRouteVersionDO activeVersion = createRouteVersion(route, "V1", null);
+        registerActiveVersionRef(activeVersion);
+        return activeVersion;
     }
 
     private void maintainRouteVersionAfterRouteUpdate(MesProRouteDO oldRoute, MesProRouteDO updatedRoute) {
         MesProRouteVersionDO activeVersion = routeVersionMapper.selectActiveByRouteId(updatedRoute.getId());
         if (activeVersion == null) {
-            MesProRouteVersionDO repairedVersion = createRouteVersion(mergeRouteForSnapshot(oldRoute, updatedRoute),
-                    "V1", null);
-            recordActiveRouteVersion(repairedVersion, ACTIVE_REF_REASON_REPAIRED_ROUTE);
+            createInitialRouteVersion(mergeRouteForSnapshot(oldRoute, updatedRoute));
             return;
         }
         MesProRouteDO snapshotRoute = mergeRouteForSnapshot(oldRoute, updatedRoute);
@@ -406,12 +400,12 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void maintainRouteVersionAfterProcessChange(Long routeId) {
         MesProRouteDO route = validateRouteExists(routeId);
         MesProRouteVersionDO activeVersion = routeVersionMapper.selectActiveByRouteId(routeId);
         if (activeVersion == null) {
-            MesProRouteVersionDO repairedVersion = createRouteVersion(route, "V1", null);
-            recordActiveRouteVersion(repairedVersion, ACTIVE_REF_REASON_REPAIRED_ROUTE);
+            createInitialRouteVersion(route);
             return;
         }
         MesProRouteVersionDO newVersion = createDraftCandidateRouteVersion(route, activeVersion);
@@ -432,8 +426,10 @@ public class MesProRouteServiceImpl implements MesProRouteService {
 
     private MesProRouteVersionDO createDraftCandidateRouteVersion(MesProRouteDO route,
                                                                   MesProRouteVersionDO activeVersion) {
-        return createRouteVersion(route, nextVersionNo(route.getId()), activeVersion.getId(),
+        MesProRouteVersionDO candidate = createRouteVersion(route, nextVersionNo(route.getId()), activeVersion.getId(),
                 Boolean.FALSE, ROUTE_VERSION_STATUS_DRAFT, extractConfigSnapshots(activeVersion));
+        platformAdapter.recordCandidateCreated(activeVersion, candidate, null, "route version candidate created");
+        return candidate;
     }
 
     private MesProRouteDO mergeRouteForSnapshot(MesProRouteDO oldRoute, MesProRouteDO updatedRoute) {
@@ -472,8 +468,8 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         return version;
     }
 
-    private void recordActiveRouteVersion(MesProRouteVersionDO version, String reason) {
-        controlledContentAdapter.recordActiveVersion(version, SecurityFrameworkUtils.getLoginUserId(), reason);
+    private void registerActiveVersionRef(MesProRouteVersionDO activeVersion) {
+        platformAdapter.recordActiveRegistered(activeVersion, null, "route active version registered");
     }
 
     private void ensureDefaultScheduleUseConfig(MesProRouteDO route, MesProRouteProcessDO routeProcess) {

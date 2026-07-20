@@ -20,9 +20,12 @@ public class MesProRouteControlledContentAdapter {
     @Resource
     private ControlledContentLifecycleCoreService lifecycleCoreService;
 
-    public void recordActiveVersion(MesProRouteVersionDO active, Long actorId, String reason) {
+    public void recordActiveRegistered(MesProRouteVersionDO active, Long actorId, String reason) {
         requireVersion(active, "active");
-        lifecycleCoreService.createActiveRef(routeKey(active), active.getRouteId(), active.getId(),
+        if (!Boolean.TRUE.equals(active.getActive())) {
+            throw new IllegalArgumentException("active route version must be active");
+        }
+        lifecycleCoreService.registerActiveRef(routeKey(active), active.getRouteId(), active.getId(),
                 active.getVersionNo(), active.getLifecycleStatus(), actorId, reason);
     }
 

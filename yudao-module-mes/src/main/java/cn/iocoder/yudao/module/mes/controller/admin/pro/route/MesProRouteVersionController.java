@@ -5,7 +5,7 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.version.MesProRouteVersionBlockerRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.version.MesProRouteVersionCreateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.version.MesProRouteVersionRespVO;
-import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionLifecycleService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionBusinessApprovalSubmitService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionWorkflowService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -32,7 +32,7 @@ import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 public class MesProRouteVersionController {
 
     @Resource
-    private MesProRouteVersionLifecycleService lifecycleService;
+    private MesProRouteVersionBusinessApprovalSubmitService businessApprovalSubmitService;
     @Resource
     private MesProRouteVersionWorkflowService workflowService;
 
@@ -104,6 +104,6 @@ public class MesProRouteVersionController {
     @Parameter(name = "id", description = "候选路线版本编号", required = true)
     @PreAuthorize("@ss.hasPermission('mes:pro-route:version-publish')")
     public CommonResult<MesProRouteVersionRespVO> publishCandidate(@RequestParam("id") Long id) {
-        return success(BeanUtils.toBean(lifecycleService.publishCandidate(id), MesProRouteVersionRespVO.class));
+        return success(BeanUtils.toBean(businessApprovalSubmitService.publishCandidate(id), MesProRouteVersionRespVO.class));
     }
 }

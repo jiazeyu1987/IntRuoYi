@@ -1,0 +1,114 @@
+package cn.iocoder.yudao.module.mes.service.pro.route;
+
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalContext;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequest;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequestStatus;
+import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalOrchestrator;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.MockedStatic;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class MesProRouteVersionBusinessApprovalSubmitServiceTest {
+
+    @InjectMocks
+    private MesProRouteVersionBusinessApprovalSubmitServiceImpl service;
+
+    @Mock
+    private MesProRouteVersionWorkflowService workflowService;
+    @Mock
+    private BusinessApprovalOrchestrator businessApprovalOrchestrator;
+
+    @AfterEach
+    void tearDown() {
+        TenantContextHolder.clear();
+    }
+
+    @Test
+    void publishCandidateBuildsPlatformApprovalContextAndReturnsCurrentVersion() {
+        MesProRouteVersionDO ready = readyCandidate();
+        MesProRouteVersionDO active = readyCandidate();
+        active.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE);
+        active.setActive(Boolean.TRUE);
+        when(workflowService.getVersion(1002L)).thenReturn(ready, active);
+        when(businessApprovalOrchestrator.submit(any(BusinessApprovalContext.class)))
+                .thenReturn(BusinessApprovalRequest.builder()
+                        .requestId(3001L)
+                        .status(BusinessApprovalRequestStatus.DIRECT_EXECUTED)
+                        .build());
+        TenantContextHolder.setTenantId(122L);
+
+        MesProRouteVersionDO result;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(501L);
+            result = service.publishCandidate(1002L);
+        }
+
+        ArgumentCaptor<BusinessApprovalContext> contextCaptor =
+                ArgumentCaptor.forClass(BusinessApprovalContext.class);
+        verify(businessApprovalOrchestrator).submit(contextCaptor.capture());
+        BusinessApprovalContext context = contextCaptor.getValue();
+        assertEquals(122L, context.getTenantId());
+        assertEquals("MES", context.getDataDomain());
+        assertEquals("MES", context.getSystemCode());
+        assertEquals("ROUTE_VERSION", context.getObjectType());
+        assertEquals("1002", context.getObjectId());
+        assertEquals("V2", context.getObjectVersion());
+        assertEquals("PUBLISH", context.getActionCode());
+        assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH, context.getObjectState());
+        assertEquals(501L, context.getApplicantUserId());
+        assertSame(active, result);
+
+        InOrder order = inOrder(workflowService, businessApprovalOrchestrator);
+        order.verify(workflowService).getVersion(1002L);
+        order.verify(businessApprovalOrchestrator).submit(any(BusinessApprovalContext.class));
+        order.verify(workflowService).getVersion(1002L);
+    }
+
+    @Test
+    void publishCandidateFailsFastWhenApplicantMissing() {
+        when(workflowService.getVersion(1002L)).thenReturn(readyCandidate());
+        TenantContextHolder.setTenantId(122L);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(null);
+
+            IllegalStateException ex = assertThrows(IllegalStateException.class,
+                    () -> service.publishCandidate(1002L));
+
+            assertEquals("route version publish applicant is required", ex.getMessage());
+        }
+        verify(businessApprovalOrchestrator, never()).submit(any(BusinessApprovalContext.class));
+    }
+
+    private MesProRouteVersionDO readyCandidate() {
+        return MesProRouteVersionDO.builder()
+                .id(1002L)
+                .routeId(9001L)
+                .versionNo("V2")
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH)
+                .sourceRouteVersionId(1001L)
+                .build();
+    }
+
+}

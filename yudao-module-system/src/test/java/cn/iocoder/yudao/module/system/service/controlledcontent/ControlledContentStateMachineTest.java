@@ -23,6 +23,7 @@ import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledC
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.OBSOLETE_ACTIVE;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.PUBLISH;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.REJECT;
+import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.REGISTER_ACTIVE;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.REQUEST_REWORK;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.RETRY_FINALIZATION;
 import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentTransitionAction.START_FINALIZATION;
@@ -40,6 +41,7 @@ class ControlledContentStateMachineTest {
 
     @Test
     void shouldAllowDocumentedLifecycleTransitions() {
+        assertAllowed(null, ACTIVE, REGISTER_ACTIVE);
         assertAllowed(DRAFT, IN_REVIEW, SUBMIT);
         assertAllowed(REWORK, IN_REVIEW, SUBMIT);
         assertAllowed(IN_REVIEW, READY_TO_PUBLISH, APPROVE);
@@ -52,6 +54,7 @@ class ControlledContentStateMachineTest {
         assertAllowed(READY_TO_PUBLISH, CANCELLED, CANCEL);
         assertAllowed(REJECTED, CANCELLED, CANCEL);
         assertAllowed(READY_TO_PUBLISH, FINALIZING, START_FINALIZATION);
+        assertAllowed(READY_TO_PUBLISH, IN_REVIEW, SUBMIT);
         assertAllowed(READY_TO_PUBLISH, ACTIVE, PUBLISH);
         assertAllowed(FINALIZING, ACTIVE, FINALIZE_SUCCESS);
         assertAllowed(FINALIZING, FINALIZATION_FAILED, FINALIZE_FAILED);
@@ -62,6 +65,7 @@ class ControlledContentStateMachineTest {
 
     @Test
     void shouldRejectIllegalLifecycleTransitions() {
+        assertRejected(DRAFT, ACTIVE, REGISTER_ACTIVE);
         assertRejected(ACTIVE, DRAFT, WITHDRAW);
         assertRejected(IN_REVIEW, DRAFT, PUBLISH);
         assertRejected(SUPERSEDED, ACTIVE, PUBLISH);

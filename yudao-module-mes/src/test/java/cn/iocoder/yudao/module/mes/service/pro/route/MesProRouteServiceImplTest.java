@@ -41,7 +41,9 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -98,6 +100,8 @@ class MesProRouteServiceImplTest {
     private MesProSchedulerWorkbenchService schedulerWorkbenchService;
     @Mock
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
+    @Mock
+    private MesProRouteControlledContentAdapter platformAdapter;
 
     @BeforeEach
     void stubCurrentRouteProcessIdentity() {
@@ -130,6 +134,40 @@ class MesProRouteServiceImplTest {
 
         verify(routeMapper, never()).insert(any(MesProRouteDO.class));
         verify(routeVersionMapper, never()).insert(any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO.class));
+    }
+
+    @Test
+    void createRoute_shouldRegisterInitialActiveVersionRef() {
+        MesProRouteSaveReqVO reqVO = new MesProRouteSaveReqVO();
+        reqVO.setCode("ROUTE-NEW-ACTIVE-REF");
+        reqVO.setName("新建路线");
+        reqVO.setDescription("新建路线说明");
+
+        when(routeMapper.selectByCode(reqVO.getCode())).thenReturn(null);
+        when(routeMapper.selectByName(reqVO.getName())).thenReturn(null);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            MesProRouteDO route = invocation.getArgument(0);
+            route.setId(9008L);
+            return 1;
+        }).when(routeMapper).insert(any(MesProRouteDO.class));
+        org.mockito.Mockito.doAnswer(invocation -> {
+            MesProRouteVersionDO activeVersion = invocation.getArgument(0);
+            activeVersion.setId(9208L);
+            return 1;
+        }).when(routeVersionMapper).insert(any(MesProRouteVersionDO.class));
+
+        Long routeId = routeService.createRoute(reqVO);
+
+        assertEquals(9008L, routeId);
+        ArgumentCaptor<MesProRouteVersionDO> activeCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(platformAdapter).recordActiveRegistered(activeCaptor.capture(), eq(null),
+                eq("route active version registered"));
+        MesProRouteVersionDO activeVersion = activeCaptor.getValue();
+        assertEquals(9208L, activeVersion.getId());
+        assertEquals(9008L, activeVersion.getRouteId());
+        assertEquals("V1", activeVersion.getVersionNo());
+        assertEquals(Boolean.TRUE, activeVersion.getActive());
+        assertEquals("ACTIVE", activeVersion.getLifecycleStatus());
     }
 
     @Test
@@ -204,6 +242,8 @@ class MesProRouteServiceImplTest {
         assertEquals(reqVO.getId(), snapshot.getLong("routeId"));
         assertEquals(reqVO.getCode(), snapshot.getString("routeCode"));
         assertEquals(reqVO.getName(), snapshot.getString("routeName"));
+        verify(platformAdapter).recordCandidateCreated(activeVersion, candidate, null,
+                "route version candidate created");
     }
 
     @Test
@@ -397,6 +437,20 @@ class MesProRouteServiceImplTest {
         assertEquals(1, snapshot.getJSONObject("configSnapshots").getJSONArray("scheduleConfigs").size());
         assertEquals(1, snapshot.getJSONObject("configSnapshots").getJSONArray("scheduleUseConfigs").size());
         assertEquals(1, snapshot.getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").size());
+        ArgumentCaptor<MesProRouteVersionDO> activeCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(platformAdapter).recordActiveRegistered(activeCaptor.capture(), eq(null),
+                eq("route active version registered"));
+        assertEquals(targetVersionId, activeCaptor.getValue().getId());
+        assertEquals(targetRouteId, activeCaptor.getValue().getRouteId());
+        assertEquals("V1", activeCaptor.getValue().getVersionNo());
+    }
+
+    @Test
+    void writeMethodsThatCreateRouteVersions_shouldBeTransactionalWithPlatformRefs() throws NoSuchMethodException {
+        assertTransactional("createRoute", MesProRouteSaveReqVO.class);
+        assertTransactional("updateRoute", MesProRouteSaveReqVO.class);
+        assertTransactional("copyRoute", Long.class, String.class, String.class);
+        assertTransactional("maintainRouteVersionAfterProcessChange", Long.class);
     }
 
     @Test
@@ -774,5 +828,12 @@ class MesProRouteServiceImplTest {
                   }
                 }
                 """.formatted(routeId, routeCode, routeName, routeId, routeId, routeId, routeId);
+    }
+
+    private void assertTransactional(String methodName, Class<?>... parameterTypes) throws NoSuchMethodException {
+        Method method = MesProRouteServiceImpl.class.getMethod(methodName, parameterTypes);
+        Transactional transactional = method.getAnnotation(Transactional.class);
+        assertTrue(transactional != null, methodName + " should be transactional");
+        assertEquals(Exception.class, transactional.rollbackFor()[0]);
     }
 }

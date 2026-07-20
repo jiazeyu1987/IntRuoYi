@@ -2,7 +2,6 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
-import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.version.MesProRouteVersionCreateReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
@@ -15,8 +14,8 @@ import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -69,15 +68,15 @@ class MesProRouteVersionPlatformAdapterTest {
         MesProRouteVersionDO candidate = draftCandidate(active);
         when(routeVersionMapper.selectById(candidate.getId())).thenReturn(candidate);
         when(routeVersionMapper.selectActiveByRouteId(candidate.getRouteId())).thenReturn(active);
-        when(bpmProcessInstanceApi.createProcessInstance(eq(502L), any(BpmProcessInstanceCreateReqDTO.class)))
-                .thenReturn("route-approval-502");
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(502L);
             workflowService.submitCandidate(candidate.getId());
         }
 
-        verify(platformAdapter).recordSubmitted(candidate, 502L, "route-approval-502");
+        verify(platformAdapter).recordSubmitted(candidate, 502L, null);
+        verify(platformAdapter).recordApproved(eq(candidate), eq(502L),
+                startsWith("ROUTE_VERSION_READY_TO_PUBLISH:1002:"));
 
         MesProRouteVersionDO pending = draftCandidate(active);
         pending.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL);

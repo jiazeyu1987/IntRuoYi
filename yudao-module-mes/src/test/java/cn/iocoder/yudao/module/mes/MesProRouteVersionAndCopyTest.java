@@ -174,13 +174,13 @@ class MesProRouteVersionAndCopyTest {
         Long routeId = routeService.createRoute(reqVO);
 
         assertEquals(28L, routeId);
-        verify(controlledContentAdapter).recordActiveVersion(argThat(version ->
+        verify(controlledContentAdapter).recordActiveRegistered(argThat(version ->
                         Long.valueOf(28L).equals(version.getRouteId())
                                 && Long.valueOf(480L).equals(version.getId())
                                 && "V1".equals(version.getVersionNo())
                                 && Boolean.TRUE.equals(version.getActive())
                                 && "ACTIVE".equals(version.getLifecycleStatus())),
-                eq(null), eq("route initial active version"));
+                eq(null), eq("route active version registered"));
     }
 
     @Test
@@ -295,13 +295,13 @@ class MesProRouteVersionAndCopyTest {
                 "copied active ref route");
 
         assertEquals(targetRouteId, copiedRouteId);
-        verify(controlledContentAdapter).recordActiveVersion(argThat(version ->
+        verify(controlledContentAdapter).recordActiveRegistered(argThat(version ->
                         targetRouteId.equals(version.getRouteId())
                                 && Long.valueOf(461L).equals(version.getId())
                                 && "V1".equals(version.getVersionNo())
                                 && Boolean.TRUE.equals(version.getActive())
                                 && "ACTIVE".equals(version.getLifecycleStatus())),
-                eq(null), eq("route copied active version"));
+                eq(null), eq("route active version registered"));
     }
 
     @Test
