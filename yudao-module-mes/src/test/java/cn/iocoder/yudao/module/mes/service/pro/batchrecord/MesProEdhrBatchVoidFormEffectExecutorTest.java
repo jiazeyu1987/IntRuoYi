@@ -29,6 +29,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class MesProEdhrBatchVoidFormEffectExecutorTest extends BaseMockitoUnitTest {
 
@@ -84,10 +85,32 @@ class MesProEdhrBatchVoidFormEffectExecutorTest extends BaseMockitoUnitTest {
 
     @Test
     void executeBatchVoidAppliesExistingDomainCallbackAfterBpmApprovalOnly() {
+        when(recordChangeService.handleVoidBatchExecutionApprovalCallback(
+                "PROC-EDHR-VOID-1", null, "APPROVED", null, 99L))
+                .thenReturn(new EdhrRecordChangeRespVO().setId(800L));
+
         FormBusinessEffectResult result = executor.execute(voidInstance(), "IDEM-EDHR-VOID-1");
 
         assertTrue(result.isSuccess());
         assertEquals("800", result.getResultRef());
+        verify(recordChangeService).handleVoidBatchExecutionApprovalCallback(
+                "PROC-EDHR-VOID-1", null, "APPROVED", null, 99L);
+    }
+
+    @Test
+    void executeBatchVoidUsesDomainCallbackResultWhenSnapshotHasNoChangeEventId() {
+        FormActionInstance instance = voidInstance();
+        Map<String, Object> formData = new LinkedHashMap<>(instance.getFormData());
+        formData.remove("changeEventId");
+        instance.setFormData(formData);
+        when(recordChangeService.handleVoidBatchExecutionApprovalCallback(
+                "PROC-EDHR-VOID-1", null, "APPROVED", null, 99L))
+                .thenReturn(new EdhrRecordChangeRespVO().setId(801L));
+
+        FormBusinessEffectResult result = executor.execute(instance, "IDEM-EDHR-VOID-1");
+
+        assertTrue(result.isSuccess());
+        assertEquals("801", result.getResultRef());
         verify(recordChangeService).handleVoidBatchExecutionApprovalCallback(
                 "PROC-EDHR-VOID-1", null, "APPROVED", null, 99L);
     }

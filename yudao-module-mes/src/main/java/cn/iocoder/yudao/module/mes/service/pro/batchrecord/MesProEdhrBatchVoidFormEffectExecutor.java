@@ -8,8 +8,8 @@ import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectExecutor
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectPrecheck;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectResult;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormControlledActionLifecycleAdapter;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeApproveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeRequestReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeRespVO;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
@@ -40,10 +40,12 @@ public class MesProEdhrBatchVoidFormEffectExecutor
                     "EDHR_BATCH_VOID executor only accepts MES EDHR_BATCH_EXECUTION VOID actions");
         }
         try {
-            Long changeEventId = requiredLong(instance.getFormData(), "changeEventId");
-            recordChangeService.handleVoidBatchExecutionApprovalCallback(requiredProcessInstanceId(instance),
+            EdhrRecordChangeRespVO event = recordChangeService.handleVoidBatchExecutionApprovalCallback(requiredProcessInstanceId(instance),
                     null, "APPROVED", null, instance.getApplicantUserId());
-            return FormBusinessEffectResult.success(String.valueOf(changeEventId));
+            if (event == null || event.getId() == null) {
+                throw new IllegalStateException("Missing eDHR batch void domain event id");
+            }
+            return FormBusinessEffectResult.success(String.valueOf(event.getId()));
         } catch (RuntimeException ex) {
             return FormBusinessEffectResult.failure(ex.getMessage());
         }
