@@ -35,7 +35,7 @@ class MesProEdhrBatchExecutionVoidStatusListenerTest {
         listener.onApplicationEvent(event);
 
         verify(recordChangeService).handleVoidBatchExecutionApprovalCallback(
-                "void-process-1001", "BPM-void-process-1001-2", "APPROVED", null, null);
+                "void-process-1001", null, "APPROVED", null, null);
     }
 
     @Test
@@ -46,7 +46,7 @@ class MesProEdhrBatchExecutionVoidStatusListenerTest {
         listener.onApplicationEvent(event);
 
         verify(recordChangeService).handleVoidBatchExecutionApprovalCallback(
-                "void-process-1001", "BPM-void-process-1001-3", "REJECTED", "不同意作废", null);
+                "void-process-1001", null, "REJECTED", "不同意作废", null);
     }
 
     @Test
@@ -57,7 +57,7 @@ class MesProEdhrBatchExecutionVoidStatusListenerTest {
         listener.onApplicationEvent(event);
 
         verify(recordChangeService, never()).handleVoidBatchExecutionApprovalCallback(
-                "void-process-1001", "BPM-void-process-1001-2", "APPROVED", null, null);
+                "void-process-1001", null, "APPROVED", null, null);
     }
 
     private static BpmProcessInstanceStatusEvent batchVoidEvent(Integer status) {

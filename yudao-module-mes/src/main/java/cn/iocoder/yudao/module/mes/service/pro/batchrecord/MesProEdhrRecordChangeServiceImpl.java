@@ -304,7 +304,6 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                     .setChangeStatus(CHANGE_STATUS_REJECTED)
                     .setApprovedBy(actorUserId)
                     .setApprovedAt(now)
-                    .setBpmTaskId(approvalEventId)
                     .setRemark(StrUtil.blankToDefault(StrUtil.trim(rejectReason), event.getRemark())));
             return toResp(changeEventMapper.selectById(event.getId()));
         }
@@ -779,7 +778,6 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                 .setApprovedBy(actorUserId)
                 .setApprovedAt(now)
                 .setEffectiveAt(now)
-                .setBpmTaskId(approvalEventId)
                 .setPreviousArchiveHash(archive == null ? event.getPreviousArchiveHash() : archive.getContentHash())
                 .setNewArchiveHash(archive == null ? event.getNewArchiveHash() : archive.getContentHash()));
         return toResp(changeEventMapper.selectById(event.getId()));

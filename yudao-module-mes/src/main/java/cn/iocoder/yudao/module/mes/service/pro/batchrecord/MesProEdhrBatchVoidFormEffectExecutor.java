@@ -42,7 +42,7 @@ public class MesProEdhrBatchVoidFormEffectExecutor
         try {
             Long changeEventId = requiredLong(instance.getFormData(), "changeEventId");
             recordChangeService.handleVoidBatchExecutionApprovalCallback(requiredProcessInstanceId(instance),
-                    idempotencyKey, "APPROVED", null, instance.getApplicantUserId());
+                    null, "APPROVED", null, instance.getApplicantUserId());
             return FormBusinessEffectResult.success(String.valueOf(changeEventId));
         } catch (RuntimeException ex) {
             return FormBusinessEffectResult.failure(ex.getMessage());
@@ -93,12 +93,12 @@ public class MesProEdhrBatchVoidFormEffectExecutor
             String rejectReason = StrUtil.blankToDefault(reason, StrUtil.blankToDefault(
                     optionalString(instance.getFormData(), "comment"), requiredString(instance.getFormData(), "reasonText")));
             recordChangeService.handleVoidBatchExecutionApprovalCallback(requiredProcessInstanceId(instance),
-                    instance.getIdempotencyKey(), "REJECTED", rejectReason, instance.getApplicantUserId());
+                    null, "REJECTED", rejectReason, instance.getApplicantUserId());
             return;
         }
         if (outcome == FormControlledActionApprovalOutcome.CANCELLED) {
             recordChangeService.handleVoidBatchExecutionApprovalCallback(requiredProcessInstanceId(instance),
-                    instance.getIdempotencyKey(), "CANCELLED",
+                    null, "CANCELLED",
                     requiredCloseReason(reason, "Missing eDHR batch void cancellation reason"),
                     instance.getApplicantUserId());
         }

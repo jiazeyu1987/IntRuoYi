@@ -347,6 +347,54 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void voidBatchExecution_formCenterApprovedCallbackDoesNotPersistIdempotencyKeyAsBpmTaskId() {
+        MesProEdhrBatchExecutionDO batch = insertClosedBatchExecution();
+        when(processInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("void-process-form-center-approved");
+        String idempotencyKey = "EDHR-BATCH-VOID-" + batch.getId()
+                + "-ed6f1f27-dc60-424e-abae-27f66d5a9f82";
+
+        EdhrRecordChangeRespVO request;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            request = changeService.requestVoidBatchExecution(new EdhrRecordChangeRequestReqVO()
+                    .setBatchExecutionId(batch.getId())
+                    .setReasonCategory("ORDER_CANCELLED")
+                    .setReasonText("表单中心审批通过回调不得把幂等键写入 BPM 任务字段。")
+                    .setPassword("request-pass"));
+            changeService.handleVoidBatchExecutionApprovalCallback("void-process-form-center-approved",
+                    idempotencyKey, "APPROVED", "同意作废", ACTOR_ID);
+        }
+
+        MesProEdhrRecordChangeEventDO event = changeEventMapper.selectById(request.getId());
+        assertEquals("EFFECTIVE", event.getChangeStatus());
+        assertNull(event.getBpmTaskId());
+    }
+
+    @Test
+    void voidBatchExecution_formCenterCancelledCallbackDoesNotPersistIdempotencyKeyAsBpmTaskId() {
+        MesProEdhrBatchExecutionDO batch = insertClosedBatchExecution();
+        when(processInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("void-process-form-center-cancelled");
+        String idempotencyKey = "EDHR-BATCH-VOID-" + batch.getId()
+                + "-2b60817b-8424-11f1-8af4-00155d44772c";
+
+        EdhrRecordChangeRespVO request;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            request = changeService.requestVoidBatchExecution(new EdhrRecordChangeRequestReqVO()
+                    .setBatchExecutionId(batch.getId())
+                    .setReasonCategory("ORDER_CANCELLED")
+                    .setReasonText("表单中心撤回回调不得把幂等键写入 BPM 任务字段。")
+                    .setPassword("request-pass"));
+            changeService.handleVoidBatchExecutionApprovalCallback("void-process-form-center-cancelled",
+                    idempotencyKey, "CANCELLED", "申请人撤回作废申请", ACTOR_ID);
+        }
+
+        MesProEdhrRecordChangeEventDO event = changeEventMapper.selectById(request.getId());
+        assertEquals("REJECTED", event.getChangeStatus());
+        assertNull(event.getBpmTaskId());
+    }
+
+    @Test
     void voidBatchExecution_effectiveBatchMovesOutOfExecutionPageAndIntoChangePage() {
         MesProEdhrBatchExecutionDO batch = insertClosedBatchExecution();
         when(processInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))

@@ -89,14 +89,14 @@ class MesProEdhrBatchVoidFormEffectExecutorTest extends BaseMockitoUnitTest {
         assertTrue(result.isSuccess());
         assertEquals("800", result.getResultRef());
         verify(recordChangeService).handleVoidBatchExecutionApprovalCallback(
-                "PROC-EDHR-VOID-1", "IDEM-EDHR-VOID-1", "APPROVED", null, 99L);
+                "PROC-EDHR-VOID-1", null, "APPROVED", null, 99L);
     }
 
     @Test
     void executeBatchVoidDomainFailureBecomesQueryableEffectFailure() {
         doThrow(new IllegalStateException("void domain effect failed"))
                 .when(recordChangeService).handleVoidBatchExecutionApprovalCallback(
-                        "PROC-EDHR-VOID-1", "IDEM-EDHR-VOID-1", "APPROVED", null, 99L);
+                        "PROC-EDHR-VOID-1", null, "APPROVED", null, 99L);
 
         FormBusinessEffectResult result = executor.execute(voidInstance(), "IDEM-EDHR-VOID-1");
 
@@ -109,7 +109,7 @@ class MesProEdhrBatchVoidFormEffectExecutorTest extends BaseMockitoUnitTest {
         executor.onPendingApprovalClosed(voidInstance(), FormControlledActionApprovalOutcome.REJECTED, "reject");
 
         verify(recordChangeService).handleVoidBatchExecutionApprovalCallback(
-                "PROC-EDHR-VOID-1", "IDEM-EDHR-VOID-1", "REJECTED", "reject", 99L);
+                "PROC-EDHR-VOID-1", null, "REJECTED", "reject", 99L);
         verify(recordChangeService, never()).requestVoidBatchExecution(any());
     }
 
@@ -119,7 +119,7 @@ class MesProEdhrBatchVoidFormEffectExecutorTest extends BaseMockitoUnitTest {
                 "applicant cancelled");
 
         verify(recordChangeService).handleVoidBatchExecutionApprovalCallback(
-                "PROC-EDHR-VOID-1", "IDEM-EDHR-VOID-1", "CANCELLED", "applicant cancelled", 99L);
+                "PROC-EDHR-VOID-1", null, "CANCELLED", "applicant cancelled", 99L);
         verify(recordChangeService, never()).requestVoidBatchExecution(any());
     }
 
