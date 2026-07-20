@@ -163,6 +163,67 @@ class MesProRouteProcessFlowServiceImplTest {
     }
 
     @Test
+    void getGraph_shouldReadPendingApprovalCandidateFlowGraphSnapshot() {
+        Long routeId = 9012L;
+        Long candidateRouteVersionId = 9912L;
+        when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
+        when(routeVersionMapper.selectById(candidateRouteVersionId)).thenReturn(MesProRouteVersionDO.builder()
+                .id(candidateRouteVersionId)
+                .routeId(routeId)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 9012,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "routeId": 9012,
+                              "graphVersion": 18,
+                              "nodes": [
+                                {"routeProcessId": 211, "processId": 2001, "sort": 1, "keyFlag": true, "checkFlag": false},
+                                {"routeProcessId": 212, "processId": 2002, "sort": 2, "keyFlag": false, "checkFlag": false}
+                              ],
+                              "edges": [
+                                {"sourceRouteProcessId": 211, "targetRouteProcessId": 212, "relationType": "NORMAL"}
+                              ],
+                              "boundaryEdges": [
+                                {"boundaryType": "START", "routeProcessId": 211, "sort": 1},
+                                {"boundaryType": "END", "routeProcessId": 212, "sort": 1}
+                              ],
+                              "layouts": [
+                                {"routeProcessId": 211, "x": 10, "y": 20},
+                                {"routeProcessId": 212, "x": 220, "y": 20}
+                              ]
+                            }
+                          }
+                        }
+                        """)
+                .build());
+        when(processService.getProcessList(List.of(2001L, 2002L))).thenReturn(List.of(
+                processDefinition(2001L, "PROC-2001", "审批中首工序"),
+                processDefinition(2002L, "PROC-2002", "审批中末工序")
+        ));
+
+        MesProRouteProcessFlowGraphRespVO graph = flowService.getGraph(routeId, candidateRouteVersionId);
+
+        assertTrue(graph.getValid());
+        assertEquals("VALID", graph.getValidationStatus());
+        assertEquals(18L, graph.getGraphVersion());
+        assertEquals(2, graph.getNodes().size());
+        assertEquals(211L, graph.getNodes().get(0).getRouteProcessId());
+        assertEquals("PROC-2001", graph.getNodes().get(0).getProcessCode());
+        assertEquals(10, graph.getNodes().get(0).getX());
+        assertEquals(212L, graph.getNodes().get(1).getRouteProcessId());
+        assertEquals("PROC-2002", graph.getNodes().get(1).getProcessCode());
+        assertEquals(1, graph.getEdges().size());
+        assertEquals(2, graph.getBoundaryEdges().size());
+        verify(routeProcessMapper, never()).selectListByRouteId(routeId);
+        verify(flowEdgeMapper, never()).selectListByRouteId(routeId);
+        verify(boundaryEdgeMapper, never()).selectListByRouteId(routeId);
+        verify(flowLayoutMapper, never()).selectListByRouteId(routeId);
+    }
+
+    @Test
     void saveGraph_shouldPersistGraphWithoutSyncingLegacyNextProcessFields() {
         Long routeId = 9002L;
         when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
@@ -228,6 +289,44 @@ class MesProRouteProcessFlowServiceImplTest {
                 argThat(snapshot -> snapshot.toString().contains("graphVersion=4")
                         && snapshot.toString().contains("nodes")
                         && snapshot.toString().contains("routeProcessId=21")));
+        verify(flowEdgeMapper, never()).deleteByRouteId(routeId);
+        verify(boundaryEdgeMapper, never()).deleteByRouteId(routeId);
+        verify(flowLayoutMapper, never()).deleteByRouteId(routeId);
+        verify(flowEdgeMapper, never()).insert(any(MesProRouteProcessFlowEdgeDO.class));
+        verify(boundaryEdgeMapper, never()).insert(any(MesProRouteProcessFlowBoundaryEdgeDO.class));
+        verify(flowLayoutMapper, never()).insert(any(MesProRouteProcessFlowLayoutDO.class));
+    }
+
+    @Test
+    void saveGraph_shouldRejectPendingApprovalCandidateSnapshotWriteWithoutMutatingActiveGraph() {
+        Long routeId = 9013L;
+        Long candidateRouteVersionId = 9913L;
+        when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
+        when(routeVersionMapper.selectById(candidateRouteVersionId)).thenReturn(MesProRouteVersionDO.builder()
+                .id(candidateRouteVersionId)
+                .routeId(routeId)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL)
+                .build());
+        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
+                process(311L, routeId, 3001L, 1, true),
+                process(312L, routeId, 3002L, 2, false)
+        ));
+        when(flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId)).thenReturn(4L);
+
+        MesProRouteProcessFlowSaveReqVO reqVO = saveReq(routeId, 4L,
+                List.of(edge(311L, 312L)),
+                List.of(layout(311L, 10, 20), layout(312L, 220, 20)));
+        reqVO.setRouteVersionId(candidateRouteVersionId);
+
+        AssertUtils.assertServiceException(
+                () -> flowService.saveGraph(reqVO),
+                ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
+                candidateRouteVersionId,
+                MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL
+        );
+
+        verify(routeCandidateConfigService, never()).saveConfigSnapshot(any(), any(), any());
         verify(flowEdgeMapper, never()).deleteByRouteId(routeId);
         verify(boundaryEdgeMapper, never()).deleteByRouteId(routeId);
         verify(flowLayoutMapper, never()).deleteByRouteId(routeId);

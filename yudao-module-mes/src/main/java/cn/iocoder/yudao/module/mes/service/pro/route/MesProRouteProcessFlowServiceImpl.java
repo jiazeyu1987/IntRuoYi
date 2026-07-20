@@ -76,6 +76,10 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
     private static final String BOUNDARY_TYPE_END = "END";
     private static final String SNAPSHOT_CONFIGS_KEY = "configSnapshots";
     private static final String FLOW_GRAPH_KEY = "flowGraph";
+    private static final Set<String> READABLE_CANDIDATE_STATUSES = Set.of(
+            MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT,
+            MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL,
+            MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH);
 
     @Resource
     private MesProRouteMapper routeMapper;
@@ -105,7 +109,7 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
     @Override
     public MesProRouteProcessFlowGraphRespVO getGraph(Long routeId, Long routeVersionId) {
         validateRouteExists(routeId);
-        MesProRouteVersionDO candidateVersion = resolveDraftCandidateVersion(routeVersionId, routeId);
+        MesProRouteVersionDO candidateVersion = resolveReadableCandidateVersion(routeVersionId, routeId);
         if (candidateVersion != null) {
             return getCandidateGraph(candidateVersion, routeId);
         }
@@ -415,7 +419,17 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
         return mark(new MesProRouteProcessFlowValidationRespVO(), true, STATUS_VALID, nextVersion, List.of());
     }
 
+    private MesProRouteVersionDO resolveReadableCandidateVersion(Long routeVersionId, Long routeId) {
+        return resolveCandidateVersion(routeVersionId, routeId, READABLE_CANDIDATE_STATUSES);
+    }
+
     private MesProRouteVersionDO resolveDraftCandidateVersion(Long routeVersionId, Long routeId) {
+        return resolveCandidateVersion(routeVersionId, routeId,
+                Set.of(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT));
+    }
+
+    private MesProRouteVersionDO resolveCandidateVersion(Long routeVersionId, Long routeId,
+                                                         Set<String> allowedStatuses) {
         if (routeVersionId == null) {
             return null;
         }
@@ -424,7 +438,7 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
             throw exception(PRO_ROUTE_VERSION_NOT_EXISTS, routeVersionId);
         }
         if (Boolean.FALSE.equals(routeVersion.getActive())
-                && MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(routeVersion.getLifecycleStatus())) {
+                && allowedStatuses.contains(routeVersion.getLifecycleStatus())) {
             if (!Objects.equals(routeVersion.getRouteId(), routeId)) {
                 throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
                         routeVersion.getId(), routeVersion.getLifecycleStatus());
