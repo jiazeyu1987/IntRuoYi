@@ -177,7 +177,8 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
 
     @Override
     public Map<Long, Long> getCategoryDirectoryBindingMap() {
-        return convertMap(bindingMapper.selectList(), DccCategoryDirectoryBindingDO::getCategoryId, DccCategoryDirectoryBindingDO::getDirectoryId);
+        return convertMap(bindingMapper.selectList(DccCategoryDirectoryBindingDO::getActive, Boolean.TRUE),
+                DccCategoryDirectoryBindingDO::getCategoryId, DccCategoryDirectoryBindingDO::getDirectoryId);
     }
 
     @Override
