@@ -603,6 +603,9 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
                 "REPORT-CURRENT", "ROUTE_FORM", "批记录表单", 10)
                 .setExecutionMode("PARALLEL")
                 .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED);
+        MesProEdhrBatchExecutionTaskDO specialTask = batchTask(3030L, 9129L, null,
+                null, "INCOMING_INSPECTION_REPORT", "来料检报告", 0)
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING);
         MesProEdhrBatchExecutionTaskDO peerTask = batchTask(3030L, 9131L, 5130L,
                 "REPORT-PEER", "ROUTE_FORM", "损耗单", 10)
                 .setExecutionMode("PARALLEL")
@@ -610,6 +613,7 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
                 .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING);
         MesProEdhrBatchExecutionTaskDO nextTask = batchTask(3030L, 9132L, 5133L,
                 "REPORT-NEXT", "ROUTE_FORM", "包装", 20);
+        batchTaskMapper.insert(specialTask);
         batchTaskMapper.insert(currentTask);
         batchTaskMapper.insert(peerTask);
         batchTaskMapper.insert(nextTask);

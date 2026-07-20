@@ -927,9 +927,9 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                         .thenComparing(MesProEdhrBatchExecutionTaskDO::getId))
                 .orElse(null);
         if (nextTask != null) {
-            if ((!Objects.equals(nextTask.getRouteProcessId(), currentBatchTask.getRouteProcessId())
-                    && hasUnsatisfiedParallelPeer(currentBatchTask, batchTasks))
-                    || hasUnsatisfiedSpecialBeforeNext(nextTask, batchTasks)
+            boolean sameProcessNext = Objects.equals(nextTask.getRouteProcessId(), currentBatchTask.getRouteProcessId());
+            if ((!sameProcessNext && hasUnsatisfiedParallelPeer(currentBatchTask, batchTasks))
+                    || (!sameProcessNext && hasUnsatisfiedSpecialBeforeNext(nextTask, batchTasks))
                     || hasActiveFillForBatchTask(nextTask.getId())) {
                 return;
             }
