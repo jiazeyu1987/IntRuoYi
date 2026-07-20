@@ -117,13 +117,12 @@ public class AuthController {
         roles.removeIf(role -> !CommonStatusEnum.ENABLE.getStatus().equals(role.getStatus())); // 移除禁用的角色
 
         // 1.3 获得菜单列表
-        Set<Long> menuIds = new LinkedHashSet<>();
-        menuIds.addAll(permissionService.getRoleMenuListByRoleId(convertSet(roles, RoleDO::getId)));
-        menuIds.addAll(permissionService.getDynamicMenuListByUserId(loginUserId));
-        List<MenuDO> permissionMenuList = menuService.getMenuList(menuIds).stream()
-                .filter(menu -> CommonStatusEnum.ENABLE.getStatus().equals(menu.getStatus()))
-                .collect(Collectors.toList());
-        List<MenuDO> menuList = menuService.filterDisableMenus(permissionMenuList);
+        Set<Long> grantedMenuIds = new LinkedHashSet<>();
+        grantedMenuIds.addAll(permissionService.getRoleMenuListByRoleId(convertSet(roles, RoleDO::getId)));
+        grantedMenuIds.addAll(permissionService.getDynamicMenuListByUserId(loginUserId));
+        List<MenuDO> permissionMenuList = getEnabledMenuList(grantedMenuIds);
+        List<MenuDO> menuList = menuService.filterDisableMenus(getEnabledMenuList(
+                expandMenuIdsWithParents(permissionMenuList)));
         if (roles.stream().noneMatch(role -> RoleCodeEnum.SRM_ADMIN.getCode().equals(role.getCode()))) {
             permissionMenuList = filterSrmMenus(permissionMenuList);
             menuList = filterSrmMenus(menuList);
@@ -141,6 +140,35 @@ public class AuthController {
         AuthPermissionInfoRespVO respVO = AuthConvert.INSTANCE.convert(user, roles, menuList);
         respVO.setPermissions(convertSet(permissionMenuList, MenuDO::getPermission));
         return success(respVO);
+    }
+
+    private List<MenuDO> getEnabledMenuList(Set<Long> menuIds) {
+        return menuService.getMenuList(menuIds).stream()
+                .filter(menu -> CommonStatusEnum.ENABLE.getStatus().equals(menu.getStatus()))
+                .collect(Collectors.toList());
+    }
+
+    private Set<Long> expandMenuIdsWithParents(List<MenuDO> menuList) {
+        Set<Long> menuIds = menuList.stream()
+                .map(MenuDO::getId)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<Long> visitedParentIds = new LinkedHashSet<>();
+        for (MenuDO menu : menuList) {
+            appendParentMenuIds(menu.getParentId(), menuIds, visitedParentIds);
+        }
+        return menuIds;
+    }
+
+    private void appendParentMenuIds(Long parentId, Set<Long> menuIds, Set<Long> visitedParentIds) {
+        while (parentId != null && !MenuDO.ID_ROOT.equals(parentId) && visitedParentIds.add(parentId)) {
+            menuIds.add(parentId);
+            MenuDO parent = menuService.getMenu(parentId);
+            if (parent == null) {
+                log.warn("[appendParentMenuIds][parentId({}) missing, dynamic menu will remain hidden]", parentId);
+                return;
+            }
+            parentId = parent.getParentId();
+        }
     }
 
     private static boolean isAdminUser(AdminUserDO user) {

@@ -20,6 +20,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
@@ -318,6 +319,45 @@ class AuthControllerTest extends BaseMockitoUnitTest {
         }
     }
 
+    @Test
+    void getPermissionInfoIncludesDynamicEntitlementMenuAncestorsWithoutExpandingPermissions() {
+        Long loginUserId = 201L;
+        AdminUserDO user = randomPojo(AdminUserDO.class).setId(loginUserId).setUsername("wangxin");
+        MenuDO mesFeedbackRoot = menu(5700L, 0L, "生产反馈", "/mes/pro/feedback",
+                "mes:pro-feedback:manage", MenuTypeEnum.DIR.getType());
+        MenuDO batchExecutionMenu = menu(900033L, 5700L, "eDHR批次执行",
+                "feedback/edhr-batch-execution", "mes:pro-edhr-batch-execution:query",
+                MenuTypeEnum.MENU.getType());
+        MenuDO batchExecutionUpdate = menu(900036L, 900033L, "eDHR批次执行更新", "",
+                "mes:pro-edhr-batch-execution:update", MenuTypeEnum.BUTTON.getType());
+
+        when(userService.getUser(eq(loginUserId))).thenReturn(user);
+        when(permissionService.getUserRoleIdListByUserId(eq(loginUserId))).thenReturn(Set.of());
+        when(permissionService.getRoleMenuListByRoleId(eq(Set.of()))).thenReturn(Set.of());
+        when(permissionService.getDynamicMenuListByUserId(eq(loginUserId))).thenReturn(asSet(900033L, 900036L));
+        when(menuService.getMenu(eq(5700L))).thenReturn(mesFeedbackRoot);
+        when(menuService.getMenuList(anyCollection())).thenAnswer(invocation -> {
+            Collection<Long> ids = invocation.getArgument(0);
+            return toList(mesFeedbackRoot, batchExecutionMenu, batchExecutionUpdate).stream()
+                    .filter(menu -> ids.contains(menu.getId()))
+                    .toList();
+        });
+        when(menuService.filterDisableMenus(anyList())).thenAnswer(invocation ->
+                keepMenusWithPresentParents(invocation.getArgument(0)));
+
+        try (MockedStatic<SecurityFrameworkUtils> mockedSecurity = mockStatic(SecurityFrameworkUtils.class)) {
+            mockedSecurity.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(loginUserId);
+
+            AuthPermissionInfoRespVO respVO = authController.getPermissionInfo().getData();
+
+            assertTrue(respVO.getRoles().isEmpty());
+            assertTrue(containsMenuPath(respVO.getMenus(), "feedback/edhr-batch-execution"));
+            assertTrue(respVO.getPermissions().contains("mes:pro-edhr-batch-execution:query"));
+            assertTrue(respVO.getPermissions().contains("mes:pro-edhr-batch-execution:update"));
+            assertFalse(respVO.getPermissions().contains("mes:pro-feedback:manage"));
+        }
+    }
+
     private static boolean containsMenuPath(List<AuthPermissionInfoRespVO.MenuVO> menus, String path) {
         if (menus == null) {
             return false;
@@ -328,6 +368,13 @@ class AuthControllerTest extends BaseMockitoUnitTest {
             }
         }
         return false;
+    }
+
+    private static List<MenuDO> keepMenusWithPresentParents(List<MenuDO> menus) {
+        Set<Long> ids = menus.stream().map(MenuDO::getId).collect(java.util.stream.Collectors.toSet());
+        return menus.stream()
+                .filter(menu -> Long.valueOf(0L).equals(menu.getParentId()) || ids.contains(menu.getParentId()))
+                .toList();
     }
 
     private static MenuDO menu(Long id, Long parentId, String name, String path, String permission, Integer type) {
