@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRout
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowValidationRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
@@ -23,6 +24,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowLay
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -68,6 +70,8 @@ class MesProRouteProcessFlowServiceImplTest {
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
     private MesProRouteCandidateConfigService routeCandidateConfigService;
+    @Mock
+    private MesMdWorkstationService workstationService;
 
     @Test
     void getGraph_shouldReturnUninitializedWithoutCreatingEdges() {
@@ -119,7 +123,7 @@ class MesProRouteProcessFlowServiceImplTest {
                               "routeId": 9011,
                               "graphVersion": 12,
                               "nodes": [
-                                {"routeProcessId": 111, "processId": 1001, "sort": 1, "keyFlag": true, "checkFlag": false},
+                                {"routeProcessId": 111, "processId": 1001, "workstationId": 81001, "sort": 1, "keyFlag": true, "checkFlag": false},
                                 {"routeProcessId": 112, "processId": 1002, "sort": 2, "keyFlag": false, "checkFlag": false}
                               ],
                               "edges": [
@@ -142,6 +146,9 @@ class MesProRouteProcessFlowServiceImplTest {
                 processDefinition(1001L, "PROC-1001", "候选首工序"),
                 processDefinition(1002L, "PROC-1002", "候选末工序")
         ));
+        when(workstationService.getWorkstationListByProcessIds(List.of(1001L, 1002L))).thenReturn(List.of(
+                workstation(81001L, 1001L, "WS-CAND-001", "候选首工序工作站")
+        ));
 
         MesProRouteProcessFlowGraphRespVO graph = flowService.getGraph(routeId, candidateRouteVersionId);
 
@@ -151,6 +158,9 @@ class MesProRouteProcessFlowServiceImplTest {
         assertEquals(2, graph.getNodes().size());
         assertEquals(111L, graph.getNodes().get(0).getRouteProcessId());
         assertEquals("PROC-1001", graph.getNodes().get(0).getProcessCode());
+        assertEquals(81001L, graph.getNodes().get(0).getWorkstationId());
+        assertEquals("WS-CAND-001", graph.getNodes().get(0).getWorkstationCode());
+        assertEquals("候选首工序工作站", graph.getNodes().get(0).getWorkstationName());
         assertEquals(10, graph.getNodes().get(0).getX());
         assertEquals(1, graph.getEdges().size());
         assertEquals(111L, graph.getEdges().get(0).getSourceRouteProcessId());
@@ -160,6 +170,60 @@ class MesProRouteProcessFlowServiceImplTest {
         verify(flowEdgeMapper, never()).selectListByRouteId(routeId);
         verify(boundaryEdgeMapper, never()).selectListByRouteId(routeId);
         verify(flowLayoutMapper, never()).selectListByRouteId(routeId);
+    }
+
+    @Test
+    void getGraph_shouldNormalizeWorkstationProcessIdentityForCandidateNodes() {
+        Long routeId = 9013L;
+        Long candidateRouteVersionId = 9913L;
+        when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
+        when(routeVersionMapper.selectById(candidateRouteVersionId)).thenReturn(MesProRouteVersionDO.builder()
+                .id(candidateRouteVersionId)
+                .routeId(routeId)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 9013,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "routeId": 9013,
+                              "graphVersion": 7,
+                              "nodes": [
+                                {"routeProcessId": 131, "processId": 1001, "sort": 1, "keyFlag": true, "checkFlag": false},
+                                {"routeProcessId": 132, "processId": 1002, "sort": 2, "keyFlag": false, "checkFlag": false}
+                              ],
+                              "edges": [
+                                {"sourceRouteProcessId": 131, "targetRouteProcessId": 132, "relationType": "NORMAL"}
+                              ],
+                              "boundaryEdges": [
+                                {"boundaryType": "START", "routeProcessId": 131, "sort": 1},
+                                {"boundaryType": "END", "routeProcessId": 132, "sort": 1}
+                              ],
+                              "layouts": [
+                                {"routeProcessId": 131, "x": 10, "y": 20},
+                                {"routeProcessId": 132, "x": 220, "y": 20}
+                              ]
+                            }
+                          }
+                        }
+                        """)
+                .build());
+        when(processService.getProcessList(List.of(1001L, 1002L))).thenReturn(List.of(
+                processDefinition(1001L, "PROC-1001", "候选首工序"),
+                processDefinition(1002L, "PROC-1002", "候选末工序")
+        ));
+        when(workstationService.getWorkstationListByProcessIds(List.of(1001L, 1002L))).thenReturn(List.of(
+                workstation(81001L, 9101L, "WS-ALIAS-001", "历史同编码工序工作站")
+        ));
+        org.mockito.Mockito.lenient().when(routeProcessService.getProcessIdentityMap(List.of(1001L, 1002L)))
+                .thenReturn(java.util.Map.of(1001L, 1001L, 1002L, 1002L, 9101L, 1001L));
+
+        MesProRouteProcessFlowGraphRespVO graph = flowService.getGraph(routeId, candidateRouteVersionId);
+
+        assertEquals(81001L, graph.getNodes().get(0).getWorkstationId());
+        assertEquals("WS-ALIAS-001", graph.getNodes().get(0).getWorkstationCode());
+        assertEquals("历史同编码工序工作站", graph.getNodes().get(0).getWorkstationName());
     }
 
     @Test
@@ -630,6 +694,15 @@ class MesProRouteProcessFlowServiceImplTest {
     private static MesProProcessDO processDefinition(Long id, String code, String name) {
         return MesProProcessDO.builder()
                 .id(id)
+                .code(code)
+                .name(name)
+                .build();
+    }
+
+    private static MesMdWorkstationDO workstation(Long id, Long processId, String code, String name) {
+        return MesMdWorkstationDO.builder()
+                .id(id)
+                .processId(processId)
                 .code(code)
                 .name(name)
                 .build();

@@ -13,6 +13,12 @@ public class MesProRouteProcessFlowNodeRespVO {
 
     private String processName;
 
+    private Long workstationId;
+
+    private String workstationCode;
+
+    private String workstationName;
+
     private Integer sort;
 
     private Integer x;

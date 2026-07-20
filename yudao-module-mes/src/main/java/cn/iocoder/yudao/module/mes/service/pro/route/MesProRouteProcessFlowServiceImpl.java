@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRout
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowValidationMessageRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowValidationRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
@@ -28,6 +29,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowLay
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
@@ -102,6 +104,8 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
     private MesProRouteCandidateConfigService routeCandidateConfigService;
+    @Resource
+    private MesMdWorkstationService workstationService;
 
     @Override
     public MesProRouteProcessFlowGraphRespVO getGraph(Long routeId) {
@@ -223,6 +227,7 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                     .id(routeProcessId)
                     .routeId(candidateVersion.getRouteId())
                     .processId(processId)
+                    .workstationId(node.getLong("workstationId"))
                     .sort(sort)
                     .keyFlag(Boolean.TRUE.equals(node.getBoolean("keyFlag")))
                     .checkFlag(Boolean.TRUE.equals(node.getBoolean("checkFlag")))
@@ -477,6 +482,7 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
         Map<String, Object> node = new LinkedHashMap<>();
         node.put("routeProcessId", routeProcess.getId());
         node.put("processId", routeProcess.getProcessId());
+        node.put("workstationId", routeProcess.getWorkstationId());
         node.put("sort", routeProcess.getSort());
         node.put("keyFlag", Boolean.TRUE.equals(routeProcess.getKeyFlag()));
         node.put("checkFlag", Boolean.TRUE.equals(routeProcess.getCheckFlag()));
@@ -1144,6 +1150,37 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                 .toList();
         Map<Long, MesProProcessDO> processMap = processService.getProcessList(processIds).stream()
                 .collect(Collectors.toMap(MesProProcessDO::getId, item -> item, (left, right) -> right));
+        List<MesMdWorkstationDO> processWorkstations = workstationService.getWorkstationListByProcessIds(processIds);
+        if (processWorkstations == null) {
+            processWorkstations = List.of();
+        }
+        Set<Long> explicitWorkstationIds = routeProcesses.stream()
+                .map(MesProRouteProcessDO::getWorkstationId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (CollUtil.isNotEmpty(explicitWorkstationIds)) {
+            Map<Long, MesMdWorkstationDO> loadedWorkstationMap = processWorkstations.stream()
+                    .filter(workstation -> workstation.getId() != null)
+                    .collect(Collectors.toMap(MesMdWorkstationDO::getId, item -> item, (left, right) -> right));
+            List<Long> missingWorkstationIds = explicitWorkstationIds.stream()
+                    .filter(id -> !loadedWorkstationMap.containsKey(id))
+                    .toList();
+            if (CollUtil.isNotEmpty(missingWorkstationIds)) {
+                List<MesMdWorkstationDO> explicitWorkstations = workstationService.getWorkstationList(missingWorkstationIds);
+                if (CollUtil.isNotEmpty(explicitWorkstations)) {
+                    processWorkstations = new ArrayList<>(processWorkstations);
+                    processWorkstations.addAll(explicitWorkstations);
+                }
+            }
+        }
+        normalizeWorkstationProcessIds(processWorkstations, processIds);
+        Map<Long, MesMdWorkstationDO> workstationById = processWorkstations.stream()
+                .filter(workstation -> workstation.getId() != null)
+                .collect(Collectors.toMap(MesMdWorkstationDO::getId, item -> item, (left, right) -> right));
+        Map<Long, List<MesMdWorkstationDO>> workstationListMap = processWorkstations.stream()
+                .filter(workstation -> workstation.getProcessId() != null)
+                .collect(Collectors.groupingBy(
+                        MesMdWorkstationDO::getProcessId, LinkedHashMap::new, Collectors.toList()));
         return routeProcesses.stream()
                 .sorted(Comparator.comparing(MesProRouteProcessDO::getSort, Comparator.nullsLast(Integer::compareTo)))
                 .map(routeProcess -> {
@@ -1156,6 +1193,8 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                     node.setProcessId(routeProcess.getProcessId());
                     node.setProcessCode(process.getCode());
                     node.setProcessName(process.getName());
+                    applyWorkstation(node, routeProcess,
+                            workstationListMap.get(routeProcess.getProcessId()), workstationById);
                     node.setSort(routeProcess.getSort());
                     node.setKeyFlag(routeProcess.getKeyFlag());
                     node.setCheckFlag(routeProcess.getCheckFlag());
@@ -1166,6 +1205,56 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                     }
                     return node;
                 }).toList();
+    }
+
+    private void normalizeWorkstationProcessIds(List<MesMdWorkstationDO> workstations, List<Long> targetProcessIds) {
+        if (CollUtil.isEmpty(workstations) || CollUtil.isEmpty(targetProcessIds)) {
+            return;
+        }
+        Map<Long, Long> processIdentityMap = routeProcessService.getProcessIdentityMap(targetProcessIds);
+        if (CollUtil.isEmpty(processIdentityMap)) {
+            return;
+        }
+        workstations.forEach(workstation -> {
+            Long normalizedProcessId = processIdentityMap.get(workstation.getProcessId());
+            if (normalizedProcessId != null) {
+                workstation.setProcessId(normalizedProcessId);
+            }
+        });
+    }
+
+    private void applyWorkstation(MesProRouteProcessFlowNodeRespVO node,
+                                  MesProRouteProcessDO routeProcess,
+                                  List<MesMdWorkstationDO> processWorkstations,
+                                  Map<Long, MesMdWorkstationDO> workstationById) {
+        MesMdWorkstationDO workstation = resolvePrimaryWorkstation(routeProcess, processWorkstations, workstationById);
+        if (workstation == null) {
+            return;
+        }
+        node.setWorkstationId(workstation.getId());
+        node.setWorkstationCode(workstation.getCode());
+        node.setWorkstationName(workstation.getName());
+    }
+
+    private MesMdWorkstationDO resolvePrimaryWorkstation(MesProRouteProcessDO routeProcess,
+                                                         List<MesMdWorkstationDO> processWorkstations,
+                                                         Map<Long, MesMdWorkstationDO> workstationById) {
+        if (routeProcess != null && routeProcess.getWorkstationId() != null) {
+            if (CollUtil.isNotEmpty(processWorkstations)) {
+                for (MesMdWorkstationDO workstation : processWorkstations) {
+                    if (Objects.equals(workstation.getId(), routeProcess.getWorkstationId())) {
+                        return workstation;
+                    }
+                }
+            }
+            return workstationById.get(routeProcess.getWorkstationId());
+        }
+        if (CollUtil.isEmpty(processWorkstations)) {
+            return null;
+        }
+        return processWorkstations.stream()
+                .min(Comparator.comparing(MesMdWorkstationDO::getId, Comparator.nullsLast(Long::compareTo)))
+                .orElse(null);
     }
 
     private MesProRouteProcessFlowEdgeRespVO toEdgeRespVO(MesProRouteProcessFlowEdgeDO edge) {
