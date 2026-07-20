@@ -107,6 +107,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBatchRecordExecutionFieldAuditService {
 
     private static final int EXECUTION_STATUS_DRAFT = 0;
+    private static final int EXECUTION_STATUS_FILL_COMPLETED = MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_FILL_COMPLETED;
     private static final String ACTION_FIELD_CHANGE = "FIELD_CHANGE";
     private static final String VALIDATION_PROFILE_INTERNAL = "INTERNAL_TRACE";
     private static final String INSTANCE_SCOPE_BATCH_SHARED = "BATCH_SHARED";
@@ -142,9 +143,9 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
     @Resource
     private MesProEdhrWorkTaskService workTaskService;
     @Resource
-    private MesProEdhrOperationAuditService operationAuditService;
+    private MesProEdhrPreReleaseEditabilityService preReleaseEditabilityService;
     @Resource
-    private MesProEdhrPermissionGateService permissionGateService;
+    private MesProEdhrOperationAuditService operationAuditService;
     @Resource
     private MesProBatchRecordExecutionFieldResponsibilityService responsibilityService;
 
@@ -161,14 +162,18 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
         if (execution == null) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS);
         }
-        if (!Objects.equals(execution.getStatus(), EXECUTION_STATUS_DRAFT)) {
+        boolean draftExecution = Objects.equals(execution.getStatus(), EXECUTION_STATUS_DRAFT);
+        boolean preReleaseEditableExecution = Objects.equals(execution.getStatus(), EXECUTION_STATUS_FILL_COMPLETED);
+        if (!draftExecution && !preReleaseEditableExecution) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
         }
-        requireExecutionAbility(execution, command.getWorkTaskId(), "FILL",
-                "mes:pro-batch-record-execution:field-audit-update", "保存字段审计变更");
-        MesProEdhrWorkTaskDO workTask = workTaskService.validateWritableFillTaskForExecution(
-                command.getWorkTaskId(), execution.getId());
-        validateBatchSharedFillScope(command, execution, workTask);
+        if (draftExecution) {
+            MesProEdhrWorkTaskDO workTask = workTaskService.validateWritableFillTaskForExecution(
+                    command.getWorkTaskId(), execution.getId());
+            validateBatchSharedFillScope(command, execution, workTask);
+        } else {
+            preReleaseEditabilityService.requireSubmittedOrdinaryEditable(execution, command.getWorkTaskId());
+        }
         validateBaselineAvailable(execution);
         validateBaselineMatches(command, execution);
 
@@ -617,22 +622,6 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 .likeIfPresent(MesProBatchRecordExecutionFieldAuditItemDO::getReasonText, reqVO.getReasonKeyword())
                 .betweenIfPresent(MesProBatchRecordExecutionFieldAuditItemDO::getChangedAt,
                         reqVO.getChangedAtStart(), reqVO.getChangedAtEnd());
-    }
-
-    private void requireExecutionAbility(MesProBatchRecordExecutionDO execution, Long workTaskId, String ability,
-                                         String permissionCode, String actionName) {
-        permissionGateService.requireAbility(new MesProEdhrPermissionGateCommand()
-                .setScopeId(execution.getPermissionScopeId())
-                .setObjectType("BATCH_RECORD_EXECUTION")
-                .setObjectId(String.valueOf(execution.getId()))
-                .setAbility(ability)
-                .setExecutionId(execution.getId())
-                .setWorkTaskId(workTaskId)
-                .setRouteProcessId(execution.getRouteProcessId())
-                .setReportId(execution.getBatchRecordReportId())
-                .setRecordCategory(execution.getRecordCategory())
-                .setPermissionCode(permissionCode)
-                .setActionName(actionName));
     }
 
     private MesProBatchRecordExecutionFieldAuditItemRespVO toItemResp(
