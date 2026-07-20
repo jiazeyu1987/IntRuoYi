@@ -36,6 +36,12 @@ public class EdhrBatchExecutionTaskRespVO {
 
     private Integer batchRecordSort;
 
+    private String instanceScope;
+
+    private String sharedFormKey;
+
+    private String fillableScopeJson;
+
     private String executionMode;
 
     private String formSlotType;

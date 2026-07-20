@@ -115,6 +115,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Resource
     private MesProBatchRecordReportMapper batchRecordReportMapper;
+    @Resource
     private MesProEdhrPermissionGateService permissionGateService;
     @Resource
     private MesProRouteCandidateConfigService routeCandidateConfigService;
@@ -379,6 +380,9 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         return new MesProRouteFlowBatchRecordSaveReqVO()
                 .setBatchRecordReportId(reportId)
                 .setFormSlotType(report.getString("formSlotType"))
+                .setInstanceScope(report.getString("instanceScope"))
+                .setSharedFormKey(report.getString("sharedFormKey"))
+                .setFillableScopeJson(report.getString("fillableScopeJson"))
                 .setRecordCategory(report.getString("recordCategory"))
                 .setValidationProfile(report.getString("validationProfile"))
                 .setRequiredPolicy(report.getString("requiredPolicy"))
@@ -418,6 +422,9 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                     vo.setBatchRecordReportCode(metadata == null ? null : metadata.getReportCode());
                     vo.setBatchRecordReportName(metadata == null ? null : metadata.getReportName());
                     vo.setFormSlotType(formSlotType);
+                    vo.setInstanceScope(resolveInstanceScope(report.getInstanceScope()));
+                    vo.setSharedFormKey(StrUtil.blankToDefault(StrUtil.trim(report.getSharedFormKey()), null));
+                    vo.setFillableScopeJson(StrUtil.blankToDefault(StrUtil.trim(report.getFillableScopeJson()), null));
                     vo.setRecordCategory(resolveRecordCategory(report.getRecordCategory(), formSlotType));
                     vo.setValidationProfile(resolveValidationProfile(vo.getRecordCategory(), report.getValidationProfile()));
                     vo.setPermissionScopeId(report.getPermissionScopeId());
@@ -495,9 +502,10 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             }
             validateBatchProcessConfig(flowConfigType, saveConfig);
         }
-        routeCandidateConfigService.saveConfigSnapshot(routeVersion.getId(),
-                flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH ? "batchUseConfigs" : "scheduleUseConfigs",
-                buildCandidateUseConfigSnapshot(saveReqVO));
+        String configKey = flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH
+                ? BATCH_USE_CONFIGS_KEY : SCHEDULE_USE_CONFIGS_KEY;
+        routeCandidateConfigService.saveConfigSnapshot(routeVersion.getId(), configKey,
+                buildCandidateUseConfigSnapshot(routeVersion, configKey, saveReqVO, routeProcessMap.keySet()));
     }
 
     private MesProRouteVersionDO requireDraftCandidateVersion(Long routeVersionId, Long routeId) {
@@ -518,8 +526,42 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     }
 
     private List<MesProRouteFlowProcessConfigSaveReqVO> buildCandidateUseConfigSnapshot(
-            MesProRouteFlowConfigSaveReqVO saveReqVO) {
-        return saveReqVO.getProcessConfigs() == null ? List.of() : saveReqVO.getProcessConfigs();
+            MesProRouteVersionDO routeVersion,
+            String configKey,
+            MesProRouteFlowConfigSaveReqVO saveReqVO,
+            Set<Long> validRouteProcessIds) {
+        Map<Long, MesProRouteFlowProcessConfigSaveReqVO> merged = new LinkedHashMap<>();
+        Object existingSnapshot = resolveExistingCandidateUseConfigSnapshot(routeVersion, configKey);
+        if (existingSnapshot != null) {
+            parseCandidateUseConfigMap(routeVersion, existingSnapshot).forEach((routeProcessId, processConfig) -> {
+                if (validRouteProcessIds.contains(routeProcessId)) {
+                    merged.put(routeProcessId, processConfig);
+                }
+            });
+        }
+        if (saveReqVO.getProcessConfigs() != null) {
+            for (MesProRouteFlowProcessConfigSaveReqVO processConfig : saveReqVO.getProcessConfigs()) {
+                merged.put(processConfig.getRouteProcessId(), processConfig);
+            }
+        }
+        return new ArrayList<>(merged.values());
+    }
+
+    private Object resolveExistingCandidateUseConfigSnapshot(MesProRouteVersionDO routeVersion, String configKey) {
+        if (routeVersion == null || StrUtil.isBlank(routeVersion.getRouteSnapshotJson())) {
+            return null;
+        }
+        JSONObject snapshot;
+        try {
+            snapshot = JSON.parseObject(routeVersion.getRouteSnapshotJson());
+        } catch (RuntimeException ex) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+        }
+        if (snapshot == null || snapshot.isEmpty()) {
+            return null;
+        }
+        JSONObject configSnapshots = snapshot.getJSONObject(SNAPSHOT_CONFIGS_KEY);
+        return configSnapshots == null ? null : configSnapshots.get(configKey);
     }
 
     private MesProRouteFlowProcessConfigDO findHistoricalProcessConfig(
@@ -614,6 +656,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             String batchRecordReportId = StrUtil.trim(report.getBatchRecordReportId());
             MesProBatchRecordReportDO metadata = reportMap.get(batchRecordReportId);
             String formSlotType = resolveConfiguredFormSlotType(report, metadata);
+            String instanceScope = resolveInstanceScope(report.getInstanceScope());
+            validateSharedFormBinding(instanceScope, report);
             String recordCategory = resolveRecordCategory(report.getRecordCategory(), formSlotType);
             String validationProfile = resolveValidationProfile(recordCategory, report.getValidationProfile());
             String requiredPolicy = resolveRequiredPolicy(report.getRequiredPolicy());
@@ -629,6 +673,9 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                     .useType(flowConfigType.getType())
                     .batchRecordReportId(batchRecordReportId)
                     .formSlotType(formSlotType)
+                    .instanceScope(instanceScope)
+                    .sharedFormKey(StrUtil.blankToDefault(StrUtil.trim(report.getSharedFormKey()), null))
+                    .fillableScopeJson(StrUtil.blankToDefault(StrUtil.trim(report.getFillableScopeJson()), null))
                     .recordCategory(recordCategory)
                     .validationProfile(validationProfile)
                     .permissionScopeId(permissionScopeId)
@@ -723,6 +770,9 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                     vo.setBatchRecordDefinitionId(record.getBatchRecordDefinitionId());
                     vo.setBatchRecordVersionId(record.getBatchRecordVersionId());
                     vo.setFormSlotType(resolveFormSlotType(record, report));
+                    vo.setInstanceScope(resolveExistingInstanceScope(record));
+                    vo.setSharedFormKey(record.getSharedFormKey());
+                    vo.setFillableScopeJson(record.getFillableScopeJson());
                     vo.setRecordCategory(resolveExistingRecordCategory(record));
                     vo.setValidationProfile(resolveExistingValidationProfile(record));
                     vo.setPermissionScopeId(record.getPermissionScopeId());
@@ -907,7 +957,31 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                 StrUtil.nullToEmpty(report.getRequiredConditionJson()),
                 StrUtil.nullToEmpty(report.getOwnerRoleKey()),
                 StrUtil.nullToEmpty(archiveVisibility),
-                nullToEmpty(report.getReportSort())));
+                nullToEmpty(report.getReportSort()),
+                StrUtil.nullToEmpty(resolveInstanceScope(report.getInstanceScope())),
+                StrUtil.nullToEmpty(report.getSharedFormKey()),
+                StrUtil.nullToEmpty(report.getFillableScopeJson())));
+    }
+
+    private String resolveInstanceScope(String instanceScope) {
+        String scope = StrUtil.blankToDefault(StrUtil.trim(instanceScope), "PROCESS");
+        if (!"PROCESS".equals(scope) && !"BATCH_SHARED".equals(scope)) {
+            throw exception(PRO_ROUTE_FLOW_CONFIG_REQUIRED_POLICY_INVALID);
+        }
+        return scope;
+    }
+
+    private String resolveExistingInstanceScope(MesProRouteFlowProcessBatchRecordDO record) {
+        return resolveInstanceScope(record.getInstanceScope());
+    }
+
+    private void validateSharedFormBinding(String instanceScope, MesProRouteFlowBatchRecordSaveReqVO report) {
+        if (!"BATCH_SHARED".equals(instanceScope)) {
+            return;
+        }
+        if (StrUtil.isBlank(report.getSharedFormKey()) || StrUtil.isBlank(report.getFillableScopeJson())) {
+            throw exception(PRO_ROUTE_FLOW_CONFIG_CONDITION_CONFIG_MISSING);
+        }
     }
 
     private String nullToEmpty(Object value) {

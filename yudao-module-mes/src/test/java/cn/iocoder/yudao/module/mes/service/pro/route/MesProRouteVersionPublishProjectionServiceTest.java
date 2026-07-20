@@ -175,6 +175,9 @@ class MesProRouteVersionPublishProjectionServiceTest {
                                      "batchRecordDefinitionId": 7001,
                                      "batchRecordVersionId": 7002,
                                      "formSlotType": "MAIN",
+                                     "instanceScope": "BATCH_SHARED",
+                                     "sharedFormKey": "process-inspection-v1",
+                                     "fillableScopeJson": "{\\"ranges\\":[{\\"sourceTableIndex\\":0,\\"startRow\\":0,\\"endRow\\":1}]}",
                                      "recordCategory": "BATCH_RECORD",
                                      "validationProfile": "CONTROLLED_BATCH",
                                      "permissionScopeId": 5001,
@@ -235,6 +238,10 @@ class MesProRouteVersionPublishProjectionServiceTest {
         verify(routeFlowProcessBatchRecordMapper).insert(batchRecordCaptor.capture());
         assertEquals("RPT-001", batchRecordCaptor.getValue().getBatchRecordReportId());
         assertEquals(7002L, batchRecordCaptor.getValue().getBatchRecordVersionId());
+        assertEquals("BATCH_SHARED", batchRecordCaptor.getValue().getInstanceScope());
+        assertEquals("process-inspection-v1", batchRecordCaptor.getValue().getSharedFormKey());
+        assertEquals("{\"ranges\":[{\"sourceTableIndex\":0,\"startRow\":0,\"endRow\":1}]}",
+                batchRecordCaptor.getValue().getFillableScopeJson());
         assertEquals("BATCH_RECORD", batchRecordCaptor.getValue().getRecordCategory());
         assertEquals("CONTROLLED_BATCH", batchRecordCaptor.getValue().getValidationProfile());
         assertEquals(5001L, batchRecordCaptor.getValue().getPermissionScopeId());

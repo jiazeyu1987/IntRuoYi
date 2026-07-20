@@ -23,6 +23,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessCon
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionGateService;
+import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,6 +33,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
 import java.math.BigDecimal;
+import java.lang.reflect.Field;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_TYPE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_DUPLICATE;
@@ -82,6 +84,13 @@ class MesProRouteFlowConfigServiceImplTest {
     @BeforeEach
     void stubActiveRouteVersion() {
         lenient().when(routeVersionMapper.selectActiveByRouteId(10L)).thenReturn(activeRouteVersion(100L));
+    }
+
+    @Test
+    void permissionGateService_shouldBeSpringInjected() throws NoSuchFieldException {
+        Field field = MesProRouteFlowConfigServiceImpl.class.getDeclaredField("permissionGateService");
+
+        assertTrue(field.isAnnotationPresent(Resource.class));
     }
 
     @Test
@@ -161,6 +170,62 @@ class MesProRouteFlowConfigServiceImplTest {
         verify(routeProcessMapper, never()).selectListByRouteId(10L);
         verify(routeFlowProcessConfigMapper, never()).selectListByRouteIdAndUseType(
                 10L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
+    }
+
+    @Test
+    void getRouteFlowProcessConfigList_shouldPreserveCandidateBatchSharedFields() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeVersionMapper.selectById(1002L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(1002L)
+                .routeId(10L)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 10,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "nodes": [
+                                {"routeProcessId": 100, "processId": 1000, "sort": 1, "keyFlag": true, "checkFlag": false}
+                              ]
+                            },
+                            "batchUseConfigs": [
+                              {
+                                "routeProcessId": 100,
+                                "enabled": true,
+                                "batchRecordReports": [
+                                  {
+                                    "batchRecordReportId": "REPORT-A",
+                                    "formSlotType": "MAIN",
+                                    "instanceScope": "BATCH_SHARED",
+                                    "sharedFormKey": "shared-a",
+                                    "fillableScopeJson": "{\\"ranges\\":[{\\"sourceTableIndex\\":0,\\"startRow\\":0,\\"endRow\\":1}]}",
+                                    "reportSort": 1
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                        """)
+                .build());
+        doReturn(List.of(MesProProcessDO.builder().id(1000L).code("P1000").name("候选工序").build()))
+                .when(processMapper).selectBatchIds(anyCollection());
+        when(batchRecordReportMapper.selectListByReportIds(anyCollection()))
+                .thenReturn(List.of(report("REPORT-A")));
+
+        List<MesProRouteFlowProcessConfigRespVO> result =
+                service.getRouteFlowProcessConfigList(
+                        10L, MesProRouteFlowConfigTypeEnum.BATCH.getType(), 1002L);
+
+        assertEquals(1, result.size());
+        assertEquals(1, result.get(0).getBatchRecordReports().size());
+        var report = result.get(0).getBatchRecordReports().get(0);
+        assertEquals("BATCH_SHARED", report.getInstanceScope());
+        assertEquals("shared-a", report.getSharedFormKey());
+        assertEquals("{\"ranges\":[{\"sourceTableIndex\":0,\"startRow\":0,\"endRow\":1}]}",
+                report.getFillableScopeJson());
     }
 
     @Test
@@ -586,6 +651,67 @@ class MesProRouteFlowConfigServiceImplTest {
                 .setRecordCategory("BATCH_RECORD")
                 .setValidationProfile("CONTROLLED_BATCH")
                 .setReportSort(reportSort);
+    }
+
+    @Test
+    void saveRouteFlowConfig_shouldMergeDraftCandidateBatchUseSnapshotByRouteProcessId() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteProcessDO firstProcess = MesProRouteProcessDO.builder()
+                .id(100L).routeId(10L).processId(1000L).sort(1).build();
+        MesProRouteProcessDO secondProcess = MesProRouteProcessDO.builder()
+                .id(101L).routeId(10L).processId(1001L).sort(2).build();
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeVersionMapper.selectById(1002L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(1002L)
+                .routeId(10L)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 10,
+                          "configSnapshots": {
+                            "batchUseConfigs": [
+                              {
+                                "routeProcessId": 100,
+                                "enabled": true,
+                                "batchRecordReports": [
+                                  {
+                                    "batchRecordReportId": "REPORT-A",
+                                    "formSlotType": "MAIN",
+                                    "instanceScope": "BATCH_SHARED",
+                                    "sharedFormKey": "shared-a",
+                                    "fillableScopeJson": "{\\"ranges\\":[{\\"sourceTableIndex\\":0,\\"startRow\\":0,\\"endRow\\":1}]}",
+                                    "reportSort": 1
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                        """)
+                .build());
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(firstProcess, secondProcess));
+        when(batchRecordReportMapper.selectListByReportIds(anyCollection()))
+                .thenReturn(List.of(report("REPORT-B")));
+
+        MesProRouteFlowConfigSaveReqVO reqVO = new MesProRouteFlowConfigSaveReqVO();
+        reqVO.setRouteId(10L);
+        reqVO.setRouteVersionId(1002L);
+        reqVO.setUseType(MesProRouteFlowConfigTypeEnum.BATCH.getType());
+        reqVO.setProcessConfigs(List.of(new MesProRouteFlowProcessConfigSaveReqVO()
+                .setRouteProcessId(101L)
+                .setBatchRecordReports(List.of(mainBatchRecord("REPORT-B", 1)))));
+
+        service.saveRouteFlowConfig(reqVO);
+
+        verify(routeCandidateConfigService).saveConfigSnapshot(eq(1002L), eq("batchUseConfigs"),
+                argThat(snapshot -> snapshot instanceof List<?>
+                        && snapshot.toString().contains("routeProcessId=100")
+                        && snapshot.toString().contains("REPORT-A")
+                        && snapshot.toString().contains("BATCH_SHARED")
+                        && snapshot.toString().contains("shared-a")
+                        && snapshot.toString().contains("routeProcessId=101")
+                        && snapshot.toString().contains("REPORT-B")));
     }
 
     @Test

@@ -13,15 +13,18 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRec
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionFieldAuditBatchDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionFieldAuditItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionAttachmentMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionFieldAuditBatchMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionFieldAuditItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrOperationAuditService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
@@ -91,6 +94,8 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
     private MesProBatchRecordExecutionAttachmentService attachmentService;
     @Resource
     private MesProEdhrWorkTaskMapper workTaskMapper;
+    @Resource
+    private MesProEdhrBatchExecutionTaskMapper batchTaskMapper;
 
     private MockedStatic<SecurityFrameworkUtils> securityMock;
 
@@ -116,6 +121,8 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
     private RoleApi roleApi;
     @MockitoBean
     private DeptApi deptApi;
+    @MockitoBean
+    private MesProRouteProcessService routeProcessService;
 
     @BeforeEach
     void setUpTenant() {
@@ -372,6 +379,44 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
 
         verify(signatureService, never()).recordFieldChangeSignature(any());
         assertTrue(batchMapper.selectList().isEmpty());
+    }
+
+    @Test
+    void saveChanges_rejectsBatchSharedOutOfScopeRowBeforeSignature() {
+        String beforeJson = JsonUtils.toJsonString(List.of(Map.of(
+                "rowIndex", 1,
+                "columnIndex", 2,
+                "value", "36.6"
+        )));
+        MesProBatchRecordExecutionDO execution = insertDraftExecution(beforeJson);
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setMetaJson(JsonUtils.toJsonString(Map.of("sourceTableIndex", 0))));
+        insertSharedBatchExecutionTask(execution, JsonUtils.toJsonString(Map.of("ranges", List.of(Map.of(
+                "sourceTableIndex", 0,
+                "startRow", 0,
+                "endRow", 1
+        )))));
+        String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(beforeJson);
+        MesProBatchRecordExecutionFieldAuditSaveChangesCommand command =
+                saveCommand(execution, beforeHash, "idem-batch-shared-out-of-scope",
+                        new BigDecimal("36.6"), MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                                MesProBatchRecordExecutionFieldAuditValueType.NUMBER, new BigDecimal("36.6")));
+        command.getChanges().get(0)
+                .setFieldPath("sheet[0].rows[2].cells[2].temperature")
+                .setRowIndex(2);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> fieldAuditService.saveChanges(command));
+        assertEquals(PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID.getCode(), exception.getCode());
+
+        MesProBatchRecordExecutionDO unchanged = executionMapper.selectById(execution.getId());
+        assertEquals(beforeJson, unchanged.getCellValuesJson());
+        assertEquals(beforeHash, unchanged.getCellValuesHash());
+        assertTrue(batchMapper.selectListByExecutionId(execution.getId()).isEmpty());
+        assertTrue(itemMapper.selectListByExecutionId(execution.getId()).isEmpty());
+        verify(signatureService, never()).recordFieldChangeSignature(any());
+        verify(signatureService, never()).attachFieldChangeSignature(any());
     }
 
     @Test
@@ -658,6 +703,40 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
         assertEquals(beforeHash, unchanged.getCellValuesHash());
         assertEquals(0L, unchanged.getFieldAuditRevision());
         assertEquals(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH, unchanged.getFieldAuditHeadHash());
+        verify(signatureService, never()).recordFieldChangeSignature(any());
+    }
+
+    @Test
+    void saveChanges_rejectsBatchSharedStaleBaseBeforeSignature() {
+        String beforeJson = JsonUtils.toJsonString(List.of(Map.of(
+                "rowIndex", 1,
+                "columnIndex", 2,
+                "value", "36.6"
+        )));
+        MesProBatchRecordExecutionDO execution = insertDraftExecution(beforeJson);
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setMetaJson(JsonUtils.toJsonString(Map.of("sourceTableIndex", 0))));
+        insertSharedBatchExecutionTask(execution, JsonUtils.toJsonString(Map.of("ranges", List.of(Map.of(
+                "sourceTableIndex", 0,
+                "startRow", 0,
+                "endRow", 1
+        )))));
+        String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(beforeJson);
+
+        assertServiceException(() -> fieldAuditService.saveChanges(
+                        saveCommand(execution, MesProBatchRecordExecutionFieldAuditHasher.sha256("stale-shared"),
+                                "idem-batch-shared-stale", new BigDecimal("36.6"),
+                                MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                                        MesProBatchRecordExecutionFieldAuditValueType.NUMBER,
+                                        new BigDecimal("36.6")))),
+                PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT);
+
+        MesProBatchRecordExecutionDO unchanged = executionMapper.selectById(execution.getId());
+        assertEquals(beforeJson, unchanged.getCellValuesJson());
+        assertEquals(beforeHash, unchanged.getCellValuesHash());
+        assertTrue(batchMapper.selectListByExecutionId(execution.getId()).isEmpty());
+        assertTrue(itemMapper.selectListByExecutionId(execution.getId()).isEmpty());
         verify(signatureService, never()).recordFieldChangeSignature(any());
     }
 
@@ -1122,6 +1201,41 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
                 .setActionUrl("/mes/pro/feedback/edhr-execution/detail?id=" + execution.getId());
         workTaskMapper.insert(workTask);
         return workTask;
+    }
+
+    private MesProEdhrBatchExecutionTaskDO insertSharedBatchExecutionTask(
+            MesProBatchRecordExecutionDO execution, String fillableScopeJson) {
+        MesProEdhrBatchExecutionTaskDO batchTask = MesProEdhrBatchExecutionTaskDO.builder()
+                .id(7101L)
+                .batchExecutionId(7001L)
+                .nodeType("PROCESS")
+                .routeProcessId(execution.getRouteProcessId())
+                .rootProcessFlag(Boolean.FALSE)
+                .routeProcessSort(1)
+                .processId(5001L)
+                .processCode("T6")
+                .processName("T6 写入门禁")
+                .batchRecordReportId("SHARED-QC")
+                .batchRecordReportName("过程检验单")
+                .batchRecordDefinitionId(6001L)
+                .batchRecordVersionId(6002L)
+                .batchRecordSort(1)
+                .instanceScope("BATCH_SHARED")
+                .sharedFormKey("PROCESS_INSPECTION")
+                .fillableScopeJson(fillableScopeJson)
+                .executionMode("SEQUENTIAL")
+                .formSlotType("ATTACHMENT")
+                .recordCategory("PROCESS_INSPECTION")
+                .validationProfile("CONTROLLED_BATCH")
+                .requiredPolicy("REQUIRED")
+                .ownerRoleKey("PRODUCTION")
+                .archiveVisibility("FINAL_DHR")
+                .executionId(execution.getId())
+                .status(0)
+                .requiredFlag(Boolean.TRUE)
+                .build();
+        batchTaskMapper.insert(batchTask);
+        return batchTask;
     }
 
     private MesProBatchRecordExecutionDO insertDraftExecutionWithSnapshotDefault(

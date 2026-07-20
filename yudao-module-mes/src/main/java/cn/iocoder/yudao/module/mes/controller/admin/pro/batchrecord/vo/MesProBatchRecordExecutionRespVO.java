@@ -23,6 +23,12 @@ public class MesProBatchRecordExecutionRespVO {
 
     private String workOrderCode;
 
+    private Long batchExecutionId;
+
+    private String instanceScope;
+
+    private String sharedFormKey;
+
     private Long routeProcessId;
 
     private Long routeId;

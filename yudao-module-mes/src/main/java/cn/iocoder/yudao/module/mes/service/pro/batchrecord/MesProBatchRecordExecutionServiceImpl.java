@@ -133,6 +133,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_SOURCE_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REQUIRED_FIELD_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_ROUTE_PROCESS_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SHARED_CONTEXT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SNAPSHOT_SOURCE_UNAVAILABLE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID;
@@ -164,6 +165,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private static final String VALIDATION_PROFILE_INTERNAL = "INTERNAL_TRACE";
     private static final String BATCH_RECORD_VERSION_STATUS_APPROVED = "APPROVED";
     private static final int APPROVAL_FILTER_SCAN_PAGE_SIZE = 100;
+    private static final String INSTANCE_SCOPE_PROCESS = "PROCESS";
+    private static final String INSTANCE_SCOPE_BATCH_SHARED = "BATCH_SHARED";
 
     @Resource
     private MesProBatchRecordExecutionMapper executionMapper;
@@ -366,30 +369,46 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     public MesProBatchRecordExecutionOpenOrCreateByContextRespVO openOrCreateByContext(
             MesProBatchRecordExecutionOpenOrCreateByContextReqVO reqVO) {
         MesProWorkOrderDO workOrder = requireWorkOrder(reqVO.getWorkOrderId());
-        MesProRouteProcessDO routeProcess = requireRouteProcess(reqVO.getRouteProcessId(), reqVO.getRouteId(), reqVO.getProcessId());
+        String instanceScope = resolveExecutionInstanceScope(reqVO.getInstanceScope());
+        String sharedFormKey = StrUtil.blankToDefault(StrUtil.trim(reqVO.getSharedFormKey()), null);
+        MesProRouteProcessDO routeProcess = INSTANCE_SCOPE_BATCH_SHARED.equals(instanceScope)
+                ? null : requireRouteProcess(reqVO.getRouteProcessId(), reqVO.getRouteId(), reqVO.getProcessId());
+        if (INSTANCE_SCOPE_BATCH_SHARED.equals(instanceScope)
+                && (reqVO.getBatchExecutionId() == null || StrUtil.isBlank(sharedFormKey))) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SHARED_CONTEXT_REQUIRED);
+        }
         String batchRecordReportId = requireRequestedBatchRecordReportId(reqVO.getBatchRecordReportId());
         MesProBatchRecordReportDO report = requireBatchRecordReport(batchRecordReportId);
         String batchCode = resolveBatchCode(reqVO.getBatchCode(), workOrder);
-        MesProBatchRecordExecutionDO existing = executionMapper.selectActiveByContext(
-                workOrder.getId(), routeProcess.getId(), batchRecordReportId, batchCode, ACTIVE_EXECUTION_STATUSES);
+        MesProBatchRecordExecutionDO existing = INSTANCE_SCOPE_BATCH_SHARED.equals(instanceScope)
+                ? executionMapper.selectActiveByBatchShared(reqVO.getBatchExecutionId(), sharedFormKey, batchCode, ACTIVE_EXECUTION_STATUSES)
+                : executionMapper.selectActiveByContext(
+                        workOrder.getId(), routeProcess.getId(), batchRecordReportId, batchCode, ACTIVE_EXECUTION_STATUSES);
         if (existing != null) {
             return buildOpenOrCreateResp(existing, false);
         }
         validateLatestPublishedBatchRecordReport(report);
         RuntimeSnapshot runtimeSnapshot = buildRuntimeSnapshotFromReport(report);
-        String activeContextKey = buildActiveContextKey(workOrder.getId(), null, routeProcess.getId(),
-                null, batchRecordReportId, batchCode);
+        Long routeId = routeProcess == null ? reqVO.getRouteId() : routeProcess.getRouteId();
+        String activeContextKey = INSTANCE_SCOPE_BATCH_SHARED.equals(instanceScope)
+                ? buildBatchSharedActiveContextKey(workOrder.getId(), reqVO.getBatchExecutionId(),
+                        batchRecordReportId, sharedFormKey, batchCode)
+                : buildActiveContextKey(workOrder.getId(), null, routeProcess.getId(),
+                        null, batchRecordReportId, batchCode);
         MesProBatchRecordExecutionDO execution = MesProBatchRecordExecutionDO.builder()
                 .executionCode("BRE-PENDING-" + System.nanoTime())
                 .workOrderId(workOrder.getId())
                 .workOrderCode(workOrder.getCode())
-                .routeProcessId(routeProcess.getId())
+                .routeProcessId(routeProcess == null ? null : routeProcess.getId())
                 .taskId(null)
                 .workstationId(null)
                 .batchRecordReportId(batchRecordReportId)
                 .batchRecordDefinitionId(report.getBatchRecordDefinitionId())
                 .batchRecordVersionId(report.getBatchRecordVersionId())
-                .routeId(routeProcess.getRouteId())
+                .batchExecutionId(reqVO.getBatchExecutionId())
+                .routeId(routeId)
+                .instanceScope(instanceScope)
+                .sharedFormKey(sharedFormKey)
                 .formSlotType(reqVO.getFormSlotType())
                 .recordCategory(resolveRecordCategory(reqVO.getRecordCategory()))
                 .validationProfile(resolveValidationProfile(reqVO.getRecordCategory(), reqVO.getValidationProfile()))
@@ -2136,6 +2155,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             respVO.setRouteCode(route.getCode());
             respVO.setRouteName(route.getName());
         }
+        respVO.setInstanceScope(resolveExecutionInstanceScope(execution.getInstanceScope()));
         if (routeProcess != null) {
             respVO.setRouteId(routeProcess.getRouteId());
             respVO.setProcessId(routeProcess.getProcessId());
@@ -2152,9 +2172,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             respVO.setBatchRecordReportCode(report.getReportCode());
             respVO.setBatchRecordReportName(report.getReportName());
         }
-        respVO.setActiveContextKey(buildActiveContextKey(execution.getWorkOrderId(), execution.getTaskId(),
-                execution.getRouteProcessId(), execution.getWorkstationId(),
-                execution.getBatchRecordReportId(), execution.getBatchCode()));
+        respVO.setActiveContextKey(buildExecutionActiveContextKey(execution));
         boolean bindingResolved = StrUtil.isNotBlank(execution.getBatchRecordReportId()) && report != null;
         boolean canOpen = bindingResolved && StrUtil.isNotBlank(execution.getExecutionSnapshotJson());
         respVO.setBindingResolved(bindingResolved);
@@ -2271,6 +2289,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .setBatchRecordReportId(execution.getBatchRecordReportId())
                 .setBatchRecordDefinitionId(execution.getBatchRecordDefinitionId())
                 .setBatchRecordVersionId(execution.getBatchRecordVersionId())
+                .setBatchExecutionId(execution.getBatchExecutionId())
+                .setInstanceScope(resolveExecutionInstanceScope(execution.getInstanceScope()))
+                .setSharedFormKey(execution.getSharedFormKey())
                 .setFormSlotType(execution.getFormSlotType())
                 .setRecordCategory(execution.getRecordCategory())
                 .setValidationProfile(execution.getValidationProfile())
@@ -2281,9 +2302,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .setSlotConfigSnapshotHash(execution.getSlotConfigSnapshotHash())
                 .setBatchCode(execution.getBatchCode())
                 .setStatus(execution.getStatus())
-                .setActiveContextKey(buildActiveContextKey(execution.getWorkOrderId(), execution.getTaskId(),
-                        execution.getRouteProcessId(), execution.getWorkstationId(),
-                        execution.getBatchRecordReportId(), execution.getBatchCode()))
+                .setActiveContextKey(buildExecutionActiveContextKey(execution))
                 .setCreated(created);
     }
 
@@ -2452,11 +2471,38 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 StrUtil.nullToEmpty(batchCode));
     }
 
+    private String buildExecutionActiveContextKey(MesProBatchRecordExecutionDO execution) {
+        if (execution != null && INSTANCE_SCOPE_BATCH_SHARED.equals(resolveExecutionInstanceScope(execution.getInstanceScope()))) {
+            return buildBatchSharedActiveContextKey(execution.getWorkOrderId(), execution.getBatchExecutionId(),
+                    execution.getBatchRecordReportId(), execution.getSharedFormKey(), execution.getBatchCode());
+        }
+        return buildActiveContextKey(execution.getWorkOrderId(), execution.getTaskId(),
+                execution.getRouteProcessId(), execution.getWorkstationId(),
+                execution.getBatchRecordReportId(), execution.getBatchCode());
+    }
+
+    private String buildBatchSharedActiveContextKey(Long workOrderId, Long batchExecutionId,
+                                                    String batchRecordReportId, String sharedFormKey,
+                                                    String batchCode) {
+        Long tenantId = TenantContextHolder.getTenantId();
+        return String.format(Locale.ROOT, "%s:%s:%s:%s:%s:%s:%s",
+                INSTANCE_SCOPE_BATCH_SHARED,
+                tenantId == null ? "0" : String.valueOf(tenantId),
+                workOrderId == null ? "" : String.valueOf(workOrderId),
+                batchExecutionId == null ? "" : String.valueOf(batchExecutionId),
+                StrUtil.nullToEmpty(batchRecordReportId),
+                StrUtil.nullToEmpty(sharedFormKey),
+                StrUtil.nullToEmpty(batchCode));
+    }
+
     private void applyActiveContextFilter(MesProBatchRecordExecutionPageReqVO pageReqVO, ActiveContextFilter filter) {
         if (!filter.present()) {
             return;
         }
         pageReqVO.setWorkOrderId(filter.workOrderId());
+        pageReqVO.setBatchExecutionId(filter.batchExecutionId());
+        pageReqVO.setInstanceScope(filter.instanceScope());
+        pageReqVO.setSharedFormKey(filter.sharedFormKey());
         pageReqVO.setTaskId(filter.taskId());
         pageReqVO.setRouteProcessId(filter.routeProcessId());
         pageReqVO.setWorkstationId(filter.workstationId());
@@ -2469,6 +2515,21 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             return ActiveContextFilter.absentFilter();
         }
         String[] parts = StrUtil.splitToArray(activeContextKey, ':');
+        if (parts.length == 7 && INSTANCE_SCOPE_BATCH_SHARED.equals(parts[0])) {
+            Long tenantId = parseNullableLong(parts[1]);
+            Long currentTenantId = TenantContextHolder.getTenantId();
+            boolean tenantMismatch = tenantId != null && currentTenantId != null && !tenantId.equals(currentTenantId);
+            return new ActiveContextFilter(true, false, tenantMismatch,
+                    parseNullableLong(parts[2]),
+                    parseNullableLong(parts[3]),
+                    INSTANCE_SCOPE_BATCH_SHARED,
+                    StrUtil.emptyToNull(parts[5]),
+                    null,
+                    null,
+                    null,
+                    StrUtil.emptyToNull(parts[4]),
+                    StrUtil.emptyToNull(parts[6]));
+        }
         if (parts.length != 7) {
             return ActiveContextFilter.invalidFilter();
         }
@@ -2477,6 +2538,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         boolean tenantMismatch = tenantId != null && currentTenantId != null && !tenantId.equals(currentTenantId);
         return new ActiveContextFilter(true, false, tenantMismatch,
                 parseNullableLong(parts[1]),
+                null,
+                null,
+                null,
                 parseNullableLong(parts[2]),
                 parseNullableLong(parts[3]),
                 parseNullableLong(parts[4]),
@@ -2489,6 +2553,14 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             return null;
         }
         return Long.valueOf(value);
+    }
+
+    private String resolveExecutionInstanceScope(String instanceScope) {
+        String scope = StrUtil.blankToDefault(StrUtil.trim(instanceScope), INSTANCE_SCOPE_PROCESS);
+        if (!INSTANCE_SCOPE_PROCESS.equals(scope) && !INSTANCE_SCOPE_BATCH_SHARED.equals(scope)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SHARED_CONTEXT_REQUIRED);
+        }
+        return scope;
     }
 
     private JSONObject buildSnapshotSource(MesProBatchRecordReportDO report) {
@@ -2721,15 +2793,16 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     }
 
     private record ActiveContextFilter(boolean present, boolean invalid, boolean tenantMismatch,
-                                       Long workOrderId, Long taskId, Long routeProcessId,
+                                       Long workOrderId, Long batchExecutionId, String instanceScope,
+                                       String sharedFormKey, Long taskId, Long routeProcessId,
                                        Long workstationId, String batchRecordReportId, String batchCode) {
 
         private static ActiveContextFilter absentFilter() {
-            return new ActiveContextFilter(false, false, false, null, null, null, null, null, null);
+            return new ActiveContextFilter(false, false, false, null, null, null, null, null, null, null, null, null);
         }
 
         private static ActiveContextFilter invalidFilter() {
-            return new ActiveContextFilter(true, true, false, null, null, null, null, null, null);
+            return new ActiveContextFilter(true, true, false, null, null, null, null, null, null, null, null, null);
         }
     }
 }

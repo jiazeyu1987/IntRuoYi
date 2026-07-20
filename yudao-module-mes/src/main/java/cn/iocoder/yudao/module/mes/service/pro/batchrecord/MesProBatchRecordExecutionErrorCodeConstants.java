@@ -112,4 +112,6 @@ public interface MesProBatchRecordExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_258, "eDHR 附件组不存在，不能替换或作废");
     ErrorCode PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID =
             new ErrorCode(1_040_750_259, "eDHR 表单写入任务无效：{}");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_SHARED_CONTEXT_REQUIRED =
+            new ErrorCode(1_040_750_264, "批次共享表单执行上下文缺失");
 }

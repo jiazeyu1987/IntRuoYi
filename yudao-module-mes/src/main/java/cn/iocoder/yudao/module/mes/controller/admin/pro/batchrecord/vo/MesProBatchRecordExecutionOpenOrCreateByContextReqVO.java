@@ -13,6 +13,8 @@ public class MesProBatchRecordExecutionOpenOrCreateByContextReqVO {
 
     private Long routeId;
 
+    private Long batchExecutionId;
+
     private Long processId;
 
     private Long routeProcessId;
@@ -23,6 +25,10 @@ public class MesProBatchRecordExecutionOpenOrCreateByContextReqVO {
 
     @NotNull(message = "batchRecordReportId 不能为空")
     private String batchRecordReportId;
+
+    private String instanceScope;
+
+    private String sharedFormKey;
 
     private String formSlotType;
 

@@ -28,11 +28,14 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRec
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionFieldAuditBatchDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionFieldAuditItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionFieldAuditBatchMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionAttachmentMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionFieldAuditItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -98,6 +101,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_ATTACHMENT_FILE_METADATA_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID;
 
 @Service
 public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBatchRecordExecutionFieldAuditService {
@@ -105,6 +109,7 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
     private static final int EXECUTION_STATUS_DRAFT = 0;
     private static final String ACTION_FIELD_CHANGE = "FIELD_CHANGE";
     private static final String VALIDATION_PROFILE_INTERNAL = "INTERNAL_TRACE";
+    private static final String INSTANCE_SCOPE_BATCH_SHARED = "BATCH_SHARED";
     private static final DateTimeFormatter DEFAULT_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter DEFAULT_DATETIME_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -130,6 +135,8 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
     private MesProBatchRecordExecutionSignatureService signatureService;
     @Resource
     private MesProBatchRecordExecutionSignatureMapper signatureMapper;
+    @Resource
+    private MesProEdhrBatchExecutionTaskMapper batchTaskMapper;
     @Resource
     private MesProBatchRecordExecutionAttachmentService attachmentService;
     @Resource
@@ -159,7 +166,9 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
         }
         requireExecutionAbility(execution, command.getWorkTaskId(), "FILL",
                 "mes:pro-batch-record-execution:field-audit-update", "保存字段审计变更");
-        workTaskService.validateWritableFillTaskForExecution(command.getWorkTaskId(), execution.getId());
+        MesProEdhrWorkTaskDO workTask = workTaskService.validateWritableFillTaskForExecution(
+                command.getWorkTaskId(), execution.getId());
+        validateBatchSharedFillScope(command, execution, workTask);
         validateBaselineAvailable(execution);
         validateBaselineMatches(command, execution);
 
@@ -1119,6 +1128,74 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
         }
         if (command.getSignature() == null || StrUtil.isBlank(command.getSignature().getPassword())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_REQUIRED);
+        }
+    }
+
+    private void validateBatchSharedFillScope(MesProBatchRecordExecutionFieldAuditSaveChangesCommand command,
+                                              MesProBatchRecordExecutionDO execution,
+                                              MesProEdhrWorkTaskDO workTask) {
+        if (workTask == null || workTask.getBatchTaskId() == null) {
+            return;
+        }
+        MesProEdhrBatchExecutionTaskDO batchTask = batchTaskMapper.selectById(workTask.getBatchTaskId());
+        if (batchTask == null || !INSTANCE_SCOPE_BATCH_SHARED.equals(StrUtil.trim(batchTask.getInstanceScope()))) {
+            return;
+        }
+        if (!Objects.equals(batchTask.getExecutionId(), execution.getId())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID, "共享表单任务与执行实例不匹配");
+        }
+        Integer sourceTableIndex = resolveExecutionSourceTableIndex(execution);
+        if (sourceTableIndex == null || StrUtil.isBlank(batchTask.getFillableScopeJson())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID, "共享表单填写范围缺失");
+        }
+        for (MesProBatchRecordExecutionFieldAuditChange change : command.getChanges()) {
+            requireCellInFillScope(batchTask.getFillableScopeJson(), sourceTableIndex, change.getRowIndex());
+        }
+        for (MesProBatchRecordExecutionFieldAuditAttachmentChange change : command.getAttachmentChanges()) {
+            if (!Objects.equals(command.getWorkTaskId(), change.getWorkTaskId())) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID, "附件写入任务与当前任务不一致");
+            }
+            requireCellInFillScope(batchTask.getFillableScopeJson(), sourceTableIndex, change.getRowIndex());
+        }
+    }
+
+    private Integer resolveExecutionSourceTableIndex(MesProBatchRecordExecutionDO execution) {
+        try {
+            JsonNode meta = JsonUtils.getObjectMapper().readTree(execution.getMetaJson());
+            return integer(meta, "sourceTableIndex");
+        } catch (JsonProcessingException e) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID, "执行快照缺少表格上下文");
+        }
+    }
+
+    private void requireCellInFillScope(String fillableScopeJson, Integer sourceTableIndex, Integer rowIndex) {
+        if (rowIndex == null || !cellInFillScope(fillableScopeJson, sourceTableIndex, rowIndex)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID, "单元格不在当前工序填写范围内");
+        }
+    }
+
+    private boolean cellInFillScope(String fillableScopeJson, Integer sourceTableIndex, Integer rowIndex) {
+        try {
+            JsonNode root = JsonUtils.getObjectMapper().readTree(fillableScopeJson);
+            JsonNode ranges = root.path("ranges");
+            if (!ranges.isArray() || ranges.isEmpty()) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID, "共享表单填写范围缺失");
+            }
+            for (JsonNode range : ranges) {
+                Integer rangeSourceTableIndex = integer(range, "sourceTableIndex");
+                Integer startRow = integer(range, "startRow");
+                Integer endRow = integer(range, "endRow");
+                if (rangeSourceTableIndex == null || startRow == null || endRow == null) {
+                    throw exception(PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID, "共享表单填写范围无效");
+                }
+                if (Objects.equals(sourceTableIndex, rangeSourceTableIndex)
+                        && rowIndex >= startRow && rowIndex <= endRow) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (JsonProcessingException e) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID, "共享表单填写范围无效");
         }
     }
 

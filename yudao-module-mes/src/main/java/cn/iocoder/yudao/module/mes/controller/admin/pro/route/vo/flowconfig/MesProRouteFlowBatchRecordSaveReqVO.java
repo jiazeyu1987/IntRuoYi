@@ -16,6 +16,15 @@ public class MesProRouteFlowBatchRecordSaveReqVO {
     @Schema(description = "表单槽位类型：MAIN/LOSS_REPORT/PROCESS_INSPECTION/PARAMETER_RECORD，缺省 MAIN", example = "MAIN")
     private String formSlotType;
 
+    @Schema(description = "实例范围：PROCESS/BATCH_SHARED，缺省 PROCESS", example = "BATCH_SHARED")
+    private String instanceScope;
+
+    @Schema(description = "批次共享表单 Key，同一批次同一 Key 共用一张执行实例", example = "IPQC")
+    private String sharedFormKey;
+
+    @Schema(description = "本工序可填写范围 JSON，必须包含表格上下文")
+    private String fillableScopeJson;
+
     @Schema(description = "记录类型：BATCH_RECORD/INTERNAL_RECORD，缺省 BATCH_RECORD", example = "INTERNAL_RECORD")
     private String recordCategory;
 

@@ -25,6 +25,15 @@ public class MesProRouteFlowBatchRecordRespVO {
     @Schema(description = "表单槽位类型：MAIN/LOSS_REPORT/PROCESS_INSPECTION/PARAMETER_RECORD", example = "MAIN")
     private String formSlotType;
 
+    @Schema(description = "实例范围：PROCESS/BATCH_SHARED", example = "BATCH_SHARED")
+    private String instanceScope;
+
+    @Schema(description = "批次共享表单 Key", example = "IPQC")
+    private String sharedFormKey;
+
+    @Schema(description = "本工序可填写范围 JSON")
+    private String fillableScopeJson;
+
     @Schema(description = "记录类型：BATCH_RECORD/INTERNAL_RECORD", example = "INTERNAL_RECORD")
     private String recordCategory;
 

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.alibaba.fastjson.JSON;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -146,9 +147,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -2456,7 +2459,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         insertBatchUseConfigWithSlots(fixture.routeId(), firstProcess.getId(), "SEQUENTIAL", List.of(
                 batchSlot(mainReport, "MAIN", null, null, null, 1),
                 new BatchSlot(lossReport, "UNKNOWN_SLOT", "INTERNAL_RECORD", "INTERNAL_TRACE", 5031L,
-                        "REQUIRED", "PRODUCTION", "FINAL_DHR", null, 2)
+                        "REQUIRED", "PRODUCTION", "FINAL_DHR", null, 2,
+                        "PROCESS", null, null)
         ));
 
         assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
@@ -2464,6 +2468,104 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                         .setBatchCode("BATCH-COMPANION-BAD-CONFIG")
                         .setRouteId(fixture.routeId())),
                 PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+    }
+
+    @Test
+    void openOrCreate_rejectsBatchSharedFormWithoutFillableScope() {
+        Fixture fixture = insertRouteFixture(false, false);
+        MesProRouteProcessDO firstProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
+        String mainReport = insertReport("RPT-SHARED-MISSING-MAIN", "Shared main");
+        String sharedInspection = insertReport("RPT-SHARED-MISSING-SCOPE", "Shared inspection");
+        insertBatchUseConfigWithSlots(fixture.routeId(), firstProcess.getId(), "SEQUENTIAL", List.of(
+                batchSlot(mainReport, "MAIN", null, null, null, 1),
+                sharedBatchSlot(sharedInspection, "PROCESS_INSPECTION", "IPQC_MISSING_SCOPE", " ", 2)
+        ));
+
+        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                        .setWorkOrderId(fixture.workOrderId())
+                        .setBatchCode("BATCH-SHARED-MISSING-SCOPE")
+                        .setRouteId(fixture.routeId())),
+                PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+        verify(singleExecutionService, never()).openOrCreateByContext(argThat(command ->
+                "BATCH_SHARED".equals(command.getInstanceScope())));
+    }
+
+    @Test
+    void openOrCreate_createsSingleExecutionForBatchSharedFormAcrossProcesses() {
+        Fixture fixture = insertRouteFixture(false, false);
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(fixture.routeId());
+        MesProRouteProcessDO firstProcess = routeProcesses.get(0);
+        MesProRouteProcessDO secondProcess = routeProcesses.get(1);
+        String firstMain = insertReport("RPT-SHARED-MAIN-A", "A 工序主表");
+        String secondMain = insertReport("RPT-SHARED-MAIN-B", "B 工序主表");
+        String sharedInspection = insertReport("RPT-SHARED-IPQC", "批次共享过程检验单");
+        String firstScope = "{\"ranges\":[{\"sourceTableIndex\":0,\"startRow\":0,\"endRow\":1}]}";
+        String secondScope = "{\"ranges\":[{\"sourceTableIndex\":0,\"startRow\":2,\"endRow\":3}]}";
+        insertBatchUseConfigWithSlots(fixture.routeId(), firstProcess.getId(), "SEQUENTIAL", List.of(
+                batchSlot(firstMain, "MAIN", null, null, null, 1),
+                sharedBatchSlot(sharedInspection, "PROCESS_INSPECTION", "IPQC_SHARED", firstScope, 2)
+        ));
+        insertBatchUseConfigWithSlots(fixture.routeId(), secondProcess.getId(), "SEQUENTIAL", List.of(
+                batchSlot(secondMain, "MAIN", null, null, null, 1),
+                sharedBatchSlot(sharedInspection, "PROCESS_INSPECTION", "IPQC_SHARED", secondScope, 2)
+        ));
+        when(singleExecutionService.openOrCreateByContext(any()))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO().setId(9311L).setStatus(0));
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-SHARED-IPQC")
+                .setRouteId(fixture.routeId()));
+
+        List<MesProEdhrBatchExecutionTaskDO> sharedTasks = batchTaskMapper.selectListByBatchExecutionId(created.getId()).stream()
+                .filter(task -> "BATCH_SHARED".equals(task.getInstanceScope()))
+                .toList();
+        assertEquals(2, sharedTasks.size());
+        assertTrue(sharedTasks.stream().allMatch(task -> Objects.equals(9311L, task.getExecutionId())));
+        assertEquals(List.of("IPQC_SHARED", "IPQC_SHARED"),
+                sharedTasks.stream().map(MesProEdhrBatchExecutionTaskDO::getSharedFormKey).toList());
+        assertEquals(List.of(firstScope, secondScope),
+                sharedTasks.stream().map(MesProEdhrBatchExecutionTaskDO::getFillableScopeJson).toList());
+        verify(singleExecutionService, times(1)).openOrCreateByContext(argThat(command ->
+                Objects.equals(created.getId(), command.getBatchExecutionId())
+                        && "BATCH_SHARED".equals(command.getInstanceScope())
+                        && "IPQC_SHARED".equals(command.getSharedFormKey())
+                        && command.getRouteProcessId() == null));
+    }
+
+    @Test
+    void openTask_requiresFrozenExecutionForBatchSharedTask() {
+        Fixture fixture = insertRouteFixture(false, false);
+        MesProRouteProcessDO firstProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
+        String mainReport = insertReport("RPT-SHARED-FROZEN-MAIN", "共享冻结主表");
+        String sharedInspection = insertReport("RPT-SHARED-FROZEN-IPQC", "共享冻结过程检验单");
+        insertBatchUseConfigWithSlots(fixture.routeId(), firstProcess.getId(), "PARALLEL", List.of(
+                batchSlot(mainReport, "MAIN", null, null, null, 1),
+                sharedBatchSlot(sharedInspection, "PROCESS_INSPECTION", "IPQC_FROZEN",
+                        "{\"ranges\":[{\"sourceTableIndex\":0,\"startRow\":0,\"endRow\":1}]}", 2)
+        ));
+        when(singleExecutionService.openOrCreateByContext(any()))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO().setId(9321L).setStatus(0));
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-SHARED-FROZEN")
+                .setRouteId(fixture.routeId()));
+        skipAllSpecialNodes(created);
+        insertProductionTask(fixture.workOrderId(), fixture.routeId(), firstProcess.getProcessId(), 81031L);
+        MesProEdhrBatchExecutionTaskDO sharedTask = batchTaskMapper.selectListByBatchExecutionId(created.getId()).stream()
+                .filter(task -> "BATCH_SHARED".equals(task.getInstanceScope()))
+                .findFirst()
+                .orElseThrow();
+        batchTaskMapper.update(null, new LambdaUpdateWrapper<MesProEdhrBatchExecutionTaskDO>()
+                .eq(MesProEdhrBatchExecutionTaskDO::getId, sharedTask.getId())
+                .set(MesProEdhrBatchExecutionTaskDO::getExecutionId, null));
+        clearInvocations(singleExecutionService);
+
+        assertServiceException(() -> batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                        .setBatchExecutionId(created.getId())
+                        .setTaskId(sharedTask.getId())),
+                PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+        verify(singleExecutionService, never()).openOrCreateByContext(any());
     }
 
     @Test
@@ -4316,6 +4418,9 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                     .useType("BATCH")
                     .batchRecordReportId(slot.reportId())
                     .formSlotType(slot.formSlotType())
+                    .instanceScope(slot.instanceScope())
+                    .sharedFormKey(slot.sharedFormKey())
+                    .fillableScopeJson(slot.fillableScopeJson())
                     .recordCategory(slot.recordCategory())
                     .validationProfile(slot.validationProfile())
                     .permissionScopeId(slot.permissionScopeId())
@@ -4352,7 +4457,18 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 ownerRoleKey == null ? "PRODUCTION" : ownerRoleKey,
                 "FINAL_DHR",
                 "1111111111111111111111111111111111111111111111111111111111111111",
-                reportSort);
+                reportSort,
+                "PROCESS",
+                null,
+                null);
+    }
+
+    private BatchSlot sharedBatchSlot(String reportId, String formSlotType, String sharedFormKey,
+                                      String fillableScopeJson, int reportSort) {
+        return new BatchSlot(reportId, formSlotType, "INTERNAL_RECORD", "INTERNAL_TRACE",
+                5012L, "REQUIRED", "QUALITY", "FINAL_DHR",
+                "2222222222222222222222222222222222222222222222222222222222222222",
+                reportSort, "BATCH_SHARED", sharedFormKey, fillableScopeJson);
     }
 
     private MesProRouteFlowProcessBatchRecordDO insertBatchUseConfig(Long routeId, Long routeProcessId,
@@ -4739,8 +4855,9 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     private record BatchSlot(String reportId, String formSlotType, String recordCategory,
-                             String validationProfile, Long permissionScopeId,
-                             String requiredPolicy, String ownerRoleKey, String archiveVisibility,
-                             String snapshotHash, Integer reportSort) {
+                              String validationProfile, Long permissionScopeId,
+                              String requiredPolicy, String ownerRoleKey, String archiveVisibility,
+                              String snapshotHash, Integer reportSort, String instanceScope,
+                              String sharedFormKey, String fillableScopeJson) {
     }
 }

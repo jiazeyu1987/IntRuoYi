@@ -50,6 +50,9 @@ public interface MesProBatchRecordExecutionMapper extends BaseMapperX<MesProBatc
         return selectPage(reqVO, new LambdaQueryWrapperX<MesProBatchRecordExecutionDO>()
                 .eqIfPresent(MesProBatchRecordExecutionDO::getTemplateId, reqVO.getTemplateId())
                 .eqIfPresent(MesProBatchRecordExecutionDO::getWorkOrderId, reqVO.getWorkOrderId())
+                .eqIfPresent(MesProBatchRecordExecutionDO::getBatchExecutionId, reqVO.getBatchExecutionId())
+                .eqIfPresent(MesProBatchRecordExecutionDO::getInstanceScope, reqVO.getInstanceScope())
+                .eqIfPresent(MesProBatchRecordExecutionDO::getSharedFormKey, reqVO.getSharedFormKey())
                 .eqIfPresent(MesProBatchRecordExecutionDO::getRouteProcessId, reqVO.getRouteProcessId())
                 .eqIfPresent(MesProBatchRecordExecutionDO::getTaskId, reqVO.getTaskId())
                 .eqIfPresent(MesProBatchRecordExecutionDO::getWorkstationId, reqVO.getWorkstationId())
@@ -112,6 +115,21 @@ public interface MesProBatchRecordExecutionMapper extends BaseMapperX<MesProBatc
                 .eq(MesProBatchRecordExecutionDO::getWorkOrderId, workOrderId)
                 .eq(MesProBatchRecordExecutionDO::getRouteProcessId, routeProcessId)
                 .eq(MesProBatchRecordExecutionDO::getBatchRecordReportId, batchRecordReportId)
+                .eq(MesProBatchRecordExecutionDO::getBatchCode, batchCode)
+                .in(MesProBatchRecordExecutionDO::getStatus, activeStatuses)
+                .isNull(MesProBatchRecordExecutionDO::getTaskId)
+                .isNull(MesProBatchRecordExecutionDO::getWorkstationId)
+                .orderByDesc(MesProBatchRecordExecutionDO::getId));
+    }
+
+    default MesProBatchRecordExecutionDO selectActiveByBatchShared(Long batchExecutionId,
+                                                                       String sharedFormKey,
+                                                                       String batchCode,
+                                                                       Collection<Integer> activeStatuses) {
+        return selectOne(new LambdaQueryWrapperX<MesProBatchRecordExecutionDO>()
+                .eq(MesProBatchRecordExecutionDO::getBatchExecutionId, batchExecutionId)
+                .eq(MesProBatchRecordExecutionDO::getInstanceScope, "BATCH_SHARED")
+                .eq(MesProBatchRecordExecutionDO::getSharedFormKey, sharedFormKey)
                 .eq(MesProBatchRecordExecutionDO::getBatchCode, batchCode)
                 .in(MesProBatchRecordExecutionDO::getStatus, activeStatuses)
                 .isNull(MesProBatchRecordExecutionDO::getTaskId)

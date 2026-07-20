@@ -43,6 +43,12 @@ public class MesProRouteFlowProcessBatchRecordDO extends BaseDO {
 
     private String formSlotType;
 
+    private String instanceScope;
+
+    private String sharedFormKey;
+
+    private String fillableScopeJson;
+
     private String recordCategory;
 
     private String validationProfile;

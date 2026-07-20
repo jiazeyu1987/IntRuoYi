@@ -221,6 +221,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private static final String EXECUTION_MODE_SEQUENTIAL = "SEQUENTIAL";
     private static final String EXECUTION_MODE_PARALLEL = "PARALLEL";
     private static final String FORM_SLOT_MAIN = "MAIN";
+    private static final String INSTANCE_SCOPE_PROCESS = "PROCESS";
+    private static final String INSTANCE_SCOPE_BATCH_SHARED = "BATCH_SHARED";
+    private static final Set<String> ROUTE_INSTANCE_SCOPES = Set.of(INSTANCE_SCOPE_PROCESS, INSTANCE_SCOPE_BATCH_SHARED);
     private static final Set<String> ROUTE_FORM_SLOT_TYPES = Set.of(
             FORM_SLOT_MAIN, "LOSS_REPORT", "PROCESS_INSPECTION", "PARAMETER_RECORD", "OTHER_INTERNAL");
     private static final Set<String> ROUTE_RECORD_CATEGORIES = Set.of("BATCH_RECORD", "INTERNAL_RECORD");
@@ -525,9 +528,13 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         batchExecutionMapper.insert(batch);
         createDefaultDossierItems(batch);
 
+        List<MesProEdhrBatchExecutionTaskDO> insertedTasks = new ArrayList<>();
         for (BatchTaskConfig taskConfig : taskConfigs) {
-            batchTaskMapper.insert(toTaskDO(batch.getId(), taskConfig));
+            MesProEdhrBatchExecutionTaskDO task = toTaskDO(batch.getId(), taskConfig);
+            batchTaskMapper.insert(task);
+            insertedTasks.add(task);
         }
+        freezeBatchSharedExecutions(batch, insertedTasks);
         batchExecutionMapper.updateById(batch);
         MesProEdhrBatchExecutionDO latest = batchExecutionMapper.selectById(batch.getId());
         workTaskService.createInitialFillTask(latest);
@@ -1180,6 +1187,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setBatchRecordDefinitionId(batchRecord.getBatchRecordDefinitionId())
                 .setBatchRecordVersionId(batchRecord.getBatchRecordVersionId())
                 .setBatchRecordSort(batchRecord.getReportSort())
+                .setInstanceScope(resolveInstanceScope(batchRecord.getInstanceScope()))
+                .setSharedFormKey(StrUtil.blankToDefault(StrUtil.trim(batchRecord.getSharedFormKey()), null))
+                .setFillableScopeJson(StrUtil.blankToDefault(StrUtil.trim(batchRecord.getFillableScopeJson()), null))
                 .setExecutionMode(taskConfig.executionMode())
                 .setFormSlotType(batchRecord.getFormSlotType())
                 .setRecordCategory(batchRecord.getRecordCategory())
@@ -1217,7 +1227,64 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 StrUtil.nullToEmpty(batchRecord.getRequiredConditionJson()),
                 StrUtil.nullToEmpty(batchRecord.getOwnerRoleKey()),
                 StrUtil.nullToEmpty(batchRecord.getArchiveVisibility()),
-                nullToEmpty(batchRecord.getReportSort())));
+                nullToEmpty(batchRecord.getReportSort()),
+                StrUtil.nullToEmpty(resolveInstanceScope(batchRecord.getInstanceScope())),
+                StrUtil.nullToEmpty(batchRecord.getSharedFormKey()),
+                StrUtil.nullToEmpty(batchRecord.getFillableScopeJson())));
+    }
+
+    private void freezeBatchSharedExecutions(MesProEdhrBatchExecutionDO batch,
+                                             List<MesProEdhrBatchExecutionTaskDO> insertedTasks) {
+        Map<String, List<MesProEdhrBatchExecutionTaskDO>> sharedTaskMap = insertedTasks.stream()
+                .filter(this::isBatchSharedTask)
+                .collect(Collectors.groupingBy(task -> StrUtil.trim(task.getSharedFormKey()),
+                        LinkedHashMap::new, Collectors.toList()));
+        for (Map.Entry<String, List<MesProEdhrBatchExecutionTaskDO>> entry : sharedTaskMap.entrySet()) {
+            List<MesProEdhrBatchExecutionTaskDO> sharedTasks = entry.getValue();
+            MesProEdhrBatchExecutionTaskDO first = sharedTasks.get(0);
+            validateSameSharedFormIdentity(entry.getKey(), sharedTasks);
+            MesProBatchRecordExecutionOpenOrCreateByContextRespVO single = singleExecutionService.openOrCreateByContext(
+                    new MesProBatchRecordExecutionOpenOrCreateByContextReqVO()
+                            .setBatchExecutionId(batch.getId())
+                            .setInstanceScope(INSTANCE_SCOPE_BATCH_SHARED)
+                            .setSharedFormKey(entry.getKey())
+                            .setWorkOrderId(batch.getWorkOrderId())
+                            .setRouteId(batch.getRouteId())
+                            .setRouteProcessId(null)
+                            .setProcessId(null)
+                            .setBatchRecordReportId(first.getBatchRecordReportId())
+                            .setRecordCategory(first.getRecordCategory())
+                            .setValidationProfile(first.getValidationProfile())
+                            .setPermissionScopeId(first.getPermissionScopeId())
+                            .setRouteBindingId(first.getRouteBindingId())
+                            .setRouteBindingSnapshotHash(first.getRouteBindingSnapshotHash())
+                            .setFormSlotType(first.getFormSlotType())
+                            .setArchiveVisibility(first.getArchiveVisibility())
+                            .setSlotConfigSnapshotHash(first.getSlotConfigSnapshotHash())
+                            .setBatchCode(batch.getBatchCode()));
+            if (single == null || single.getId() == null) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+            }
+            for (MesProEdhrBatchExecutionTaskDO task : sharedTasks) {
+                task.setExecutionId(single.getId());
+                batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                        .setId(task.getId())
+                        .setExecutionId(single.getId()));
+            }
+        }
+    }
+
+    private void validateSameSharedFormIdentity(String sharedFormKey, List<MesProEdhrBatchExecutionTaskDO> tasks) {
+        if (StrUtil.isBlank(sharedFormKey) || tasks.isEmpty()) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+        }
+        Set<String> reportIds = tasks.stream().map(MesProEdhrBatchExecutionTaskDO::getBatchRecordReportId)
+                .collect(Collectors.toSet());
+        Set<Long> versionIds = tasks.stream().map(MesProEdhrBatchExecutionTaskDO::getBatchRecordVersionId)
+                .collect(Collectors.toSet());
+        if (reportIds.size() != 1 || versionIds.size() != 1) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+        }
     }
 
     private String nullToEmpty(Object value) {
@@ -1263,6 +1330,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         Long permissionScopeId = resolveTaskPermissionScopeId(task);
         requireTaskFillAbility(batch, task, openWorkTask, permissionScopeId);
         if (task.getExecutionId() == null) {
+            if (isBatchSharedTask(task)) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+            }
             MesProBatchRecordExecutionOpenOrCreateByContextRespVO single = singleExecutionService.openOrCreateByContext(
                     new MesProBatchRecordExecutionOpenOrCreateByContextReqVO()
                             .setWorkOrderId(batch.getWorkOrderId())
@@ -1305,6 +1375,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         executionPageQuery.put("routeBindingId", task.getRouteBindingId());
         executionPageQuery.put("routeBindingSnapshotHash", task.getRouteBindingSnapshotHash());
         executionPageQuery.put("formSlotType", task.getFormSlotType());
+        executionPageQuery.put("instanceScope", resolveInstanceScope(task.getInstanceScope()));
+        executionPageQuery.put("sharedFormKey", task.getSharedFormKey());
+        executionPageQuery.put("fillableScopeJson", task.getFillableScopeJson());
         executionPageQuery.put("requiredPolicy", task.getRequiredPolicy());
         executionPageQuery.put("requiredConditionJson", task.getRequiredConditionJson());
         executionPageQuery.put("ownerRoleKey", task.getOwnerRoleKey());
@@ -1323,6 +1396,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setBatchRecordDefinitionId(task.getBatchRecordDefinitionId())
                 .setBatchRecordVersionId(task.getBatchRecordVersionId())
                 .setBatchRecordSort(task.getBatchRecordSort())
+                .setInstanceScope(resolveInstanceScope(task.getInstanceScope()))
+                .setSharedFormKey(task.getSharedFormKey())
+                .setFillableScopeJson(task.getFillableScopeJson())
                 .setExecutionMode(task.getExecutionMode())
                 .setFormSlotType(task.getFormSlotType())
                 .setRecordCategory(task.getRecordCategory())
@@ -1932,6 +2008,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .batchRecordDefinitionId(report.getBatchRecordDefinitionId())
                 .batchRecordVersionId(version.getId())
                 .formSlotType(record.getFormSlotType())
+                .instanceScope(resolveInstanceScope(record.getInstanceScope()))
+                .sharedFormKey(StrUtil.blankToDefault(StrUtil.trim(record.getSharedFormKey()), null))
+                .fillableScopeJson(StrUtil.blankToDefault(StrUtil.trim(record.getFillableScopeJson()), null))
                 .recordCategory(record.getRecordCategory())
                 .validationProfile(record.getValidationProfile())
                 .permissionScopeId(record.getPermissionScopeId())
@@ -2184,6 +2263,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .batchRecordDefinitionId(reportConfig.getLong("batchRecordDefinitionId"))
                 .batchRecordVersionId(reportConfig.getLong("batchRecordVersionId"))
                 .formSlotType(reportConfig.getString("formSlotType"))
+                .instanceScope(resolveInstanceScope(reportConfig.getString("instanceScope")))
+                .sharedFormKey(StrUtil.blankToDefault(StrUtil.trim(reportConfig.getString("sharedFormKey")), null))
+                .fillableScopeJson(StrUtil.blankToDefault(StrUtil.trim(reportConfig.getString("fillableScopeJson")), null))
                 .recordCategory(reportConfig.getString("recordCategory"))
                 .validationProfile(reportConfig.getString("validationProfile"))
                 .permissionScopeId(reportConfig.getLong("permissionScopeId"))
@@ -2258,6 +2340,39 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
         }
         if (!FORM_SLOT_MAIN.equals(record.getFormSlotType()) && StrUtil.isBlank(record.getOwnerRoleKey())) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+        }
+        String instanceScope = resolveInstanceScope(record.getInstanceScope());
+        if (INSTANCE_SCOPE_BATCH_SHARED.equals(instanceScope)) {
+            if (StrUtil.isBlank(record.getSharedFormKey()) || StrUtil.isBlank(record.getFillableScopeJson())) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+            }
+            validateFillableScopeJson(record.getFillableScopeJson());
+        }
+    }
+
+    private String resolveInstanceScope(String instanceScope) {
+        String scope = StrUtil.blankToDefault(StrUtil.trim(instanceScope), INSTANCE_SCOPE_PROCESS);
+        if (!ROUTE_INSTANCE_SCOPES.contains(scope)) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+        }
+        return scope;
+    }
+
+    private boolean isBatchSharedTask(MesProEdhrBatchExecutionTaskDO task) {
+        return task != null && INSTANCE_SCOPE_BATCH_SHARED.equals(resolveInstanceScope(task.getInstanceScope()));
+    }
+
+    private void validateFillableScopeJson(String fillableScopeJson) {
+        try {
+            Object parsed = JSON.parse(fillableScopeJson);
+            if (!JSON.toJSONString(parsed).contains("\"sourceTableIndex\"")) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+            }
+        } catch (RuntimeException ex) {
+            if (ex instanceof cn.iocoder.yudao.framework.common.exception.ServiceException) {
+                throw ex;
+            }
             throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
         }
     }
@@ -2956,9 +3071,13 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             routeProcesses = routeProcessMapper.selectListByRouteIdsIgnoreDeleted(List.of(route.getId()));
         }
         List<BatchTaskConfig> routeConfigs = resolveBatchTaskConfigs(batch, route, routeProcesses);
+        List<MesProEdhrBatchExecutionTaskDO> insertedTasks = new ArrayList<>();
         for (BatchTaskConfig routeConfig : routeConfigs) {
-            batchTaskMapper.insert(toTaskDO(batch.getId(), routeConfig));
+            MesProEdhrBatchExecutionTaskDO task = toTaskDO(batch.getId(), routeConfig);
+            batchTaskMapper.insert(task);
+            insertedTasks.add(task);
         }
+        freezeBatchSharedExecutions(batch, insertedTasks);
         MesProEdhrBatchExecutionDO latest = batchExecutionMapper.selectById(batch.getId());
         workTaskService.createInitialFillTask(latest);
     }
@@ -2994,6 +3113,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setBatchRecordVersionId(task.getBatchRecordVersionId())
                 .setBatchRecordVersionNo(batchRecordVersionNoMap.get(task.getBatchRecordVersionId()))
                 .setBatchRecordSort(task.getBatchRecordSort())
+                .setInstanceScope(resolveInstanceScope(task.getInstanceScope()))
+                .setSharedFormKey(task.getSharedFormKey())
+                .setFillableScopeJson(task.getFillableScopeJson())
                 .setExecutionMode(task.getExecutionMode())
                 .setFormSlotType(task.getFormSlotType())
                 .setRecordCategory(task.getRecordCategory())

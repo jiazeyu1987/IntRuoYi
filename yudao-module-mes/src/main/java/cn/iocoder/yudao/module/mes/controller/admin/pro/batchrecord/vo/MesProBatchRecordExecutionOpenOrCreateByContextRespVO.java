@@ -15,6 +15,8 @@ public class MesProBatchRecordExecutionOpenOrCreateByContextRespVO {
 
     private Long routeProcessId;
 
+    private Long batchExecutionId;
+
     private Long routeId;
 
     private Long taskId;
@@ -26,6 +28,10 @@ public class MesProBatchRecordExecutionOpenOrCreateByContextRespVO {
     private Long batchRecordDefinitionId;
 
     private Long batchRecordVersionId;
+
+    private String instanceScope;
+
+    private String sharedFormKey;
 
     private String formSlotType;
 
