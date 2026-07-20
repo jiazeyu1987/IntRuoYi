@@ -111,6 +111,8 @@ SELECT
     'mes:pro-edhr-batch-execution:update',
     'mes:pro-batch-record-execution:query',
     'mes:pro-batch-record-execution:update',
+    'mes:pro-batch-record-execution:track',
+    'mes:pro-batch-record-execution:signature-query',
     'mes:pro-edhr-work-task:query'
   ),
   JSON_ARRAY(
@@ -118,6 +120,8 @@ SELECT
     JSON_OBJECT('permission', 'mes:pro-edhr-batch-execution:update'),
     JSON_OBJECT('permission', 'mes:pro-batch-record-execution:query'),
     JSON_OBJECT('permission', 'mes:pro-batch-record-execution:update'),
+    JSON_OBJECT('permission', 'mes:pro-batch-record-execution:track'),
+    JSON_OBJECT('permission', 'mes:pro-batch-record-execution:signature-query'),
     JSON_OBJECT('permission', 'mes:pro-edhr-work-task:query')
   ),
   JSON_ARRAY(),

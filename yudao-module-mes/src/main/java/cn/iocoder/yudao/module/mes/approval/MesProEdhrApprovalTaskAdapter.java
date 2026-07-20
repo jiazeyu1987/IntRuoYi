@@ -22,6 +22,9 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrReleaseServ
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskService;
 import org.springframework.stereotype.Component;
 
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -210,7 +213,8 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
         } else if (task.getExecutionId() != null) {
             detailQuery.put("executionId", String.valueOf(task.getExecutionId()));
         }
-        Map<String, String> decisionDetailQuery = resolveDecisionDetailQuery(task, detailQuery);
+        ActionUrlParts decisionActionUrl = resolveDecisionActionUrl(task);
+        Map<String, String> decisionDetailQuery = resolveDecisionDetailQuery(task, detailQuery, decisionActionUrl);
         return ApprovalTaskSummary.builder()
                 .id("EDHR:" + SOURCE_TASK_TYPE + ":" + task.getId())
                 .moduleCode(ApprovalModuleCode.EDHR)
@@ -230,7 +234,7 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
                 .requiresSignature(isReleaseApprovalTask(task) || hasText(task.getSignatureCellKey()))
                 .detailRoute(resolveDetailRoute(task))
                 .detailQuery(detailQuery)
-                .decisionDetailRoute(resolveDecisionDetailRoute(task))
+                .decisionDetailRoute(resolveDecisionDetailRoute(task, decisionActionUrl))
                 .decisionDetailQuery(decisionDetailQuery)
                 .availableActions(resolveAvailableActions(task))
                 .capabilities(CAPABILITIES)
@@ -284,17 +288,25 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
         return EDHR_WORK_TASK_ROUTE;
     }
 
-    private static String resolveDecisionDetailRoute(MesProEdhrWorkTaskRespVO task) {
+    private static String resolveDecisionDetailRoute(MesProEdhrWorkTaskRespVO task,
+                                                     ActionUrlParts decisionActionUrl) {
         if (isReleaseApprovalTask(task)) {
             return EDHR_BATCH_EXECUTION_DETAIL_ROUTE;
         }
-        return task.getExecutionId() == null ? null : EDHR_APPROVAL_DETAIL_ROUTE;
+        if (isApprovalDecisionTask(task)) {
+            return task.getExecutionId() == null ? null : EDHR_APPROVAL_DETAIL_ROUTE;
+        }
+        return decisionActionUrl == null ? null : decisionActionUrl.route();
     }
 
     private static Map<String, String> resolveDecisionDetailQuery(MesProEdhrWorkTaskRespVO task,
-                                                                  Map<String, String> detailQuery) {
+                                                                  Map<String, String> detailQuery,
+                                                                  ActionUrlParts decisionActionUrl) {
         if (isReleaseApprovalTask(task)) {
             return new LinkedHashMap<>(detailQuery);
+        }
+        if (!isApprovalDecisionTask(task)) {
+            return decisionActionUrl == null ? new LinkedHashMap<>() : new LinkedHashMap<>(decisionActionUrl.query());
         }
         Map<String, String> query = new LinkedHashMap<>();
         if (task.getExecutionId() != null) {
@@ -307,9 +319,60 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
         return query;
     }
 
+    private static ActionUrlParts resolveDecisionActionUrl(MesProEdhrWorkTaskRespVO task) {
+        if (isReleaseApprovalTask(task) || isApprovalDecisionTask(task) || !hasText(task.getActionUrl())) {
+            return null;
+        }
+        URI uri;
+        try {
+            uri = URI.create(task.getActionUrl().trim());
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalStateException("APPROVAL_ACTION_URL_INVALID: eDHR work task " + task.getId(), ex);
+        }
+        if (!hasText(uri.getPath())) {
+            throw new IllegalStateException("APPROVAL_ACTION_URL_ROUTE_REQUIRED: eDHR work task " + task.getId());
+        }
+        return new ActionUrlParts(uri.getPath(), parseActionUrlQuery(uri.getRawQuery(), task.getId()));
+    }
+
+    private static Map<String, String> parseActionUrlQuery(String rawQuery, Long workTaskId) {
+        Map<String, String> query = new LinkedHashMap<>();
+        if (!hasText(rawQuery)) {
+            return query;
+        }
+        for (String pair : rawQuery.split("&")) {
+            if (pair.isBlank()) {
+                continue;
+            }
+            int separatorIndex = pair.indexOf('=');
+            String rawKey = separatorIndex < 0 ? pair : pair.substring(0, separatorIndex);
+            String rawValue = separatorIndex < 0 ? "" : pair.substring(separatorIndex + 1);
+            String key = decodeActionUrlPart(rawKey, workTaskId);
+            if (!hasText(key)) {
+                throw new IllegalStateException("APPROVAL_ACTION_URL_QUERY_KEY_REQUIRED: eDHR work task "
+                        + workTaskId);
+            }
+            query.put(key, decodeActionUrlPart(rawValue, workTaskId));
+        }
+        return query;
+    }
+
+    private static String decodeActionUrlPart(String value, Long workTaskId) {
+        try {
+            return URLDecoder.decode(value, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalStateException("APPROVAL_ACTION_URL_QUERY_INVALID: eDHR work task " + workTaskId, ex);
+        }
+    }
+
     private static Set<String> resolveAvailableActions(MesProEdhrWorkTaskRespVO task) {
         if (isReleaseApprovalTask(task) && isProcessableStatus(task.getStatus())) {
             return Set.of("APPROVE", "REJECT", "PROCESS_IN_MODULE");
+        }
+        if (isApprovalDecisionTask(task) && isProcessableStatus(task.getStatus())) {
+            String reviewAction = MesProEdhrWorkTaskService.TASK_TYPE_APPROVE.equals(task.getTaskType())
+                    ? "APPROVE_IN_MODULE" : "REVIEW_IN_MODULE";
+            return Set.of(reviewAction, "PROCESS_IN_MODULE");
         }
         return Set.of("PROCESS_IN_MODULE");
     }
@@ -451,6 +514,11 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
         return task != null && MesProEdhrWorkTaskService.TASK_TYPE_RELEASE_APPROVE.equals(task.getTaskType());
     }
 
+    private static boolean isApprovalDecisionTask(MesProEdhrWorkTaskRespVO task) {
+        return task != null && (MesProEdhrWorkTaskService.TASK_TYPE_REVIEW.equals(task.getTaskType())
+                || MesProEdhrWorkTaskService.TASK_TYPE_APPROVE.equals(task.getTaskType()));
+    }
+
     private static boolean isReleaseRejected(MesProEdhrWorkTaskRespVO task) {
         return isReleaseApprovalTask(task) && hasText(task.getReason()) && task.getReason().startsWith("REJECT:");
     }
@@ -467,5 +535,8 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
             return reason.substring(reason.indexOf(':') + 1);
         }
         return reason;
+    }
+
+    private record ActionUrlParts(String route, Map<String, String> query) {
     }
 }

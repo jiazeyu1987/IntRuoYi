@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260718_system_entitlement_management,20260718_mes_edhr_work_task_ownership,20260719_mes_edhr_release_lifecycle_adapter; type=data; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260718_system_entitlement_management,20260718_mes_edhr_work_task_ownership,20260719_mes_edhr_release_lifecycle_adapter,20260720_mes_edhr_filler_tracking_signature_entitlement,20260720_mes_edhr_approval_reviewer_runtime_entitlement; type=data; riskLevel=medium
 -- Backfill dynamic runtime entitlements for active eDHR work tasks.
 -- Fail fast: uses the entitlement ledger only, and never mutates static roles or role-menu bindings.
 
@@ -29,9 +29,11 @@ BEGIN
   IF EXISTS (
     SELECT 1
       FROM (
-        SELECT 'MES_EDHR_FILLER_MINIMAL' AS policy_code
+        SELECT 'MES_EDHR_FILLER_MINIMAL' COLLATE utf8mb4_unicode_ci AS policy_code
         UNION ALL
-        SELECT 'MES_EDHR_RELEASE_APPROVER_MINIMAL' AS policy_code
+        SELECT 'MES_EDHR_APPROVAL_REVIEWER_MINIMAL' COLLATE utf8mb4_unicode_ci AS policy_code
+        UNION ALL
+        SELECT 'MES_EDHR_RELEASE_APPROVER_MINIMAL' COLLATE utf8mb4_unicode_ci AS policy_code
       ) required_policy
       LEFT JOIN `system_entitlement_policy` policy
         ON policy.`policy_code` = required_policy.`policy_code`
@@ -48,13 +50,15 @@ BEGIN
       FROM `system_entitlement_policy` policy
       JOIN JSON_TABLE(
              policy.`allowed_permission_codes_json`,
-             '$[*]' COLUMNS (`permission_code` varchar(150) PATH '$')
+             '$[*]' COLUMNS (`permission_code` varchar(150) CHARACTER SET utf8mb4
+               COLLATE utf8mb4_unicode_ci PATH '$')
            ) allowed_permission
       LEFT JOIN `system_menu` menu
         ON menu.`permission` = allowed_permission.`permission_code`
        AND menu.`status` = 0
        AND menu.`deleted` = b'0'
-     WHERE policy.`policy_code` IN ('MES_EDHR_FILLER_MINIMAL', 'MES_EDHR_RELEASE_APPROVER_MINIMAL')
+     WHERE policy.`policy_code` IN ('MES_EDHR_FILLER_MINIMAL', 'MES_EDHR_APPROVAL_REVIEWER_MINIMAL',
+                                     'MES_EDHR_RELEASE_APPROVER_MINIMAL')
        AND policy.`status` = 0
        AND policy.`deleted` = b'0'
        AND menu.`id` IS NULL
@@ -66,7 +70,7 @@ BEGIN
   IF EXISTS (
     SELECT 1
       FROM `mes_pro_edhr_work_task` task
-     WHERE task.`task_type` IN ('FILL', 'REWORK', 'RELEASE_APPROVE')
+     WHERE task.`task_type` IN ('FILL', 'REWORK', 'REVIEW', 'APPROVE', 'RELEASE_APPROVE')
        AND task.`status` IN ('TODO', 'OVERDUE')
        AND task.`deleted` = b'0'
        AND (task.`candidate_user_snapshot` IS NULL OR TRIM(task.`candidate_user_snapshot`) = '')
@@ -83,8 +87,9 @@ BEGIN
          CONCAT('WORK_TASK|', task.`id`) AS `source_key`,
          CAST(task.`id` AS char) AS `source_version`,
          CASE
-           WHEN task.`task_type` = 'RELEASE_APPROVE' THEN 'MES_EDHR_RELEASE_APPROVER_MINIMAL'
-           ELSE 'MES_EDHR_FILLER_MINIMAL'
+           WHEN task.`task_type` = 'RELEASE_APPROVE' THEN 'MES_EDHR_RELEASE_APPROVER_MINIMAL' COLLATE utf8mb4_unicode_ci
+           WHEN task.`task_type` IN ('REVIEW', 'APPROVE') THEN 'MES_EDHR_APPROVAL_REVIEWER_MINIMAL' COLLATE utf8mb4_unicode_ci
+           ELSE 'MES_EDHR_FILLER_MINIMAL' COLLATE utf8mb4_unicode_ci
          END AS `policy_code`,
          candidate.`resolved_user_id`,
          CONCAT(
@@ -102,7 +107,7 @@ BEGIN
            CONCAT('[', REPLACE(task.`candidate_user_snapshot`, ' ', ''), ']'),
            '$[*]' COLUMNS (`resolved_user_id` bigint PATH '$')
          ) candidate
-   WHERE task.`task_type` IN ('FILL', 'REWORK', 'RELEASE_APPROVE')
+   WHERE task.`task_type` IN ('FILL', 'REWORK', 'REVIEW', 'APPROVE', 'RELEASE_APPROVE')
      AND task.`status` IN ('TODO', 'OVERDUE')
      AND task.`deleted` = b'0';
 
@@ -178,7 +183,8 @@ BEGIN
      AND affected_user.`resolved_user_id` = claim.`resolved_user_id`
    WHERE claim.`status` = 'ACTIVE'
      AND claim.`deleted` = b'0'
-     AND claim.`policy_code` IN ('MES_EDHR_FILLER_MINIMAL', 'MES_EDHR_RELEASE_APPROVER_MINIMAL')
+     AND claim.`policy_code` IN ('MES_EDHR_FILLER_MINIMAL', 'MES_EDHR_APPROVAL_REVIEWER_MINIMAL',
+                                 'MES_EDHR_RELEASE_APPROVER_MINIMAL')
    GROUP BY claim.`tenant_id`, claim.`resolved_user_id`, claim.`policy_code`;
 
   INSERT INTO `system_entitlement_grant`
@@ -206,12 +212,14 @@ BEGIN
      AND policy.`deleted` = b'0'
     JOIN JSON_TABLE(
            policy.`allowed_permission_codes_json`,
-           '$[*]' COLUMNS (`permission_code` varchar(150) PATH '$')
+           '$[*]' COLUMNS (`permission_code` varchar(150) CHARACTER SET utf8mb4
+             COLLATE utf8mb4_unicode_ci PATH '$')
          ) allowed_permission
     JOIN `system_menu` menu
       ON menu.`permission` = allowed_permission.`permission_code`
      AND menu.`status` = 0
      AND menu.`deleted` = b'0'
+  WHERE TRUE
   ON DUPLICATE KEY UPDATE
          `active_claim_count` = VALUES(`active_claim_count`),
          `status` = 'ACTIVE',

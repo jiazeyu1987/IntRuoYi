@@ -96,13 +96,89 @@ class MesProEdhrApprovalTaskAdapterTest {
         assertEquals("880", summary.getDecisionDetailQuery().get("id"));
         assertEquals("66", summary.getDecisionDetailQuery().get("workTaskId"));
         assertEquals("bpm-task-66", summary.getDecisionDetailQuery().get("bpmTaskId"));
-        assertEquals(Set.of("PROCESS_IN_MODULE"), summary.getAvailableActions());
+        assertEquals(Set.of("REVIEW_IN_MODULE", "PROCESS_IN_MODULE"), summary.getAvailableActions());
 
         ArgumentCaptor<MesProEdhrWorkTaskPageReqVO> captor =
                 ArgumentCaptor.forClass(MesProEdhrWorkTaskPageReqVO.class);
         verify(workTaskService).getApprovalCenterCandidateSignatureTodoPage(captor.capture(),
                 org.mockito.ArgumentMatchers.eq(false));
         assertEquals("BATCH-001", captor.getValue().getBatchCode());
+    }
+
+    @Test
+    void pageTodoUsesFillActionUrlAsDecisionDetailInsteadOfApprovalDetail() {
+        MesProEdhrWorkTaskRespVO task = new MesProEdhrWorkTaskRespVO()
+                .setId(1166L)
+                .setTaskCode("EDHR-WT-1166")
+                .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_FILL)
+                .setBatchCode("BATCH-FILL-001")
+                .setWorkOrderCode("WO-FILL-001")
+                .setProcessName("填写")
+                .setExecutionId(1040L)
+                .setBatchExecutionId(900000000524L)
+                .setBatchTaskId(3757L)
+                .setStatus("TODO")
+                .setActionUrl("/mes/pro/feedback/edhr-execution/form?id=1040"
+                        + "&executionId=1040"
+                        + "&workTaskId=1166"
+                        + "&fillCarrier=FORM"
+                        + "&recordCategory=BATCH_RECORD"
+                        + "&batchExecutionId=900000000524"
+                        + "&batchTaskId=3757")
+                .setCreateTime(LocalDateTime.parse("2026-07-20T13:20:00"));
+        when(workTaskService.getApprovalCenterTodoPage(
+                org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskPageReqVO.class),
+                org.mockito.ArgumentMatchers.eq(false)))
+                .thenReturn(new PageResult<>(List.of(task), 1L));
+        when(workTaskService.getApprovalCenterCandidateSignatureTodoPage(
+                org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskPageReqVO.class),
+                org.mockito.ArgumentMatchers.eq(false)))
+                .thenReturn(PageResult.empty());
+
+        ApprovalTaskSummary summary = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.EDHR, "BATCH-FILL-001", 1, 10))
+                .getList().get(0);
+
+        assertEquals("/mes/pro/feedback/edhr-execution/form", summary.getDecisionDetailRoute());
+        assertNotEquals("/mes/pro/feedback/edhr-approval/detail", summary.getDecisionDetailRoute());
+        assertEquals("1040", summary.getDecisionDetailQuery().get("id"));
+        assertEquals("1040", summary.getDecisionDetailQuery().get("executionId"));
+        assertEquals("1166", summary.getDecisionDetailQuery().get("workTaskId"));
+        assertEquals("FORM", summary.getDecisionDetailQuery().get("fillCarrier"));
+        assertEquals("BATCH_RECORD", summary.getDecisionDetailQuery().get("recordCategory"));
+        assertEquals("900000000524", summary.getDecisionDetailQuery().get("batchExecutionId"));
+        assertEquals("3757", summary.getDecisionDetailQuery().get("batchTaskId"));
+        assertEquals(Set.of("PROCESS_IN_MODULE"), summary.getAvailableActions());
+    }
+
+    @Test
+    void pageTodoMapsReviewTaskToExplicitModuleReviewAction() {
+        MesProEdhrWorkTaskRespVO task = new MesProEdhrWorkTaskRespVO()
+                .setId(1266L)
+                .setTaskCode("EDHR-WT-1266")
+                .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_REVIEW)
+                .setBatchCode("BATCH-REVIEW-001")
+                .setWorkOrderCode("WO-REVIEW-001")
+                .setProcessName("审核")
+                .setExecutionId(2040L)
+                .setBpmTaskId("bpm-task-1266")
+                .setStatus("TODO")
+                .setSignatureCellKey("QA_REVIEW")
+                .setCreateTime(LocalDateTime.parse("2026-07-20T14:20:00"));
+        when(workTaskService.getApprovalCenterTodoPage(
+                org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskPageReqVO.class),
+                org.mockito.ArgumentMatchers.eq(false)))
+                .thenReturn(new PageResult<>(List.of(task), 1L));
+        when(workTaskService.getApprovalCenterCandidateSignatureTodoPage(
+                org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskPageReqVO.class),
+                org.mockito.ArgumentMatchers.eq(false)))
+                .thenReturn(PageResult.empty());
+
+        ApprovalTaskSummary summary = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.EDHR, "BATCH-REVIEW-001", 1, 10))
+                .getList().get(0);
+
+        assertEquals(Set.of("REVIEW_IN_MODULE", "PROCESS_IN_MODULE"), summary.getAvailableActions());
     }
 
     @Test

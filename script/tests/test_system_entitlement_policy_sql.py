@@ -43,6 +43,8 @@ def test_entitlement_policy_seed_is_minimal_and_does_not_mutate_static_roles() -
         "mes:pro-edhr-batch-execution:update",
         "mes:pro-batch-record-execution:query",
         "mes:pro-batch-record-execution:update",
+        "mes:pro-batch-record-execution:track",
+        "mes:pro-batch-record-execution:signature-query",
         "mes:pro-edhr-work-task:query",
     }
     for permission in required_permissions:
