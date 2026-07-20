@@ -15,7 +15,8 @@ def test_mes_schedule_replan_form_policy_seed_declares_release_metadata_and_fail
 
     assert sql.startswith(
         "-- release-migration: allowedEnvironments=test,backup,prod; "
-        "dependsOn=20260717_bpm_form_center; type=data; riskLevel=medium"
+        "dependsOn=20260717_bpm_form_center,20260720_mes_schedule_replan_approval_bpm_seed; "
+        "type=data; riskLevel=medium"
     )
     assert "SET NAMES utf8mb4;" in sql
     assert "ensure_mes_schedule_replan_form_policy" in sql
