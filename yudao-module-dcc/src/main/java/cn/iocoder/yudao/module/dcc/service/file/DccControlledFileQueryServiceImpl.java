@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileActionProjectionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileAccessExplanationRespVO;
@@ -187,6 +188,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private PlatformTransactionManager transactionManager;
     @Resource
     private DccControlledFileCategoryPermissionSupport permissionSupport;
+    @Resource
+    private DccControlledFileFormActionPendingService formActionPendingService;
     @Resource
     private DccControlledFileViewMatrixAccessService viewMatrixAccessService;
     @Resource
@@ -1473,12 +1476,14 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         boolean superseded = DccControlledFileStatusEnum.SUPERSEDED.getStatus().equals(status);
         boolean pendingWithdrawable = isWithdrawableWorkflowStatus(status);
         boolean pendingOpenCandidate = isOpenCandidateActionStatus(status);
+        FormActionInstanceDO obsoleteFormPending = active ? formActionPendingService.findOpenObsoleteAction(file.getId()) : null;
+        boolean obsoleteApprovalPending = obsoleteFormPending != null;
         requirePendingRequestIdentity(file, pendingOpenCandidate);
 
         if (active || superseded) {
             addBinaryActions(allowedActions, canPreview, canDownload);
         }
-        if (active && Boolean.TRUE.equals(canObsolete)) {
+        if (active && Boolean.TRUE.equals(canObsolete) && !obsoleteApprovalPending) {
             allowedActions.add(ACTION_OBSOLETE);
         }
         if (pendingWithdrawable && requester) {
@@ -1502,12 +1507,16 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         }
 
         DccControlledFileActionProjectionRespVO projection = new DccControlledFileActionProjectionRespVO();
-        projection.setActionLocked(!active);
-        projection.setActionLockReason(active ? null : resolveActionLockReason(status));
+        projection.setActionLocked(!active || obsoleteApprovalPending);
+        projection.setActionLockReason(active
+                ? (obsoleteApprovalPending ? "OBSOLETE_APPROVAL_PENDING" : null)
+                : resolveActionLockReason(status));
         projection.setAllowedActions(allowedActions);
-        projection.setCanWithdraw(pendingWithdrawable && requester);
-        projection.setPendingRequestId(pendingOpenCandidate ? file.getId() : null);
-        projection.setPendingVersionNo(pendingOpenCandidate ? file.getVersionNo() : null);
+        projection.setCanWithdraw((pendingWithdrawable && requester)
+                || (obsoleteApprovalPending && userId != null && userId.equals(obsoleteFormPending.getApplicantUserId())));
+        projection.setPendingRequestId(obsoleteApprovalPending ? obsoleteFormPending.getId()
+                : (pendingOpenCandidate ? file.getId() : null));
+        projection.setPendingVersionNo((pendingOpenCandidate || obsoleteApprovalPending) ? file.getVersionNo() : null);
         return projection;
     }
 

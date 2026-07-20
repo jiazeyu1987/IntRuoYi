@@ -23,6 +23,8 @@ import cn.iocoder.yudao.module.bpm.formcenter.model.*;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectExecutor;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectResult;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormActionPolicyResolveService;
+import cn.iocoder.yudao.module.bpm.formcenter.service.FormControlledActionCloseReason;
+import cn.iocoder.yudao.module.bpm.formcenter.service.FormControlledActionLifecycleAdapter;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormTemplateRecognizer;
 import com.fasterxml.jackson.core.type.TypeReference;
 import jakarta.annotation.Resource;
@@ -67,6 +69,8 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     private TaskService flowableTaskService;
     @Autowired(required = false)
     private List<FormBusinessEffectExecutor> effectExecutors = List.of();
+    @Autowired(required = false)
+    private List<FormControlledActionLifecycleAdapter> lifecycleAdapters = List.of();
 
     @Override
     public PageResult<FormCenterTemplateRespVO> getTemplatePool(FormCenterTemplatePoolPageReqVO reqVO) {
@@ -242,6 +246,8 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     public FormInstanceRespVO createInstance(FormInstanceCreateReqVO reqVO, Long userId) {
         reqVO.getContext().setTenantId(resolveTenantId(reqVO.getContext().getTenantId()));
         FormActionResolutionRespVO resolution = resolveAction(reqVO.getContext());
+        BusinessActionContext context = toContext(reqVO.getContext());
+        preflightControlledAction(context, userId, reqVO.getFormData());
         List<FormActionInstanceDO> sameInstances = actionInstanceMapper.selectSameBusinessAction(
                 reqVO.getContext().getTenantId(), reqVO.getContext().getSystemCode(), reqVO.getContext().getObjectType(),
                 reqVO.getContext().getObjectId(), reqVO.getContext().getObjectVersion(), reqVO.getContext().getActionCode());
@@ -297,6 +303,9 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
             throw new FormCenterException(FormCenterErrorCode.BPM_BINDING_MISSING,
                     "BPM process key is required before form action submit");
         }
+        BusinessActionContext context = toContext(JsonUtils.parseObject(instance.getBusinessContextJson(),
+                BusinessActionContextReqVO.class));
+        preflightControlledAction(context, userId, reqVO.getFormData());
         String processInstanceId = processInstanceApi.createProcessInstance(userId,
                 buildBpmRequest(instance, policy, reqVO.getStartUserSelectAssignees()));
         instance.setStatus(FormInstanceStatus.IN_APPROVAL.name());
@@ -304,6 +313,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         instance.setBpmProcessInstanceId(processInstanceId);
         actionInstanceMapper.updateById(instance);
         recordSnapshot(instance, FormSnapshotType.SUBMIT, instance.getFormDataJson());
+        openControlledActionPending(instance, policy);
         persistCurrentActiveTaskPermissions(instance);
         return toInstanceResp(instance);
     }
@@ -387,6 +397,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         revokeAllActiveTaskPermissions(instance);
         instance.setStatus(FormInstanceStatus.REJECTED.name());
         actionInstanceMapper.updateById(instance);
+        closeControlledActionPending(instance, FormControlledActionCloseReason.REJECTED);
     }
 
     @Override
@@ -397,7 +408,11 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         revokeAllActiveTaskPermissions(instance);
         instance.setStatus(FormInstanceStatus.PENDING_EFFECT.name());
         actionInstanceMapper.updateById(instance);
-        return applyBusinessEffect(instance);
+        FormEffectExecutionRespVO effect = applyBusinessEffect(instance);
+        if (FormEffectStatus.APPLIED.name().equals(effect.getStatus())) {
+            closeControlledActionPending(instance, FormControlledActionCloseReason.APPROVED);
+        }
+        return effect;
     }
 
     @Override
@@ -737,6 +752,53 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         }
     }
 
+    private void preflightControlledAction(BusinessActionContext context, Long applicantUserId,
+            Map<String, Object> formData) {
+        FormControlledActionLifecycleAdapter adapter = requireControlledActionLifecycleAdapter(context);
+        if (adapter != null) {
+            adapter.preflight(context, applicantUserId, formData);
+        }
+    }
+
+    private void openControlledActionPending(FormActionInstanceDO instance, FormActionPolicyDO policy) {
+        FormActionInstance domainInstance = toDomainInstanceSnapshot(instance, policy);
+        FormControlledActionLifecycleAdapter adapter = requireControlledActionLifecycleAdapter(
+                domainInstance.getBusinessContext());
+        if (adapter != null) {
+            adapter.openPending(domainInstance);
+        }
+    }
+
+    private void closeControlledActionPending(FormActionInstanceDO instance, FormControlledActionCloseReason reason) {
+        FormActionPolicyDO policy = requirePolicy(instance.getPolicyId());
+        FormActionInstance domainInstance = toDomainInstanceSnapshot(instance, policy);
+        FormControlledActionLifecycleAdapter adapter = requireControlledActionLifecycleAdapter(
+                domainInstance.getBusinessContext());
+        if (adapter != null) {
+            adapter.closePending(domainInstance, reason);
+        }
+    }
+
+    private FormControlledActionLifecycleAdapter requireControlledActionLifecycleAdapter(BusinessActionContext context) {
+        if (!requiresControlledLifecycle(context)) {
+            return null;
+        }
+        return lifecycleAdapters.stream()
+                .filter(adapter -> adapter.supports(context))
+                .findFirst()
+                .orElseThrow(() -> new FormCenterException(
+                        FormCenterErrorCode.FORM_ACTION_LIFECYCLE_ADAPTER_MISSING,
+                        "Controlled action lifecycle adapter is not registered: " + context.getSystemCode()
+                                + "/" + context.getObjectType() + "/" + context.getActionCode()));
+    }
+
+    private boolean requiresControlledLifecycle(BusinessActionContext context) {
+        return context != null
+                && "DCC".equals(context.getSystemCode())
+                && "CONTROLLED_FILE".equals(context.getObjectType())
+                && "OBSOLETE".equals(context.getActionCode());
+    }
+
     private FormEffectExecutionRespVO applyBusinessEffect(FormActionInstanceDO instance) {
         FormEffectExecutionDO existingExecution = effectExecutionMapper.selectByInstanceIdAndIdempotencyKey(
                 instance.getTenantId(), instance.getId(), instance.getIdempotencyKey());
@@ -794,6 +856,34 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         FormActionInstance domain = new FormActionInstance(instance.getInstanceCode(), FormActionResolution.from(toPolicy(policy)),
                 toContext(contextReqVO),
                 instance.getApplicantUserId(), instance.getIdempotencyKey());
+        domain.setStatus(FormInstanceStatus.valueOf(instance.getStatus()));
+        if (instance.getBpmProcessInstanceId() != null) {
+            domain.setBpmBinding(new FormBpmBinding(instance.getBpmProcessInstanceId(), null));
+        }
+        domain.setFormData(parseFormData(instance.getFormDataJson()));
+        return domain;
+    }
+
+    private FormActionInstance toDomainInstanceSnapshot(FormActionInstanceDO instance, FormActionPolicyDO policy) {
+        BusinessActionContextReqVO contextReqVO = JsonUtils.parseObject(instance.getBusinessContextJson(),
+                BusinessActionContextReqVO.class);
+        FormActionPolicy snapshotPolicy = FormActionPolicy.builder()
+                .policyId(policy.getId())
+                .tenantId(policy.getTenantId())
+                .dataDomain(policy.getDataDomain())
+                .systemCode(policy.getSystemCode())
+                .objectType(policy.getObjectType())
+                .actionCode(policy.getActionCode())
+                .objectState(policy.getObjectState())
+                .policyType(FormPolicyType.valueOf(policy.getPolicyType()))
+                .bpmProcessKey(policy.getBpmProcessKey())
+                .effectExecutorCode(policy.getEffectExecutorCode())
+                .status(policy.getStatus())
+                .slots(parsePolicySlots(policy.getSlotsJson()))
+                .build();
+        FormActionInstance domain = new FormActionInstance(instance.getInstanceCode(),
+                FormActionResolution.from(snapshotPolicy), toContext(contextReqVO), instance.getApplicantUserId(),
+                instance.getIdempotencyKey());
         domain.setStatus(FormInstanceStatus.valueOf(instance.getStatus()));
         if (instance.getBpmProcessInstanceId() != null) {
             domain.setBpmBinding(new FormBpmBinding(instance.getBpmProcessInstanceId(), null));

@@ -67,6 +67,8 @@ class DccControlledFileObsoleteServiceTest extends BaseMockitoUnitTest {
     private NotifyMessageSendApi notifyMessageSendApi;
     @Mock
     private DccControlledContentAdapter platformAdapter;
+    @Mock
+    private DccControlledFileFormActionPendingService formActionPendingService;
 
     private DccControlledFileMessageDeliveryService messageDeliveryService;
     @InjectMocks
@@ -114,6 +116,7 @@ class DccControlledFileObsoleteServiceTest extends BaseMockitoUnitTest {
 
         obsoleteService.obsoleteControlledFile(99L, 900L, reqVO);
 
+        verify(formActionPendingService).requireNoOpenObsoleteAction(900L);
         ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
         verify(controlledFileMapper).updateById(fileCaptor.capture());
         assertEquals(DccControlledFileStatusEnum.OBSOLETE.getStatus(), fileCaptor.getValue().getStatus());
@@ -156,5 +159,6 @@ class DccControlledFileObsoleteServiceTest extends BaseMockitoUnitTest {
 
         assertServiceException(() -> obsoleteService.obsoleteControlledFile(99L, 901L, reqVO),
                 CONTROLLED_FILE_OBSOLETE_NOT_ALLOWED);
+        verify(formActionPendingService).requireNoOpenObsoleteAction(901L);
     }
 }

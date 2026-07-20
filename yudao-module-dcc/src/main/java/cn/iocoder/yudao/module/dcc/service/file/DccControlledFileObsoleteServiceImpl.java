@@ -67,10 +67,27 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
     private DccObsoleteFileStorageService obsoleteFileStorageService;
     @Resource
     private DccControlledContentAdapter platformAdapter;
+    @Resource
+    private DccControlledFileFormActionPendingService formActionPendingService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void obsoleteControlledFile(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO) {
+        formActionPendingService.requireNoOpenObsoleteAction(id);
+        obsoleteControlledFileInternal(userId, id, reqVO, "dcc-obsolete:" + id);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void obsoleteControlledFileFromApprovedForm(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO,
+            String idempotencyKey) {
+        String eventKey = StrUtil.isBlank(idempotencyKey) ? "dcc-obsolete-form:" + id
+                : "dcc-obsolete-form:" + idempotencyKey;
+        obsoleteControlledFileInternal(userId, id, reqVO, eventKey);
+    }
+
+    private void obsoleteControlledFileInternal(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO,
+            String platformEventKey) {
         if (reqVO == null || StrUtil.isBlank(reqVO.getReason())) {
             throw exception(CONTROLLED_FILE_OBSOLETE_REASON_REQUIRED);
         }
@@ -126,7 +143,7 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
             }
             messageDeliveryService.dispatchMessageJob(messageJob, buildObsoleteNotifyParams(file, reqVO.getReason()));
         }
-        platformAdapter.recordObsoleted(file, userId, reqVO.getReason(), "dcc-obsolete:" + file.getId());
+        platformAdapter.recordObsoleted(file, userId, reqVO.getReason(), platformEventKey);
     }
 
     private Map<String, Object> buildObsoleteNotifyParams(DccControlledFileDO file, String obsoleteReason) {

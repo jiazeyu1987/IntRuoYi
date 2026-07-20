@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.mybatis.core.query.QueryWrapperX;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
 import java.util.List;
 
 @Mapper
@@ -27,6 +28,18 @@ public interface FormActionInstanceMapper extends BaseMapperX<FormActionInstance
                 .eq("tenant_id", tenantId)
                 .eq("bpm_process_instance_id", processInstanceId)
                 .last("LIMIT 1"));
+    }
+
+    default List<FormActionInstanceDO> selectByBusinessActionAndStatuses(Long tenantId, String systemCode,
+            String objectType, String objectId, String actionCode, Collection<String> statuses) {
+        return selectList(new QueryWrapperX<FormActionInstanceDO>()
+                .eq("tenant_id", tenantId)
+                .eq("system_code", systemCode)
+                .eq("object_type", objectType)
+                .eq("object_id", objectId)
+                .eq("action_code", actionCode)
+                .in("status", statuses)
+                .orderByDesc("id"));
     }
 
 }

@@ -5,4 +5,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObs
 public interface DccControlledFileObsoleteService {
 
     void obsoleteControlledFile(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO);
+
+    void obsoleteControlledFileFromApprovedForm(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO,
+            String idempotencyKey);
 }
