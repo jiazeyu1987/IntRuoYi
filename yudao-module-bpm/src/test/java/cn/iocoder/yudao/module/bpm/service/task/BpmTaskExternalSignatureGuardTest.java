@@ -86,4 +86,34 @@ class BpmTaskExternalSignatureGuardTest extends BaseMockitoUnitTest {
         assertServiceException(() -> guard.assertGenericApproveOrRejectAllowed(task),
                 TASK_APPROVAL_REQUIRES_EDHR_SIGNATURE);
     }
+
+    @Test
+    void assertGenericApproveOrRejectAllowed_allowsFormCenterOwnedEdhrActionProcess() {
+        TenantContextHolder.setTenantId(122L);
+        Task task = mock(Task.class);
+        ProcessDefinition definition = mock(ProcessDefinition.class);
+        when(task.getProcessDefinitionId()).thenReturn("definition-edhr");
+        when(task.getProcessInstanceId()).thenReturn("form-center-edhr-release-process-1");
+        when(processDefinitionService.getProcessDefinition("definition-edhr")).thenReturn(definition);
+        when(definition.getKey()).thenReturn("mes-edhr-approval-v1");
+        when(formActionInstanceMapper.selectByProcessInstanceId(122L, "form-center-edhr-release-process-1"))
+                .thenReturn(new FormActionInstanceDO().setId(101L));
+
+        guard.assertGenericApproveOrRejectAllowed(task);
+    }
+
+    @Test
+    void assertGenericApproveOrRejectAllowed_allowsFormCenterOwnedEdhrActionProcessByTaskTenant() {
+        Task task = mock(Task.class);
+        ProcessDefinition definition = mock(ProcessDefinition.class);
+        when(task.getProcessDefinitionId()).thenReturn("definition-edhr");
+        when(task.getProcessInstanceId()).thenReturn("form-center-edhr-release-process-2");
+        when(task.getTenantId()).thenReturn("122");
+        when(processDefinitionService.getProcessDefinition("definition-edhr")).thenReturn(definition);
+        when(definition.getKey()).thenReturn("mes-edhr-approval-v1");
+        when(formActionInstanceMapper.selectByProcessInstanceId(122L, "form-center-edhr-release-process-2"))
+                .thenReturn(new FormActionInstanceDO().setId(102L));
+
+        guard.assertGenericApproveOrRejectAllowed(task);
+    }
 }
