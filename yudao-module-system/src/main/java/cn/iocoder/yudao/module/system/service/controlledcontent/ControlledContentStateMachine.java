@@ -61,6 +61,7 @@ public class ControlledContentStateMachine {
             new TransitionRule(READY_TO_PUBLISH, IN_REVIEW, SUBMIT),
             new TransitionRule(READY_TO_PUBLISH, ACTIVE, PUBLISH),
             new TransitionRule(FINALIZING, ACTIVE, FINALIZE_SUCCESS),
+            new TransitionRule(FINALIZING, OBSOLETE, FINALIZE_SUCCESS),
             new TransitionRule(FINALIZING, FINALIZATION_FAILED, FINALIZE_FAILED),
             new TransitionRule(FINALIZATION_FAILED, FINALIZING, RETRY_FINALIZATION),
             new TransitionRule(ACTIVE, SUPERSEDED, SUPERSEDE_ACTIVE),

@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistribu
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMessageJobDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileObsoleteAuditDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingAssignmentDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingProgressDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingDO;
@@ -23,9 +24,11 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionR
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMessageJobMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileObsoleteAuditMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgressMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileChangeTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileDistributionStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMessageJobStatusEnum;
@@ -70,8 +73,10 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
 
     static final String MESSAGE_BUSINESS_TYPE_DISTRIBUTION = "DISTRIBUTION";
     static final String MESSAGE_BUSINESS_TYPE_TRAINING = "TRAINING";
+    static final String MESSAGE_BUSINESS_TYPE_OBSOLETE = "OBSOLETE";
     static final String MESSAGE_TEMPLATE_DISTRIBUTION = "dcc_distribution";
     static final String MESSAGE_TEMPLATE_TRAINING = "dcc_training";
+    private static final String MESSAGE_TEMPLATE_OBSOLETE = "dcc_obsolete";
 
     private static final Set<String> WITHDRAW_EVENT_STATUSES = Set.of(
             DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus(),
@@ -99,6 +104,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     private DccControlledFileTrainingProgressMapper trainingProgressMapper;
     @Resource
     private DccControlledFileMessageJobMapper messageJobMapper;
+    @Resource
+    private DccControlledFileObsoleteAuditMapper obsoleteAuditMapper;
     @Resource
     private DccFileCategoryMapper categoryMapper;
     @Resource
@@ -269,6 +276,14 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         if (master == null) {
             throw new IllegalStateException("Controlled file master is missing for finalization");
         }
+        if (isObsoleteWorkflow(file)) {
+            if (DccControlledFileStatusEnum.OBSOLETE.getStatus().equals(file.getStatus())
+                    && master.getCurrentActiveControlledFileId() == null) {
+                return;
+            }
+            finalizeObsoleteWorkflow(file, master, actorId, eventKey);
+            return;
+        }
         if (file.getPublishedFileId() != null
                 && file.getStampedFileId() != null
                 && (DccControlledFileStatusEnum.TRAINING_IN_PROGRESS.getStatus().equals(file.getStatus())
@@ -293,6 +308,54 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
             return;
         }
         activateRevision(file, master, category, publishedArtifact, distributionPlans, actorId, eventKey);
+    }
+
+    private boolean isObsoleteWorkflow(DccControlledFileDO file) {
+        return StrUtil.equalsIgnoreCase(file.getChangeType(), DccControlledFileChangeTypeEnum.OBSOLETE.getCode());
+    }
+
+    private void finalizeObsoleteWorkflow(DccControlledFileDO file, DccControlledFileMasterDO master,
+                                          Long actorId, String eventKey) {
+        DccControlledFileDO previousActive = resolvePreviousActiveRevision(master, file.getId());
+        if (previousActive == null) {
+            throw new IllegalStateException("Previous active revision is missing for obsolete finalization");
+        }
+        obsoleteFileStorageService.moveControlledFileArtifactsToObsoleteFolder(previousActive);
+        LocalDateTime now = LocalDateTime.now();
+        String reason = StrUtil.blankToDefault(file.getObsoleteReason(), "dcc controlled file obsoleted");
+        controlledFileMapper.updateById(DccControlledFileDO.builder()
+                .id(previousActive.getId())
+                .status(DccControlledFileStatusEnum.OBSOLETE.getStatus())
+                .obsoletedBy(actorId)
+                .obsoletedTime(now)
+                .obsoleteReason(reason)
+                .build());
+        controlledFileMapper.updateById(DccControlledFileDO.builder()
+                .id(file.getId())
+                .approvedTime(now)
+                .status(DccControlledFileStatusEnum.OBSOLETE.getStatus())
+                .obsoletedBy(actorId)
+                .obsoletedTime(now)
+                .obsoleteReason(reason)
+                .finalizationError("")
+                .build());
+        controlledFileMasterMapper.updateById(DccControlledFileMasterDO.builder()
+                .id(master.getId())
+                .currentActiveControlledFileId(null)
+                .status(DccControlledFileMasterStatusEnum.OBSOLETE_CHAIN.getCode())
+                .build());
+        obsoleteAuditMapper.insert(DccControlledFileObsoleteAuditDO.builder()
+                .controlledFileId(previousActive.getId())
+                .operatorId(actorId)
+                .obsoleteReason(reason)
+                .statusBefore(previousActive.getStatus())
+                .statusAfter(DccControlledFileStatusEnum.OBSOLETE.getStatus())
+                .build());
+        for (Long recipientUserId : resolveAffectedRecipientUserIds(previousActive.getId())) {
+            createMessageJob(MESSAGE_BUSINESS_TYPE_OBSOLETE, previousActive.getId(), MESSAGE_TEMPLATE_OBSOLETE,
+                    recipientUserId, buildObsoleteNotifyParams(previousActive, reason));
+        }
+        platformAdapter.recordWorkflowObsoleted(previousActive, file, actorId, reason, eventKey);
     }
 
     private PublishedArtifact resolveStampedPublishedArtifact(DccControlledFileDO file,
@@ -673,12 +736,33 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         return messageJob;
     }
 
+    private Set<Long> resolveAffectedRecipientUserIds(Long controlledFileId) {
+        Set<Long> userIds = new LinkedHashSet<>();
+        distributionMapper.selectListByControlledFileId(controlledFileId).forEach(distribution ->
+                distributionRecipientMapper.selectListByDistributionId(distribution.getId()).stream()
+                        .map(DccControlledFileDistributionRecipientDO::getUserId)
+                        .filter(Objects::nonNull)
+                        .forEach(userIds::add));
+        trainingMapper.selectListByControlledFileId(controlledFileId).forEach(training ->
+                trainingAssignmentMapper.selectListByTrainingId(training.getId()).stream()
+                        .map(DccControlledFileTrainingAssignmentDO::getUserId)
+                        .filter(Objects::nonNull)
+                        .forEach(userIds::add));
+        return userIds;
+    }
+
     private Map<String, Object> buildDistributionNotifyParams(DccControlledFileDO file) {
         return buildBaseNotifyParams(file);
     }
 
     private Map<String, Object> buildTrainingNotifyParams(DccControlledFileDO file) {
         return buildBaseNotifyParams(file);
+    }
+
+    private Map<String, Object> buildObsoleteNotifyParams(DccControlledFileDO file, String obsoleteReason) {
+        Map<String, Object> params = buildBaseNotifyParams(file);
+        params.put("reason", StrUtil.blankToDefault(obsoleteReason, "-"));
+        return params;
     }
 
     private Map<String, Object> buildBaseNotifyParams(DccControlledFileDO file) {

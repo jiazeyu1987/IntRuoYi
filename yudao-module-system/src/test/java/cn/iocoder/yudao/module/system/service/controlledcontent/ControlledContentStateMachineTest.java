@@ -57,6 +57,7 @@ class ControlledContentStateMachineTest {
         assertAllowed(READY_TO_PUBLISH, IN_REVIEW, SUBMIT);
         assertAllowed(READY_TO_PUBLISH, ACTIVE, PUBLISH);
         assertAllowed(FINALIZING, ACTIVE, FINALIZE_SUCCESS);
+        assertAllowed(FINALIZING, OBSOLETE, FINALIZE_SUCCESS);
         assertAllowed(FINALIZING, FINALIZATION_FAILED, FINALIZE_FAILED);
         assertAllowed(FINALIZATION_FAILED, FINALIZING, RETRY_FINALIZATION);
         assertAllowed(ACTIVE, SUPERSEDED, SUPERSEDE_ACTIVE);

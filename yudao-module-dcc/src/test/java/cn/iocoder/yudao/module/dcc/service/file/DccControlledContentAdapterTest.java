@@ -120,6 +120,23 @@ class DccControlledContentAdapterTest {
                 501L, "obsolete reason", null, "dcc-obsolete:2001");
     }
 
+    @Test
+    void recordWorkflowObsoleted_shouldCloseActiveAndCandidateRefsWithStableEventKeys() {
+        DccControlledFileDO active = activeFile(2001L);
+        DccControlledFileDO obsoleteCandidate = finalizingFile(2002L);
+
+        adapter.recordWorkflowObsoleted(active, obsoleteCandidate, 501L, "obsolete reason", "process-1");
+
+        verify(lifecycleCoreService).transitionVersionRefByDomainEvent(dccKey(), 2001L,
+                ControlledContentCanonicalStatus.ACTIVE, ControlledContentCanonicalStatus.OBSOLETE,
+                DccControlledFileStatusEnum.OBSOLETE.getStatus(), ControlledContentTransitionAction.OBSOLETE_ACTIVE,
+                501L, "obsolete reason", null, "process-1:active-obsolete");
+        verify(lifecycleCoreService).transitionVersionRefByDomainEvent(dccKey(), 2002L,
+                ControlledContentCanonicalStatus.FINALIZING, ControlledContentCanonicalStatus.OBSOLETE,
+                DccControlledFileStatusEnum.OBSOLETE.getStatus(), ControlledContentTransitionAction.FINALIZE_SUCCESS,
+                501L, "obsolete reason", "process-1", "process-1:candidate-obsolete");
+    }
+
     private ControlledContentKey dccKey() {
         return ControlledContentKey.of(122L, ControlledContentType.DCC_CONTROLLED_FILE, "1001");
     }

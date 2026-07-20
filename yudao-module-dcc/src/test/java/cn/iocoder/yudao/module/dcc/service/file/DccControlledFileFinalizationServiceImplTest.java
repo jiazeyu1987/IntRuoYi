@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistribu
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMessageJobDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileObsoleteAuditDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingAssignmentDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingProgressDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingDO;
@@ -26,8 +27,10 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionR
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMessageJobMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileObsoleteAuditMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileChangeTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileDistributionStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMessageJobStatusEnum;
@@ -67,6 +70,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_RETRY_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -97,6 +101,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     private DccControlledFileTrainingProgressMapper trainingProgressMapper;
     @Mock
     private DccControlledFileMessageJobMapper messageJobMapper;
+    @Mock
+    private DccControlledFileObsoleteAuditMapper obsoleteAuditMapper;
     @Mock
     private DccFileCategoryMapper categoryMapper;
     @Mock
@@ -261,6 +267,64 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         verify(controlledFileMasterMapper).updateById(masterCaptor.capture());
         assertEquals(900L, masterCaptor.getValue().getCurrentActiveControlledFileId());
         assertEquals(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode(), masterCaptor.getValue().getStatus());
+    }
+
+    @Test
+    void handleProcessInstanceStatusChanged_obsoleteWorkflowClearsActiveAndDoesNotActivateRequest() throws Exception {
+        DccControlledFileDO obsoleteRequest = buildFinalizingFile(910L, 710L, 17L, 110L);
+        obsoleteRequest.setChangeType(DccControlledFileChangeTypeEnum.OBSOLETE.getCode());
+        obsoleteRequest.setObsoleteReason("obsolete by workflow");
+        obsoleteRequest.setVersionNo("V1.1");
+        DccControlledFileDO previousActive = DccControlledFileDO.builder()
+                .id(804L)
+                .masterId(710L)
+                .categoryId(17L)
+                .directoryId(20L)
+                .sourceFileId(104L)
+                .originalFileId(104L)
+                .fileName("DWG-001")
+                .title("DWG-001")
+                .fileNumber("DWG-001")
+                .versionNo("V1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build();
+        when(controlledFileMapper.selectById(910L)).thenReturn(obsoleteRequest, obsoleteRequest);
+        when(controlledFileMapper.selectById(804L)).thenReturn(previousActive);
+        when(controlledFileMasterMapper.selectById(710L)).thenReturn(DccControlledFileMasterDO.builder()
+                .id(710L)
+                .categoryId(17L)
+                .fileName("DWG-001")
+                .fileNumber("DWG-001")
+                .currentActiveControlledFileId(804L)
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build());
+        finalizationService.handleProcessInstanceStatusChanged(approveEvent(910L));
+
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper, org.mockito.Mockito.times(2)).updateById(fileCaptor.capture());
+        assertTrue(fileCaptor.getAllValues().stream().anyMatch(updated ->
+                Long.valueOf(804L).equals(updated.getId())
+                        && DccControlledFileStatusEnum.OBSOLETE.getStatus().equals(updated.getStatus())
+                        && Long.valueOf(99L).equals(updated.getObsoletedBy())
+                        && "obsolete by workflow".equals(updated.getObsoleteReason())));
+        assertTrue(fileCaptor.getAllValues().stream().anyMatch(updated ->
+                Long.valueOf(910L).equals(updated.getId())
+                        && DccControlledFileStatusEnum.OBSOLETE.getStatus().equals(updated.getStatus())
+                        && Long.valueOf(99L).equals(updated.getObsoletedBy())
+                        && "obsolete by workflow".equals(updated.getObsoleteReason())));
+        ArgumentCaptor<DccControlledFileMasterDO> masterCaptor = ArgumentCaptor.forClass(DccControlledFileMasterDO.class);
+        verify(controlledFileMasterMapper).updateById(masterCaptor.capture());
+        assertEquals(710L, masterCaptor.getValue().getId());
+        assertNull(masterCaptor.getValue().getCurrentActiveControlledFileId());
+        assertEquals(DccControlledFileMasterStatusEnum.OBSOLETE_CHAIN.getCode(), masterCaptor.getValue().getStatus());
+        verify(obsoleteFileStorageService).moveControlledFileArtifactsToObsoleteFolder(previousActive);
+        verify(obsoleteAuditMapper).insert(any(DccControlledFileObsoleteAuditDO.class));
+        verify(pdfStampService, never()).stamp(any());
+        verify(distributionMapper, never()).insert(any(DccControlledFileDistributionDO.class));
+        verify(trainingMapper, never()).insert(any(DccControlledFileTrainingDO.class));
+        verify(platformAdapter).recordFinalizationStarted(obsoleteRequest, 99L, "process-910");
+        verify(platformAdapter).recordWorkflowObsoleted(previousActive, obsoleteRequest, 99L,
+                "obsolete by workflow", "process-910");
     }
 
     @Test

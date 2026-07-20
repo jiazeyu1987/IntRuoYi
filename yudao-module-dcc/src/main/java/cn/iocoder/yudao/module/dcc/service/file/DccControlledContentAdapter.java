@@ -121,6 +121,23 @@ public class DccControlledContentAdapter {
                 requireEventKey(eventKey, "obsolete"));
     }
 
+    public void recordWorkflowObsoleted(DccControlledFileDO activeFile, DccControlledFileDO obsoleteCandidate,
+                                        Long actorId, String reason, String eventKey) {
+        requireFile(activeFile);
+        requireFile(obsoleteCandidate);
+        String normalizedEventKey = requireEventKey(eventKey, "obsolete-finalization");
+        String normalizedReason = StrUtil.blankToDefault(reason, "dcc controlled file obsoleted");
+        lifecycleCoreService.transitionVersionRefByDomainEvent(dccKey(obsoleteCandidate), activeFile.getId(),
+                ControlledContentCanonicalStatus.ACTIVE, ControlledContentCanonicalStatus.OBSOLETE,
+                DccControlledFileStatusEnum.OBSOLETE.getStatus(), ControlledContentTransitionAction.OBSOLETE_ACTIVE,
+                actorId, normalizedReason, null, normalizedEventKey + ":active-obsolete");
+        lifecycleCoreService.transitionVersionRefByDomainEvent(dccKey(obsoleteCandidate), obsoleteCandidate.getId(),
+                ControlledContentCanonicalStatus.FINALIZING, ControlledContentCanonicalStatus.OBSOLETE,
+                DccControlledFileStatusEnum.OBSOLETE.getStatus(), ControlledContentTransitionAction.FINALIZE_SUCCESS,
+                actorId, normalizedReason, obsoleteCandidate.getProcessInstanceId(),
+                normalizedEventKey + ":candidate-obsolete");
+    }
+
     private ControlledContentKey dccKey(DccControlledFileDO file) {
         Long tenantId = TenantContextHolder.getTenantId();
         if (tenantId == null) {
