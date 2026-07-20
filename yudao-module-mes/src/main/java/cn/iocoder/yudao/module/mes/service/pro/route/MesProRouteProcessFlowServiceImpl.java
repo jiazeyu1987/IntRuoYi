@@ -775,7 +775,8 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                 .id(routeProcess.getId())
                 .routeId(routeProcess.getRouteId())
                 .processId(routeProcess.getProcessId())
-                .workstationId(routeProcess.getWorkstationId())
+                .workstationId(updateReqVO.getWorkstationId() == null
+                        ? routeProcess.getWorkstationId() : updateReqVO.getWorkstationId())
                 .sort(routeProcess.getSort())
                 .nextProcessId(routeProcess.getNextProcessId())
                 .linkType(routeProcess.getLinkType())
@@ -835,7 +836,8 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
         persistedReqVO.setId(routeProcess.getId());
         persistedReqVO.setRouteId(routeProcess.getRouteId());
         persistedReqVO.setProcessId(routeProcess.getProcessId());
-        persistedReqVO.setWorkstationId(routeProcess.getWorkstationId());
+        persistedReqVO.setWorkstationId(updateReqVO.getWorkstationId() == null
+                ? routeProcess.getWorkstationId() : updateReqVO.getWorkstationId());
         persistedReqVO.setSort(routeProcess.getSort());
         persistedReqVO.setLinkType(routeProcess.getLinkType());
         persistedReqVO.setPrepareTime(routeProcess.getPrepareTime());
