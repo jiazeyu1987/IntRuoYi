@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_dcc_base_schema; type=schema,data; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_dcc_base_schema; type=schema; riskLevel=medium
 -- DCC file type taxonomy configuration and basic-data menu entry.
 
 CREATE TABLE IF NOT EXISTS `dcc_file_type_taxonomy` (

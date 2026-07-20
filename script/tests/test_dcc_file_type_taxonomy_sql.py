@@ -15,7 +15,7 @@ def test_dcc_file_type_taxonomy_migration_has_release_metadata() -> None:
 
     assert sql.splitlines()[0] == (
         "-- release-migration: allowedEnvironments=test,backup,prod; "
-        "dependsOn=20260513_dcc_base_schema; type=schema,data; riskLevel=medium"
+        "dependsOn=20260513_dcc_base_schema; type=schema; riskLevel=medium"
     )
 
 
