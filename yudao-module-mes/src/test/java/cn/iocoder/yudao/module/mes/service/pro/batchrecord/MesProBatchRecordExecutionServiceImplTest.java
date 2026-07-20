@@ -598,7 +598,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         attachDefaultApprovalContext(execution.getId());
         executionMapper.updateById(new MesProBatchRecordExecutionDO()
                 .setId(execution.getId())
-                .setExecutionSnapshotJson(multiUserReviewExecutionSnapshotJson()));
+                .setExecutionSnapshotJson(multiUserReviewExecutionSnapshotJson())
+                .setRecordCategory("INTERNAL_RECORD")
+                .setValidationProfile("INTERNAL_TRACE"));
         Task task = mockTask("task-submit-users", "process-submit-users", "approveNode", "审批", "89");
         when(adminUserApi.getUserList(any())).thenReturn(List.of(
                 enabledReviewUser(88L, "审核人A"),
@@ -653,7 +655,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         attachDefaultApprovalContext(execution.getId());
         executionMapper.updateById(new MesProBatchRecordExecutionDO()
                 .setId(execution.getId())
-                .setExecutionSnapshotJson(multiUserReviewExecutionSnapshotJson()));
+                .setExecutionSnapshotJson(multiUserReviewExecutionSnapshotJson())
+                .setRecordCategory("INTERNAL_RECORD")
+                .setValidationProfile("INTERNAL_TRACE"));
         when(adminUserApi.getUserList(any())).thenReturn(List.of(
                 enabledReviewUser(88L, "审核人A"),
                 enabledReviewUser(89L, "审核人B")));
@@ -684,7 +688,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         attachDefaultApprovalContext(execution.getId());
         executionMapper.updateById(new MesProBatchRecordExecutionDO()
                 .setId(execution.getId())
-                .setExecutionSnapshotJson(multiUserReviewExecutionSnapshotJson()));
+                .setExecutionSnapshotJson(multiUserReviewExecutionSnapshotJson())
+                .setRecordCategory("INTERNAL_RECORD")
+                .setValidationProfile("INTERNAL_TRACE"));
         when(adminUserApi.getUserList(any())).thenReturn(List.of(
                 enabledReviewUser(88L, "审核人A"),
                 enabledReviewUser(89L, "审核人B")));
@@ -718,7 +724,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         attachDefaultApprovalContext(execution.getId());
         executionMapper.updateById(new MesProBatchRecordExecutionDO()
                 .setId(execution.getId())
-                .setExecutionSnapshotJson(multiUserReviewExecutionSnapshotJson()));
+                .setExecutionSnapshotJson(multiUserReviewExecutionSnapshotJson())
+                .setRecordCategory("INTERNAL_RECORD")
+                .setValidationProfile("INTERNAL_TRACE"));
         when(adminUserApi.getUserList(any())).thenReturn(List.of(
                 enabledReviewUser(88L, "审核人A"),
                 enabledReviewUser(89L, "审核人B")));
@@ -757,7 +765,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         attachDefaultApprovalContext(execution.getId());
         executionMapper.updateById(new MesProBatchRecordExecutionDO()
                 .setId(execution.getId())
-                .setExecutionSnapshotJson(reviewSourceExecutionSnapshotJson("ROLE", 7001L, "QA 角色")));
+                .setExecutionSnapshotJson(reviewSourceExecutionSnapshotJson("ROLE", 7001L, "QA 角色"))
+                .setRecordCategory("INTERNAL_RECORD")
+                .setValidationProfile("INTERNAL_TRACE"));
         when(permissionApi.getUserRoleIdListByRoleIds(Set.of(7001L))).thenReturn(Set.of(88L, 89L));
         when(adminUserApi.getUserList(Set.of(88L, 89L))).thenReturn(List.of(
                 enabledReviewUser(88L, "审核人A"),
@@ -818,7 +828,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         execution = executionMapper.selectById(execution.getId());
         executionMapper.updateById(new MesProBatchRecordExecutionDO()
                 .setId(execution.getId())
-                .setExecutionSnapshotJson(reviewSourceExecutionSnapshotJson("ROLE", 7001L, "旧快照角色")));
+                .setExecutionSnapshotJson(reviewSourceExecutionSnapshotJson("ROLE", 7001L, "旧快照角色"))
+                .setRecordCategory("INTERNAL_RECORD")
+                .setValidationProfile("INTERNAL_TRACE"));
         processFormPermissionRuleMapper.insert(new MesProEdhrProcessFormPermissionRuleDO()
                 .setRouteProcessId(execution.getRouteProcessId())
                 .setBatchRecordReportId(execution.getBatchRecordReportId())
@@ -881,7 +893,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         attachDefaultApprovalContext(execution.getId());
         executionMapper.updateById(new MesProBatchRecordExecutionDO()
                 .setId(execution.getId())
-                .setExecutionSnapshotJson(reviewSourceExecutionSnapshotJson("DEPT", 8001L, "QA 部门")));
+                .setExecutionSnapshotJson(reviewSourceExecutionSnapshotJson("DEPT", 8001L, "QA 部门"))
+                .setRecordCategory("INTERNAL_RECORD")
+                .setValidationProfile("INTERNAL_TRACE"));
         when(adminUserApi.getUserListByDeptIds(Set.of(8001L))).thenReturn(List.of(
                 enabledReviewUser(88L, "审核人A"),
                 enabledReviewUser(89L, "审核人B")));
@@ -926,7 +940,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         attachDefaultApprovalContext(execution.getId());
         executionMapper.updateById(new MesProBatchRecordExecutionDO()
                 .setId(execution.getId())
-                .setExecutionSnapshotJson(deptReviewExecutionSnapshotJson()));
+                .setExecutionSnapshotJson(deptReviewExecutionSnapshotJson())
+                .setRecordCategory("INTERNAL_RECORD")
+                .setValidationProfile("INTERNAL_TRACE"));
         Task task = mockTask("task-submit-dept", "process-submit-dept", "approveNode", "审批", "188");
         when(adminUserApi.getUserListByDeptIds(any())).thenReturn(List.of(
                 enabledReviewUser(188L, "部门审核人A"),
@@ -2839,8 +2855,14 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .build();
         routeProcessMapper.insert(routeProcess);
         MesProBatchRecordReportDO report = report("report-version-snapshot");
-        report.setBatchRecordDefinitionId(70001L);
-        report.setBatchRecordVersionId(70002L);
+        MesProBatchRecordDefinitionDO definition = batchRecordDefinition("版本快照表单");
+        definitionMapper.insert(definition);
+        MesProBatchRecordVersionDO version = batchRecordVersion(definition.getId(), "V1.0", "APPROVED", null);
+        versionMapper.insert(version);
+        definition.setCurrentVersionId(version.getId());
+        definitionMapper.updateById(definition);
+        report.setBatchRecordDefinitionId(definition.getId());
+        report.setBatchRecordVersionId(version.getId());
         reportMapper.insert(report);
         when(jimuReportGateway.getReportJson("report-version-snapshot")).thenReturn(sampleEditableReportJson());
 
@@ -2853,11 +2875,11 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                         .setBatchCode("BATCH-VERSION-SNAPSHOT"));
 
         MesProBatchRecordExecutionDO execution = executionMapper.selectById(resp.getId());
-        assertEquals(70001L, execution.getBatchRecordDefinitionId());
-        assertEquals(70002L, execution.getBatchRecordVersionId());
+        assertEquals(definition.getId(), execution.getBatchRecordDefinitionId());
+        assertEquals(version.getId(), execution.getBatchRecordVersionId());
         assertEquals(routeProcess.getRouteId(), execution.getRouteId());
-        assertEquals(70001L, resp.getBatchRecordDefinitionId());
-        assertEquals(70002L, resp.getBatchRecordVersionId());
+        assertEquals(definition.getId(), resp.getBatchRecordDefinitionId());
+        assertEquals(version.getId(), resp.getBatchRecordVersionId());
         assertEquals(routeProcess.getRouteId(), resp.getRouteId());
     }
 
@@ -3903,6 +3925,12 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     private MesProBatchRecordReportDO report(String reportId) {
+        MesProBatchRecordDefinitionDO definition = batchRecordDefinition("默认电子批记录");
+        definitionMapper.insert(definition);
+        MesProBatchRecordVersionDO version = batchRecordVersion(definition.getId(), "V1.0", "APPROVED", null);
+        versionMapper.insert(version);
+        definition.setCurrentVersionId(version.getId());
+        definitionMapper.updateById(definition);
         MesProBatchRecordReportDO report = new MesProBatchRecordReportDO();
         report.setSampleKey("sample-key");
         report.setRouteKey("route-key");
@@ -3914,6 +3942,8 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         report.setReportCode("EBR-001");
         report.setReportName("电子批记录");
         report.setReportCategoryId("cat-1");
+        report.setBatchRecordDefinitionId(definition.getId());
+        report.setBatchRecordVersionId(version.getId());
         report.setLastImportTime(LocalDateTime.now());
         return report;
     }

@@ -510,6 +510,12 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
                 "REPORT-NEXT-ORDINARY", "ROUTE_FORM", "包装", 20);
         batchTaskMapper.insert(currentTask);
         batchTaskMapper.insert(nextTask);
+        when(routeProcessService.resolveFrozenRouteProcess(5156L, 4155L, 5156L))
+                .thenReturn(MesProRouteProcessDO.builder()
+                        .id(5156L)
+                        .routeId(4155L)
+                        .processId(5156L)
+                        .build());
         insertProcessFormFillRule(5156L, "REPORT-NEXT-ORDINARY", "USERS", "288,289", 180);
         when(adminUserApi.getUserList(List.of(288L, 289L))).thenReturn(List.of(
                 adminUser(288L, CommonStatusEnum.ENABLE.getStatus()),
@@ -591,7 +597,7 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void createNextFillAfterReview_sameProcessRecordWaitingDoesNotCreateNextProcessFill() {
+    void createNextFillAfterReview_sameProcessRecordWaitingCreatesPeerBeforeNextProcessFill() {
         insertBatch(batchForInitialFill(3030L, 4130L));
         MesProEdhrBatchExecutionTaskDO currentTask = batchTask(3030L, 9130L, 5130L,
                 "REPORT-CURRENT", "ROUTE_FORM", "批记录表单", 10)
@@ -607,13 +613,31 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
         batchTaskMapper.insert(currentTask);
         batchTaskMapper.insert(peerTask);
         batchTaskMapper.insert(nextTask);
+        when(routeProcessService.resolveFrozenRouteProcess(5130L, 4130L, 5130L))
+                .thenReturn(MesProRouteProcessDO.builder()
+                        .id(5130L)
+                        .routeId(4130L)
+                        .processId(5130L)
+                        .build());
+        insertProcessFormFillRule(5130L, "REPORT-PEER", "USERS", "188,189", 120);
         insertAssignmentRule(5133L, MesProEdhrWorkTaskService.TASK_TYPE_FILL, 120);
+        when(adminUserApi.getUserList(List.of(188L, 189L))).thenReturn(List.of(
+                adminUser(188L, CommonStatusEnum.ENABLE.getStatus()),
+                adminUser(189L, CommonStatusEnum.ENABLE.getStatus())));
         MesProEdhrWorkTaskDO reviewTask = completedReviewTask(8030L, currentTask, 4130L);
 
-        workTaskService.createNextFillAfterReview(reviewTask);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            workTaskService.createNextFillAfterReview(reviewTask);
+        }
 
-        assertTrue(workTaskMapper.selectActiveListByExecutionAndType(8030L,
-                MesProEdhrWorkTaskService.TASK_TYPE_FILL).isEmpty());
+        List<MesProEdhrWorkTaskDO> fills = workTaskMapper.selectList().stream()
+                .filter(task -> MesProEdhrWorkTaskService.TASK_TYPE_FILL.equals(task.getTaskType()))
+                .toList();
+        assertEquals(1, fills.size());
+        assertEquals(peerTask.getId(), fills.get(0).getBatchTaskId());
+        assertEquals(188L, fills.get(0).getAssigneeUserId());
+        assertTrue(fills.stream().noneMatch(task -> nextTask.getId().equals(task.getBatchTaskId())));
     }
 
     @Test
