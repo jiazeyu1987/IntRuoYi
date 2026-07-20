@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.log.vo.DccControlledFileLogPageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.log.vo.DccControlledFileLogRespVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileAccessLogDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMetadataChangeDO;
@@ -13,6 +14,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeAssi
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileAccessEventDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileAccessLogMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMetadataChangeItemMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMetadataChangeMapper;
@@ -45,6 +47,8 @@ class DccControlledFileLogQueryServiceTest extends BaseDbUnitTest {
     private DccControlledFileLogQueryService logQueryService;
     @Resource
     private DccControlledFileMapper controlledFileMapper;
+    @Resource
+    private DccControlledFileDistributionMapper distributionMapper;
     @Resource
     private DccControlledFileAccessEventMapper accessEventMapper;
     @Resource
@@ -126,6 +130,55 @@ class DccControlledFileLogQueryServiceTest extends BaseDbUnitTest {
                 .map(DccControlledFileLogRespVO::getLogType).toList());
     }
 
+    @Test
+    void getLogPage_includesLifecycleAndDistributionLogs() {
+        DccControlledFileDO file = insertLifecycleFile(1101L, "DOC-1101", "灭菌SOP", "B",
+                "NEW", "ACTIVE",
+                LocalDateTime.of(2026, 7, 15, 8, 0),
+                LocalDateTime.of(2026, 7, 15, 10, 0),
+                LocalDateTime.of(2026, 7, 15, 12, 0),
+                null, null);
+        insertDistribution(file, 6101L, 253L, "PUBLIC_FOLDER", "READ", null,
+                LocalDateTime.of(2026, 7, 15, 13, 0), null, null);
+        insertLifecycleFile(1102L, "DOC-1102", "灭菌SOP", "C",
+                "REVISION", "PENDING_MATRIX_APPROVAL",
+                LocalDateTime.of(2026, 7, 15, 9, 0),
+                null, null, null, null);
+        insertLifecycleFile(1103L, "DOC-1103", "灭菌SOP", "D",
+                "OBSOLETE", "OBSOLETE",
+                LocalDateTime.of(2026, 7, 15, 9, 30),
+                null, null, 2401L, LocalDateTime.of(2026, 7, 15, 14, 0));
+
+        DccControlledFileLogPageReqVO allReq = new DccControlledFileLogPageReqVO();
+        allReq.setPageNo(1);
+        allReq.setPageSize(20);
+        PageResult<DccControlledFileLogRespVO> allPage = logQueryService.getLogPage(allReq);
+
+        assertEquals(List.of("FILE_OBSOLETE", "FILE_DISTRIBUTION", "FILE_RELEASE", "FILE_APPROVAL",
+                        "FILE_REVISION", "FILE_SUBMISSION"),
+                allPage.getList().stream().map(DccControlledFileLogRespVO::getLogType).toList());
+
+        DccControlledFileLogPageReqVO distributionReq = new DccControlledFileLogPageReqVO();
+        distributionReq.setLogType("FILE_DISTRIBUTION");
+        PageResult<DccControlledFileLogRespVO> distributionPage = logQueryService.getLogPage(distributionReq);
+
+        assertEquals(1L, distributionPage.getTotal());
+        DccControlledFileLogRespVO distributionRow = distributionPage.getList().get(0);
+        assertEquals("FILE_DISTRIBUTION:6101", distributionRow.getId());
+        assertEquals("分发", distributionRow.getActionLabel());
+        assertEquals("已阅读", distributionRow.getResultLabel());
+        assertEquals("DOC-1101", distributionRow.getFileNumber());
+        assertEquals("灭菌SOP", distributionRow.getFileName());
+        assertEquals("部门253", distributionRow.getRelatedObject());
+        assertTrue(distributionRow.getSummary().contains("公共区"));
+
+        DccControlledFileLogPageReqVO keywordReq = new DccControlledFileLogPageReqVO();
+        keywordReq.setKeyword("分发");
+        PageResult<DccControlledFileLogRespVO> keywordPage = logQueryService.getLogPage(keywordReq);
+        assertEquals(List.of("FILE_DISTRIBUTION"),
+                keywordPage.getList().stream().map(DccControlledFileLogRespVO::getLogType).toList());
+    }
+
     private DccControlledFileDO insertControlledFile(Long id, String fileNumber, String fileName, String versionNo) {
         DccControlledFileDO file = DccControlledFileDO.builder()
                 .id(id)
@@ -146,6 +199,54 @@ class DccControlledFileLogQueryServiceTest extends BaseDbUnitTest {
                 .build();
         controlledFileMapper.insert(file);
         return file;
+    }
+
+    private DccControlledFileDO insertLifecycleFile(Long id, String fileNumber, String fileName, String versionNo,
+                                                    String changeType, String status, LocalDateTime submittedTime,
+                                                    LocalDateTime approvedTime, LocalDateTime publishedTime,
+                                                    Long obsoletedBy, LocalDateTime obsoletedTime) {
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(id)
+                .masterId(7100L + id)
+                .categoryId(12L)
+                .directoryId(32L)
+                .sourceFileId(8100L + id)
+                .originalFileId(9100L + id)
+                .fileName(fileName)
+                .title(fileName)
+                .fileNumber(fileNumber)
+                .processType("CONTROLLED_FILE")
+                .changeType(changeType)
+                .versionNo(versionNo)
+                .status(status)
+                .submitterId(2101L)
+                .requesterId(2102L)
+                .dccProjectCodeId(3101L)
+                .submittedTime(submittedTime)
+                .approvedTime(approvedTime)
+                .publishedTime(publishedTime)
+                .obsoletedBy(obsoletedBy)
+                .obsoletedTime(obsoletedTime)
+                .obsoleteReason("版本下线")
+                .build();
+        controlledFileMapper.insert(file);
+        return file;
+    }
+
+    private void insertDistribution(DccControlledFileDO file, Long id, Long departmentId, String medium, String status,
+                                    Long acknowledgedBy, LocalDateTime acknowledgedAt,
+                                    Long recoveredBy, LocalDateTime recoveredAt) {
+        distributionMapper.insert(DccControlledFileDistributionDO.builder()
+                .id(id)
+                .controlledFileId(file.getId())
+                .departmentId(departmentId)
+                .distributionMedium(medium)
+                .status(status)
+                .acknowledgedBy(acknowledgedBy)
+                .acknowledgedAt(acknowledgedAt)
+                .recoveredBy(recoveredBy)
+                .recoveredAt(recoveredAt)
+                .build());
     }
 
     private void insertAccessAudit(DccControlledFileDO file, Long userId, String actionType, String result,

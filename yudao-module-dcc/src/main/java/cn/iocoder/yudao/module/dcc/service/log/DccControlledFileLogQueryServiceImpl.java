@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.log.vo.DccControlledFileLogPageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.log.vo.DccControlledFileLogRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileAccessLogDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMetadataChangeDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMetadataChangeItemDO;
@@ -15,6 +16,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeAssi
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileAccessEventDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileAccessLogMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMetadataChangeItemMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMetadataChangeMapper;
@@ -46,15 +48,27 @@ import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.
 public class DccControlledFileLogQueryServiceImpl implements DccControlledFileLogQueryService {
 
     private static final String TYPE_CONTROLLED_FILE_AUDIT = "CONTROLLED_FILE_AUDIT";
+    private static final String TYPE_FILE_SUBMISSION = "FILE_SUBMISSION";
+    private static final String TYPE_FILE_APPROVAL = "FILE_APPROVAL";
+    private static final String TYPE_FILE_RELEASE = "FILE_RELEASE";
+    private static final String TYPE_FILE_DISTRIBUTION = "FILE_DISTRIBUTION";
+    private static final String TYPE_FILE_REVISION = "FILE_REVISION";
+    private static final String TYPE_FILE_OBSOLETE = "FILE_OBSOLETE";
     private static final String TYPE_PROJECT_CODE_ASSIGNMENT = "PROJECT_CODE_ASSIGNMENT";
     private static final String TYPE_PROJECT_CODE_CHANGE = "PROJECT_CODE_CHANGE";
     private static final String TYPE_TRAINING_EXECUTION = "TRAINING_EXECUTION";
 
     private static final Map<String, String> LOG_TYPE_LABELS = Map.of(
-            TYPE_CONTROLLED_FILE_AUDIT, "文件访问审计",
-            TYPE_PROJECT_CODE_ASSIGNMENT, "项目代码修正任务",
-            TYPE_PROJECT_CODE_CHANGE, "项目代码修正追溯",
-            TYPE_TRAINING_EXECUTION, "培训执行记录"
+            TYPE_CONTROLLED_FILE_AUDIT, "访问",
+            TYPE_FILE_SUBMISSION, "提交",
+            TYPE_FILE_APPROVAL, "审批",
+            TYPE_FILE_RELEASE, "放行",
+            TYPE_FILE_DISTRIBUTION, "分发",
+            TYPE_FILE_REVISION, "升版",
+            TYPE_FILE_OBSOLETE, "作废",
+            TYPE_PROJECT_CODE_ASSIGNMENT, "修正任务",
+            TYPE_PROJECT_CODE_CHANGE, "修正追溯",
+            TYPE_TRAINING_EXECUTION, "培训"
     );
 
     private static final Map<String, String> ACCESS_ACTION_LABELS = Map.of(
@@ -86,10 +100,45 @@ public class DccControlledFileLogQueryServiceImpl implements DccControlledFileLo
             "ACKNOWLEDGED", "已确认"
     );
 
+    private static final Map<String, String> FILE_STATUS_LABELS = Map.ofEntries(
+            Map.entry("DRAFT", "草稿"),
+            Map.entry("PENDING_DOC_CONTROL_REVIEW", "评审中"),
+            Map.entry("PENDING_MATRIX_REVIEW", "评审中"),
+            Map.entry("PENDING_MATRIX_APPROVAL", "审批中"),
+            Map.entry("PENDING_DOC_CONTROL_APPROVAL", "审批中"),
+            Map.entry("PENDING_APPLICANT_REWORK", "返工中"),
+            Map.entry("PENDING_APPLICANT_TRAINING_RECORD", "待培训"),
+            Map.entry("FINALIZING", "放行中"),
+            Map.entry("TRAINING_IN_PROGRESS", "培训中"),
+            Map.entry("PENDING_MANUAL_DISTRIBUTION", "待分发"),
+            Map.entry("ACTIVE", "现行"),
+            Map.entry("REJECTED", "已驳回"),
+            Map.entry("WITHDRAWN", "已撤回"),
+            Map.entry("OBSOLETE", "已作废"),
+            Map.entry("SUPERSEDED", "已替换"),
+            Map.entry("FINALIZATION_FAILED", "放行失败"),
+            Map.entry("APPROVED", "已审批")
+    );
+
+    private static final Map<String, String> DISTRIBUTION_STATUS_LABELS = Map.of(
+            "PENDING", "待阅读",
+            "SENT", "已发送",
+            "READ", "已阅读",
+            "ACKNOWLEDGED", "已确认",
+            "RECOVERED", "已回收"
+    );
+
+    private static final Map<String, String> DISTRIBUTION_MEDIUM_LABELS = Map.of(
+            "PUBLIC_FOLDER", "公共区",
+            "PAPER", "纸质"
+    );
+
     @Resource
     private DccControlledFileAccessLogMapper accessLogMapper;
     @Resource
     private DccControlledFileAccessEventMapper accessEventMapper;
+    @Resource
+    private DccControlledFileDistributionMapper distributionMapper;
     @Resource
     private DccProjectCodeAssignmentMapper assignmentMapper;
     @Resource
@@ -114,6 +163,13 @@ public class DccControlledFileLogQueryServiceImpl implements DccControlledFileLo
         if (matchesRequestedType(reqVO, TYPE_CONTROLLED_FILE_AUDIT)) {
             candidates.addAll(buildControlledFileAuditCandidates());
         }
+        if (matchesAnyRequestedType(reqVO, TYPE_FILE_SUBMISSION, TYPE_FILE_APPROVAL, TYPE_FILE_RELEASE,
+                TYPE_FILE_REVISION, TYPE_FILE_OBSOLETE)) {
+            candidates.addAll(buildControlledFileLifecycleCandidates(reqVO));
+        }
+        if (matchesRequestedType(reqVO, TYPE_FILE_DISTRIBUTION)) {
+            candidates.addAll(buildDistributionCandidates());
+        }
         if (matchesRequestedType(reqVO, TYPE_PROJECT_CODE_ASSIGNMENT)) {
             candidates.addAll(buildProjectCodeAssignmentCandidates());
         }
@@ -135,6 +191,127 @@ public class DccControlledFileLogQueryServiceImpl implements DccControlledFileLo
                 .map(LogCandidate::row)
                 .toList();
         return slicePage(reqVO, filteredRows);
+    }
+
+    private List<LogCandidate> buildControlledFileLifecycleCandidates(DccControlledFileLogPageReqVO reqVO) {
+        List<DccControlledFileDO> files = controlledFileMapper.selectList();
+        Map<Long, AdminUserRespDTO> userMap = selectUserMap(files.stream()
+                .flatMap(file -> java.util.stream.Stream.of(file.getSubmitterId(), file.getObsoletedBy()))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet()));
+        List<LogCandidate> candidates = new ArrayList<>();
+        for (DccControlledFileDO file : files) {
+            addFileSubmissionLikeCandidate(reqVO, candidates, file, userMap);
+            addFileApprovalCandidate(reqVO, candidates, file);
+            addFileReleaseCandidate(reqVO, candidates, file);
+        }
+        return candidates;
+    }
+
+    private void addFileSubmissionLikeCandidate(DccControlledFileLogPageReqVO reqVO, List<LogCandidate> candidates,
+                                                DccControlledFileDO file, Map<Long, AdminUserRespDTO> userMap) {
+        String changeType = StrUtil.blankToDefault(file.getChangeType(), "NEW");
+        if (StrUtil.equals(changeType, "REVISION")) {
+            addFileLifecycleCandidate(reqVO, candidates, TYPE_FILE_REVISION, file, file.getSubmittedTime(),
+                    "升版", label(FILE_STATUS_LABELS, file.getStatus()), file.getSubmitterId(), userMap,
+                    "版本 " + nullToDash(file.getVersionNo()), null);
+            return;
+        }
+        if (StrUtil.equals(changeType, "OBSOLETE")) {
+            LocalDateTime occurredAt = firstNonNull(file.getObsoletedTime(), file.getSubmittedTime());
+            Long operatorUserId = firstNonNull(file.getObsoletedBy(), file.getSubmitterId());
+            addFileLifecycleCandidate(reqVO, candidates, TYPE_FILE_OBSOLETE, file, occurredAt,
+                    "作废", resolveObsoleteResultLabel(file), operatorUserId, userMap,
+                    "版本 " + nullToDash(file.getVersionNo()), file.getObsoleteReason());
+            return;
+        }
+        addFileLifecycleCandidate(reqVO, candidates, TYPE_FILE_SUBMISSION, file, file.getSubmittedTime(),
+                "提交", "已提交", file.getSubmitterId(), userMap,
+                "版本 " + nullToDash(file.getVersionNo()), null);
+    }
+
+    private void addFileApprovalCandidate(DccControlledFileLogPageReqVO reqVO, List<LogCandidate> candidates,
+                                          DccControlledFileDO file) {
+        addFileLifecycleCandidate(reqVO, candidates, TYPE_FILE_APPROVAL, file, file.getApprovedTime(),
+                "审批", "通过", null, Map.of(), "流程 " + nullToDash(file.getProcessInstanceId()), null);
+    }
+
+    private void addFileReleaseCandidate(DccControlledFileLogPageReqVO reqVO, List<LogCandidate> candidates,
+                                         DccControlledFileDO file) {
+        addFileLifecycleCandidate(reqVO, candidates, TYPE_FILE_RELEASE, file, file.getPublishedTime(),
+                "放行", "已放行", null, Map.of(), "版本 " + nullToDash(file.getVersionNo()), null);
+    }
+
+    private void addFileLifecycleCandidate(DccControlledFileLogPageReqVO reqVO, List<LogCandidate> candidates,
+                                           String logType, DccControlledFileDO file, LocalDateTime occurredAt,
+                                           String actionLabel, String resultLabel, Long operatorUserId,
+                                           Map<Long, AdminUserRespDTO> userMap, String relatedObject, String reason) {
+        if (occurredAt == null || !matchesRequestedType(reqVO, logType)) {
+            return;
+        }
+        DccControlledFileLogRespVO row = newRow(logType, file.getId(), occurredAt, actionLabel, resultLabel);
+        row.setFileNumber(file.getFileNumber());
+        row.setFileName(resolveFileName(file));
+        row.setVersionNo(file.getVersionNo());
+        row.setOperatorUserId(operatorUserId);
+        row.setOperatorName(resolveUserName(userMap, operatorUserId));
+        row.setRelatedObject(relatedObject);
+        row.setSummary(joinNotBlank(" / ", row.getFileNumber(), row.getFileName(), row.getVersionNo(),
+                actionLabel, resultLabel));
+        row.setReason(reason);
+        row.setDetailJson(detailJson(Map.of(
+                "changeType", blankToEmpty(file.getChangeType()),
+                "status", blankToEmpty(file.getStatus()),
+                "processInstanceId", blankToEmpty(file.getProcessInstanceId()),
+                "dccProjectCodeId", file.getDccProjectCodeId() == null ? "" : String.valueOf(file.getDccProjectCodeId()),
+                "fileTypeTaxonomyId", file.getFileTypeTaxonomyId() == null ? "" : String.valueOf(file.getFileTypeTaxonomyId())
+        )));
+        candidates.add(new LogCandidate(row, logType, file.getStatus(), idSet(file.getId()), file.getDccProjectCodeId(),
+                null, operatorUserId, null, keywordText(row)));
+    }
+
+    private List<LogCandidate> buildDistributionCandidates() {
+        List<DccControlledFileDistributionDO> distributions = distributionMapper.selectList();
+        Map<Long, DccControlledFileDO> fileMap = selectFileMap(distributions,
+                DccControlledFileDistributionDO::getControlledFileId);
+        Map<Long, AdminUserRespDTO> userMap = selectUserMap(distributions.stream()
+                .flatMap(distribution -> java.util.stream.Stream.of(distribution.getAcknowledgedBy(),
+                        distribution.getRecoveredBy()))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet()));
+        return distributions.stream()
+                .map(distribution -> toDistributionCandidate(distribution,
+                        fileMap.get(distribution.getControlledFileId()), userMap))
+                .toList();
+    }
+
+    private LogCandidate toDistributionCandidate(DccControlledFileDistributionDO distribution, DccControlledFileDO file,
+                                                 Map<Long, AdminUserRespDTO> userMap) {
+        Long operatorUserId = firstNonNull(distribution.getRecoveredBy(), distribution.getAcknowledgedBy());
+        LocalDateTime occurredAt = resolveDistributionOccurredAt(distribution);
+        String mediumLabel = label(DISTRIBUTION_MEDIUM_LABELS, distribution.getDistributionMedium());
+        String statusLabel = label(DISTRIBUTION_STATUS_LABELS, distribution.getStatus());
+        String departmentText = distribution.getDepartmentId() == null ? null : "部门" + distribution.getDepartmentId();
+        DccControlledFileLogRespVO row = newRow(TYPE_FILE_DISTRIBUTION, distribution.getId(), occurredAt,
+                "分发", statusLabel);
+        row.setFileNumber(file != null ? file.getFileNumber() : null);
+        row.setFileName(file != null ? resolveFileName(file) : null);
+        row.setVersionNo(file != null ? file.getVersionNo() : null);
+        row.setOperatorUserId(operatorUserId);
+        row.setOperatorName(resolveUserName(userMap, operatorUserId));
+        row.setRelatedObject(departmentText);
+        row.setSummary(joinNotBlank(" / ", row.getFileNumber(), row.getFileName(), departmentText, mediumLabel,
+                statusLabel));
+        row.setDetailJson(detailJson(Map.of(
+                "departmentId", distribution.getDepartmentId() == null ? "" : String.valueOf(distribution.getDepartmentId()),
+                "distributionMedium", blankToEmpty(distribution.getDistributionMedium()),
+                "status", blankToEmpty(distribution.getStatus()),
+                "acknowledgedAt", distribution.getAcknowledgedAt() == null ? "" : String.valueOf(distribution.getAcknowledgedAt()),
+                "recoveredAt", distribution.getRecoveredAt() == null ? "" : String.valueOf(distribution.getRecoveredAt())
+        )));
+        return new LogCandidate(row, TYPE_FILE_DISTRIBUTION, distribution.getStatus(),
+                idSet(distribution.getControlledFileId()), file != null ? file.getDccProjectCodeId() : null,
+                null, operatorUserId, null, keywordText(row));
     }
 
     private List<LogCandidate> buildControlledFileAuditCandidates() {
@@ -400,6 +577,15 @@ public class DccControlledFileLogQueryServiceImpl implements DccControlledFileLo
         return requestedType == null || StrUtil.equals(requestedType, logType);
     }
 
+    private boolean matchesAnyRequestedType(DccControlledFileLogPageReqVO reqVO, String... logTypes) {
+        for (String logType : logTypes) {
+            if (matchesRequestedType(reqVO, logType)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean matchesExact(String requested, String actual) {
         String normalized = StrUtil.trimToNull(requested);
         return normalized == null || StrUtil.equals(normalized, actual);
@@ -502,6 +688,21 @@ public class DccControlledFileLogQueryServiceImpl implements DccControlledFileLo
             return fileCount + " 个文件";
         }
         return assignmentFiles.isEmpty() ? null : assignmentFiles.size() + " 个文件";
+    }
+
+    private String resolveObsoleteResultLabel(DccControlledFileDO file) {
+        return StrUtil.equals(file.getStatus(), "OBSOLETE") ? "已作废" : label(FILE_STATUS_LABELS, file.getStatus());
+    }
+
+    private LocalDateTime resolveDistributionOccurredAt(DccControlledFileDistributionDO distribution) {
+        if (StrUtil.equals(distribution.getStatus(), "RECOVERED") && distribution.getRecoveredAt() != null) {
+            return distribution.getRecoveredAt();
+        }
+        if ((StrUtil.equals(distribution.getStatus(), "ACKNOWLEDGED") || StrUtil.equals(distribution.getStatus(), "READ"))
+                && distribution.getAcknowledgedAt() != null) {
+            return distribution.getAcknowledgedAt();
+        }
+        return firstNonNull(distribution.getUpdateTime(), distribution.getCreateTime());
     }
 
     private String resolveTrainingStatus(DccControlledFileTrainingProgressDO progress) {
