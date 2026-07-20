@@ -877,7 +877,7 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
 
         MesProEdhrWorkTaskDO rebound = workTaskMapper.selectById(overdueFillTask.getId());
         assertEquals(9901L, rebound.getExecutionId());
-        assertTrue(rebound.getActionUrl().contains("/mes/pro/feedback/edhr-execution/detail?id=9901"));
+        assertTrue(rebound.getActionUrl().contains("/mes/pro/feedback/edhr-execution/form?id=9901"));
         assertTrue(rebound.getActionUrl().contains("workTaskId=" + overdueFillTask.getId()));
     }
 
@@ -1129,6 +1129,19 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
 
         assertEquals(PRO_EDHR_WORK_TASK_STATUS_INVALID.getCode(), exception.getCode());
         assertEquals("288", workTaskMapper.selectById(doneTask.getId()).getCandidateUserSnapshot());
+    }
+
+    @Test
+    void bindExecution_updatesFillTaskActionUrlToRegisteredExecutionFormRoute() {
+        MesProEdhrWorkTaskDO fillTask = insertFillTask(8092L, 9192L, "bind-execution-url")
+                .setBatchExecutionId(3092L);
+        workTaskMapper.updateById(fillTask);
+
+        workTaskService.bindExecution(9192L, 8092L);
+
+        MesProEdhrWorkTaskDO updated = workTaskMapper.selectById(fillTask.getId());
+        assertEquals("/mes/pro/feedback/edhr-execution/form?id=8092&workTaskId=" + fillTask.getId(),
+                updated.getActionUrl());
     }
 
     private MesProEdhrWorkTaskDO insertFillTask(Long executionId, Long batchTaskId, String suffix) {

@@ -1518,7 +1518,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     private String buildExecutionActionUrl(Long executionId, Long workTaskId) {
-        return "/mes/pro/feedback/edhr-execution/detail?id=" + executionId + "&workTaskId=" + workTaskId;
+        return "/mes/pro/feedback/edhr-execution/form?id=" + executionId + "&workTaskId=" + workTaskId;
     }
 
     private Long requireLoginUserId() {

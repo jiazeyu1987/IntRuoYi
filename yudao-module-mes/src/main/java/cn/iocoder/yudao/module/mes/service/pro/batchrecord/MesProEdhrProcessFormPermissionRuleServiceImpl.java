@@ -44,6 +44,7 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_CANDIDATE_EMPTY;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_COMPLETION_POLICY_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_ROUTE_BINDING_MISSING;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_SIGNATURE_ROLE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_SOURCE_INVALID;
 import static cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper.FORM_LEVEL_ROUTE_PROCESS_ID;
 
@@ -51,12 +52,14 @@ import static cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPr
 public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdhrProcessFormPermissionRuleService {
 
     private static final String RULE_TYPE_FILL = "FILL";
+    private static final String RULE_TYPE_SIGNATURE = "SIGNATURE";
     private static final String SOURCE_TYPE_USER = "USER";
     private static final String SOURCE_TYPE_USERS = "USERS";
     private static final String SOURCE_TYPE_ROLE = "ROLE";
     private static final Set<String> SUPPORTED_SOURCE_TYPES = Set.of(
             SOURCE_TYPE_USER, SOURCE_TYPE_USERS, SOURCE_TYPE_ROLE);
     private static final Set<String> SUPPORTED_COMPLETION_POLICIES = Set.of("ANY_ONE", "ALL");
+    private static final Set<String> SUPPORTED_SIGNATURE_ROLES = Set.of("APPROVAL", "APPROVE", "REVIEW");
     private static final String STATUS_NOT_CONFIGURED = "NOT_CONFIGURED";
     private static final String STATUS_CONFIGURED = "CONFIGURED";
     private static final String OBJECT_TYPE_ROUTE_PROCESS_BATCH_RECORD = "ROUTE_PROCESS_BATCH_RECORD";
@@ -99,18 +102,16 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
             rules = processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
                     FORM_LEVEL_ROUTE_PROCESS_ID, batchRecordReportId);
         }
-        Map<String, MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule> ruleMap = rules.stream()
-                .collect(Collectors.toMap(MesProEdhrProcessFormPermissionRuleDO::getRuleType,
-                        this::toCandidateResp, (first, ignored) -> first));
-        MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule fillRule = ruleMap.get(RULE_TYPE_FILL);
+        MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule fillRule = extractFillRule(rules);
+        List<MesProEdhrProcessFormPermissionRuleRespVO.SignatureRule> signatureRules = extractSignatureRules(rules);
         return new MesProEdhrProcessFormPermissionRuleRespVO()
                 .setRouteProcessId(routeProcessId)
                 .setBatchRecordReportId(batchRecordReportId)
                 .setFillRuleStatus(fillRule == null ? STATUS_NOT_CONFIGURED : STATUS_CONFIGURED)
-                .setSignatureRuleStatus(STATUS_NOT_CONFIGURED)
+                .setSignatureRuleStatus(signatureRules.isEmpty() ? STATUS_NOT_CONFIGURED : STATUS_CONFIGURED)
                 .setPermissionScopeId(routeBatchRecord == null ? null : routeBatchRecord.getPermissionScopeId())
                 .setFillRule(fillRule)
-                .setSignatureRules(List.of())
+                .setSignatureRules(signatureRules)
                 .setAffectedRouteBindingCount(routeBatchRecord == null ? 0 : 1);
     }
 
@@ -171,7 +172,9 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
     @Transactional(rollbackFor = Exception.class)
     public MesProEdhrProcessFormPermissionRuleRespVO saveRule(MesProEdhrProcessFormPermissionRuleSaveReqVO reqVO) {
         normalizeCandidateRuleDueMinutes(reqVO.getFillRule());
+        normalizeSignatureRuleDueMinutes(reqVO.getSignatureRules());
         validateCandidateRule(reqVO.getFillRule());
+        validateSignatureRules(reqVO.getSignatureRules());
         MesProRouteFlowProcessBatchRecordDO routeBatchRecord =
                 findRouteBatchRecord(reqVO.getRouteProcessId(), reqVO.getBatchRecordReportId());
         if (routeBatchRecord == null || routeBatchRecord.getId() == null) {
@@ -223,6 +226,13 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
                 routeBatchRecord.getBatchRecordVersionId());
         processFormPermissionRuleMapper.insert(toDO(reqVO, routeBatchRecord, RULE_TYPE_FILL, "", null,
                 reqVO.getFillRule()));
+        if (CollUtil.isNotEmpty(reqVO.getSignatureRules())) {
+            for (MesProEdhrProcessFormPermissionRuleSaveReqVO.SignatureRule signatureRule : reqVO.getSignatureRules()) {
+                processFormPermissionRuleMapper.insert(toDO(reqVO, routeBatchRecord, RULE_TYPE_SIGNATURE,
+                        signatureRule.getSignatureCellKey(), signatureRule.getSignatureRole(),
+                        signatureRule.getRule()));
+            }
+        }
         bindPermissionScope(reqVO, routeBatchRecord);
         syncRouteLevelFillerEntitlement(reqVO, routeBatchRecord);
         return getRule(reqVO.getRouteProcessId(), reqVO.getBatchRecordReportId());
@@ -307,6 +317,16 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
     private void normalizeCandidateRuleDueMinutes(MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule rule) {
         if (rule != null) {
             rule.setDueMinutes(UNLIMITED_DUE_MINUTES);
+        }
+    }
+
+    private void normalizeSignatureRuleDueMinutes(
+            List<MesProEdhrProcessFormPermissionRuleSaveReqVO.SignatureRule> signatureRules) {
+        if (CollUtil.isEmpty(signatureRules)) {
+            return;
+        }
+        for (MesProEdhrProcessFormPermissionRuleSaveReqVO.SignatureRule signatureRule : signatureRules) {
+            normalizeCandidateRuleDueMinutes(signatureRule == null ? null : signatureRule.getRule());
         }
     }
 
@@ -477,6 +497,51 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
         if (sourceIds.isEmpty() || resolveEnabledUsers(rule.getCandidateSourceType(), sourceIds).isEmpty()) {
             throw exception(PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_CANDIDATE_EMPTY);
         }
+    }
+
+    private void validateSignatureRules(
+            List<MesProEdhrProcessFormPermissionRuleSaveReqVO.SignatureRule> signatureRules) {
+        if (CollUtil.isEmpty(signatureRules)) {
+            return;
+        }
+        for (MesProEdhrProcessFormPermissionRuleSaveReqVO.SignatureRule signatureRule : signatureRules) {
+            if (signatureRule == null || StrUtil.isBlank(signatureRule.getSignatureCellKey())) {
+                throw exception(PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_SIGNATURE_ROLE_INVALID, "");
+            }
+            if (!SUPPORTED_SIGNATURE_ROLES.contains(signatureRule.getSignatureRole())) {
+                throw exception(PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_SIGNATURE_ROLE_INVALID,
+                        signatureRule.getSignatureRole());
+            }
+            if (signatureRule.getRule() == null) {
+                throw exception(PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_CANDIDATE_EMPTY);
+            }
+            validateCandidateRule(signatureRule.getRule());
+        }
+    }
+
+    private MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule extractFillRule(
+            List<MesProEdhrProcessFormPermissionRuleDO> rules) {
+        return rules.stream()
+                .filter(rule -> RULE_TYPE_FILL.equals(rule.getRuleType()))
+                .findFirst()
+                .map(this::toCandidateResp)
+                .orElse(null);
+    }
+
+    private List<MesProEdhrProcessFormPermissionRuleRespVO.SignatureRule> extractSignatureRules(
+            List<MesProEdhrProcessFormPermissionRuleDO> rules) {
+        return rules.stream()
+                .filter(rule -> RULE_TYPE_SIGNATURE.equals(rule.getRuleType()))
+                .map(this::toSignatureResp)
+                .toList();
+    }
+
+    private MesProEdhrProcessFormPermissionRuleRespVO.SignatureRule toSignatureResp(
+            MesProEdhrProcessFormPermissionRuleDO rule) {
+        return new MesProEdhrProcessFormPermissionRuleRespVO.SignatureRule()
+                .setSignatureCellKey(rule.getSignatureCellKey())
+                .setSignatureRole(rule.getSignatureRole())
+                .setRule(toCandidateResp(rule));
     }
 
     private List<AdminUserRespDTO> resolveEnabledUsers(String sourceType, List<Long> sourceIds) {
