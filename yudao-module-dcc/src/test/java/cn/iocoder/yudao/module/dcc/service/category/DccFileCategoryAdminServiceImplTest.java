@@ -35,6 +35,7 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
@@ -46,6 +47,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_FILE_CATEGORY_SYNC_AMBIGUOUS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_FILE_CATEGORY_SYNC_CONFIG_MISSING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -282,6 +284,31 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals(1, bindings.size());
         assertEquals(directory.getId(), bindings.get(0).getDirectoryId());
         assertTrue(Boolean.TRUE.equals(bindings.get(0).getActive()));
+    }
+
+    @Test
+    void getCategoryDirectoryBindingMap_returnsOnlyActiveBindings() {
+        DccFileCategoryDO activeCategory = createCategory("LOCAL-ACTIVE", "Active", "LOCAL", true, 1);
+        DccFileCategoryDO inactiveCategory = createCategory("LOCAL-INACTIVE", "Inactive", "LOCAL", true, 2);
+        DccFileDirectoryDO activeDirectory = createDirectory("DIR-ACTIVE", "Active Directory", null, 1);
+        DccFileDirectoryDO inactiveDirectory = createDirectory("DIR-INACTIVE", "Inactive Directory", null, 2);
+        bindingMapper.insert(DccCategoryDirectoryBindingDO.builder()
+                .id(randomLongId())
+                .categoryId(activeCategory.getId())
+                .directoryId(activeDirectory.getId())
+                .active(Boolean.TRUE)
+                .build());
+        bindingMapper.insert(DccCategoryDirectoryBindingDO.builder()
+                .id(randomLongId())
+                .categoryId(inactiveCategory.getId())
+                .directoryId(inactiveDirectory.getId())
+                .active(Boolean.FALSE)
+                .build());
+
+        Map<Long, Long> bindingMap = categoryAdminService.getCategoryDirectoryBindingMap();
+
+        assertEquals(activeDirectory.getId(), bindingMap.get(activeCategory.getId()));
+        assertFalse(bindingMap.containsKey(inactiveCategory.getId()));
     }
 
     @Test
