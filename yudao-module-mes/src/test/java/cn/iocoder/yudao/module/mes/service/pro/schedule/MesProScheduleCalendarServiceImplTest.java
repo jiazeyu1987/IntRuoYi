@@ -2327,6 +2327,30 @@ class MesProScheduleCalendarServiceImplTest {
         var resp = service.getMonth("2026-05");
 
         assertEquals(31, resp.getDays().size());
+        var workingDay = resp.getDays().stream()
+                .filter(day -> "2026-05-15".equals(day.getDate()))
+                .findFirst()
+                .orElseThrow();
+        var saturdayRest = resp.getDays().stream()
+                .filter(day -> "2026-05-16".equals(day.getDate()))
+                .findFirst()
+                .orElseThrow();
+        var sundayRest = resp.getDays().stream()
+                .filter(day -> "2026-05-17".equals(day.getDate()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("DAY", workingDay.getDateShiftMode());
+        assertEquals(1, workingDay.getTotalTaskCount());
+        assertEquals("REST", saturdayRest.getDateShiftMode());
+        assertEquals(0, saturdayRest.getTotalTaskCount());
+        assertEquals(0, saturdayRest.getTotalOrderCount());
+        assertEquals(0, saturdayRest.getDayShiftTaskCount());
+        assertEquals(0, saturdayRest.getNightShiftTaskCount());
+        assertEquals("REST", sundayRest.getDateShiftMode());
+        assertEquals(0, sundayRest.getTotalTaskCount());
+        assertEquals(0, sundayRest.getTotalOrderCount());
+        assertEquals(0, sundayRest.getDayShiftTaskCount());
+        assertEquals(0, sundayRest.getNightShiftTaskCount());
     }
 
     @Test

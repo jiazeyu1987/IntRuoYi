@@ -999,7 +999,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                         routeMap, itemMap, extMap, shiftsByPlanId, scheduleOrderMapByWorkOrderId, executionSummaryByTaskId))
                 .toList();
         validateCapacityPlanCoverage(startDateTime, endDateTime, taskRows);
-        Map<String, List<TaskCalendarRow>> tasksByDate = buildTasksByDate(startDate, endDate, taskRows);
+        Map<String, List<TaskCalendarRow>> tasksByDate = buildTasksByDate(
+                startDate, endDate, taskRows, rule, ruleMap, holidayDateSet);
 
         return new CalendarContext(rule, simulation, ruleMap, holidayDateSet, taskRows, tasksByDate, issuesByDate,
                 workOrderMap, lineMap, workshopMap, itemMap, materialRowsByDate, scheduleOrderMapByWorkOrderId,
@@ -1635,7 +1636,12 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         return resolveTaskEndDate(row);
     }
 
-    private Map<String, List<TaskCalendarRow>> buildTasksByDate(LocalDate rangeStart, LocalDate rangeEnd, List<TaskCalendarRow> taskRows) {
+    private Map<String, List<TaskCalendarRow>> buildTasksByDate(LocalDate rangeStart,
+                                                                LocalDate rangeEnd,
+                                                                List<TaskCalendarRow> taskRows,
+                                                                MesProScheduleCalendarRuleDO rule,
+                                                                Map<String, String> ruleMap,
+                                                                Set<String> holidayDateSet) {
         Map<String, List<TaskCalendarRow>> tasksByDate = new LinkedHashMap<>();
         for (TaskCalendarRow row : taskRows) {
             LocalDate cursor = row.startTime.toLocalDate();
@@ -1647,7 +1653,10 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 occupancyEnd = rangeEnd;
             }
             while (!cursor.isAfter(occupancyEnd)) {
-                tasksByDate.computeIfAbsent(cursor.toString(), key -> new ArrayList<>()).add(row);
+                if (!MesProScheduleCalendarRuleSupport.DATE_SHIFT_REST.equals(
+                        resolveDateShiftMode(cursor, rule, ruleMap, holidayDateSet))) {
+                    tasksByDate.computeIfAbsent(cursor.toString(), key -> new ArrayList<>()).add(row);
+                }
                 cursor = cursor.plusDays(1);
             }
         }
