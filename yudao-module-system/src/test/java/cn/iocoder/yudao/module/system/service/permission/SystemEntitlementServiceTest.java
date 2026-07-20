@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.system.service.permission;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.SystemEntitlementClaimDO;
@@ -63,6 +64,11 @@ class SystemEntitlementServiceTest extends BaseDbUnitTest {
                         PERMISSION_EXECUTION_QUERY,
                         PERMISSION_EXECUTION_UPDATE)))
                 .setForbiddenPermissionCodesJson(toJsonString(List.of(PERMISSION_FORBIDDEN_CLOSE))));
+    }
+
+    @Test
+    void entitlementPolicy_isGlobalTableAndMustIgnoreTenantInterceptor() {
+        assertNotNull(SystemEntitlementPolicyDO.class.getAnnotation(TenantIgnore.class));
     }
 
     @Test
