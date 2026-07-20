@@ -1089,6 +1089,46 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void submitControlledBatchRecordIgnoresLegacyProcessReviewSignatureCell() {
+        MesProBatchRecordExecutionDO execution =
+                insertExecution(0, "BRE-SUBMIT-M4-CONTROLLED", "BATCH-M4-CONTROLLED");
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(reviewExecutionSnapshotJson())
+                .setRecordCategory("BATCH_RECORD")
+                .setValidationProfile("CONTROLLED_BATCH"));
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交填写"))
+                .thenReturn(1403L);
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                    .setId(execution.getId())
+                    .setWorkTaskId(8001L)
+                    .setPassword("secret")
+                    .setComment("提交填写"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "提交填写");
+        verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
+        verify(workTaskService, never()).createReviewTasks(anyLong(), anyLong(), any());
+        verify(workTaskService).completeFillAndCreateNextFillAfterOrdinarySubmit(8001L, execution.getId());
+        assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
+
+        MesProBatchRecordExecutionDO completed = executionMapper.selectById(execution.getId());
+        assertEquals(4, completed.getStatus());
+        assertEquals(99L, completed.getSubmittedBy());
+        assertNotNull(completed.getSubmittedAt());
+        assertNull(completed.getApprovedBy());
+        assertNull(completed.getApprovedAt());
+        assertNotNull(completed.getClosedAt());
+        assertNull(completed.getProcessInstanceId());
+    }
+
+    @Test
     void submitBatchRecordExecution_requiredFieldsCompleted_startsBpm() {
         MesProBatchRecordExecutionDO execution = attachReviewSignatureSnapshot(
                 insertExecution(0, "BRE-SUBMIT-REQUIRED-OK", "BATCH-REQUIRED-OK"));
@@ -3618,6 +3658,8 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     private void attachReviewSignatureSnapshot(Long executionId) {
         executionMapper.updateById(new MesProBatchRecordExecutionDO()
                 .setId(executionId)
+                .setRecordCategory("INTERNAL_RECORD")
+                .setValidationProfile("INTERNAL_TRACE")
                 .setExecutionSnapshotJson(reviewExecutionSnapshotJson()));
     }
 
