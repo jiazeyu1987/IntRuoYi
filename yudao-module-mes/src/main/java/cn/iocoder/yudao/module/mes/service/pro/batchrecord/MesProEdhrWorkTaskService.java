@@ -38,7 +38,9 @@ public interface MesProEdhrWorkTaskService {
                                                                    boolean globalView);
 
     PageResult<MesProEdhrWorkTaskRespVO> getApprovalCenterCandidateSignatureTodoPage(MesProEdhrWorkTaskPageReqVO reqVO,
-                                                                                     boolean globalView);
+                                                                                      boolean globalView);
+
+    Long countApprovalCenterTodoDuplicateTasks(MesProEdhrWorkTaskPageReqVO reqVO, boolean globalView);
 
     MesProEdhrWorkTaskStatsRespVO getStats();
 

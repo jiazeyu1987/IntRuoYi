@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrReleaseService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -30,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -42,6 +44,14 @@ class MesProEdhrApprovalTaskAdapterTest {
     private MesProEdhrReleaseService releaseService;
     @InjectMocks
     private MesProEdhrApprovalTaskAdapter adapter;
+
+    @BeforeEach
+    void setUp() {
+        lenient().when(workTaskService.countApprovalCenterTodoDuplicateTasks(
+                org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskPageReqVO.class),
+                org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenReturn(0L);
+    }
 
     @Test
     void pageTodoMapsCandidateSignatureTasksToUnifiedSummary() {
@@ -192,6 +202,63 @@ class MesProEdhrApprovalTaskAdapterTest {
         assertEquals(List.of("EDHR:EDHR_WORK_TASK:92", "EDHR:EDHR_WORK_TASK:91"),
                 page.getList().stream().map(ApprovalTaskSummary::getId).toList());
         assertEquals(Boolean.TRUE, page.getList().get(0).getRequiresSignature());
+    }
+
+    @Test
+    void pageTodoKeepsTotalStableWhenDuplicateAppearsOnlyInLargerFetchWindow() {
+        MesProEdhrWorkTaskRespVO assignedOnly = new MesProEdhrWorkTaskRespVO()
+                .setId(301L)
+                .setTaskCode("EDHR-WT-301")
+                .setBatchCode("BATCH-STABLE")
+                .setProcessName("Fill")
+                .setStatus("TODO")
+                .setCreateTime(LocalDateTime.parse("2026-07-20T09:00:00"));
+        MesProEdhrWorkTaskRespVO candidateOnly = new MesProEdhrWorkTaskRespVO()
+                .setId(302L)
+                .setTaskCode("EDHR-WT-302")
+                .setBatchCode("BATCH-STABLE")
+                .setProcessName("Sign")
+                .setStatus("TODO")
+                .setSignatureCellKey("QA_SIGN")
+                .setCreateTime(LocalDateTime.parse("2026-07-20T09:05:00"));
+        MesProEdhrWorkTaskRespVO duplicate = new MesProEdhrWorkTaskRespVO()
+                .setId(303L)
+                .setTaskCode("EDHR-WT-303")
+                .setBatchCode("BATCH-STABLE")
+                .setProcessName("Review")
+                .setStatus("TODO")
+                .setSignatureCellKey("QA_REVIEW")
+                .setCreateTime(LocalDateTime.parse("2026-07-20T09:10:00"));
+        when(workTaskService.getApprovalCenterTodoPage(
+                org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskPageReqVO.class),
+                org.mockito.ArgumentMatchers.eq(false)))
+                .thenAnswer(invocation -> {
+                    MesProEdhrWorkTaskPageReqVO reqVO = invocation.getArgument(0);
+                    return reqVO.getPageSize() == 1
+                            ? new PageResult<>(List.of(assignedOnly), 2L)
+                            : new PageResult<>(List.of(assignedOnly, duplicate), 2L);
+                });
+        when(workTaskService.getApprovalCenterCandidateSignatureTodoPage(
+                org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskPageReqVO.class),
+                org.mockito.ArgumentMatchers.eq(false)))
+                .thenAnswer(invocation -> {
+                    MesProEdhrWorkTaskPageReqVO reqVO = invocation.getArgument(0);
+                    return reqVO.getPageSize() == 1
+                            ? new PageResult<>(List.of(candidateOnly), 2L)
+                            : new PageResult<>(List.of(candidateOnly, duplicate), 2L);
+                });
+        when(workTaskService.countApprovalCenterTodoDuplicateTasks(
+                org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskPageReqVO.class),
+                org.mockito.ArgumentMatchers.eq(false)))
+                .thenReturn(1L);
+
+        PageResult<ApprovalTaskSummary> firstPage = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.EDHR, "BATCH-STABLE", 1, 1));
+        PageResult<ApprovalTaskSummary> secondPage = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.EDHR, "BATCH-STABLE", 2, 1));
+
+        assertEquals(3L, firstPage.getTotal());
+        assertEquals(3L, secondPage.getTotal());
     }
 
     @Test

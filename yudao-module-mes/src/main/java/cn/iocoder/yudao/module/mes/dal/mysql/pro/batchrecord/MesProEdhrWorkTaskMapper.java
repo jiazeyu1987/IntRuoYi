@@ -71,6 +71,20 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
         return selectPage(reqVO, wrapper);
     }
 
+    default Long countApprovalCenterTodoDuplicateTasks(MesProEdhrWorkTaskPageReqVO reqVO,
+                                                       Long assigneeUserId,
+                                                       Long candidateUserId,
+                                                       String status) {
+        LambdaQueryWrapperX<MesProEdhrWorkTaskDO> wrapper = baseApprovalCenterWrapper(reqVO, assigneeUserId)
+                .eq(MesProEdhrWorkTaskDO::getTaskType, "REVIEW")
+                .eq(MesProEdhrWorkTaskDO::getStatus, status);
+        if (candidateUserId != null) {
+            String candidateToken = "," + candidateUserId + ",";
+            wrapper.apply("CONCAT(',', candidate_user_snapshot, ',') LIKE {0}", "%" + candidateToken + "%");
+        }
+        return selectCount(wrapper);
+    }
+
     default List<MesProEdhrWorkTaskDO> selectTimelineListByExecutionId(Long executionId) {
         return selectList(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
                 .eq(MesProEdhrWorkTaskDO::getExecutionId, executionId)

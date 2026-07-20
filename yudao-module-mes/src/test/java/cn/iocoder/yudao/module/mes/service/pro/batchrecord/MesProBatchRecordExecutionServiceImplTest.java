@@ -13,6 +13,7 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
 import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskApproveReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskPageReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskRejectReqVO;
 import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordDomainTraceDetailRespVO;
@@ -2226,6 +2227,107 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(1L, page.getTotal());
         assertEquals(matched.getId(), page.getList().get(0).getExecutionId());
         assertEquals("task-filter-match", page.getList().get(0).getBpmTaskId());
+    }
+
+    @Test
+    void approvalPendingPage_filtersFullBpmResultBeforePaginatingAndKeepsTotalStable() {
+        MesProBatchRecordExecutionDO ignored = insertSubmittedExecutionWithSnapshot(
+                "process-filter-page-ignored", "task-filter-page-ignored");
+        MesProBatchRecordExecutionDO firstMatched = insertSubmittedExecutionWithSnapshot(
+                "process-filter-page-match-1", "task-filter-page-match-1");
+        MesProBatchRecordExecutionDO secondMatched = insertSubmittedExecutionWithSnapshot(
+                "process-filter-page-match-2", "task-filter-page-match-2");
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(ignored.getId())
+                .setBatchCode("BATCH-OTHER"));
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(firstMatched.getId())
+                .setBatchCode("BATCH-MATCH-PAGE"));
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(secondMatched.getId())
+                .setBatchCode("BATCH-MATCH-PAGE"));
+        Task ignoredTask = mockTask("task-filter-page-ignored", "process-filter-page-ignored", "approveNode", "Approval");
+        Task firstMatchedTask = mockTask("task-filter-page-match-1", "process-filter-page-match-1", "approveNode", "Approval");
+        Task secondMatchedTask = mockTask("task-filter-page-match-2", "process-filter-page-match-2", "approveNode", "Approval");
+        when(bpmTaskService.getTaskTodoPage(eq(66L), any(BpmTaskPageReqVO.class)))
+                .thenAnswer(invocation -> {
+                    BpmTaskPageReqVO bpmReqVO = invocation.getArgument(1);
+                    if (bpmReqVO.getPageNo() == 1 && bpmReqVO.getPageSize() >= 3) {
+                        return new PageResult<>(List.of(ignoredTask, firstMatchedTask, secondMatchedTask), 3L);
+                    }
+                    if (bpmReqVO.getPageNo() == 2 && bpmReqVO.getPageSize() == 1) {
+                        return new PageResult<>(List.of(firstMatchedTask), 3L);
+                    }
+                    return new PageResult<>(List.of(), 3L);
+                });
+
+        MesProBatchRecordExecutionApprovalPageReqVO reqVO = pageReq();
+        reqVO.setPageNo(2);
+        reqVO.setPageSize(1);
+        reqVO.setBatchCode("MATCH-PAGE");
+
+        PageResult<MesProBatchRecordExecutionApprovalRespVO> page;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(66L);
+            page = executionService.getApprovalPendingPage(reqVO);
+        }
+
+        assertEquals(2L, page.getTotal());
+        assertEquals(1, page.getList().size());
+        assertEquals(secondMatched.getId(), page.getList().get(0).getExecutionId());
+        assertEquals("task-filter-page-match-2", page.getList().get(0).getBpmTaskId());
+    }
+
+    @Test
+    void approvalDonePage_filtersFullBpmResultBeforePaginatingAndKeepsTotalStable() {
+        MesProBatchRecordExecutionDO ignored = insertSubmittedExecutionWithSnapshot(
+                "process-done-filter-page-ignored", "task-done-filter-page-ignored");
+        MesProBatchRecordExecutionDO firstMatched = insertSubmittedExecutionWithSnapshot(
+                "process-done-filter-page-match-1", "task-done-filter-page-match-1");
+        MesProBatchRecordExecutionDO secondMatched = insertSubmittedExecutionWithSnapshot(
+                "process-done-filter-page-match-2", "task-done-filter-page-match-2");
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(ignored.getId())
+                .setBatchCode("BATCH-DONE-OTHER"));
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(firstMatched.getId())
+                .setBatchCode("BATCH-DONE-MATCH-PAGE"));
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(secondMatched.getId())
+                .setBatchCode("BATCH-DONE-MATCH-PAGE"));
+        HistoricTaskInstance ignoredTask = mockHistoricTask("task-done-filter-page-ignored",
+                "process-done-filter-page-ignored", "approveNode", "Approval");
+        HistoricTaskInstance firstMatchedTask = mockHistoricTask("task-done-filter-page-match-1",
+                "process-done-filter-page-match-1", "approveNode", "Approval");
+        HistoricTaskInstance secondMatchedTask = mockHistoricTask("task-done-filter-page-match-2",
+                "process-done-filter-page-match-2", "approveNode", "Approval");
+        when(bpmTaskService.getTaskDonePage(eq(66L), any(BpmTaskPageReqVO.class)))
+                .thenAnswer(invocation -> {
+                    BpmTaskPageReqVO bpmReqVO = invocation.getArgument(1);
+                    if (bpmReqVO.getPageNo() == 1 && bpmReqVO.getPageSize() >= 3) {
+                        return new PageResult<>(List.of(ignoredTask, firstMatchedTask, secondMatchedTask), 3L);
+                    }
+                    if (bpmReqVO.getPageNo() == 2 && bpmReqVO.getPageSize() == 1) {
+                        return new PageResult<>(List.of(firstMatchedTask), 3L);
+                    }
+                    return new PageResult<>(List.of(), 3L);
+                });
+
+        MesProBatchRecordExecutionApprovalPageReqVO reqVO = pageReq();
+        reqVO.setPageNo(2);
+        reqVO.setPageSize(1);
+        reqVO.setBatchCode("DONE-MATCH-PAGE");
+
+        PageResult<MesProBatchRecordExecutionApprovalRespVO> page;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(66L);
+            page = executionService.getApprovalDonePage(reqVO);
+        }
+
+        assertEquals(2L, page.getTotal());
+        assertEquals(1, page.getList().size());
+        assertEquals(secondMatched.getId(), page.getList().get(0).getExecutionId());
+        assertEquals("task-done-filter-page-match-2", page.getList().get(0).getBpmTaskId());
     }
 
     @Test

@@ -167,12 +167,10 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
         List<ApprovalTaskSummary> summaries = new ArrayList<>(summaryMap.values());
         summaries.sort(Comparator.comparing(MesProEdhrApprovalTaskAdapter::sortTime,
                 Comparator.nullsLast(Comparator.reverseOrder())));
-        long duplicateFetchedCount = workTaskPage.getList().size()
-                + candidateSignaturePage.getList().size()
-                - summaries.size();
+        long duplicateTotal = workTaskService.countApprovalCenterTodoDuplicateTasks(reqVO, context.isGlobalView());
         return new PageResult<>(slicePageRows(summaries, context.getPageNo(), context.getPageSize()),
                 safeTotal(workTaskPage) + safeTotal(candidateSignaturePage)
-                        - Math.max(duplicateFetchedCount, 0L));
+                        - Math.max(duplicateTotal, 0L));
     }
 
     private static MesProEdhrWorkTaskPageReqVO toReqVO(ApprovalTaskQueryContext context) {

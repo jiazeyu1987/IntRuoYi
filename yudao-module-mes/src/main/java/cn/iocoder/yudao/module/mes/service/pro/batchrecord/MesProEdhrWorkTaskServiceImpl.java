@@ -185,6 +185,17 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     @Override
+    public Long countApprovalCenterTodoDuplicateTasks(MesProEdhrWorkTaskPageReqVO reqVO, boolean globalView) {
+        String status = StrUtil.blankToDefault(reqVO.getStatus(), MesProEdhrWorkTaskStatus.TODO);
+        if (!Objects.equals(status, MesProEdhrWorkTaskStatus.TODO)
+                && !Objects.equals(status, MesProEdhrWorkTaskStatus.OVERDUE)) {
+            throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
+        }
+        Long userId = globalView ? null : requireLoginUserId();
+        return workTaskMapper.countApprovalCenterTodoDuplicateTasks(reqVO, userId, userId, status);
+    }
+
+    @Override
     public List<MesProEdhrWorkTaskDO> getApprovalTimelineTasks(Long workTaskId, Long executionId) {
         MesProEdhrWorkTaskDO sourceTask = requireTimelineSourceTask(workTaskId);
         ensureTimelineAccess(sourceTask);

@@ -101,6 +101,7 @@ import java.util.Set;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -162,6 +163,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private static final String VALIDATION_PROFILE_BATCH = "CONTROLLED_BATCH";
     private static final String VALIDATION_PROFILE_INTERNAL = "INTERNAL_TRACE";
     private static final String BATCH_RECORD_VERSION_STATUS_APPROVED = "APPROVED";
+    private static final int APPROVAL_FILTER_SCAN_PAGE_SIZE = 100;
 
     @Resource
     private MesProBatchRecordExecutionMapper executionMapper;
@@ -806,28 +808,34 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
 
     @Override
     public PageResult<MesProBatchRecordExecutionApprovalRespVO> getApprovalPendingPage(MesProBatchRecordExecutionApprovalPageReqVO pageReqVO) {
-        BpmTaskPageReqVO bpmReqVO = new BpmTaskPageReqVO();
-        bpmReqVO.setPageNo(pageReqVO.getPageNo());
-        bpmReqVO.setPageSize(pageReqVO.getPageSize());
-        bpmReqVO.setProcessDefinitionKey(EDHR_PROCESS_DEFINITION_KEY);
-        PageResult<Task> taskPage = bpmTaskService.getTaskTodoPage(requireLoginUserId(), bpmReqVO);
+        Long userId = requireLoginUserId();
+        if (hasApprovalPageFilter(pageReqVO)) {
+            return getFilteredApprovalPage(pageReqVO,
+                    bpmReqVO -> bpmTaskService.getTaskTodoPage(userId, bpmReqVO),
+                    this::buildPendingApprovalResp);
+        }
+        PageResult<Task> taskPage = bpmTaskService.getTaskTodoPage(userId,
+                buildApprovalBpmPageReqVO(pageReqVO.getPageNo(), pageReqVO.getPageSize()));
         List<MesProBatchRecordExecutionApprovalRespVO> list = taskPage.getList().stream()
                 .map(this::buildPendingApprovalResp)
                 .toList();
-        return applyApprovalPageFilters(pageReqVO, list, taskPage.getTotal());
+        return new PageResult<>(list, taskPage.getTotal());
     }
 
     @Override
     public PageResult<MesProBatchRecordExecutionApprovalRespVO> getApprovalDonePage(MesProBatchRecordExecutionApprovalPageReqVO pageReqVO) {
-        BpmTaskPageReqVO bpmReqVO = new BpmTaskPageReqVO();
-        bpmReqVO.setPageNo(pageReqVO.getPageNo());
-        bpmReqVO.setPageSize(pageReqVO.getPageSize());
-        bpmReqVO.setProcessDefinitionKey(EDHR_PROCESS_DEFINITION_KEY);
-        PageResult<HistoricTaskInstance> taskPage = bpmTaskService.getTaskDonePage(requireLoginUserId(), bpmReqVO);
+        Long userId = requireLoginUserId();
+        if (hasApprovalPageFilter(pageReqVO)) {
+            return getFilteredApprovalPage(pageReqVO,
+                    bpmReqVO -> bpmTaskService.getTaskDonePage(userId, bpmReqVO),
+                    this::buildDoneApprovalResp);
+        }
+        PageResult<HistoricTaskInstance> taskPage = bpmTaskService.getTaskDonePage(userId,
+                buildApprovalBpmPageReqVO(pageReqVO.getPageNo(), pageReqVO.getPageSize()));
         List<MesProBatchRecordExecutionApprovalRespVO> list = taskPage.getList().stream()
                 .map(this::buildDoneApprovalResp)
                 .toList();
-        return applyApprovalPageFilters(pageReqVO, list, taskPage.getTotal());
+        return new PageResult<>(list, taskPage.getTotal());
     }
 
     @Override
@@ -948,17 +956,62 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         return executionMapper.selectIdsByExecutionCode(executionCode);
     }
 
-    private PageResult<MesProBatchRecordExecutionApprovalRespVO> applyApprovalPageFilters(
+    private <T> PageResult<MesProBatchRecordExecutionApprovalRespVO> getFilteredApprovalPage(
             MesProBatchRecordExecutionApprovalPageReqVO pageReqVO,
-            List<MesProBatchRecordExecutionApprovalRespVO> list,
-            Long originalTotal) {
-        if (!hasApprovalPageFilter(pageReqVO)) {
-            return new PageResult<>(list, originalTotal);
+            Function<BpmTaskPageReqVO, PageResult<T>> pageLoader,
+            Function<T, MesProBatchRecordExecutionApprovalRespVO> rowMapper) {
+        int scanPageSize = Math.max(APPROVAL_FILTER_SCAN_PAGE_SIZE, safePageSize(pageReqVO.getPageSize()));
+        int scanPageNo = 1;
+        Long expectedTotal = null;
+        List<MesProBatchRecordExecutionApprovalRespVO> filteredRows = new ArrayList<>();
+        while (true) {
+            PageResult<T> taskPage = pageLoader.apply(buildApprovalBpmPageReqVO(scanPageNo, scanPageSize));
+            Objects.requireNonNull(taskPage, "EDHR_APPROVAL_BPM_PAGE_REQUIRED");
+            Objects.requireNonNull(taskPage.getList(), "EDHR_APPROVAL_BPM_PAGE_LIST_REQUIRED");
+            if (taskPage.getTotal() == null) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_CONTEXT_INVALID);
+            }
+            if (expectedTotal == null) {
+                expectedTotal = taskPage.getTotal();
+            } else if (!Objects.equals(expectedTotal, taskPage.getTotal())) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_CONTEXT_INVALID);
+            }
+            taskPage.getList().stream()
+                    .map(rowMapper)
+                    .filter(respVO -> matchesApprovalPageFilter(respVO, pageReqVO))
+                    .forEach(filteredRows::add);
+            if (taskPage.getList().isEmpty() || (long) scanPageNo * scanPageSize >= expectedTotal) {
+                break;
+            }
+            scanPageNo++;
         }
-        List<MesProBatchRecordExecutionApprovalRespVO> filtered = list.stream()
-                .filter(respVO -> matchesApprovalPageFilter(respVO, pageReqVO))
-                .toList();
-        return new PageResult<>(filtered, (long) filtered.size());
+        return new PageResult<>(sliceApprovalPageRows(filteredRows, pageReqVO.getPageNo(), pageReqVO.getPageSize()),
+                (long) filteredRows.size());
+    }
+
+    private BpmTaskPageReqVO buildApprovalBpmPageReqVO(Integer pageNo, Integer pageSize) {
+        BpmTaskPageReqVO bpmReqVO = new BpmTaskPageReqVO();
+        bpmReqVO.setPageNo(safePageNo(pageNo));
+        bpmReqVO.setPageSize(safePageSize(pageSize));
+        bpmReqVO.setProcessDefinitionKey(EDHR_PROCESS_DEFINITION_KEY);
+        return bpmReqVO;
+    }
+
+    private List<MesProBatchRecordExecutionApprovalRespVO> sliceApprovalPageRows(
+            List<MesProBatchRecordExecutionApprovalRespVO> rows, Integer pageNo, Integer pageSize) {
+        int safePageNo = safePageNo(pageNo);
+        int safePageSize = safePageSize(pageSize);
+        int fromIndex = Math.min((safePageNo - 1) * safePageSize, rows.size());
+        int toIndex = Math.min(fromIndex + safePageSize, rows.size());
+        return rows.subList(fromIndex, toIndex);
+    }
+
+    private int safePageNo(Integer pageNo) {
+        return pageNo == null || pageNo < 1 ? 1 : pageNo;
+    }
+
+    private int safePageSize(Integer pageSize) {
+        return pageSize == null || pageSize < 1 ? 10 : pageSize;
     }
 
     private boolean hasApprovalPageFilter(MesProBatchRecordExecutionApprovalPageReqVO pageReqVO) {
