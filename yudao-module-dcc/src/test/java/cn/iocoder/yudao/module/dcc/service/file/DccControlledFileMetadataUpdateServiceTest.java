@@ -133,7 +133,7 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         mockDocControl();
         mockTargetCategoryAndDirectory();
         when(fileTypeTaxonomyAdminService.resolveActivePath(8801L)).thenReturn(new DccFileTypeTaxonomyPath(
-                8801L, "技术文档", "01 plan 策划", "项目策划书", "草案", "归档件"));
+                8801L, "技术文档", "设计和开发策划阶段", "项目策划书", "草案", "归档件"));
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
         when(controlledFileMasterMapper.selectById(700L)).thenReturn(oldMaster());
         when(controlledFileMapper.selectListByMasterId(700L)).thenReturn(List.of(file));
@@ -144,7 +144,7 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         verify(controlledFileMapper).updateById(fileCaptor.capture());
         assertEquals(8801L, fileCaptor.getValue().getFileTypeTaxonomyId());
         assertEquals("技术文档", fileCaptor.getValue().getFileTypeLevel1());
-        assertEquals("01 plan 策划", fileCaptor.getValue().getFileTypeLevel2());
+        assertEquals("设计和开发策划阶段", fileCaptor.getValue().getFileTypeLevel2());
         assertEquals("项目策划书", fileCaptor.getValue().getFileTypeLevel3());
         assertEquals("草案", fileCaptor.getValue().getFileTypeLevel4());
         assertEquals("归档件", fileCaptor.getValue().getFileTypeLevel5());

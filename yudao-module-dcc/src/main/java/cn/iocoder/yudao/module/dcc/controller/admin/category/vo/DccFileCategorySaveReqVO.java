@@ -28,9 +28,9 @@ public class DccFileCategorySaveReqVO {
     private String remark;
     private String description;
 
-    @NotBlank(message = "类别阶段不能为空")
     private String lifecycleStage;
 
+    @NotNull(message = "默认文件分类不能为空")
     private Long fileTypeTaxonomyId;
 
     private Boolean distributionRequired;

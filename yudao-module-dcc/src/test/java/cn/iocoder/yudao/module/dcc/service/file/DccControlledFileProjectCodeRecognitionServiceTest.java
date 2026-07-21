@@ -530,7 +530,7 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
 
         DccControlledFileDO updated = captureUpdatedFile();
         assertEquals("技术文档", updated.getFileTypeLevel1());
-        assertEquals("输入阶段", updated.getFileTypeLevel2());
+        assertNull(updated.getFileTypeLevel2());
         assertNull(updated.getFileTypeLevel3());
         assertNull(updated.getFileTypeLevel4());
         assertNull(updated.getFileTypeLevel5());
@@ -538,7 +538,7 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
         assertEquals("FILE_NAME_SHORTCUT", record.getRecognitionMethod());
         assertEquals("技术文档", record.getFileTypeLevel1());
-        assertEquals("输入阶段", record.getFileTypeLevel2());
+        assertNull(record.getFileTypeLevel2());
         assertNull(record.getFileTypeLevel3());
         assertNull(record.getFileTypeLevel4());
         assertNull(record.getFileTypeLevel5());
@@ -636,17 +636,17 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
 
         DccControlledFileDO updated = captureUpdatedFile();
         assertEquals("技术文档", updated.getFileTypeLevel1());
-        assertEquals("输入阶段", updated.getFileTypeLevel2());
+        assertNull(updated.getFileTypeLevel2());
 
         DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
         assertEquals("DIRECTORY_RULE", record.getRecognitionMethod());
         assertEquals("一次性使用指引导管（三类）", record.getMatchText());
         assertEquals("技术文档", record.getFileTypeLevel1());
-        assertEquals("输入阶段", record.getFileTypeLevel2());
+        assertNull(record.getFileTypeLevel2());
     }
 
     @Test
-    void recognizeProjectCode_mapsMatchedFileCategoryLifecycleStageToFileTypePath() throws Exception {
+    void recognizeProjectCode_matchedCategoryWithoutTaxonomyDoesNotDeriveLegacyLifecycleStage() throws Exception {
         DccProjectCodeDO project = projectCode(242L, "冠脉球囊扩张导管", "IRPTCA");
         mockReadableFile(fileInDirectory(1003L),
                 sourceFile("05 项目立项书 R&D-IRPTCA-005.pdf"),
@@ -660,16 +660,18 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         recognitionService.recognizeProjectCode(99L, 900L);
 
         DccControlledFileDO updated = captureUpdatedFile();
+        assertNull(updated.getFileTypeTaxonomyId());
         assertEquals("技术文档", updated.getFileTypeLevel1());
-        assertEquals(DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), updated.getFileTypeLevel2());
-        assertEquals("项目立项书", updated.getFileTypeLevel3());
+        assertNull(updated.getFileTypeLevel2());
+        assertNull(updated.getFileTypeLevel3());
         assertNull(updated.getFileTypeLevel4());
         assertNull(updated.getFileTypeLevel5());
 
         DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertNull(record.getFileTypeTaxonomyId());
         assertEquals("技术文档", record.getFileTypeLevel1());
-        assertEquals(DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), record.getFileTypeLevel2());
-        assertEquals("项目立项书", record.getFileTypeLevel3());
+        assertNull(record.getFileTypeLevel2());
+        assertNull(record.getFileTypeLevel3());
         assertNull(record.getFileTypeLevel4());
         assertNull(record.getFileTypeLevel5());
     }
@@ -687,7 +689,7 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         category.setFileTypeTaxonomyId(8801L);
         when(categoryMapper.selectList()).thenReturn(List.of(category));
         when(fileTypeTaxonomyAdminService.resolveActivePath(8801L)).thenReturn(new DccFileTypeTaxonomyPath(
-                8801L, "技术文档", "01 plan 策划", "项目策划书", "草案", "归档件"));
+                8801L, "技术文档", taxonomyStageName(DccFileCategoryLifecycleStageEnum.PLAN), "项目策划书", "草案", "归档件"));
         when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
 
         recognitionService.recognizeProjectCode(99L, 900L);
@@ -695,7 +697,7 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         DccControlledFileDO updated = captureUpdatedFile();
         assertEquals(8801L, updated.getFileTypeTaxonomyId());
         assertEquals("技术文档", updated.getFileTypeLevel1());
-        assertEquals("01 plan 策划", updated.getFileTypeLevel2());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.PLAN), updated.getFileTypeLevel2());
         assertEquals("项目策划书", updated.getFileTypeLevel3());
         assertEquals("草案", updated.getFileTypeLevel4());
         assertEquals("归档件", updated.getFileTypeLevel5());
@@ -703,7 +705,7 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
         assertEquals(8801L, record.getFileTypeTaxonomyId());
         assertEquals("技术文档", record.getFileTypeLevel1());
-        assertEquals("01 plan 策划", record.getFileTypeLevel2());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.PLAN), record.getFileTypeLevel2());
         assertEquals("项目策划书", record.getFileTypeLevel3());
         assertEquals("草案", record.getFileTypeLevel4());
         assertEquals("归档件", record.getFileTypeLevel5());
@@ -1129,6 +1131,17 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
                 .active(Boolean.TRUE)
                 .lifecycleStage(lifecycleStage)
                 .build();
+    }
+
+    private String taxonomyStageName(DccFileCategoryLifecycleStageEnum lifecycleStage) {
+        return switch (lifecycleStage) {
+            case PLAN -> "设计和开发策划阶段";
+            case INPUT -> "设计和开发输入阶段";
+            case OUTPUT -> "设计和开发输出阶段";
+            case VERIFICATION -> "设计和开发验证";
+            case VALIDATION -> "设计确认";
+            case TRANSFER -> "设计和开发转换阶段";
+        };
     }
 
     private void mockTechnicalDirectoryPath() {

@@ -30,7 +30,7 @@ class DccFileTypeTaxonomyAdminServiceImplTest extends BaseDbUnitTest {
     @Test
     void createFiveLevelPath_shouldPersistComputedLevelsAndResolvePath() {
         Long level1 = createTaxonomy(null, "TECH", "技术文档", 1);
-        Long level2 = createTaxonomy(level1, "PLAN", "01 plan 策划", 2);
+        Long level2 = createTaxonomy(level1, "PLAN", "设计和开发策划阶段", 2);
         Long level3 = createTaxonomy(level2, "PLAN-BOOK", "项目策划书", 3);
         Long level4 = createTaxonomy(level3, "PLAN-BOOK-DRAFT", "草案", 4);
         Long level5 = createTaxonomy(level4, "PLAN-BOOK-ARCHIVE", "归档件", 5);
@@ -43,7 +43,7 @@ class DccFileTypeTaxonomyAdminServiceImplTest extends BaseDbUnitTest {
 
         DccFileTypeTaxonomyPath path = taxonomyAdminService.resolveActivePath(level5);
         assertEquals("技术文档", path.level1());
-        assertEquals("01 plan 策划", path.level2());
+        assertEquals("设计和开发策划阶段", path.level2());
         assertEquals("项目策划书", path.level3());
         assertEquals("草案", path.level4());
         assertEquals("归档件", path.level5());
@@ -74,7 +74,7 @@ class DccFileTypeTaxonomyAdminServiceImplTest extends BaseDbUnitTest {
     @Test
     void deleteParentWithChildren_shouldFailFast() {
         Long parent = createTaxonomy(null, "TECH-DELETE", "技术文档-删除保护", 1);
-        createTaxonomy(parent, "PLAN-DELETE", "01 plan 策划-删除保护", 2);
+        createTaxonomy(parent, "PLAN-DELETE", "设计和开发策划阶段-删除保护", 2);
 
         assertServiceException(() -> taxonomyAdminService.deleteTaxonomy(parent),
                 FILE_TYPE_TAXONOMY_DELETE_CHILD_EXISTS);

@@ -87,8 +87,7 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
     public Long createCategory(DccFileCategorySaveReqVO reqVO) {
         DccFileCategoryDO category = BeanUtils.toBean(reqVO, DccFileCategoryDO.class);
         applyLocalSourceDefault(category);
-        normalizeAndValidateLifecycleStage(category);
-        validateFileTypeTaxonomy(category.getFileTypeTaxonomyId());
+        applyLifecycleStageFromFileTypeTaxonomy(category);
         applyRequirementDefaults(category);
         categoryMapper.insert(category);
         return category.getId();
@@ -99,8 +98,7 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
     public void updateCategory(DccFileCategorySaveReqVO reqVO) {
         validateCategoryExists(reqVO.getId());
         DccFileCategoryDO category = BeanUtils.toBean(reqVO, DccFileCategoryDO.class);
-        normalizeAndValidateLifecycleStage(category);
-        validateFileTypeTaxonomy(category.getFileTypeTaxonomyId());
+        applyLifecycleStageFromFileTypeTaxonomy(category);
         categoryMapper.updateById(category);
     }
 
@@ -279,23 +277,45 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
         categoryMapper.insert(category);
     }
 
-    private void normalizeAndValidateLifecycleStage(DccFileCategoryDO category) {
-        String stage = category.getLifecycleStage();
-        if (!StringUtils.hasText(stage)) {
-            throw exception(FILE_CATEGORY_LIFECYCLE_STAGE_INVALID, category.getCode());
-        }
-        String normalizedStage = stage.trim().toUpperCase();
-        if (!DccFileCategoryLifecycleStageEnum.isValid(normalizedStage)) {
-            throw exception(FILE_CATEGORY_LIFECYCLE_STAGE_INVALID, stage);
-        }
-        category.setLifecycleStage(normalizedStage);
+    private void applyLifecycleStageFromFileTypeTaxonomy(DccFileCategoryDO category) {
+        DccFileTypeTaxonomyPath path = validateFileTypeTaxonomy(category.getFileTypeTaxonomyId());
+        category.setLifecycleStage(resolveLifecycleStageFromTaxonomyStage(path.level2(), category.getCode()));
     }
 
-    private void validateFileTypeTaxonomy(Long fileTypeTaxonomyId) {
+    private DccFileTypeTaxonomyPath validateFileTypeTaxonomy(Long fileTypeTaxonomyId) {
         if (fileTypeTaxonomyId == null) {
-            return;
+            throw exception(FILE_CATEGORY_LIFECYCLE_STAGE_INVALID, "fileTypeTaxonomyId");
         }
-        fileTypeTaxonomyAdminService.resolveActivePath(fileTypeTaxonomyId);
+        return fileTypeTaxonomyAdminService.resolveActivePath(fileTypeTaxonomyId);
+    }
+
+    private String resolveLifecycleStageFromTaxonomyStage(String taxonomyStageName, String categoryCode) {
+        if (!StringUtils.hasText(taxonomyStageName)) {
+            throw exception(FILE_CATEGORY_LIFECYCLE_STAGE_INVALID, categoryCode);
+        }
+        String normalizedStageName = taxonomyStageName.trim().toLowerCase();
+        if (normalizedStageName.contains("策划") || normalizedStageName.contains("plan")
+                || Objects.equals(normalizedStageName, "清单")) {
+            return DccFileCategoryLifecycleStageEnum.PLAN.getCode();
+        }
+        if (normalizedStageName.contains("输入") || normalizedStageName.contains("input")) {
+            return DccFileCategoryLifecycleStageEnum.INPUT.getCode();
+        }
+        if (normalizedStageName.contains("输出") || normalizedStageName.contains("output")) {
+            return DccFileCategoryLifecycleStageEnum.OUTPUT.getCode();
+        }
+        if (normalizedStageName.contains("验证") || normalizedStageName.contains("verification")) {
+            return DccFileCategoryLifecycleStageEnum.VERIFICATION.getCode();
+        }
+        if (normalizedStageName.contains("确认") || normalizedStageName.contains("validation")) {
+            return DccFileCategoryLifecycleStageEnum.VALIDATION.getCode();
+        }
+        if (normalizedStageName.contains("转换") || normalizedStageName.contains("转移")
+                || normalizedStageName.contains("注册资料") || normalizedStageName.contains("变更")
+                || normalizedStageName.contains("transfer")) {
+            return DccFileCategoryLifecycleStageEnum.TRANSFER.getCode();
+        }
+        throw exception(FILE_CATEGORY_LIFECYCLE_STAGE_INVALID, taxonomyStageName);
     }
 
     public static String resolveLifecycleStageForCategory(String code, String name) {

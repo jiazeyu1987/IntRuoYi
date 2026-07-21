@@ -338,11 +338,11 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
         DccControlledFileDO legacyStage = insertControlledFile(projectCode.getId(), "A-002",
                 "风险管理计划.docx", "旧阶段", null);
         DccControlledFileDO missingFileType = insertControlledFile(projectCode.getId(), "A-003",
-                "项目策划书-缺类型.pdf", DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), null);
+                "项目策划书-缺类型.pdf", taxonomyStageName(DccFileCategoryLifecycleStageEnum.PLAN), null);
         DccControlledFileDO invalidFileType = insertControlledFile(projectCode.getId(), "A-004",
-                "项目策划书-旧类型.pdf", DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), "已停用类型");
+                "项目策划书-旧类型.pdf", taxonomyStageName(DccFileCategoryLifecycleStageEnum.PLAN), "已停用类型");
         insertControlledFile(projectCode.getId(), "A-003",
-                "已分类.pdf", DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), "项目策划书");
+                "已分类.pdf", taxonomyStageName(DccFileCategoryLifecycleStageEnum.PLAN), "项目策划书");
         DccControlledFileDO previousUnclassified = insertControlledFile(projectCode.getId(), "A-004",
                 "未知文件.pdf", "未分类", "未分类文件类型");
         insertControlledFile(projectCode.getId(), "A-005",
@@ -394,11 +394,11 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), file.getId());
 
         assertTrue(Boolean.TRUE.equals(result.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), result.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.PLAN), result.getTargetStage());
         assertEquals("项目策划书", result.getTargetFileType());
         DccControlledFileDO updated = controlledFileMapper.selectById(file.getId());
         assertEquals("技术文档", updated.getFileTypeLevel1());
-        assertEquals(DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), updated.getFileTypeLevel2());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.PLAN), updated.getFileTypeLevel2());
         assertEquals("项目策划书", updated.getFileTypeLevel3());
     }
 
@@ -411,18 +411,18 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 "IRPTCA-项目策划书-V1.pdf", null, null);
         mockVisibleAssociatedFiles(userId, file);
         when(fileTypeTaxonomyAdminService.resolveActivePath(8801L)).thenReturn(new DccFileTypeTaxonomyPath(
-                8801L, "技术文档", "01 plan 策划", "项目策划书", "草案", "归档件"));
+                8801L, "技术文档", taxonomyStageName(DccFileCategoryLifecycleStageEnum.PLAN), "项目策划书", "草案", "归档件"));
 
         DccProjectCodeAssociatedFileAiCategoryRespVO result =
                 projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), file.getId());
 
         assertTrue(Boolean.TRUE.equals(result.getMatched()));
-        assertEquals("01 plan 策划", result.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.PLAN), result.getTargetStage());
         assertEquals("项目策划书", result.getTargetFileType());
         DccControlledFileDO updated = controlledFileMapper.selectById(file.getId());
         assertEquals(8801L, updated.getFileTypeTaxonomyId());
         assertEquals("技术文档", updated.getFileTypeLevel1());
-        assertEquals("01 plan 策划", updated.getFileTypeLevel2());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.PLAN), updated.getFileTypeLevel2());
         assertEquals("项目策划书", updated.getFileTypeLevel3());
         assertEquals("草案", updated.getFileTypeLevel4());
         assertEquals("归档件", updated.getFileTypeLevel5());
@@ -443,11 +443,11 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), file.getId());
 
         assertTrue(Boolean.TRUE.equals(result.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.INPUT.getLabel(), result.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.INPUT), result.getTargetStage());
         assertEquals("设计和开发输入报告", result.getTargetFileType());
         DccControlledFileDO updated = controlledFileMapper.selectById(file.getId());
         assertEquals("技术文档", updated.getFileTypeLevel1());
-        assertEquals(DccFileCategoryLifecycleStageEnum.INPUT.getLabel(), updated.getFileTypeLevel2());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.INPUT), updated.getFileTypeLevel2());
         assertEquals("设计和开发输入报告", updated.getFileTypeLevel3());
     }
 
@@ -577,73 +577,73 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), finishedDrawing.getId());
 
         assertTrue(Boolean.TRUE.equals(registrationResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.INPUT.getLabel(), registrationResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.INPUT), registrationResult.getTargetStage());
         assertEquals("临床注册路径分析", registrationResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(initiationResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), initiationResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.PLAN), initiationResult.getTargetStage());
         assertEquals("项目立项书", initiationResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(regulationResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.INPUT.getLabel(), regulationResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.INPUT), regulationResult.getTargetStage());
         assertEquals("法规、标准清单", regulationResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(designInputResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.INPUT.getLabel(), designInputResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.INPUT), designInputResult.getTargetStage());
         assertEquals("同类产品测试方案、报告", designInputResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(packageResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), packageResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.VALIDATION), packageResult.getTargetStage());
         assertEquals("运输包装验证方案/报告", packageResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(transferResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), transferResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.VALIDATION), transferResult.getTargetStage());
         assertEquals("设计转移方案/报告", transferResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(productionEquipmentResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.OUTPUT.getLabel(), productionEquipmentResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.OUTPUT), productionEquipmentResult.getTargetStage());
         assertEquals("生产用设备清单", productionEquipmentResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(bomResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.OUTPUT.getLabel(), bomResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.OUTPUT), bomResult.getTargetStage());
         assertEquals("BOM表", bomResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(instructionResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.OUTPUT.getLabel(), instructionResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.OUTPUT), instructionResult.getTargetStage());
         assertEquals("产品说明书", instructionResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(purchaseListResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.OUTPUT.getLabel(), purchaseListResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.OUTPUT), purchaseListResult.getTargetStage());
         assertEquals("物资采购清单", purchaseListResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(riskReportResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.OUTPUT.getLabel(), riskReportResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.OUTPUT), riskReportResult.getTargetStage());
         assertEquals("风险管理报告", riskReportResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(shelfLifeReportResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), shelfLifeReportResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.VALIDATION), shelfLifeReportResult.getTargetStage());
         assertEquals("货架寿命验证方案/报告", shelfLifeReportResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(performanceReportResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), performanceReportResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.VALIDATION), performanceReportResult.getTargetStage());
         assertEquals("性能评价方案和报告", performanceReportResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(processMasterPlanResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), processMasterPlanResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.VALIDATION), processMasterPlanResult.getTargetStage());
         assertEquals("产品过程确认主计划", processMasterPlanResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(oqProtocolResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), oqProtocolResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.VALIDATION), oqProtocolResult.getTargetStage());
         assertEquals("过程运行确认（OQ）方案", oqProtocolResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(oqReportResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), oqReportResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.VALIDATION), oqReportResult.getTargetStage());
         assertEquals("过程运行确认（OQ）报告", oqReportResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(pqProtocolResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), pqProtocolResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.VALIDATION), pqProtocolResult.getTargetStage());
         assertEquals("过程性能确认（PQ）方案", pqProtocolResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(pqReportResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), pqReportResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.VALIDATION), pqReportResult.getTargetStage());
         assertEquals("过程性能确认（PQ）报告", pqReportResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(processSummaryResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), processSummaryResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.VALIDATION), processSummaryResult.getTargetStage());
         assertEquals("过程确认总结报告", processSummaryResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(sterilizationResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), sterilizationResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.VALIDATION), sterilizationResult.getTargetStage());
         assertEquals("灭菌确认方案/报告", sterilizationResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(workInstructionResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.OUTPUT.getLabel(), workInstructionResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.OUTPUT), workInstructionResult.getTargetStage());
         assertEquals("工序卡/作业指导书", workInstructionResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(processInspectionResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.OUTPUT.getLabel(), processInspectionResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.OUTPUT), processInspectionResult.getTargetStage());
         assertEquals("过程检验规程", processInspectionResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(finishedDrawingResult.getMatched()));
-        assertEquals(DccFileCategoryLifecycleStageEnum.OUTPUT.getLabel(), finishedDrawingResult.getTargetStage());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.OUTPUT), finishedDrawingResult.getTargetStage());
         assertEquals("成品图纸", finishedDrawingResult.getTargetFileType());
     }
 
@@ -687,7 +687,7 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
 
         DccControlledFileDO updated = controlledFileMapper.selectById(file.getId());
         assertEquals("QMS文档", updated.getFileTypeLevel1());
-        assertEquals(DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), updated.getFileTypeLevel2());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.PLAN), updated.getFileTypeLevel2());
         assertEquals("项目策划书", updated.getFileTypeLevel3());
         assertEquals("现有四级分类", updated.getFileTypeLevel4());
         assertEquals("现有五级分类", updated.getFileTypeLevel5());
@@ -717,7 +717,7 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
         DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
         insertCategory("DCC_FVM_DHF_005", "项目策划书", DccFileCategoryLifecycleStageEnum.PLAN);
         DccControlledFileDO file = insertControlledFile(projectCode.getId(), "A-001",
-                "风险管理计划.docx", DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), "项目策划书");
+                "风险管理计划.docx", taxonomyStageName(DccFileCategoryLifecycleStageEnum.PLAN), "项目策划书");
         file.setFileTypeLevel1("QMS文档");
         file.setFileTypeLevel4("现有四级分类");
         file.setFileTypeLevel5("现有五级分类");
@@ -730,7 +730,7 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
 
         DccControlledFileDO updated = controlledFileMapper.selectById(file.getId());
         assertEquals("QMS文档", updated.getFileTypeLevel1());
-        assertEquals(DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), updated.getFileTypeLevel2());
+        assertEquals(taxonomyStageName(DccFileCategoryLifecycleStageEnum.PLAN), updated.getFileTypeLevel2());
         assertEquals("项目策划书", updated.getFileTypeLevel3());
         assertEquals("现有四级分类", updated.getFileTypeLevel4());
         assertEquals("现有五级分类", updated.getFileTypeLevel5());
@@ -1021,12 +1021,26 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
         return controlledFile;
     }
 
+    private String taxonomyStageName(DccFileCategoryLifecycleStageEnum lifecycleStage) {
+        return switch (lifecycleStage) {
+            case PLAN -> "设计和开发策划阶段";
+            case INPUT -> "设计和开发输入阶段";
+            case OUTPUT -> "设计和开发输出阶段";
+            case VERIFICATION -> "设计和开发验证";
+            case VALIDATION -> "设计确认";
+            case TRANSFER -> "设计和开发转换阶段";
+        };
+    }
+
     private void insertCategory(String code, String name, DccFileCategoryLifecycleStageEnum lifecycleStage) {
         insertCategory(code, name, lifecycleStage, null);
     }
 
     private void insertCategory(String code, String name, DccFileCategoryLifecycleStageEnum lifecycleStage,
                                 Long fileTypeTaxonomyId) {
+        Long resolvedTaxonomyId = fileTypeTaxonomyId != null ? fileTypeTaxonomyId : 10_000L + Math.abs((long) code.hashCode());
+        when(fileTypeTaxonomyAdminService.resolveActivePath(resolvedTaxonomyId)).thenReturn(new DccFileTypeTaxonomyPath(
+                resolvedTaxonomyId, "技术文档", taxonomyStageName(lifecycleStage), name, null, null));
         categoryMapper.insert(DccFileCategoryDO.builder()
                 .code(code)
                 .name(name)
@@ -1034,7 +1048,7 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 .sort(1)
                 .source("FVM")
                 .lifecycleStage(lifecycleStage.getCode())
-                .fileTypeTaxonomyId(fileTypeTaxonomyId)
+                .fileTypeTaxonomyId(resolvedTaxonomyId)
                 .distributionRequired(Boolean.FALSE)
                 .trainingRequired(Boolean.FALSE)
                 .build());

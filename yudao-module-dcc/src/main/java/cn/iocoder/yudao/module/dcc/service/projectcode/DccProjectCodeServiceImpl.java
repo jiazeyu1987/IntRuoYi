@@ -26,7 +26,6 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAssignmen
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeImportBatchMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeImportRowMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
-import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryLifecycleStageEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportActionConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportStatusConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
@@ -95,9 +94,6 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
             "dcc:project-code-assignment:revoke",
             "dcc:project-code-assignment:audit:query"
     };
-    private static final Set<String> LIFECYCLE_STAGE_LABELS = Arrays.stream(DccFileCategoryLifecycleStageEnum.values())
-            .map(DccFileCategoryLifecycleStageEnum::getLabel)
-            .collect(Collectors.toUnmodifiableSet());
     private static final Map<String, List<String>> CATEGORY_MATCH_ALIASES = Map.ofEntries(
             Map.entry("临床注册路径分析", List.of("注册临床路径")),
             Map.entry("项目立项书", List.of("项目立项申请书", "项目建议书")),
@@ -266,13 +262,19 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
         LambdaUpdateWrapper<DccControlledFileDO> updateWrapper = new LambdaUpdateWrapper<DccControlledFileDO>()
                 .eq(DccControlledFileDO::getId, fileId);
         if (target.taxonomyId() != null) {
+            String fileTypeLevel1 = StrUtil.trimToNull(controlledFile.getFileTypeLevel1()) == null
+                    ? target.level1() : controlledFile.getFileTypeLevel1();
+            String fileTypeLevel4 = StrUtil.trimToNull(controlledFile.getFileTypeLevel4()) == null
+                    ? target.level4() : controlledFile.getFileTypeLevel4();
+            String fileTypeLevel5 = StrUtil.trimToNull(controlledFile.getFileTypeLevel5()) == null
+                    ? target.level5() : controlledFile.getFileTypeLevel5();
             updateWrapper
                     .set(DccControlledFileDO::getFileTypeTaxonomyId, target.taxonomyId())
-                    .set(DccControlledFileDO::getFileTypeLevel1, target.level1())
+                    .set(DccControlledFileDO::getFileTypeLevel1, fileTypeLevel1)
                     .set(DccControlledFileDO::getFileTypeLevel2, target.level2())
                     .set(DccControlledFileDO::getFileTypeLevel3, target.level3())
-                    .set(DccControlledFileDO::getFileTypeLevel4, target.level4())
-                    .set(DccControlledFileDO::getFileTypeLevel5, target.level5());
+                    .set(DccControlledFileDO::getFileTypeLevel4, fileTypeLevel4)
+                    .set(DccControlledFileDO::getFileTypeLevel5, fileTypeLevel5);
             applyOriginalValueCondition(updateWrapper, DccControlledFileDO::getFileTypeTaxonomyId,
                     controlledFile.getFileTypeTaxonomyId());
             applyOriginalValueCondition(updateWrapper, DccControlledFileDO::getFileTypeLevel1,
@@ -383,19 +385,27 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     private List<DccFileCategoryDO> listActiveAiCategories() {
         return categoryMapper.selectList().stream()
                 .filter(category -> Boolean.TRUE.equals(category.getActive()))
-                .filter(category -> resolveLifecycleStageLabel(category.getLifecycleStage()) != null)
+                .filter(category -> category.getFileTypeTaxonomyId() != null)
                 .toList();
     }
 
     private boolean requiresAiCategory(DccControlledFileDO file, List<DccFileCategoryDO> activeCategories) {
+        Long taxonomyId = file.getFileTypeTaxonomyId();
+        if (taxonomyId != null && activeCategories.stream()
+                .anyMatch(category -> Objects.equals(category.getFileTypeTaxonomyId(), taxonomyId))) {
+            return false;
+        }
         String stage = StrUtil.trimToNull(file.getFileTypeLevel2());
         String fileType = StrUtil.trimToNull(file.getFileTypeLevel3());
-        if (stage == null || !LIFECYCLE_STAGE_LABELS.contains(stage) || fileType == null) {
+        if (stage == null || fileType == null || Objects.equals(stage, UNCLASSIFIED_STAGE)
+                || Objects.equals(fileType, UNCLASSIFIED_FILE_TYPE)) {
             return true;
         }
-        return activeCategories.stream().noneMatch(category ->
-                Objects.equals(stage, resolveLifecycleStageLabel(category.getLifecycleStage()))
-                        && Objects.equals(fileType, StrUtil.trimToNull(category.getName())));
+        return activeCategories.stream().noneMatch(category -> {
+            DccFileTypeTaxonomyPath path = resolveCategoryTaxonomyPath(category);
+            return Objects.equals(stage, StrUtil.trimToNull(path.level2()))
+                    && Objects.equals(fileType, StrUtil.trimToNull(path.level3()));
+        });
     }
 
     private FileTypeCategoryTarget resolveAiCategoryTarget(DccControlledFileDO controlledFile,
@@ -424,28 +434,20 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
                     .collect(Collectors.joining("、"));
             return FileTypeCategoryTarget.ambiguous("匹配到多个同分分类：" + categoryNames);
         }
-        DccFileCategoryDO matchedCategory = bestCategories.get(0);
-        if (matchedCategory.getFileTypeTaxonomyId() != null) {
-            DccFileTypeTaxonomyPath path =
-                    fileTypeTaxonomyAdminService.resolveActivePath(matchedCategory.getFileTypeTaxonomyId());
-            return new FileTypeCategoryTarget(
-                    StrUtil.trim(path.level2()),
-                    StrUtil.trim(path.level3()),
-                    true,
-                    false,
-                    "MATCHED",
-                    null,
-                    path.id(),
-                    path.level1(),
-                    path.level2(),
-                    path.level3(),
-                    path.level4(),
-                    path.level5());
-        }
-        String stage = resolveLifecycleStageLabel(matchedCategory.getLifecycleStage());
-        String fileType = StrUtil.trim(matchedCategory.getName());
-        return new FileTypeCategoryTarget(stage, fileType, true, false, "MATCHED", null,
-                null, TECHNICAL_FILE_TYPE_LEVEL1, stage, fileType, null, null);
+        DccFileTypeTaxonomyPath path = resolveCategoryTaxonomyPath(bestCategories.get(0));
+        return new FileTypeCategoryTarget(
+                StrUtil.trim(path.level2()),
+                StrUtil.trim(path.level3()),
+                true,
+                false,
+                "MATCHED",
+                null,
+                path.id(),
+                path.level1(),
+                path.level2(),
+                path.level3(),
+                path.level4(),
+                path.level5());
     }
 
     private int categoryMatchScore(List<String> fileMatchTexts, DccFileCategoryDO category) {
@@ -495,15 +497,8 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
                 .toList();
     }
 
-    private String resolveLifecycleStageLabel(String lifecycleStage) {
-        String normalizedStage = StrUtil.trimToNull(lifecycleStage);
-        if (normalizedStage == null) {
-            return null;
-        }
-        String stageCode = normalizedStage.toUpperCase();
-        return DccFileCategoryLifecycleStageEnum.CODES.contains(stageCode)
-                ? DccFileCategoryLifecycleStageEnum.valueOf(stageCode).getLabel()
-                : null;
+    private DccFileTypeTaxonomyPath resolveCategoryTaxonomyPath(DccFileCategoryDO category) {
+        return fileTypeTaxonomyAdminService.resolveActivePath(category.getFileTypeTaxonomyId());
     }
 
     private String normalizeCategoryMatchText(String value) {

@@ -18,7 +18,6 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionCl
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRecordMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAliasMappingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
-import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryLifecycleStageEnum;
 import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyAdminService;
 import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyPath;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
@@ -1030,13 +1029,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             return new FileTypeLevels(path.id(), path.level1(), path.level2(), path.level3(),
                     path.level4(), path.level5());
         }
-        String categoryName = StrUtil.trimToNull(matchedCategory.getName());
-        String lifecycleStage = StrUtil.trimToNull(matchedCategory.getLifecycleStage());
-        String lifecycleStageLabel = resolveLifecycleStageLabel(lifecycleStage);
-        if (lifecycleStageLabel != null) {
-            return new FileTypeLevels(null, "技术文档", lifecycleStageLabel, categoryName, null, null);
-        }
-        return new FileTypeLevels(null, "技术文档", categoryName, null, null, null);
+        return new FileTypeLevels(null, "技术文档", null, null, null, null);
     }
 
     private boolean matchesFileCategory(DirectoryContext directoryContext, String sourceFileName,
@@ -1052,16 +1045,6 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         }
         return normalizeCategoryMatchText(directoryPath).contains(normalizedCategoryName)
                 || normalizeCategoryMatchText(sourceFileName).contains(normalizedCategoryName);
-    }
-
-    private String resolveLifecycleStageLabel(String lifecycleStage) {
-        if (lifecycleStage == null) {
-            return null;
-        }
-        String normalizedStage = lifecycleStage.trim().toUpperCase(Locale.ROOT);
-        return DccFileCategoryLifecycleStageEnum.CODES.contains(normalizedStage)
-                ? DccFileCategoryLifecycleStageEnum.valueOf(normalizedStage).getLabel()
-                : null;
     }
 
     private String normalizeCategoryMatchText(String value) {

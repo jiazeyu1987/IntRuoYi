@@ -130,7 +130,9 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
         reqVO.setSource("LOCAL");
         reqVO.setRemark("seed");
         reqVO.setDescription("seed");
-        reqVO.setLifecycleStage("PLAN");
+        reqVO.setLifecycleStage("CLIENT_IGNORED");
+        reqVO.setFileTypeTaxonomyId(8801L);
+        mockTaxonomyPath(8801L, "设计和开发策划阶段");
 
         Long categoryId = categoryAdminService.createCategory(reqVO);
 
@@ -147,7 +149,9 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
         reqVO.setName("Local No Source");
         reqVO.setActive(Boolean.TRUE);
         reqVO.setSort(1);
-        reqVO.setLifecycleStage("INPUT");
+        reqVO.setLifecycleStage("CLIENT_IGNORED");
+        reqVO.setFileTypeTaxonomyId(8802L);
+        mockTaxonomyPath(8802L, "设计和开发输入阶段");
 
         Long categoryId = categoryAdminService.createCategory(reqVO);
 
@@ -164,20 +168,20 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
         reqVO.setActive(Boolean.TRUE);
         reqVO.setSort(1);
         reqVO.setSource("LOCAL");
-        reqVO.setLifecycleStage("PLAN");
+        reqVO.setLifecycleStage("CLIENT_IGNORED");
         reqVO.setFileTypeTaxonomyId(8801L);
-        when(fileTypeTaxonomyAdminService.resolveActivePath(8801L)).thenReturn(new DccFileTypeTaxonomyPath(
-                8801L, "技术文档", "01 plan 策划", "项目策划书", "草案", "归档件"));
+        mockTaxonomyPath(8801L, "设计和开发策划阶段");
 
         Long categoryId = categoryAdminService.createCategory(reqVO);
 
         DccFileCategoryDO category = categoryMapper.selectById(categoryId);
         assertEquals(8801L, category.getFileTypeTaxonomyId());
+        assertEquals("PLAN", category.getLifecycleStage());
         verify(fileTypeTaxonomyAdminService).resolveActivePath(8801L);
     }
 
     @Test
-    void createCategory_missingLifecycleStage_failFast() {
+    void createCategory_missingFileTypeTaxonomy_failFast() {
         DccFileCategorySaveReqVO reqVO = new DccFileCategorySaveReqVO();
         reqVO.setCode("LOCAL-NO-STAGE");
         reqVO.setName("Local Missing Stage");
@@ -187,11 +191,11 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> categoryAdminService.createCategory(reqVO));
         assertEquals(FILE_CATEGORY_LIFECYCLE_STAGE_INVALID.getCode(), exception.getCode());
-        assertTrue(exception.getMessage().contains("LOCAL-NO-STAGE"));
+        assertTrue(exception.getMessage().contains("fileTypeTaxonomyId"));
     }
 
     @Test
-    void updateCategory_invalidLifecycleStage_failFast() {
+    void updateCategory_ignoresClientLifecycleStageAndDerivesFromTaxonomy() {
         DccFileCategoryDO category = createCategory("LOCAL-STAGE", "Stage", "LOCAL", true, 1);
         DccFileCategorySaveReqVO reqVO = new DccFileCategorySaveReqVO();
         reqVO.setId(category.getId());
@@ -200,11 +204,14 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
         reqVO.setActive(Boolean.TRUE);
         reqVO.setSort(2);
         reqVO.setLifecycleStage("UNKNOWN");
+        reqVO.setFileTypeTaxonomyId(8803L);
+        mockTaxonomyPath(8803L, "设计和开发输出阶段");
 
-        ServiceException exception = assertThrows(ServiceException.class,
-                () -> categoryAdminService.updateCategory(reqVO));
-        assertEquals(FILE_CATEGORY_LIFECYCLE_STAGE_INVALID.getCode(), exception.getCode());
-        assertTrue(exception.getMessage().contains("UNKNOWN"));
+        categoryAdminService.updateCategory(reqVO);
+
+        DccFileCategoryDO updated = categoryMapper.selectById(category.getId());
+        assertEquals("OUTPUT", updated.getLifecycleStage());
+        assertEquals(8803L, updated.getFileTypeTaxonomyId());
     }
 
     @Test
@@ -362,6 +369,11 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals(1, categoryMapper.selectList(DccFileCategoryDO::getId, category.getId()).size());
         assertEquals(1, permissionRuleMapper.selectList(DccFileCategoryPermissionRuleDO::getCategoryId,
                 category.getId()).size());
+    }
+
+    private void mockTaxonomyPath(Long id, String stageName) {
+        when(fileTypeTaxonomyAdminService.resolveActivePath(id)).thenReturn(new DccFileTypeTaxonomyPath(
+                id, "技术文档", stageName, "测试文件类型", null, null));
     }
 
     private DccFileCategoryDO createCategory(String code, String name, String source, boolean active, int sort) {
