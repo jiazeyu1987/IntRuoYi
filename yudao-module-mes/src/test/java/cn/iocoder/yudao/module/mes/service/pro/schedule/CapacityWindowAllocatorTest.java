@@ -53,6 +53,29 @@ class CapacityWindowAllocatorTest {
     }
 
     @Test
+    void buildShiftWindows_shouldNotTreatPlanEndDateAsAutoScheduleHorizon() {
+        MesMdProductionLineDO line = MesMdProductionLineDO.builder().id(10L).calendarPlanId(20L).build();
+        MesCalPlanDO plan = MesCalPlanDO.builder()
+                .id(20L)
+                .startDate(LocalDateTime.of(2026, 5, 13, 0, 0))
+                .endDate(LocalDateTime.of(2026, 5, 13, 0, 0))
+                .build();
+        MesCalPlanShiftDO shift = shift(30L, "DAY", "08:00", "12:00");
+        MesProCapacityPlanDO futureCapacity = MesProCapacityPlanDO.builder()
+                .lineId(10L)
+                .calendarDate(LocalDateTime.of(2026, 5, 14, 0, 0))
+                .shiftId(30L)
+                .capacityMinutes(240)
+                .build();
+
+        Map<Long, List<CapacityWindowAllocator.ShiftWindow>> result = allocator.buildShiftWindows(
+                "PLANNED", Map.of(10L, line), Map.of(30L, shift), Map.of(20L, plan), List.of(futureCapacity), List.of());
+
+        assertEquals(1, result.get(10L).size());
+        assertEquals(LocalDate.of(2026, 5, 14), result.get(10L).get(0).calendarDate);
+    }
+
+    @Test
     void filterWindowsForScheduleProcess_shouldExcludeRestAndSeparateDayNightWindows() {
         List<CapacityWindowAllocator.ShiftWindow> windows = List.of(
                 new CapacityWindowAllocator.ShiftWindow(10L, 30L, shift(30L, "DAY", "08:00", "16:00"),

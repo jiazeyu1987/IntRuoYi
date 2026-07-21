@@ -5,8 +5,10 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSc
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanPreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProLatestScheduleApplyRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProReplanExplanationRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.MesProScheduleCalendarRulesRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.GanttDataRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightSummaryRespVO;
@@ -33,6 +35,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIss
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProReplanExplanationSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderOperationLogDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
@@ -128,6 +131,49 @@ class MesProAutoScheduleServiceImplTest {
         assertNotNull(MesProAutoScheduleServiceImpl.class
                 .getDeclaredField("productionMaterialListSyncService")
                 .getAnnotation(Resource.class));
+    }
+
+    @Test
+    void resolveProcessScheduleQuantity_shouldPreferRemainingQuantityOverPlannedQuantity() {
+        MesProScheduleOrderProcessDO process = MesProScheduleOrderProcessDO.builder()
+                .remainingQuantity(new BigDecimal("60"))
+                .plannedQuantity(new BigDecimal("100"))
+                .build();
+
+        BigDecimal result = ReflectionTestUtils.invokeMethod(autoScheduleService,
+                "resolveProcessScheduleQuantity", new BigDecimal("200"), process, null);
+
+        assertEquals(new BigDecimal("60"), result);
+    }
+
+    @Test
+    void validateGeneratedProcessQuantityTieOut_shouldBlockWhenGeneratedQuantityDiffersFromRemaining() {
+        SchedulePlanner.ScheduleComputation computation = new SchedulePlanner.ScheduleComputation();
+        computation.scheduleOrders.add(MesProScheduleOrderDO.builder()
+                .id(20L)
+                .workOrderId(10L)
+                .build());
+        computation.scheduleOrderProcessesByOrderId.put(20L, List.of(MesProScheduleOrderProcessDO.builder()
+                .id(30L)
+                .processId(40L)
+                .processName("灌装")
+                .enabled(Boolean.TRUE)
+                .remainingQuantity(new BigDecimal("50"))
+                .build()));
+        SchedulePlanner.PlannedTask generated = new SchedulePlanner.PlannedTask();
+        generated.workOrderId = 10L;
+        generated.scheduleOrderProcessId = 30L;
+        generated.processId = 40L;
+        generated.quantity = new BigDecimal("49");
+        computation.generatedTasks.add(generated);
+
+        ReflectionTestUtils.invokeMethod(autoScheduleService,
+                "validateGeneratedProcessQuantityTieOut", computation);
+
+        assertEquals(1, computation.issues.size());
+        assertEquals("BLOCKING", computation.issues.get(0).severity);
+        assertTrue(computation.issues.get(0).message.contains("剩余数量为 50"));
+        assertTrue(computation.issues.get(0).message.contains("自动排产生成数量为 49"));
     }
 
     @InjectMocks
@@ -416,7 +462,13 @@ class MesProAutoScheduleServiceImplTest {
                         .build());
         lenient().when(routeScheduleConfigMapper.selectListByRouteVersionId(anyLong())).thenReturn(Collections.emptyList());
         lenient().when(routeVersionMapper.selectByRouteIdAndVersionNo(anyLong(), anyString())).thenReturn(null);
-        lenient().when(routeVersionMapper.selectActiveByRouteId(anyLong())).thenReturn(null);
+        lenient().when(routeVersionMapper.selectActiveByRouteId(anyLong())).thenReturn(MesProRouteVersionDO.builder()
+                .id(700L)
+                .routeId(20L)
+                .versionNo("V1")
+                .active(Boolean.TRUE)
+                .lifecycleStatus("ACTIVE")
+                .build());
         lenient().when(taskMapper.selectListByWorkstationIds(any())).thenReturn(Collections.emptyList());
         lenient().when(capacityActualMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(Collections.emptyList());
         lenient().when(holidayService.getHolidayByDay(any())).thenReturn(null);
@@ -522,17 +574,19 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void refreshScheduleOrderProcessesFromRouteConfig_shouldKeepFrozenHistoricalProcessIdentity() {
+    void refreshScheduleOrderProcessesFromRouteConfig_shouldUseLatestPublishedRouteVersionAndProcessIdentity() {
         MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
                 .id(501L)
                 .routeId(20L)
                 .routeVersionId(700L)
+                .routeVersion("V1")
                 .build();
         MesProScheduleOrderProcessDO first = MesProScheduleOrderProcessDO.builder()
                 .id(601L)
                 .scheduleOrderId(501L)
                 .routeProcessId(3L)
                 .processId(300L)
+                .enabled(Boolean.TRUE)
                 .rootProcessFlag(Boolean.TRUE)
                 .build();
         MesProScheduleOrderProcessDO second = MesProScheduleOrderProcessDO.builder()
@@ -541,34 +595,67 @@ class MesProAutoScheduleServiceImplTest {
                 .routeProcessId(4L)
                 .predecessorRouteProcessId(3L)
                 .processId(301L)
+                .enabled(Boolean.TRUE)
                 .rootProcessFlag(Boolean.FALSE)
                 .build();
-        doReturn(MesProRouteProcessDO.builder().id(3L).routeId(20L).processId(300L).build())
-                .when(routeProcessService).resolveFrozenRouteProcess(3L, 20L, null);
-        doReturn(MesProRouteProcessDO.builder().id(4L).routeId(20L).processId(301L).build())
-                .when(routeProcessService).resolveFrozenRouteProcess(4L, 20L, null);
-        when(routeScheduleConfigMapper.selectListByRouteVersionId(700L)).thenReturn(List.of(
-                MesProRouteScheduleConfigDO.builder().id(701L).routeVersionId(700L).routeProcessId(3L).build(),
-                MesProRouteScheduleConfigDO.builder().id(702L).routeVersionId(700L).routeProcessId(4L).build()));
+        MesProRouteProcessDO latestFirst = MesProRouteProcessDO.builder()
+                .id(30L).routeId(20L).processId(300L).sort(1).build();
+        MesProRouteProcessDO latestSecond = MesProRouteProcessDO.builder()
+                .id(31L).routeId(20L).processId(301L).sort(2).build();
+        when(routeVersionMapper.selectActiveByRouteId(20L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(800L)
+                .routeId(20L)
+                .versionNo("V2")
+                .active(Boolean.TRUE)
+                .lifecycleStatus("ACTIVE")
+                .build());
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(800L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(801L)
+                        .routeVersionId(800L)
+                        .routeProcessId(30L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                        .hourlyCapacity(new BigDecimal("25"))
+                        .nightShiftEnabled(Boolean.TRUE)
+                        .calendarRuleId(11L)
+                        .build(),
+                MesProRouteScheduleConfigDO.builder()
+                        .id(802L)
+                        .routeVersionId(800L)
+                        .routeProcessId(31L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode())
+                        .hourlyCapacity(new BigDecimal("10"))
+                        .nightShiftEnabled(Boolean.FALSE)
+                        .calendarRuleId(12L)
+                        .build()));
+        doReturn(latestFirst).when(routeProcessService).resolveFrozenRouteProcess(30L, 20L, null);
+        doReturn(latestSecond).when(routeProcessService).resolveFrozenRouteProcess(31L, 20L, null);
+        doReturn(latestFirst).when(routeProcessService).resolveCurrentRouteProcess(3L, 20L, 300L);
+        doReturn(latestSecond).when(routeProcessService).resolveCurrentRouteProcess(4L, 20L, 301L);
 
         @SuppressWarnings("unchecked")
         List<MesProScheduleOrderProcessDO> result = ReflectionTestUtils.invokeMethod(autoScheduleService,
                 "refreshScheduleOrderProcessesFromRouteConfig", order, List.of(first, second), false);
 
         assertNotNull(result);
-        assertEquals(3L, first.getRouteProcessId());
+        assertEquals(800L, first.getRouteVersionId());
+        assertEquals(30L, first.getRouteProcessId());
         assertEquals(300L, first.getProcessId());
-        assertEquals(4L, second.getRouteProcessId());
-        assertEquals(3L, second.getPredecessorRouteProcessId());
+        assertEquals(801L, first.getRouteScheduleConfigId());
+        assertEquals(new BigDecimal("25"), first.getHourlyCapacityTotal());
+        assertTrue(first.getNightShiftEnabled());
+        assertEquals(800L, second.getRouteVersionId());
+        assertEquals(31L, second.getRouteProcessId());
+        assertEquals(30L, second.getPredecessorRouteProcessId());
         assertEquals(301L, second.getProcessId());
-        verify(routeProcessService, never()).resolveCurrentRouteProcess(3L, 20L, 300L);
-        verify(routeProcessService, never()).resolveCurrentRouteProcess(4L, 20L, 301L);
-        verify(routeProcessService, never()).resolveFrozenRouteProcess(3L, 20L, 300L);
-        verify(routeProcessService, never()).resolveFrozenRouteProcess(4L, 20L, 301L);
+        assertEquals(802L, second.getRouteScheduleConfigId());
+        assertEquals(MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode(), second.getCapacityMode());
+        verify(routeVersionMapper).selectActiveByRouteId(20L);
+        verify(routeScheduleConfigMapper, never()).selectListByRouteVersionId(700L);
     }
 
     @Test
-    void refreshScheduleOrderProcessesFromRouteConfig_shouldRejectScheduleOrderWithoutFrozenRouteVersionId() {
+    void refreshScheduleOrderProcessesFromRouteConfig_shouldRejectScheduleOrderWithoutLatestPublishedRouteVersion() {
         MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
                 .id(503L)
                 .code("SCH-MISSING-ROUTE-VERSION")
@@ -584,6 +671,7 @@ class MesProAutoScheduleServiceImplTest {
                 .rootProcessFlag(Boolean.TRUE)
                 .enabled(Boolean.TRUE)
                 .build();
+        when(routeVersionMapper.selectActiveByRouteId(20L)).thenReturn(null);
 
         ServiceException ex = assertThrows(ServiceException.class, () ->
                 ReflectionTestUtils.invokeMethod(autoScheduleService,
@@ -591,7 +679,7 @@ class MesProAutoScheduleServiceImplTest {
 
         assertEquals(PRO_AUTO_SCHEDULE_ROUTE_VERSION_REQUIRED.getCode(), ex.getCode());
         verify(routeVersionMapper, never()).selectByRouteIdAndVersionNo(anyLong(), anyString());
-        verify(routeVersionMapper, never()).selectActiveByRouteId(anyLong());
+        verify(routeVersionMapper).selectActiveByRouteId(20L);
         verify(routeScheduleConfigMapper, never()).selectListByRouteVersionId(anyLong());
     }
 
@@ -1509,6 +1597,45 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(2, response.getSummary().getScheduleOrderCount());
         assertEquals(6, response.getSummary().getGeneratedTaskCount());
         verifyNoInteractions(materialStockMapper, capacityPlanMapper, taskMapper);
+    }
+
+    @Test
+    void getLatestSuccessfulScheduleApply_shouldReturnNoDataWhenApplyLogDoesNotExist() {
+        when(scheduleOrderOperationLogMapper.selectLatestByOperationTypes(List.of("AUTO_APPLY", "REPLAN_APPLY")))
+                .thenReturn(null);
+
+        MesProLatestScheduleApplyRespVO response = autoScheduleService.getLatestSuccessfulScheduleApply();
+
+        assertFalse(response.getHasData());
+        verifyNoInteractions(replanExplanationSnapshotMapper, materialStockMapper, capacityPlanMapper, taskMapper);
+    }
+
+    @Test
+    void getLatestSuccessfulScheduleApply_shouldReturnLatestAutoOrReplanOperationLogTime() {
+        LocalDateTime latestTime = LocalDateTime.of(2026, 7, 21, 9, 30);
+        MesProScheduleOrderOperationLogDO latestLog = MesProScheduleOrderOperationLogDO.builder()
+                .id(8801L)
+                .scheduleOrderId(501L)
+                .scheduleOrderCode("SO-501")
+                .operationType("AUTO_APPLY")
+                .operatorId(1001L)
+                .operatorName("排产员")
+                .reason("发布排产")
+                .build();
+        latestLog.setCreateTime(latestTime);
+        when(scheduleOrderOperationLogMapper.selectLatestByOperationTypes(List.of("AUTO_APPLY", "REPLAN_APPLY")))
+                .thenReturn(latestLog);
+
+        MesProLatestScheduleApplyRespVO response = autoScheduleService.getLatestSuccessfulScheduleApply();
+
+        assertTrue(response.getHasData());
+        assertEquals(latestTime, response.getAppliedAt());
+        assertEquals("AUTO_APPLY", response.getOperationType());
+        assertEquals(1001L, response.getOperatorId());
+        assertEquals("排产员", response.getOperatorName());
+        assertEquals(501L, response.getScheduleOrderId());
+        assertEquals("SO-501", response.getScheduleOrderCode());
+        verifyNoInteractions(replanExplanationSnapshotMapper, materialStockMapper, capacityPlanMapper, taskMapper);
     }
 
     @Test
@@ -2923,8 +3050,6 @@ class MesProAutoScheduleServiceImplTest {
         when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(frozenRouteProcess));
         lenient().doThrow(new IllegalStateException("无法解析当前工艺路线工序，routeId=20，sourceProcessId=301，routeProcessId=3，processCode=null"))
                 .when(routeProcessService).resolveFrozenRouteProcess(3L, 20L, 301L);
-        doReturn(frozenRouteProcess)
-                .when(routeProcessService).resolveFrozenRouteProcess(3L, 20L, null);
         when(processService.getProcessMap(any())).thenReturn(Map.of(
                 300L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder()
                         .id(300L).name("吹球囊成型-路线当前").build(),
@@ -3316,6 +3441,51 @@ class MesProAutoScheduleServiceImplTest {
         verify(scheduleCalendarService).ensureCapacityPlanCoverage(Set.of(40L),
                 LocalDateTime.of(2026, 5, 14, 0, 0).toLocalDate(),
                 LocalDateTime.of(2026, 5, 20, 0, 0).toLocalDate());
+    }
+
+    @Test
+    void preview_shouldExtendPlannedLineCapacityWhenLoadedWindowsAreFull() {
+        workOrder.setQuantity(new BigDecimal("120"));
+        plan.setEndDate(LocalDateTime.of(2026, 5, 14, 0, 0));
+        scheduleOrderProcess.setEnabled(Boolean.TRUE);
+        scheduleOrderProcess.setPlannedQuantity(new BigDecimal("120"));
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("120"));
+        scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
+        scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("100"));
+        MesProCapacityPlanDO nextDayCapacityPlan = MesProCapacityPlanDO.builder()
+                .id(71L)
+                .lineId(40L)
+                .calendarDate(LocalDateTime.of(2026, 5, 15, 0, 0))
+                .shiftId(11L)
+                .capacityMinutes(480)
+                .enabled(Boolean.TRUE)
+                .build();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any()))
+                .thenReturn(List.of(capacityPlan))
+                .thenReturn(List.of(capacityPlan, nextDayCapacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(workstationCapacityService.getCapacityMetrics(any(), any()))
+                .thenReturn(Map.of(30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, new BigDecimal("120"))));
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+
+        List<GanttDataRespVO> generatedTasks = preview.getTasks().stream()
+                .filter(task -> Objects.equals(MesBizTypeConstants.PRO_TASK, task.getType()))
+                .toList();
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
+        assertEquals(2, generatedTasks.size());
+        assertEquals(new BigDecimal("100"), generatedTasks.get(0).getQuantity());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), generatedTasks.get(0).getStartDate());
+        assertEquals(new BigDecimal("20"), generatedTasks.get(1).getQuantity());
+        assertEquals(LocalDateTime.of(2026, 5, 15, 8, 0), generatedTasks.get(1).getStartDate());
+        verify(scheduleCalendarService).ensureCapacityPlanCoverage(Set.of(40L),
+                LocalDate.of(2026, 5, 15), LocalDate.of(2026, 6, 13));
     }
 
     @Test

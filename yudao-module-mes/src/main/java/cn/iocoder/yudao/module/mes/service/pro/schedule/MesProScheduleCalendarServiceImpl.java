@@ -602,7 +602,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         if (StrUtil.isNotBlank(row.processName)) {
             return row.processName;
         }
-        return row.processId != null ? "工序#" + row.processId : "未绑定工序";
+        return row.processId != null ? "工序不存在" : "未绑定工序";
     }
 
     private MesProScheduleCalendarDayDetailRespVO.MaterialDemandSummary buildMaterialDemandSummary(
@@ -909,7 +909,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         if (scheduleOrderProcess != null && StrUtil.isNotBlank(scheduleOrderProcess.getProcessName())) {
             return scheduleOrderProcess.getProcessName();
         }
-        return processId != null ? "工序#" + processId : "";
+        return processId != null ? "工序不存在" : "";
     }
 
     private CalendarContext buildContext(LocalDate startDate, LocalDate endDate) {

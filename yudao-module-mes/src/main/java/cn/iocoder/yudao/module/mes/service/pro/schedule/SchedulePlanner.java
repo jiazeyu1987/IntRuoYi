@@ -156,6 +156,22 @@ public class SchedulePlanner {
                                                         String lineName,
                                                         MesProScheduleOrderProcessDO scheduleOrderProcess,
                                                         BigDecimal targetQuantity) {
+        return allocateFiniteProcessPlans(availableFrom, requiredMinutes, windows, workOrder, routeProduct,
+                routeProcess, pool, lineId, lineName, scheduleOrderProcess, targetQuantity,
+                new DailyProcessCapacityLedger());
+    }
+
+    public List<PlannedTask> allocateFiniteProcessPlans(LocalDateTime availableFrom, int requiredMinutes,
+                                                        List<ShiftWindow> windows,
+                                                        MesProWorkOrderDO workOrder,
+                                                        MesProRouteProductDO routeProduct,
+                                                        MesProRouteProcessDO routeProcess,
+                                                        ProcessResourcePool pool,
+                                                        Long lineId,
+                                                        String lineName,
+                                                        MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                        BigDecimal targetQuantity,
+                                                        DailyProcessCapacityLedger capacityLedger) {
         Objects.requireNonNull(availableFrom, "available from must not be null");
         Objects.requireNonNull(workOrder, "work order must not be null");
         Objects.requireNonNull(routeProduct, "route product must not be null");
@@ -168,7 +184,24 @@ public class SchedulePlanner {
             return Collections.emptyList();
         }
         return allocateSegmentedProcessPlans(availableFrom, requiredMinutes, filteredWindows, workOrder,
-                routeProduct, routeProcess, scheduleOrderProcess, pool, lineId, lineName, targetQuantity);
+                routeProduct, routeProcess, scheduleOrderProcess, pool, lineId, lineName, targetQuantity,
+                capacityLedger);
+    }
+
+    public List<PlannedTask> allocateInfiniteProcessPlans(LocalDateTime availableFrom, int requiredMinutes,
+                                                          List<ShiftWindow> windows,
+                                                          MesProWorkOrderDO workOrder,
+                                                          MesProRouteProductDO routeProduct,
+                                                          MesProRouteProcessDO routeProcess,
+                                                          ProcessResourcePool pool,
+                                                          Long lineId,
+                                                           String lineName,
+                                                           MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                           BigDecimal targetQuantity,
+                                                           CapacityWindowAllocator capacityWindowAllocator) {
+        return allocateInfiniteProcessPlans(availableFrom, requiredMinutes, windows, workOrder, routeProduct,
+                routeProcess, pool, lineId, lineName, scheduleOrderProcess, targetQuantity,
+                capacityWindowAllocator, new DailyProcessCapacityLedger());
     }
 
     public List<PlannedTask> allocateInfiniteProcessPlans(LocalDateTime availableFrom, int requiredMinutes,
@@ -181,11 +214,16 @@ public class SchedulePlanner {
                                                           String lineName,
                                                           MesProScheduleOrderProcessDO scheduleOrderProcess,
                                                           BigDecimal targetQuantity,
-                                                          CapacityWindowAllocator capacityWindowAllocator) {
+                                                          CapacityWindowAllocator capacityWindowAllocator,
+                                                          DailyProcessCapacityLedger capacityLedger) {
         Objects.requireNonNull(capacityWindowAllocator, "capacity window allocator must not be null");
         if (scheduleOrderProcess != null && Boolean.TRUE.equals(scheduleOrderProcess.getNightShiftEnabled())) {
             return allocateFiniteProcessPlans(availableFrom, requiredMinutes, windows, workOrder, routeProduct,
-                    routeProcess, pool, lineId, lineName, scheduleOrderProcess, targetQuantity);
+                    routeProcess, pool, lineId, lineName, scheduleOrderProcess, targetQuantity, capacityLedger);
+        }
+        if (capacityLedger != null && capacityLedger.isCapacityLimited(scheduleOrderProcess)) {
+            return allocateFiniteProcessPlans(availableFrom, requiredMinutes, windows, workOrder, routeProduct,
+                    routeProcess, pool, lineId, lineName, scheduleOrderProcess, targetQuantity, capacityLedger);
         }
         ScheduleWindowResult windowResult = capacityWindowAllocator.allocateInfiniteWindow(availableFrom, requiredMinutes, windows);
         if (windowResult == null) {
@@ -517,7 +555,15 @@ public class SchedulePlanner {
                                                             ProcessResourcePool pool,
                                                             Long lineId,
                                                             String lineName,
-                                                            BigDecimal targetQuantity) {
+                                                            BigDecimal targetQuantity,
+                                                            DailyProcessCapacityLedger capacityLedger) {
+        if (capacityLedger != null && capacityLedger.isCapacityLimited(scheduleOrderProcess)
+                && targetQuantity != null && targetQuantity.compareTo(BigDecimal.ZERO) > 0
+                && requiredMinutes > 0) {
+            return allocateCapacityLimitedSegmentedProcessPlans(availableFrom, requiredMinutes, filteredWindows,
+                    workOrder, routeProduct, routeProcess, scheduleOrderProcess, pool, lineId, lineName,
+                    targetQuantity, capacityLedger);
+        }
         List<PlannedTask> plans = new ArrayList<>();
         LocalDateTime cursor = availableFrom;
         int remainingMinutes = requiredMinutes;
@@ -558,6 +604,115 @@ public class SchedulePlanner {
             plans.get(i).segmentIndex = i + 1;
         }
         return plans;
+    }
+
+    private List<PlannedTask> allocateCapacityLimitedSegmentedProcessPlans(LocalDateTime availableFrom,
+                                                                           int requiredMinutes,
+                                                                           List<ShiftWindow> filteredWindows,
+                                                                           MesProWorkOrderDO workOrder,
+                                                                           MesProRouteProductDO routeProduct,
+                                                                           MesProRouteProcessDO routeProcess,
+                                                                           MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                                           ProcessResourcePool pool,
+                                                                           Long lineId,
+                                                                           String lineName,
+                                                                           BigDecimal targetQuantity,
+                                                                           DailyProcessCapacityLedger capacityLedger) {
+        List<PlannedTask> plans = new ArrayList<>();
+        LocalDateTime cursor = availableFrom;
+        int remainingMinutes = requiredMinutes;
+        BigDecimal totalQuantity = normalizeTaskQuantity(targetQuantity);
+        BigDecimal remainingQuantity = totalQuantity;
+        for (ShiftWindow window : filteredWindows) {
+            if (!window.usableEnd.isAfter(cursor)) {
+                continue;
+            }
+            LocalDateTime segmentStart = window.startTime.isAfter(cursor) ? window.startTime : cursor;
+            if (!window.usableEnd.isAfter(segmentStart)) {
+                continue;
+            }
+            int usableMinutes = Math.toIntExact(Duration.between(segmentStart, window.usableEnd).toMinutes());
+            int availableMinutes = Math.min(usableMinutes, remainingMinutes);
+            if (availableMinutes <= 0) {
+                continue;
+            }
+            BigDecimal remainingDailyCapacity = capacityLedger.remaining(lineId, routeProcess.getProcessId(),
+                    window.calendarDate, scheduleOrderProcess);
+            if (remainingDailyCapacity == null) {
+                remainingDailyCapacity = remainingQuantity;
+            } else {
+                remainingDailyCapacity = remainingDailyCapacity.setScale(0, RoundingMode.FLOOR);
+            }
+            BigDecimal maxQuantityByWindow = maxQuantityForMinutes(totalQuantity, availableMinutes, requiredMinutes);
+            BigDecimal segmentQuantity = minQuantity(remainingQuantity, remainingDailyCapacity, maxQuantityByWindow);
+            if (segmentQuantity.compareTo(BigDecimal.ZERO) <= 0) {
+                cursor = window.usableEnd;
+                continue;
+            }
+            int segmentMinutes = segmentQuantity.compareTo(remainingQuantity) == 0
+                    ? Math.min(remainingMinutes, availableMinutes)
+                    : minutesForQuantity(totalQuantity, segmentQuantity, requiredMinutes);
+            if (segmentMinutes <= 0 || segmentMinutes > availableMinutes) {
+                return Collections.emptyList();
+            }
+            LocalDateTime segmentEnd = segmentStart.plusMinutes(segmentMinutes);
+            plans.add(buildPlannedTask(workOrder, routeProduct, routeProcess, scheduleOrderProcess, pool,
+                    lineId, lineName, segmentStart, segmentEnd, segmentMinutes, segmentQuantity));
+            capacityLedger.reserve(lineId, routeProcess.getProcessId(), window.calendarDate,
+                    scheduleOrderProcess, segmentQuantity);
+            remainingQuantity = remainingQuantity.subtract(segmentQuantity);
+            remainingMinutes -= segmentMinutes;
+            cursor = segmentEnd;
+            if (remainingQuantity.compareTo(BigDecimal.ZERO) <= 0) {
+                break;
+            }
+        }
+        if (remainingQuantity.compareTo(BigDecimal.ZERO) > 0) {
+            return Collections.emptyList();
+        }
+        for (int i = 0; i < plans.size(); i++) {
+            plans.get(i).segmentIndex = i + 1;
+        }
+        return plans;
+    }
+
+    private BigDecimal minQuantity(BigDecimal... quantities) {
+        BigDecimal result = null;
+        for (BigDecimal quantity : quantities) {
+            if (quantity == null) {
+                continue;
+            }
+            if (result == null || quantity.compareTo(result) < 0) {
+                result = quantity;
+            }
+        }
+        return result == null ? BigDecimal.ZERO : result;
+    }
+
+    private BigDecimal maxQuantityForMinutes(BigDecimal totalQuantity, int availableMinutes, int requiredMinutes) {
+        if (availableMinutes <= 0 || requiredMinutes <= 0 || totalQuantity == null
+                || totalQuantity.compareTo(BigDecimal.ZERO) <= 0) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal quantity = totalQuantity
+                .multiply(BigDecimal.valueOf(availableMinutes))
+                .divide(BigDecimal.valueOf(requiredMinutes), 0, RoundingMode.FLOOR);
+        if (quantity.compareTo(BigDecimal.ZERO) <= 0
+                && minutesForQuantity(totalQuantity, BigDecimal.ONE, requiredMinutes) <= availableMinutes) {
+            return BigDecimal.ONE;
+        }
+        return quantity.min(totalQuantity);
+    }
+
+    private int minutesForQuantity(BigDecimal totalQuantity, BigDecimal quantity, int requiredMinutes) {
+        if (requiredMinutes <= 0 || totalQuantity == null || totalQuantity.compareTo(BigDecimal.ZERO) <= 0
+                || quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0) {
+            return 0;
+        }
+        return Math.max(1, quantity
+                .multiply(BigDecimal.valueOf(requiredMinutes))
+                .divide(totalQuantity, 0, RoundingMode.CEILING)
+                .intValue());
     }
 
     private BigDecimal allocateSegmentQuantity(BigDecimal targetQuantity, int segmentMinutes, int requiredMinutes) {
@@ -694,6 +849,7 @@ public class SchedulePlanner {
         Map<Long, String> protectionReasonByTaskId = new LinkedHashMap<>();
         Map<Long, LocalDateTime> lineAvailableFrom = new LinkedHashMap<>();
         Map<String, LocalDateTime> lineProcessAvailableFrom = new LinkedHashMap<>();
+        DailyProcessCapacityLedger processCapacityLedger = new DailyProcessCapacityLedger();
         List<PlannedTask> generatedTasks = new ArrayList<>();
         List<ScheduleIssueDraft> issues = new ArrayList<>();
         Map<Long, List<PreviewStep>> finalSteps = new LinkedHashMap<>();
@@ -875,6 +1031,7 @@ public class SchedulePlanner {
         final List<PlannedTask> plans = new ArrayList<>();
         final List<PreviewStep> steps = new ArrayList<>();
         final Map<String, LocalDateTime> processAvailableUntilByKey = new LinkedHashMap<>();
+        DailyProcessCapacityLedger capacityLedgerAfterPlan;
 
         CandidateLinePlan() {
         }
@@ -904,10 +1061,12 @@ public class SchedulePlanner {
         final int requiredMinutes;
         final LocalDateTime endTime;
         final List<ScheduleIssueDraft> failureIssues;
+        final DailyProcessCapacityLedger capacityLedgerAfterPlan;
 
         ProcessLineCandidate(Long lineId, String lineCode, String lineName, String availabilityKey, ProcessResourcePool pool,
-                             List<PlannedTask> plans, int requiredMinutes, LocalDateTime endTime,
-                             List<ScheduleIssueDraft> failureIssues) {
+                              List<PlannedTask> plans, int requiredMinutes, LocalDateTime endTime,
+                              List<ScheduleIssueDraft> failureIssues,
+                              DailyProcessCapacityLedger capacityLedgerAfterPlan) {
             this.lineId = lineId;
             this.lineCode = lineCode;
             this.lineName = lineName;
@@ -917,6 +1076,7 @@ public class SchedulePlanner {
             this.requiredMinutes = requiredMinutes;
             this.endTime = endTime;
             this.failureIssues = failureIssues;
+            this.capacityLedgerAfterPlan = capacityLedgerAfterPlan;
         }
 
         static ProcessLineCandidate success(Long lineId, String lineCode, String lineName,
@@ -926,14 +1086,21 @@ public class SchedulePlanner {
         }
 
         static ProcessLineCandidate success(Long lineId, String lineCode, String lineName,
+                                             String availabilityKey, ProcessResourcePool pool, List<PlannedTask> plans,
+                                             int requiredMinutes) {
+            return success(lineId, lineCode, lineName, availabilityKey, pool, plans, requiredMinutes, null);
+        }
+
+        static ProcessLineCandidate success(Long lineId, String lineCode, String lineName,
                                             String availabilityKey, ProcessResourcePool pool, List<PlannedTask> plans,
-                                            int requiredMinutes) {
+                                            int requiredMinutes, DailyProcessCapacityLedger capacityLedgerAfterPlan) {
             LocalDateTime endTime = plans.stream()
                     .map(plan -> plan.endTime)
                     .filter(Objects::nonNull)
                     .max(LocalDateTime::compareTo)
                     .orElse(null);
-            return new ProcessLineCandidate(lineId, lineCode, lineName, availabilityKey, pool, plans, requiredMinutes, endTime, null);
+            return new ProcessLineCandidate(lineId, lineCode, lineName, availabilityKey, pool, plans, requiredMinutes,
+                    endTime, null, capacityLedgerAfterPlan);
         }
 
         static ProcessLineCandidate failed(ScheduleIssueDraft issue) {
@@ -941,7 +1108,8 @@ public class SchedulePlanner {
         }
 
         static ProcessLineCandidate failed(List<ScheduleIssueDraft> issues) {
-            return new ProcessLineCandidate(null, null, null, null, null, Collections.emptyList(), 0, null, issues);
+            return new ProcessLineCandidate(null, null, null, null, null, Collections.emptyList(), 0, null,
+                    issues, null);
         }
 
         String lineLabel() {
@@ -1099,6 +1267,58 @@ public class SchedulePlanner {
 
     private record DailyExplanationKey(LocalDate planDate, Long workOrderId, Long scheduleOrderProcessId,
                                        Long processId) {
+    }
+
+    public static final class DailyProcessCapacityLedger {
+        private final Map<DailyProcessCapacityKey, BigDecimal> usedQuantityByKey = new LinkedHashMap<>();
+
+        public DailyProcessCapacityLedger copy() {
+            DailyProcessCapacityLedger copy = new DailyProcessCapacityLedger();
+            copy.usedQuantityByKey.putAll(this.usedQuantityByKey);
+            return copy;
+        }
+
+        boolean isCapacityLimited(MesProScheduleOrderProcessDO scheduleOrderProcess) {
+            return resolveDailyMaxCapacity(scheduleOrderProcess) != null;
+        }
+
+        BigDecimal remaining(Long lineId, Long processId, LocalDate planDate,
+                             MesProScheduleOrderProcessDO scheduleOrderProcess) {
+            BigDecimal maxCapacity = resolveDailyMaxCapacity(scheduleOrderProcess);
+            if (maxCapacity == null || planDate == null || processId == null) {
+                return null;
+            }
+            BigDecimal used = usedQuantityByKey.getOrDefault(
+                    new DailyProcessCapacityKey(lineId, processId, planDate), BigDecimal.ZERO);
+            BigDecimal remaining = maxCapacity.subtract(used);
+            return remaining.compareTo(BigDecimal.ZERO) > 0 ? remaining : BigDecimal.ZERO;
+        }
+
+        void reserve(Long lineId, Long processId, LocalDate planDate,
+                     MesProScheduleOrderProcessDO scheduleOrderProcess, BigDecimal quantity) {
+            if (scheduleOrderProcess != null && resolveDailyMaxCapacity(scheduleOrderProcess) == null) {
+                return;
+            }
+            if (planDate == null || processId == null
+                    || quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0) {
+                return;
+            }
+            DailyProcessCapacityKey key = new DailyProcessCapacityKey(lineId, processId, planDate);
+            usedQuantityByKey.merge(key, quantity, BigDecimal::add);
+        }
+
+        private BigDecimal resolveDailyMaxCapacity(MesProScheduleOrderProcessDO scheduleOrderProcess) {
+            if (scheduleOrderProcess == null || scheduleOrderProcess.getShiftCapacityTotal() == null
+                    || scheduleOrderProcess.getShiftCapacityTotal().compareTo(BigDecimal.ZERO) <= 0) {
+                return null;
+            }
+            BigDecimal wholeUnitCapacity = scheduleOrderProcess.getShiftCapacityTotal()
+                    .setScale(0, RoundingMode.FLOOR);
+            return wholeUnitCapacity.compareTo(BigDecimal.ZERO) > 0 ? wholeUnitCapacity : BigDecimal.ZERO;
+        }
+    }
+
+    private record DailyProcessCapacityKey(Long lineId, Long processId, LocalDate planDate) {
     }
 
     private static final class DailyExplanationAccumulator {

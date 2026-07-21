@@ -413,6 +413,77 @@ class SchedulePlannerTest {
     }
 
     @Test
+    void allocateInfiniteProcessPlans_shouldSplitWhenDailyCapacityWouldBeExceeded() {
+        SchedulePlanner planner = new SchedulePlanner();
+
+        List<SchedulePlanner.PlannedTask> plans = planner.allocateInfiniteProcessPlans(
+                LocalDateTime.of(2026, 5, 15, 8, 0), 480,
+                List.of(
+                        window(60L, 70L, "DAY", LocalDateTime.of(2026, 5, 15, 8, 0),
+                                LocalDateTime.of(2026, 5, 15, 16, 0)),
+                        window(60L, 71L, "DAY", LocalDateTime.of(2026, 5, 16, 8, 0),
+                                LocalDateTime.of(2026, 5, 16, 16, 0))),
+                planningWorkOrder(), routeProduct(), routeProcess(200L), planningPool(),
+                60L, "一号线", scheduleProcess(30L, false, "100"), new BigDecimal("120"),
+                new CapacityWindowAllocator());
+
+        assertEquals(2, plans.size());
+        assertEquals(LocalDateTime.of(2026, 5, 15, 8, 0), plans.get(0).startTime);
+        assertEquals(LocalDateTime.of(2026, 5, 15, 14, 40), plans.get(0).endTime);
+        assertEquals(new BigDecimal("100"), plans.get(0).quantity);
+        assertEquals(LocalDateTime.of(2026, 5, 16, 8, 0), plans.get(1).startTime);
+        assertEquals(LocalDateTime.of(2026, 5, 16, 9, 20), plans.get(1).endTime);
+        assertEquals(new BigDecimal("20"), plans.get(1).quantity);
+    }
+
+    @Test
+    void allocateFiniteProcessPlans_shouldRespectExistingDailyCapacityReservation() {
+        SchedulePlanner planner = new SchedulePlanner();
+        MesProScheduleOrderProcessDO scheduleProcess = scheduleProcess(30L, false, "100");
+        SchedulePlanner.DailyProcessCapacityLedger ledger = new SchedulePlanner.DailyProcessCapacityLedger();
+        ledger.reserve(60L, 300L, LocalDate.of(2026, 5, 15), scheduleProcess, new BigDecimal("80"));
+
+        List<SchedulePlanner.PlannedTask> plans = planner.allocateFiniteProcessPlans(
+                LocalDateTime.of(2026, 5, 15, 8, 0), 300,
+                List.of(
+                        window(60L, 70L, "DAY", LocalDateTime.of(2026, 5, 15, 8, 0),
+                                LocalDateTime.of(2026, 5, 15, 16, 0)),
+                        window(60L, 71L, "DAY", LocalDateTime.of(2026, 5, 16, 8, 0),
+                                LocalDateTime.of(2026, 5, 16, 16, 0))),
+                planningWorkOrder(), routeProduct(), routeProcess(200L), planningPool(),
+                60L, "一号线", scheduleProcess, new BigDecimal("50"), ledger);
+
+        assertEquals(2, plans.size());
+        assertEquals(LocalDateTime.of(2026, 5, 15, 8, 0), plans.get(0).startTime);
+        assertEquals(LocalDateTime.of(2026, 5, 15, 10, 0), plans.get(0).endTime);
+        assertEquals(new BigDecimal("20"), plans.get(0).quantity);
+        assertEquals(LocalDateTime.of(2026, 5, 16, 8, 0), plans.get(1).startTime);
+        assertEquals(LocalDateTime.of(2026, 5, 16, 11, 0), plans.get(1).endTime);
+        assertEquals(new BigDecimal("30"), plans.get(1).quantity);
+    }
+
+    @Test
+    void allocateFiniteProcessPlans_shouldReturnEmptyWhenDailyCapacityIsExhausted() {
+        SchedulePlanner planner = new SchedulePlanner();
+        MesProScheduleOrderProcessDO scheduleProcess = scheduleProcess(30L, false, "100");
+        SchedulePlanner.DailyProcessCapacityLedger ledger = new SchedulePlanner.DailyProcessCapacityLedger();
+        ledger.reserve(60L, 300L, LocalDate.of(2026, 5, 15), scheduleProcess, new BigDecimal("100"));
+        ledger.reserve(60L, 300L, LocalDate.of(2026, 5, 16), scheduleProcess, new BigDecimal("100"));
+
+        List<SchedulePlanner.PlannedTask> plans = planner.allocateFiniteProcessPlans(
+                LocalDateTime.of(2026, 5, 15, 8, 0), 60,
+                List.of(
+                        window(60L, 70L, "DAY", LocalDateTime.of(2026, 5, 15, 8, 0),
+                                LocalDateTime.of(2026, 5, 15, 16, 0)),
+                        window(60L, 71L, "DAY", LocalDateTime.of(2026, 5, 16, 8, 0),
+                                LocalDateTime.of(2026, 5, 16, 16, 0))),
+                planningWorkOrder(), routeProduct(), routeProcess(200L), planningPool(),
+                60L, "一号线", scheduleProcess, new BigDecimal("10"), ledger);
+
+        assertEquals(List.of(), plans);
+    }
+
+    @Test
     void allocateInfiniteProcessPlans_shouldUseFiniteSegmentationForNightProcess() {
         SchedulePlanner planner = new SchedulePlanner();
         List<CapacityWindowAllocator.ShiftWindow> windows = List.of(
@@ -498,6 +569,15 @@ class SchedulePlannerTest {
         return MesProScheduleOrderProcessDO.builder()
                 .id(id)
                 .processId(300L)
+                .nightShiftEnabled(nightShiftEnabled)
+                .build();
+    }
+
+    private MesProScheduleOrderProcessDO scheduleProcess(Long id, boolean nightShiftEnabled, String shiftCapacity) {
+        return MesProScheduleOrderProcessDO.builder()
+                .id(id)
+                .processId(300L)
+                .shiftCapacityTotal(new BigDecimal(shiftCapacity))
                 .nightShiftEnabled(nightShiftEnabled)
                 .build();
     }

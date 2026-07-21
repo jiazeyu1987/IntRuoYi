@@ -257,9 +257,7 @@ public class CapacityWindowAllocator {
         if (plan.getStartDate() != null && date.isBefore(plan.getStartDate().toLocalDate())) {
             return;
         }
-        if (plan.getEndDate() != null && date.isAfter(plan.getEndDate().toLocalDate())) {
-            return;
-        }
+        // Auto scheduling uses generated capacity rows as the horizon; the plan end date must not truncate future rows.
         LocalDateTime shiftStart = buildShiftDateTime(date, shift.getStartTime());
         LocalDateTime shiftEnd = buildShiftDateTime(date, shift.getEndTime());
         if (!shiftEnd.isAfter(shiftStart)) {
