@@ -64,7 +64,7 @@ public class FormCenterController {
     @Operation(summary = "导入 doc/docx 表单模板")
     @PreAuthorize("@ss.hasPermission('form:template:create')")
     public CommonResult<FormCenterTemplateImportRespVO> importDoc(@Valid FormCenterTemplateImportReqVO reqVO) {
-        return success(formCenterRuntimeService.importDoc(reqVO));
+        return success(formCenterRuntimeService.importDoc(reqVO, WebFrameworkUtils.getLoginUserId()));
     }
 
     @PutMapping("/templates/{templateId}/versions/{versionNo}/jimu-schema")

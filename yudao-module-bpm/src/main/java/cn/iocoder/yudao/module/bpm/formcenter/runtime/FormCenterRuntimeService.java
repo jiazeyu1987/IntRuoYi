@@ -9,7 +9,7 @@ public interface FormCenterRuntimeService {
 
     PageResult<FormPolicyRespVO> getPolicyPage(FormPolicyPageReqVO reqVO);
 
-    FormCenterTemplateImportRespVO importDoc(FormCenterTemplateImportReqVO reqVO);
+    FormCenterTemplateImportRespVO importDoc(FormCenterTemplateImportReqVO reqVO, Long applicantUserId);
 
     FormPolicyRespVO savePolicy(FormPolicySaveReqVO reqVO);
 
