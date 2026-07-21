@@ -432,6 +432,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                                 .itemName(row.itemName)
                                 .shiftCode(row.shiftCode)
                                 .quantity(row.quantity)
+                                .dailyQuantity(calculateDailyQuantity(row, selectedDate))
                                 .reportedQuantity(row.reportedQuantity)
                                 .pendingInspectionQuantity(row.pendingInspectionQuantity)
                                 .executionStatus(row.executionStatus)
@@ -1668,6 +1669,37 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             return row.startTime.toLocalDate();
         }
         return row.endTime.minusNanos(1).toLocalDate();
+    }
+
+    private BigDecimal calculateDailyQuantity(TaskCalendarRow row, LocalDate selectedDate) {
+        if (row.quantity == null || row.startTime == null) {
+            return row.quantity;
+        }
+        if (row.endTime == null || !row.endTime.isAfter(row.startTime)) {
+            return selectedDate.equals(row.startTime.toLocalDate()) ? row.quantity : BigDecimal.ZERO;
+        }
+        long totalMinutes = Duration.between(row.startTime, row.endTime).toMinutes();
+        if (totalMinutes <= 0) {
+            return row.quantity;
+        }
+        LocalDateTime dayStart = selectedDate.atStartOfDay();
+        LocalDateTime dayEnd = selectedDate.plusDays(1).atStartOfDay();
+        LocalDateTime overlapStart = row.startTime.isAfter(dayStart) ? row.startTime : dayStart;
+        LocalDateTime overlapEnd = row.endTime.isBefore(dayEnd) ? row.endTime : dayEnd;
+        if (!overlapEnd.isAfter(overlapStart)) {
+            return BigDecimal.ZERO;
+        }
+        long overlapMinutes = Duration.between(overlapStart, overlapEnd).toMinutes();
+        if (overlapMinutes <= 0) {
+            return BigDecimal.ZERO;
+        }
+        if (overlapMinutes >= totalMinutes) {
+            return row.quantity;
+        }
+        return row.quantity
+                .multiply(BigDecimal.valueOf(overlapMinutes))
+                .divide(BigDecimal.valueOf(totalMinutes), 6, java.math.RoundingMode.HALF_UP)
+                .stripTrailingZeros();
     }
 
     private record CapacityPlanGenerationResult(

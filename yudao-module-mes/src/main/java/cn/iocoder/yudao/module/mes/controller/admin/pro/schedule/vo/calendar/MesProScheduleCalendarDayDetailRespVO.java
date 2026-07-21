@@ -68,6 +68,7 @@ public class MesProScheduleCalendarDayDetailRespVO {
         private String itemName;
         private String shiftCode;
         private BigDecimal quantity;
+        private BigDecimal dailyQuantity;
         private BigDecimal reportedQuantity;
         private BigDecimal pendingInspectionQuantity;
         private String executionStatus;
