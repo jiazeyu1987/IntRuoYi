@@ -41,6 +41,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static cn.iocoder.yudao.module.bpm.enums.ErrorCodeConstants.APPROVAL_VIEW_TYPE_UNSUPPORTED;
 
 @ExtendWith(MockitoExtension.class)
 class ApprovalCenterServiceImplTest {
@@ -70,7 +71,7 @@ class ApprovalCenterServiceImplTest {
     }
 
     @Test
-    void getTaskPageFailsFastWhenModuleDoesNotSupportViewType() {
+    void getTaskPageReturnsBusinessErrorWhenModuleDoesNotSupportViewType() {
         ApprovalTaskProvider provider = provider(ApprovalModuleCode.SHOWROOM, Set.of(ApprovalTaskViewType.TODO),
                 List.of(summary("showroom-old", LocalDateTime.parse("2026-06-23T09:00:00"))),
                 loginUserId -> true);
@@ -82,11 +83,31 @@ class ApprovalCenterServiceImplTest {
                 .setPageNo(1)
                 .setPageSize(10);
 
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+        ServiceException ex = assertThrows(ServiceException.class,
                 () -> service.getTaskPage(100L, query));
 
-        assertTrue(ex.getMessage().contains("APPROVAL_VIEW_TYPE_UNSUPPORTED"));
+        assertEquals(APPROVAL_VIEW_TYPE_UNSUPPORTED.getCode(), ex.getCode());
         assertTrue(ex.getMessage().contains("SHOWROOM"));
+        assertTrue(ex.getMessage().contains("CC"));
+    }
+
+    @Test
+    void getTaskPageReturnsBusinessErrorWhenNoProviderSupportsViewType() {
+        ApprovalTaskProvider provider = provider(ApprovalModuleCode.SHOWROOM, Set.of(ApprovalTaskViewType.TODO),
+                List.of(summary("showroom-old", LocalDateTime.parse("2026-06-23T09:00:00"))),
+                loginUserId -> true);
+        ApprovalCenterService service = new ApprovalCenterServiceImpl(
+                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi, adminUserApi, signatureRecordService);
+        ApprovalTaskQuery query = new ApprovalTaskQuery()
+                .setViewType(ApprovalTaskViewType.CC)
+                .setPageNo(1)
+                .setPageSize(10);
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> service.getTaskPage(100L, query));
+
+        assertEquals(APPROVAL_VIEW_TYPE_UNSUPPORTED.getCode(), ex.getCode());
+        assertTrue(ex.getMessage().contains("全部可见模块"));
         assertTrue(ex.getMessage().contains("CC"));
     }
 

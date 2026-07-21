@@ -71,6 +71,8 @@ public interface ErrorCodeConstants {
     // ========== 统一审批中心 1-009-006-000 ==========
     ErrorCode APPROVAL_SIGNATURE_IMAGE_REQUIRED = new ErrorCode(1_009_006_001,
             "审批电子签名图片缺失或未启用，请先上传并启用电子签名图片");
+    ErrorCode APPROVAL_VIEW_TYPE_UNSUPPORTED = new ErrorCode(1_009_006_002,
+            "审批模块【{}】不支持视图【{}】");
 
     // ========== 动态表单模块 1-009-010-000 ==========
     ErrorCode FORM_NOT_EXISTS = new ErrorCode(1_009_010_000, "动态表单不存在");

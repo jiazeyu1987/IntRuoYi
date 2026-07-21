@@ -25,6 +25,7 @@ import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.bpm.enums.ErrorCodeConstants.APPROVAL_SIGNATURE_IMAGE_REQUIRED;
+import static cn.iocoder.yudao.module.bpm.enums.ErrorCodeConstants.APPROVAL_VIEW_TYPE_UNSUPPORTED;
 
 @Service
 public class ApprovalCenterServiceImpl implements ApprovalCenterService {
@@ -78,7 +79,7 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
                 .filter(provider -> provider.getSupportedViewTypes().contains(viewType))
                 .toList();
         if (matchedProviders.isEmpty()) {
-            throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: no provider supports " + viewType);
+            throw exception(APPROVAL_VIEW_TYPE_UNSUPPORTED, "全部可见模块", viewType);
         }
         ApprovalTaskQuery globalWindowQuery = toGlobalWindowQuery(safeQuery);
         List<PageResult<ApprovalTaskSummary>> providerPages = matchedProviders.stream()
@@ -163,8 +164,7 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
 
     private static void assertViewSupported(ApprovalTaskProvider provider, ApprovalTaskViewType viewType) {
         if (!provider.getSupportedViewTypes().contains(viewType)) {
-            throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: "
-                    + provider.getModuleCode() + " does not support " + viewType);
+            throw exception(APPROVAL_VIEW_TYPE_UNSUPPORTED, provider.getModuleCode(), viewType);
         }
     }
 
