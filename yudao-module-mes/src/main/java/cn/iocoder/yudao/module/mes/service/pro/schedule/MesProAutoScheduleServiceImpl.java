@@ -144,8 +144,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final String ISSUE_TYPE_MANUAL_NIGHT_SHIFT_CANCEL = "MANUAL_NIGHT_SHIFT_CANCEL";
     private static final String ISSUE_SEVERITY_BLOCKING = "BLOCKING";
     private static final String ISSUE_SEVERITY_WARNING = "WARNING";
-    private static final String ISSUE_MESSAGE_PROTECTED_BEFORE_PREDECESSOR_END =
-            "受保护任务早于直接前置工序结束";
     private static final String ISSUE_MESSAGE_ROUTE_CALENDAR_CAPACITY_INSUFFICIENT =
             "路线工序可用日历产能不足";
     private static final int MAX_SHIFT_CAPACITY_ISSUES = 1;
@@ -2060,7 +2058,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                         routeProcess.getProcessId(), null, null, "排产工序缺少路线快照"));
                 return null;
             }
-            LocalDateTime dependencyAvailableFrom = null;
             if (scheduleOrderProcess.getPredecessorRouteProcessId() == null) {
                 if (Boolean.FALSE.equals(scheduleOrderProcess.getRootProcessFlag())) {
                     computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE, workOrder.getId(),
@@ -2068,9 +2065,9 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     return null;
                 }
             } else {
-                dependencyAvailableFrom =
+                LocalDateTime predecessorScheduledEndTime =
                         routeProcessEndTimeMap.get(scheduleOrderProcess.getPredecessorRouteProcessId());
-                if (dependencyAvailableFrom == null) {
+                if (predecessorScheduledEndTime == null) {
                     computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE, workOrder.getId(),
                             routeProcess.getProcessId(), null, null, "直接前置工序尚未完成排产"));
                     return null;
@@ -2094,12 +2091,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                         routeProcess.getProcessId(), protectedTask.getWorkstationId(), null, "受保护任务缺少开始或结束时间"));
                 return null;
             }
-            if (protectedTask != null && dependencyAvailableFrom != null
-                    && protectedTask.getStartTime().isBefore(dependencyAvailableFrom)) {
-                computation.issues.add(ScheduleIssueDraft.warning(ISSUE_TYPE_PROTECTED, workOrder.getId(),
-                        routeProcess.getProcessId(), protectedTask.getWorkstationId(), null,
-                        ISSUE_MESSAGE_PROTECTED_BEFORE_PREDECESSOR_END));
-            }
             if (protectedTask != null && requiredLineId == null) {
                 computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_LINE, workOrder.getId(),
                         routeProcess.getProcessId(), protectedTask.getWorkstationId(), null, "受保护任务未绑定产线"));
@@ -2109,21 +2100,17 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     protectedTask);
 
             if (protectedTask == null && hasKnownNoRemainingQuantity(scheduleOrderProcess)) {
-                LocalDateTime completedAvailableFrom = dependencyAvailableFrom != null
-                        ? dependencyAvailableFrom : computation.requestStartTime;
                 rememberRouteProcessEndTime(routeProcessEndTimeMap, routeProcess, scheduleOrderProcess,
-                        completedAvailableFrom);
+                        computation.requestStartTime);
                 continue;
             }
 
             ProcessLineCandidate processCandidate = selectBestProcessLineCandidate(computation, workOrder, routeProduct,
-                    routeProcess, scheduleOrderProcess, processScheduleQuantity, requiredLineId,
-                    dependencyAvailableFrom);
+                    routeProcess, scheduleOrderProcess, processScheduleQuantity, requiredLineId);
             if (processCandidate == null) {
                 return null;
             }
-            LocalDateTime dependencyReleasedAt = dependencyAvailableFrom != null
-                    ? dependencyAvailableFrom : computation.requestStartTime;
+            LocalDateTime dependencyReleasedAt = computation.requestStartTime;
 
             if (protectedTask != null) {
                 candidate.steps.add(PreviewStep.fromExisting(protectedTask));
@@ -2188,13 +2175,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                                                                 MesProRouteProcessDO routeProcess,
                                                                 MesProScheduleOrderProcessDO scheduleOrderProcess,
                                                                 BigDecimal processScheduleQuantity,
-                                                                Long requiredLineId,
-                                                                LocalDateTime dependencyAvailableFrom) {
+                                                                Long requiredLineId) {
         return schedulePlanner.selectBestProcessLineCandidate(computation, routeProcess, requiredLineId,
                 lineId -> simulateProcessLineCandidate(computation, workOrder, routeProduct, routeProcess,
-                        scheduleOrderProcess, processScheduleQuantity, lineId, dependencyAvailableFrom),
+                        scheduleOrderProcess, processScheduleQuantity, lineId),
                 () -> simulateRouteProcessCandidate(computation, workOrder, routeProduct, routeProcess,
-                        scheduleOrderProcess, processScheduleQuantity, dependencyAvailableFrom));
+                        scheduleOrderProcess, processScheduleQuantity));
     }
 
     private ProcessLineCandidate simulateRouteProcessCandidate(ScheduleComputation computation,
@@ -2202,8 +2188,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                                                                MesProRouteProductDO routeProduct,
                                                                MesProRouteProcessDO routeProcess,
                                                                MesProScheduleOrderProcessDO scheduleOrderProcess,
-                                                               BigDecimal processScheduleQuantity,
-                                                               LocalDateTime dependencyAvailableFrom) {
+                                                               BigDecimal processScheduleQuantity) {
         ProcessResourcePool pool = buildRouteProcessResourcePool(computation, routeProcess, scheduleOrderProcess);
         boolean infiniteCapacity = scheduleOrderProcess != null
                 && MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(scheduleOrderProcess.getCapacityMode());
@@ -2214,9 +2199,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
         int requiredMinutes = calculateRequiredProcessMinutes(processScheduleQuantity, routeProcess,
                 pool.effectiveHourlyCapacity, scheduleOrderProcess);
+        // 工序依赖只校验路线快照；可开始时间由本次排产起点和同资源占用决定。
         LocalDateTime availableFrom = computation.requestStartTime;
-        availableFrom = maxTime(availableFrom, dependencyAvailableFrom);
-        availableFrom = maxTime(availableFrom, scheduleOrderProcess == null ? null : scheduleOrderProcess.getPlannedStartTime());
         String routeProcessAvailabilityKey = routeProcessAvailabilityKey(routeProcess, scheduleOrderProcess);
         availableFrom = maxTime(availableFrom,
                 computation.lineProcessAvailableFrom.get(routeProcessAvailabilityKey));
@@ -2256,8 +2240,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                                                               MesProRouteProcessDO routeProcess,
                                                               MesProScheduleOrderProcessDO scheduleOrderProcess,
                                                               BigDecimal processScheduleQuantity,
-                                                              Long lineId,
-                                                              LocalDateTime dependencyAvailableFrom) {
+                                                              Long lineId) {
         MesMdProductionLineDO line = computation.lineMap.get(lineId);
         if (line == null) {
             return ProcessLineCandidate.failed(ScheduleIssueDraft.blocking(ISSUE_TYPE_LINE, workOrder.getId(),
@@ -2293,8 +2276,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         String businessLineName = buildScheduleRouteLineLabel(computation, routeProduct.getRouteId());
         String businessLineCode = buildScheduleRouteLineCode(computation, routeProduct.getRouteId());
         LocalDateTime availableFrom = computation.requestStartTime;
-        availableFrom = maxTime(availableFrom, dependencyAvailableFrom);
-        availableFrom = maxTime(availableFrom, scheduleOrderProcess == null ? null : scheduleOrderProcess.getPlannedStartTime());
         availableFrom = maxTime(availableFrom, computation.lineProcessAvailableFrom.get(lineProcessKey(lineId, routeProcess.getProcessId())));
         List<ShiftWindow> effectiveWindows = routeProcess.getWorkstationId() == null
                 ? capacityWindowAllocator.appendUnboundNightWindowsFromLineCapacity(lineId, windows, scheduleOrderProcess,

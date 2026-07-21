@@ -1734,7 +1734,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void replanPreview_shouldWarnWhenProtectedTaskStartsBeforePredecessorEnds() {
+    void replanPreview_shouldAllowProtectedTaskBeforePredecessorWhenProcessesCanStartInParallel() {
         MesProRouteProcessDO downstreamRouteProcess = MesProRouteProcessDO.builder()
                 .id(4L)
                 .routeId(20L)
@@ -1803,7 +1803,7 @@ class MesProAutoScheduleServiceImplTest {
         MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
 
         assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
-        assertTrue(preview.getIssues().stream().anyMatch(issue ->
+        assertFalse(preview.getIssues().stream().anyMatch(issue ->
                 "PROTECTED_TASK".equals(issue.getIssueType())
                         && "WARNING".equals(issue.getSeverity())
                         && "受保护任务早于直接前置工序结束".equals(issue.getMessage())));
