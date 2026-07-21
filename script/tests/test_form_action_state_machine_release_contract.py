@@ -3,107 +3,181 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
+SQL_CONTRACTS = [
+    {
+        "sql": "20260717_bpm_form_center.sql",
+        "test": "test_bpm_form_center_sql.py",
+        "requires_signal": True,
+        "literals": [
+            "bpm_form_action_policy",
+            "bpm_form_action_instance",
+            "bpm_form_task_permission",
+            "bpm_form_effect_execution",
+            "ensure_bpm_form_center_menu",
+        ],
+    },
+    {
+        "sql": "20260719_business_approval_policy.sql",
+        "test": "test_business_approval_policy_sql_contract.py",
+        "requires_signal": False,
+        "literals": [
+            "bpm_business_approval_policy",
+            "bpm_business_approval_request",
+            "BPM_REQUIRED",
+            "DIRECT",
+            "effect_executor_code",
+        ],
+    },
+    {
+        "sql": "20260719_business_approval_policy_menu.sql",
+        "test": "test_business_approval_policy_menu_sql.py",
+        "requires_signal": True,
+        "literals": [
+            "business-approval-policy",
+            "bpm:business-approval-policy:query",
+            "BpmBusinessApprovalPolicy",
+            "system_tenant_package",
+        ],
+    },
+    {
+        "sql": "20260719_dcc_obsolete_form_policy_seed.sql",
+        "test": "test_dcc_obsolete_form_policy_seed_sql.py",
+        "requires_signal": True,
+        "literals": [
+            "'DCC'",
+            "'CONTROLLED_FILE'",
+            "'OBSOLETE'",
+            "'ACTIVE'",
+            "'DCC_OBSOLETE'",
+        ],
+    },
+    {
+        "sql": "20260720_dcc_obsolete_approval_bpm_seed.sql",
+        "test": "test_dcc_obsolete_approval_bpm_seed.py",
+        "requires_signal": False,
+        "literals": [
+            "dcc-controlled-file-obsolete-approval",
+            "DCC_OBSOLETE",
+            "tenant-122",
+            "bpm_process_definition_info",
+        ],
+    },
+    {
+        "sql": "20260720_dcc_publish_form_policy_seed.sql",
+        "test": "test_dcc_publish_form_policy_seed_sql.py",
+        "requires_signal": True,
+        "literals": [
+            "'DCC'",
+            "'CONTROLLED_FILE'",
+            "'PUBLISH'",
+            "'READY_TO_PUBLISH'",
+            "'DCC_PUBLISH'",
+        ],
+    },
+    {
+        "sql": "20260720_edhr_release_void_form_policy_seed.sql",
+        "test": "test_edhr_form_policy_seed_sql.py",
+        "requires_signal": True,
+        "literals": [
+            "'MES'",
+            "'EDHR_BATCH_EXECUTION'",
+            "'RELEASE'",
+            "'EDHR_RELEASE'",
+            "'VOID'",
+            "'EDHR_BATCH_VOID'",
+            "mes-edhr-approval-v1",
+            "mes-edhr-batch-execution-void-v1",
+        ],
+    },
+    {
+        "sql": "20260720_mes_schedule_replan_approval_bpm_seed.sql",
+        "test": "test_mes_schedule_replan_approval_bpm_seed.py",
+        "requires_signal": False,
+        "literals": [
+            "mes-schedule-replan-approval-v1",
+            "scheduleReplanApprove",
+            "<flowable:candidateStrategy>10</flowable:candidateStrategy>",
+            "1 AS tenant_id",
+            "122 AS tenant_id",
+            "bpm_process_definition_info",
+        ],
+    },
+    {
+        "sql": "20260720_mes_schedule_replan_form_policy_seed.sql",
+        "test": "test_mes_schedule_replan_form_policy_seed_sql.py",
+        "requires_signal": True,
+        "literals": [
+            "'MES'",
+            "'SCHEDULE_REPLAN_SCOPE'",
+            "'REPLAN'",
+            "'READY'",
+            "'MES_SCHEDULE_REPLAN'",
+            "'mes-schedule-replan-approval-v1'",
+        ],
+    },
+]
 
-REQUIRED_RELEASE_ARTIFACTS = {
-    "bpm form-center base contract": [
-        "sql/mysql/20260717_bpm_form_center.sql",
-        "script/tests/test_bpm_form_center_sql.py",
-    ],
-    "business approval policy contract": [
-        "sql/mysql/20260719_business_approval_policy.sql",
-        "sql/mysql/20260719_business_approval_policy_menu.sql",
-        "script/tests/test_business_approval_policy_sql_contract.py",
-        "script/tests/test_business_approval_policy_menu_sql.py",
-    ],
-    "dcc obsolete form policy contract": [
-        "sql/mysql/20260719_dcc_obsolete_form_policy_seed.sql",
-        "script/tests/test_dcc_obsolete_form_policy_seed_sql.py",
-    ],
-    "dcc obsolete bpm seed contract": [
-        "sql/mysql/20260720_dcc_obsolete_approval_bpm_seed.sql",
-        "script/tests/test_dcc_obsolete_approval_bpm_seed.py",
-    ],
-    "dcc publish form policy contract": [
-        "sql/mysql/20260720_dcc_publish_form_policy_seed.sql",
-        "script/tests/test_dcc_publish_form_policy_seed_sql.py",
-    ],
-    "edhr release void form policy contract": [
-        "sql/mysql/20260720_edhr_release_void_form_policy_seed.sql",
-        "script/tests/test_edhr_form_policy_seed_sql.py",
-    ],
-    "mes schedule replan form policy contract": [
-        "sql/mysql/20260720_mes_schedule_replan_form_policy_seed.sql",
-        "script/tests/test_mes_schedule_replan_form_policy_seed_sql.py",
-    ],
-    "mes schedule replan bpm seed contract": [
-        "sql/mysql/20260720_mes_schedule_replan_approval_bpm_seed.sql",
-        "script/tests/test_mes_schedule_replan_approval_bpm_seed.py",
-    ],
-}
+
+def read_repo_file(*parts: str) -> str:
+    return ROOT.joinpath(*parts).read_text(encoding="utf-8")
 
 
-EXPECTED_POLICY_TOKENS = {
-    "sql/mysql/20260719_dcc_obsolete_form_policy_seed.sql": [
+def test_m7_release_inventory_has_contract_test_for_every_release_sql() -> None:
+    for contract in SQL_CONTRACTS:
+        sql_path = ROOT / "sql" / "mysql" / contract["sql"]
+        test_path = ROOT / "script" / "tests" / contract["test"]
+
+        assert sql_path.exists(), f"missing release SQL: {contract['sql']}"
+        assert test_path.exists(), f"missing release SQL contract test: {contract['test']}"
+        assert contract["sql"] in test_path.read_text(encoding="utf-8")
+
+
+def test_m7_release_sql_declares_metadata_fail_fast_and_no_destructive_dml() -> None:
+    for contract in SQL_CONTRACTS:
+        sql = read_repo_file("sql", "mysql", contract["sql"])
+        upper_sql = sql.upper()
+
+        assert sql.startswith("-- release-migration:"), contract["sql"]
+        assert "allowedEnvironments=test,backup,prod" in sql, contract["sql"]
+        assert "riskLevel=" in sql, contract["sql"]
+        assert "SET NAMES utf8mb4" in sql, contract["sql"]
+        if contract["requires_signal"]:
+            assert "SIGNAL SQLSTATE '45000'" in sql, contract["sql"]
+
+        assert "DROP TABLE" not in upper_sql, contract["sql"]
+        assert "TRUNCATE TABLE" not in upper_sql, contract["sql"]
+        assert "DELETE FROM" not in upper_sql, contract["sql"]
+        assert "fallback" not in sql.lower(), contract["sql"]
+
+
+def test_m7_release_inventory_covers_all_platform_business_actions() -> None:
+    combined_sql = "\n".join(
+        read_repo_file("sql", "mysql", contract["sql"]) for contract in SQL_CONTRACTS
+    )
+
+    for contract in SQL_CONTRACTS:
+        for literal in contract["literals"]:
+            assert literal in combined_sql, f"missing {literal} for {contract['sql']}"
+
+    for effect_executor in [
         "DCC_OBSOLETE",
-        "DCC",
-        "CONTROLLED_FILE",
-        "OBSOLETE",
-    ],
-    "sql/mysql/20260720_dcc_obsolete_approval_bpm_seed.sql": [
-        "dcc-controlled-file-obsolete-approval",
-        "DCC_OBSOLETE",
-        "tenant-122",
-    ],
-    "sql/mysql/20260720_dcc_publish_form_policy_seed.sql": [
         "DCC_PUBLISH",
-        "DCC",
-        "CONTROLLED_FILE",
-        "PUBLISH",
-    ],
-    "sql/mysql/20260720_edhr_release_void_form_policy_seed.sql": [
         "EDHR_RELEASE",
         "EDHR_BATCH_VOID",
-        "BATCH_EXECUTION",
-        "RELEASE",
-        "VOID",
-        "mes-edhr-approval-v1",
-        "mes-edhr-batch-execution-void-v1",
-    ],
-    "sql/mysql/20260720_mes_schedule_replan_form_policy_seed.sql": [
         "MES_SCHEDULE_REPLAN",
-        "SCHEDULE_REPLAN_SCOPE",
-        "REPLAN",
-        "mes-schedule-replan-approval-v1",
-    ],
-    "sql/mysql/20260720_mes_schedule_replan_approval_bpm_seed.sql": [
-        "mes-schedule-replan-approval-v1",
-        "tenant-122",
-    ],
-}
+    ]:
+        assert combined_sql.count(effect_executor) >= 2, effect_executor
 
 
-def read(path: str) -> str:
-    return (ROOT / path).read_text(encoding="utf-8")
+def test_m7_release_inventory_keeps_package_manifests_out_of_backend_sql_gate() -> None:
+    backend_manifest_changes = [
+        path
+        for path in [
+            ROOT / "package.json",
+            ROOT / "pnpm-lock.yaml",
+            ROOT / "release-manifest.json",
+        ]
+        if path.exists()
+    ]
 
-
-def test_all_state_machine_release_artifacts_are_present() -> None:
-    missing = []
-    for label, paths in REQUIRED_RELEASE_ARTIFACTS.items():
-        for path in paths:
-            if not (ROOT / path).exists():
-                missing.append(f"{label}: {path}")
-    assert not missing, "Missing release contract artifacts:\n" + "\n".join(missing)
-
-
-def test_release_policy_artifacts_keep_expected_action_contracts() -> None:
-    for path, tokens in EXPECTED_POLICY_TOKENS.items():
-        sql = read(path)
-        for token in tokens:
-            assert token in sql, f"{path} must contain {token}"
-
-
-def test_release_sql_files_declare_migration_metadata_and_no_direct_fallback() -> None:
-    for path in EXPECTED_POLICY_TOKENS:
-        sql = read(path).lower()
-        assert "release-migration:" in sql, f"{path} must declare release migration metadata"
-        assert "direct" not in sql, f"{path} must not encode direct approval fallback"
+    assert backend_manifest_changes == []

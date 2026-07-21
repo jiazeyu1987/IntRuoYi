@@ -1,6 +1,11 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.BusinessActionContextReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceCreateReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceRespVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceSubmitReqVO;
+import cn.iocoder.yudao.module.bpm.formcenter.runtime.FormCenterRuntimeService;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObsoleteReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
@@ -26,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -68,38 +74,45 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
     @Resource
     private DccControlledContentAdapter platformAdapter;
     @Resource
-    private DccControlledFileFormActionPendingService formActionPendingService;
+    private FormCenterRuntimeService formCenterRuntimeService;
+    @Resource
+    private DccControlledFilePendingActionGuard pendingActionGuard;
+    @Resource
+    private DccControlledFileApprovalRouteAssigneeResolver approvalRouteAssigneeResolver;
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void obsoleteControlledFile(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO) {
-        formActionPendingService.requireNoOpenObsoleteAction(id);
-        obsoleteControlledFileInternal(userId, id, reqVO, "dcc-obsolete:" + id);
+    public void precheckObsoleteControlledFile(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO) {
+        requireObsoleteAllowed(userId, id, reqVO, true);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void obsoleteControlledFileFromApprovedForm(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO,
-            String idempotencyKey) {
-        String eventKey = StrUtil.isBlank(idempotencyKey) ? "dcc-obsolete-form:" + id
-                : "dcc-obsolete-form:" + idempotencyKey;
-        obsoleteControlledFileInternal(userId, id, reqVO, eventKey);
+    public FormInstanceRespVO obsoleteControlledFile(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO) {
+        DccControlledFileDO file = requireObsoleteAllowed(userId, id, reqVO, true);
+        if (StrUtil.isBlank(reqVO.getIdempotencyKey())) {
+            throw new IllegalArgumentException("DCC obsolete idempotencyKey is required");
+        }
+        Map<String, Object> formData = buildObsoleteFormData(file, reqVO);
+        FormInstanceCreateReqVO createReqVO = new FormInstanceCreateReqVO();
+        createReqVO.setContext(buildObsoleteContext(file, reqVO));
+        createReqVO.setIdempotencyKey(reqVO.getIdempotencyKey());
+        createReqVO.setFormData(formData);
+        FormInstanceRespVO draft = formCenterRuntimeService.createInstance(createReqVO, userId);
+
+        FormInstanceSubmitReqVO submitReqVO = new FormInstanceSubmitReqVO();
+        submitReqVO.setFormData(formData);
+        Map<String, List<Long>> startUserSelectAssignees = reqVO.getStartUserSelectAssignees();
+        if (startUserSelectAssignees == null || startUserSelectAssignees.isEmpty()) {
+            startUserSelectAssignees = approvalRouteAssigneeResolver.resolveStartUserSelectAssignees(file, userId);
+        }
+        submitReqVO.setStartUserSelectAssignees(startUserSelectAssignees);
+        return formCenterRuntimeService.submitInstance(draft.getId(), submitReqVO, userId);
     }
 
-    private void obsoleteControlledFileInternal(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO,
-            String platformEventKey) {
-        if (reqVO == null || StrUtil.isBlank(reqVO.getReason())) {
-            throw exception(CONTROLLED_FILE_OBSOLETE_REASON_REQUIRED);
-        }
-        DccControlledFileDO file = controlledFileMapper.selectById(id);
-        if (file == null) {
-            throw exception(CONTROLLED_FILE_NOT_EXISTS);
-        }
-        if (!DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
-                || !permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
-                DccFileCategoryPermissionActionEnum.OBSOLETE)) {
-            throw exception(CONTROLLED_FILE_OBSOLETE_NOT_ALLOWED);
-        }
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void applyApprovedObsoleteControlledFile(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO) {
+        DccControlledFileDO file = requireObsoleteAllowed(userId, id, reqVO, false);
 
         obsoleteFileStorageService.moveControlledFileArtifactsToObsoleteFolder(file);
 
@@ -129,7 +142,7 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
                     .build());
         }
 
-        for (Long recipientUserId : resolveAffectedRecipientUserIds(file.getId())) {
+        for (Long recipientUserId : resolveObsoleteNotificationRecipientUserIds(file, userId)) {
             DccControlledFileMessageJobDO messageJob = DccControlledFileMessageJobDO.builder()
                     .businessType(MESSAGE_BUSINESS_TYPE_OBSOLETE)
                     .businessId(file.getId())
@@ -143,7 +156,49 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
             }
             messageDeliveryService.dispatchMessageJob(messageJob, buildObsoleteNotifyParams(file, reqVO.getReason()));
         }
-        platformAdapter.recordObsoleted(file, userId, reqVO.getReason(), platformEventKey);
+        platformAdapter.recordObsoleted(file, userId, reqVO.getReason(), "dcc-obsolete:" + file.getId());
+    }
+
+    private BusinessActionContextReqVO buildObsoleteContext(DccControlledFileDO file, DccControlledFileObsoleteReqVO reqVO) {
+        BusinessActionContextReqVO context = new BusinessActionContextReqVO();
+        context.setDataDomain("DCC");
+        context.setSystemCode("DCC");
+        context.setObjectType("CONTROLLED_FILE");
+        context.setObjectId(String.valueOf(file.getId()));
+        context.setObjectVersion(file.getVersionNo());
+        context.setActionCode("OBSOLETE");
+        context.setObjectState(file.getStatus());
+        context.setProductCode(file.getProductCode());
+        context.setCategoryCode(file.getCategoryId() == null ? null : String.valueOf(file.getCategoryId()));
+        context.setReason(reqVO.getReason());
+        return context;
+    }
+
+    private Map<String, Object> buildObsoleteFormData(DccControlledFileDO file, DccControlledFileObsoleteReqVO reqVO) {
+        Map<String, Object> formData = new LinkedHashMap<>();
+        formData.put("controlledFileId", file.getId());
+        formData.put("reason", reqVO.getReason());
+        return formData;
+    }
+
+    private DccControlledFileDO requireObsoleteAllowed(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO,
+            boolean enforcePendingActionGuard) {
+        if (reqVO == null || StrUtil.isBlank(reqVO.getReason())) {
+            throw exception(CONTROLLED_FILE_OBSOLETE_REASON_REQUIRED);
+        }
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (!DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
+                || !permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                DccFileCategoryPermissionActionEnum.OBSOLETE)) {
+            throw exception(CONTROLLED_FILE_OBSOLETE_NOT_ALLOWED);
+        }
+        if (enforcePendingActionGuard) {
+            pendingActionGuard.assertNoPendingBusinessAction(file);
+        }
+        return file;
     }
 
     private Map<String, Object> buildObsoleteNotifyParams(DccControlledFileDO file, String obsoleteReason) {
@@ -152,6 +207,14 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
         params.put("version", StrUtil.blankToDefault(file.getVersionNo(), "-"));
         params.put("reason", StrUtil.blankToDefault(obsoleteReason, "-"));
         return params;
+    }
+
+    private Set<Long> resolveObsoleteNotificationRecipientUserIds(DccControlledFileDO file, Long operatorUserId) {
+        Set<Long> userIds = resolveAffectedRecipientUserIds(file.getId());
+        if (userIds.isEmpty()) {
+            addFirstPresent(userIds, file.getRequesterId(), file.getSubmitterId(), operatorUserId);
+        }
+        return userIds;
     }
 
     private Set<Long> resolveAffectedRecipientUserIds(Long controlledFileId) {
@@ -165,5 +228,14 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
                         .map(DccControlledFileTrainingAssignmentDO::getUserId)
                         .forEach(userIds::add));
         return userIds;
+    }
+
+    private void addFirstPresent(Set<Long> userIds, Long... candidateUserIds) {
+        for (Long userId : candidateUserIds) {
+            if (userId != null) {
+                userIds.add(userId);
+                return;
+            }
+        }
     }
 }

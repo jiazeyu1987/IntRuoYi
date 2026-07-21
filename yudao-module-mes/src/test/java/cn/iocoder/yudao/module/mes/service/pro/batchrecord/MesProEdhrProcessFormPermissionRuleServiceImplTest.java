@@ -117,22 +117,17 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     }
 
     @Test
-    void saveRule_ignoresSubmittedSignatureRulesForOrdinaryProcessForm() {
+    void saveRule_persistsSubmittedSignatureRulesForOrdinaryProcessForm() {
         insertRouteBatchRecord(8801L, 5101L, "REPORT-001", null);
         when(adminUserApi.getUserList(List.of(101L, 102L))).thenReturn(List.of(
                 adminUser(101L, "张三", CommonStatusEnum.ENABLE.getStatus()),
                 adminUser(102L, "李四", CommonStatusEnum.ENABLE.getStatus())));
+        when(adminUserApi.getUserList(List.of(301L))).thenReturn(List.of(
+                adminUser(301L, "批准人", CommonStatusEnum.ENABLE.getStatus())));
         when(permissionApi.getUserRoleIdListByRoleIds(List.of(7001L))).thenReturn(Set.of(201L, 202L));
         when(adminUserApi.getUserList(Set.of(201L, 202L))).thenReturn(List.of(
                 adminUser(201L, "审批甲", CommonStatusEnum.ENABLE.getStatus()),
                 adminUser(202L, "审批乙", CommonStatusEnum.DISABLE.getStatus())));
-        DeptRespDTO dept = new DeptRespDTO();
-        dept.setId(8001L);
-        dept.setLeaderUserId(301L);
-        dept.setStatus(CommonStatusEnum.ENABLE.getStatus());
-        when(deptApi.getDeptList(List.of(8001L))).thenReturn(List.of(dept));
-        when(adminUserApi.getUserList(List.of(301L))).thenReturn(List.of(
-                adminUser(301L, "部门负责人", CommonStatusEnum.ENABLE.getStatus())));
 
         MesProEdhrProcessFormPermissionRuleRespVO saved;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -144,17 +139,35 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
                     .setFillRule(candidateRule("USERS", List.of(101L, 102L), "ANY_ONE", 120, true, "填写候选"))
                     .setSignatureRules(List.of(
                             signatureRule("R1C1", "APPROVAL", candidateRule("ROLE", List.of(7001L), "ANY_ONE", 60, true, "审批位")),
-                            signatureRule("R2C1", "APPROVE", candidateRule("DEPT_LEADER", List.of(8001L), "ALL", 90, true, "批准位")))));
+                            signatureRule("R2C1", "APPROVE", candidateRule("USERS", List.of(301L), "ALL", 90, true, "批准位")))));
         }
 
         assertEquals("CONFIGURED", saved.getFillRuleStatus());
-        assertEquals("NOT_CONFIGURED", saved.getSignatureRuleStatus());
-        assertTrue(saved.getSignatureRules().isEmpty());
+        assertEquals("CONFIGURED", saved.getSignatureRuleStatus());
+        assertEquals(2, saved.getSignatureRules().size());
+        assertEquals("R1C1", saved.getSignatureRules().get(0).getSignatureCellKey());
+        assertEquals("APPROVAL", saved.getSignatureRules().get(0).getSignatureRole());
+        assertEquals(List.of(7001L), saved.getSignatureRules().get(0).getRule().getCandidateSourceIds());
+        assertEquals(Integer.MAX_VALUE, saved.getSignatureRules().get(0).getRule().getDueMinutes());
+        assertEquals(1, saved.getSignatureRules().get(0).getRule().getCandidateUsers().size());
+        assertEquals("审批甲", saved.getSignatureRules().get(0).getRule().getCandidateUsers().get(0).getDisplayName());
+        assertEquals("R2C1", saved.getSignatureRules().get(1).getSignatureCellKey());
+        assertEquals("APPROVE", saved.getSignatureRules().get(1).getSignatureRole());
+        assertEquals(List.of(301L), saved.getSignatureRules().get(1).getRule().getCandidateSourceIds());
         List<MesProEdhrProcessFormPermissionRuleDO> persisted =
                 processFormPermissionRuleMapper.selectListByRouteProcessAndReport(5101L, "REPORT-001");
-        assertEquals(1, persisted.size());
+        assertEquals(3, persisted.size());
         assertTrue(persisted.stream().anyMatch(rule -> "FILL".equals(rule.getRuleType())));
-        assertFalse(persisted.stream().anyMatch(rule -> "SIGNATURE".equals(rule.getRuleType())));
+        assertTrue(persisted.stream().anyMatch(rule -> "SIGNATURE".equals(rule.getRuleType())
+                && "R1C1".equals(rule.getSignatureCellKey())
+                && "APPROVAL".equals(rule.getSignatureRole())
+                && "ROLE".equals(rule.getCandidateSourceType())
+                && "7001".equals(rule.getCandidateSourceIds())));
+        assertTrue(persisted.stream().anyMatch(rule -> "SIGNATURE".equals(rule.getRuleType())
+                && "R2C1".equals(rule.getSignatureCellKey())
+                && "APPROVE".equals(rule.getSignatureRole())
+                && "USERS".equals(rule.getCandidateSourceType())
+                && "301".equals(rule.getCandidateSourceIds())));
 
         MesProEdhrProcessFormPermissionRuleRespVO queried =
                 processFormPermissionRuleService.getRule(5101L, "REPORT-001");
@@ -164,8 +177,10 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         assertEquals(List.of(101L, 102L), queried.getFillRule().getCandidateSourceIds());
         assertEquals(2, queried.getFillRule().getCandidateUsers().size());
         assertEquals("张三", queried.getFillRule().getCandidateUsers().get(0).getDisplayName());
-        assertEquals("NOT_CONFIGURED", queried.getSignatureRuleStatus());
-        assertTrue(queried.getSignatureRules().isEmpty());
+        assertEquals("CONFIGURED", queried.getSignatureRuleStatus());
+        assertEquals(2, queried.getSignatureRules().size());
+        assertEquals("R1C1", queried.getSignatureRules().get(0).getSignatureCellKey());
+        assertEquals("审批甲", queried.getSignatureRules().get(0).getRule().getCandidateUsers().get(0).getDisplayName());
         assertNotNull(queried.getPermissionScopeId());
     }
 

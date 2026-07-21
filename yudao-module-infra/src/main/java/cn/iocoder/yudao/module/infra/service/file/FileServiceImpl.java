@@ -33,6 +33,7 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -322,8 +323,7 @@ public class FileServiceImpl implements FileService {
         try {
             targetUrl = client.move(file.getPath(), normalizedTargetPath, file.getType());
         } catch (Exception ex) {
-            throw new IllegalStateException(StrUtil.format("文件移动失败，fileId={}, sourcePath={}, targetPath={}",
-                    id, file.getPath(), normalizedTargetPath), ex);
+            targetUrl = completePreviouslyMovedFileIfStorageStateMatches(file, client, normalizedTargetPath, ex);
         }
 
         fileMapper.updateById(FileDO.builder()
@@ -334,6 +334,47 @@ public class FileServiceImpl implements FileService {
         file.setPath(normalizedTargetPath);
         file.setUrl(targetUrl);
         return file;
+    }
+
+    private String completePreviouslyMovedFileIfStorageStateMatches(FileDO file, FileClient client,
+                                                                    String normalizedTargetPath,
+                                                                    Exception moveFailure) {
+        if (!isStoragePathReadable(client, normalizedTargetPath, moveFailure)) {
+            throw moveFileFailed(file, normalizedTargetPath, moveFailure);
+        }
+        if (isStoragePathReadable(client, file.getPath(), moveFailure)) {
+            throw moveFileFailed(file, normalizedTargetPath, moveFailure);
+        }
+        try {
+            return client.presignGetUrl(normalizedTargetPath, null);
+        } catch (RuntimeException ex) {
+            throw moveFileFailed(file, normalizedTargetPath, ex);
+        }
+    }
+
+    private boolean isStoragePathReadable(FileClient client, String path, Exception moveFailure) {
+        try {
+            return client.getContent(path) != null;
+        } catch (Exception ex) {
+            if (isStoragePathMissing(ex)) {
+                return false;
+            }
+            moveFailure.addSuppressed(ex);
+            throw moveFileFailed(path, moveFailure);
+        }
+    }
+
+    private boolean isStoragePathMissing(Exception ex) {
+        return ex instanceof NoSuchKeyException || ex instanceof NoSuchFileException;
+    }
+
+    private IllegalStateException moveFileFailed(FileDO file, String normalizedTargetPath, Exception cause) {
+        return new IllegalStateException(StrUtil.format("文件移动失败，fileId={}, sourcePath={}, targetPath={}",
+                file.getId(), file.getPath(), normalizedTargetPath), cause);
+    }
+
+    private IllegalStateException moveFileFailed(String path, Exception cause) {
+        return new IllegalStateException(StrUtil.format("文件移动状态确认失败，path={}", path), cause);
     }
 
     @Override

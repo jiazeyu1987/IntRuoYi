@@ -1,18 +1,17 @@
 package cn.iocoder.yudao.module.bpm.formcenter.service;
 
-import cn.iocoder.yudao.module.bpm.formcenter.model.BusinessActionContext;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormActionInstance;
-
-import java.util.Map;
+import cn.iocoder.yudao.module.bpm.formcenter.model.FormControlledActionApprovalOutcome;
 
 public interface FormControlledActionLifecycleAdapter {
 
-    boolean supports(BusinessActionContext context);
+    boolean supports(FormActionInstance instance);
 
-    void preflight(BusinessActionContext context, Long applicantUserId, Map<String, Object> formData);
+    FormBusinessEffectPrecheck preflight(FormActionInstance instance);
 
-    void openPending(FormActionInstance instance);
+    void onPendingApprovalStarted(FormActionInstance instance);
 
-    void closePending(FormActionInstance instance, FormControlledActionCloseReason reason);
+    void onPendingApprovalClosed(FormActionInstance instance, FormControlledActionApprovalOutcome outcome,
+            String reason);
 
 }

@@ -37,7 +37,7 @@ public class MesProEdhrBatchExecutionVoidStatusListener extends BpmProcessInstan
     private void handleFinalStatus(BpmProcessInstanceStatusEvent event, String approvalResult, String rejectReason) {
         recordChangeService.handleVoidBatchExecutionApprovalCallback(
                 event.getId(),
-                "BPM-" + event.getId() + "-" + event.getStatus(),
+                null,
                 approvalResult,
                 rejectReason,
                 null);

@@ -1,11 +1,13 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObsoleteReqVO;
 
 public interface DccControlledFileObsoleteService {
 
-    void obsoleteControlledFile(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO);
+    void precheckObsoleteControlledFile(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO);
 
-    void obsoleteControlledFileFromApprovedForm(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO,
-            String idempotencyKey);
+    FormInstanceRespVO obsoleteControlledFile(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO);
+
+    void applyApprovedObsoleteControlledFile(Long userId, Long id, DccControlledFileObsoleteReqVO reqVO);
 }

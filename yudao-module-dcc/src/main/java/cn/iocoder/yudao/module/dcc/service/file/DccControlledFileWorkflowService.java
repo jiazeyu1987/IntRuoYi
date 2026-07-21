@@ -31,6 +31,9 @@ public interface DccControlledFileWorkflowService {
                                                                     Long fileTypeTaxonomyId, String keyword,
                                                                     Integer pageNo, Integer pageSize);
 
+    Long submitControlledFileWithoutApproval(Long userId, DccControlledFileSubmitReqVO reqVO,
+                                             String approvalProcessInstanceId, String platformEventKey);
+
     PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO);
 
     DccControlledFileRespVO getControlledFile(Long id);

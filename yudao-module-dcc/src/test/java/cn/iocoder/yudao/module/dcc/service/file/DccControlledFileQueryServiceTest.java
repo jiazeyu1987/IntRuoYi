@@ -1407,6 +1407,30 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getControlledFile_readyToPublishWithApprovePermissionProjectsPublishAction() {
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(959L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(99L)
+                .title("Ready revision")
+                .fileNumber("SOP-959")
+                .versionNo("2.0")
+                .status(DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus())
+                .build();
+        when(controlledFileMapper.selectById(959L)).thenReturn(file);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.APPROVE))
+                .thenReturn(true);
+        stubEmptyDetailRelations(959L);
+
+        DccControlledFileRespVO respVO = queryService.getControlledFile(99L, 959L);
+
+        assertTrue(Boolean.TRUE.equals(respVO.getCanPublish()));
+        assertFalse(Boolean.TRUE.equals(respVO.getCanObsolete()));
+    }
+
+    @Test
     void explainControlledFileAccess_returnsDeniedReasonWhenUserOutsideCurrentViewMatrix() {
         DccControlledFileDO file = DccControlledFileDO.builder()
                 .id(958L)

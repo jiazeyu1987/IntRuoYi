@@ -1497,6 +1497,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     }
 
     private boolean hasReviewSignatureAssignments(MesProBatchRecordExecutionDO execution) {
+        if (!shouldUseLegacyProcessReviewApproval(execution)) {
+            return false;
+        }
         JSONObject rows = resolveOptionalExecutionSnapshotRows(execution.getExecutionSnapshotJson());
         if (rows == null || rows.isEmpty()) {
             return false;
@@ -1528,6 +1531,12 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         return execution != null
                 && (execution.getRouteBindingId() != null
                 || StrUtil.isNotBlank(execution.getRouteBindingSnapshotHash()));
+    }
+
+    private boolean shouldUseLegacyProcessReviewApproval(MesProBatchRecordExecutionDO execution) {
+        return execution != null
+                && !(RECORD_CATEGORY_BATCH.equals(execution.getRecordCategory())
+                && VALIDATION_PROFILE_BATCH.equals(execution.getValidationProfile()));
     }
 
     private boolean isCurrentProcessReviewSignature(JSONObject cell, JSONObject signature) {
@@ -2236,7 +2245,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             respVO.setSignatureSummaries(signatureMapper.selectListByExecutionId(execution.getId()).stream()
                     .map(this::buildSignatureResp)
                     .toList());
-            if (Objects.equals(execution.getStatus(), EXECUTION_STATUS_DRAFT)) {
+            if (Objects.equals(execution.getStatus(), EXECUTION_STATUS_DRAFT)
+                    && hasReviewSignatureAssignments(execution)) {
                 try {
                     respVO.setReviewAssigneeOptions(toReviewAssigneeOptions(resolveReviewSignatureAssignments(execution)));
                 } catch (ServiceException ex) {

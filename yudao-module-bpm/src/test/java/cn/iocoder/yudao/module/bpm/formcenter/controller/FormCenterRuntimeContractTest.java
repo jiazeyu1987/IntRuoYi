@@ -53,6 +53,13 @@ class FormCenterRuntimeContractTest {
         assertEquals("@ss.hasPermission('form:instance:create')",
                 resolve.getAnnotation(PreAuthorize.class).value());
 
+        Method activeInstance = FormCenterController.class.getDeclaredMethod("findActiveBusinessAction",
+                cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.BusinessActionContextReqVO.class);
+        assertArrayEquals(new String[]{"/actions/active-instance"},
+                activeInstance.getAnnotation(PostMapping.class).value());
+        assertEquals("@ss.hasPermission('form:instance:create')",
+                activeInstance.getAnnotation(PreAuthorize.class).value());
+
         Method saveJimuSchema = FormCenterController.class.getDeclaredMethod("saveJimuSchema", Long.class,
                 String.class, cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormCenterTemplateJimuSchemaReqVO.class);
         assertArrayEquals(new String[]{"/templates/{templateId}/versions/{versionNo}/jimu-schema"},

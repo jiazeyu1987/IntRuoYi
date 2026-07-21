@@ -35,6 +35,8 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED = new ErrorCode(1_080_000_025, "Controlled file task stage is not aligned with the fixed DCC workflow");
     ErrorCode CONTROLLED_FILE_OBSOLETE_REASON_REQUIRED = new ErrorCode(1_080_000_026, "Controlled file obsolete reason is required");
     ErrorCode CONTROLLED_FILE_OBSOLETE_NOT_ALLOWED = new ErrorCode(1_080_000_027, "Current controlled file cannot be obsoleted");
+    ErrorCode CONTROLLED_FILE_ACTION_LOCKED = new ErrorCode(1_080_000_180, "Controlled file has pending approval action: {}");
+    ErrorCode CONTROLLED_FILE_PUBLISH_NOT_ALLOWED = new ErrorCode(1_080_000_181, "Current controlled file cannot be published");
     ErrorCode CONTROLLED_FILE_TRAINING_ACK_NOT_ALLOWED = new ErrorCode(1_080_000_028, "Current user cannot acknowledge this controlled file training");
     ErrorCode CONTROLLED_FILE_MANUAL_RELEASE_NOT_ALLOWED = new ErrorCode(1_080_000_054, "Current controlled file cannot be manually released");
     ErrorCode CONTROLLED_FILE_MESSAGE_JOB_REPLAY_REQUEST_INVALID = new ErrorCode(1_080_000_055, "Controlled file message replay request is invalid");

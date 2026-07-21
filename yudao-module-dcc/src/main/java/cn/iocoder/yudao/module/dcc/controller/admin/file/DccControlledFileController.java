@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccApprovalPrintHtmlRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileAccessExplanationRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
@@ -28,6 +29,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObs
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProjectCodeRecognitionRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePublishReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProductOptionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRecognitionMigrationImportPreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
@@ -62,6 +64,7 @@ import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMetadataImportE
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileBatchRecognitionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileNasTransferService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileProjectCodeRecognitionService;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFilePublishService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileUploadService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileWorkflowService;
 import cn.iocoder.yudao.module.dcc.service.file.DccDmrSheetExportService;
@@ -142,6 +145,8 @@ public class DccControlledFileController {
     private DccControlledFileBatchRecognitionService batchRecognitionService;
     @Resource
     private DccControlledFileObsoleteService obsoleteService;
+    @Resource
+    private DccControlledFilePublishService publishService;
     @Resource
     private DccControlledFileMessageReplayService messageReplayService;
     @Resource
@@ -798,10 +803,17 @@ public class DccControlledFileController {
     @PostMapping("/{id:\\d+}/obsolete")
     @Operation(summary = "Obsolete an active controlled file")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
-    public CommonResult<Boolean> obsoleteControlledFile(@PathVariable("id") Long id,
+    public CommonResult<FormInstanceRespVO> obsoleteControlledFile(@PathVariable("id") Long id,
                                                         @Valid @RequestBody DccControlledFileObsoleteReqVO reqVO) {
-        obsoleteService.obsoleteControlledFile(getLoginUserId(), id, reqVO);
-        return success(true);
+        return success(obsoleteService.obsoleteControlledFile(getLoginUserId(), id, reqVO));
+    }
+
+    @PostMapping("/{id:\\d+}/publish")
+    @Operation(summary = "Publish an approved revision candidate")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<FormInstanceRespVO> publishControlledFile(@PathVariable("id") Long id,
+                                                                  @Valid @RequestBody DccControlledFilePublishReqVO reqVO) {
+        return success(publishService.publishControlledFile(getLoginUserId(), id, reqVO));
     }
 
     @PostMapping("/{id:\\d+}/training-acknowledge")

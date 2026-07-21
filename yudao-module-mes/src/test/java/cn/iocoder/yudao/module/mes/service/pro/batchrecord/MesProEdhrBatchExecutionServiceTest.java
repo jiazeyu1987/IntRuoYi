@@ -128,6 +128,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatc
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_NOT_VISIBLE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_OWNER_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_PRODUCT_ROUTE_DUPLICATE;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_PENDING_VOID_ACTION_LOCKED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ROUTE_MISMATCH;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING;
@@ -1843,6 +1844,39 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openTask_pendingVoidRequest_rejectsNormalFillAction() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-OPEN-PENDING-VOID")
+                .setRouteId(fixture.routeId()));
+        EdhrBatchExecutionTaskRespVO batchTask = routeTask(batch, 0);
+        insertProductionTask(fixture.workOrderId(), fixture.routeId(), batchTask.getProcessId(), 80041L);
+        MesProEdhrWorkTaskDO workTask = insertFillWorkTask(batch, batchTask, fixture);
+        when(singleExecutionService.openOrCreateByContext(any()))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO()
+                        .setId(9041L)
+                        .setCreated(true)
+                        .setStatus(0));
+        recordChangeEventMapper.insert(MesProEdhrRecordChangeEventDO.builder()
+                .changeCode("CHG-OPEN-PENDING-VOID-" + randomLongId())
+                .changeType("VOID")
+                .targetScope("BATCH")
+                .batchExecutionId(batch.getId())
+                .changeStatus("SUBMITTED")
+                .reasonCategory("PRODUCTION_VOID")
+                .reasonText("作废申请待审批")
+                .requestedBy(10001L)
+                .requestedAt(LocalDateTime.now())
+                .bpmProcessInstanceId("BPM-OPEN-PENDING-VOID-" + randomLongId())
+                .build());
+
+        assertServiceException(() -> openTaskAsFiller(batch.getId(), batchTask.getId(), workTask.getId()),
+                PRO_EDHR_BATCH_EXECUTION_PENDING_VOID_ACTION_LOCKED);
+        verify(singleExecutionService, never()).openOrCreateByContext(any());
+    }
+
+    @Test
     void openTask_allowsRouteBindingWithoutPermissionScope() {
         Fixture fixture = insertRouteFixture(false, false);
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(fixture.routeId());
@@ -3131,6 +3165,53 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                         .setPassword("secret")
                         .setReason("release pending")),
                 PRO_EDHR_RELEASE_STATUS_INVALID);
+    }
+
+    @Test
+    void pendingVoidRequest_blocksArchiveAndQualityReject() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-PENDING-VOID-ACTION-LOCK")
+                .setRouteId(fixture.routeId()));
+        bindApprovedExecution(routeTask(batch, 0).getId(), 7721L, true, true, true);
+        bindApprovedExecution(routeTask(batch, 1).getId(), 7722L, true, true, true);
+        skipAllSpecialNodes(batch);
+        completeFinalInspectionDossier(batch.getId());
+        markBatchOwner(batch.getId(), 0L);
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
+                .setId(batch.getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED)
+                .setAggregateHash("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee")
+                .setClosedAt(LocalDateTime.now()));
+        recordChangeEventMapper.insert(MesProEdhrRecordChangeEventDO.builder()
+                .changeCode("CHG-PENDING-VOID-ACTION-LOCK-" + randomLongId())
+                .changeType("VOID")
+                .targetScope("BATCH")
+                .batchExecutionId(batch.getId())
+                .changeStatus("SUBMITTED")
+                .reasonCategory("PRODUCTION_VOID")
+                .reasonText("作废申请待审批")
+                .requestedBy(10001L)
+                .requestedAt(LocalDateTime.now())
+                .bpmProcessInstanceId("BPM-PENDING-VOID-ACTION-LOCK-" + randomLongId())
+                .build());
+        when(workTaskService.validateArchiveTask(9988L, batch.getId()))
+                .thenReturn(new MesProEdhrWorkTaskDO()
+                        .setId(9988L)
+                        .setBatchExecutionId(batch.getId())
+                        .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_ARCHIVE));
+
+        assertServiceException(() -> batchExecutionService.generateArchive(new EdhrBatchExecutionArchiveGenerateReqVO()
+                        .setBatchExecutionId(batch.getId())
+                        .setArtifactType("BATCH_FINAL_PDF")
+                        .setWorkTaskId(9988L)),
+                PRO_EDHR_BATCH_EXECUTION_PENDING_VOID_ACTION_LOCKED);
+        assertServiceException(() -> batchExecutionService.qualityReject(new EdhrBatchExecutionQualityRejectReqVO()
+                        .setId(batch.getId())
+                        .setPassword("secret")
+                        .setReason("void pending")),
+                PRO_EDHR_BATCH_EXECUTION_PENDING_VOID_ACTION_LOCKED);
     }
 
     @Test

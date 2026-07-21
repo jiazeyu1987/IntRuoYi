@@ -21,10 +21,10 @@ import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormTemplateVersionMappe
 import cn.iocoder.yudao.module.bpm.framework.flowable.core.enums.BpmnVariableConstants;
 import cn.iocoder.yudao.module.bpm.formcenter.model.*;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectExecutor;
+import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectPrecheck;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectResult;
-import cn.iocoder.yudao.module.bpm.formcenter.service.FormActionPolicyResolveService;
-import cn.iocoder.yudao.module.bpm.formcenter.service.FormControlledActionCloseReason;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormControlledActionLifecycleAdapter;
+import cn.iocoder.yudao.module.bpm.formcenter.service.FormActionPolicyResolveService;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormTemplateRecognizer;
 import com.fasterxml.jackson.core.type.TypeReference;
 import jakarta.annotation.Resource;
@@ -68,9 +68,9 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     @Resource
     private TaskService flowableTaskService;
     @Autowired(required = false)
-    private List<FormBusinessEffectExecutor> effectExecutors = List.of();
-    @Autowired(required = false)
     private List<FormControlledActionLifecycleAdapter> lifecycleAdapters = List.of();
+    @Autowired(required = false)
+    private List<FormBusinessEffectExecutor> effectExecutors = List.of();
 
     @Override
     public PageResult<FormCenterTemplateRespVO> getTemplatePool(FormCenterTemplatePoolPageReqVO reqVO) {
@@ -242,12 +242,18 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     }
 
     @Override
+    public FormInstanceRespVO findActiveBusinessAction(BusinessActionContextReqVO reqVO) {
+        reqVO.setTenantId(resolveTenantId(reqVO.getTenantId()));
+        FormActionInstanceDO active = actionInstanceMapper.selectActiveByBusinessObject(reqVO.getTenantId(),
+                reqVO.getSystemCode(), reqVO.getObjectType(), reqVO.getObjectId());
+        return active == null ? null : toInstanceResp(active);
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public FormInstanceRespVO createInstance(FormInstanceCreateReqVO reqVO, Long userId) {
         reqVO.getContext().setTenantId(resolveTenantId(reqVO.getContext().getTenantId()));
         FormActionResolutionRespVO resolution = resolveAction(reqVO.getContext());
-        BusinessActionContext context = toContext(reqVO.getContext());
-        preflightControlledAction(context, userId, reqVO.getFormData());
         List<FormActionInstanceDO> sameInstances = actionInstanceMapper.selectSameBusinessAction(
                 reqVO.getContext().getTenantId(), reqVO.getContext().getSystemCode(), reqVO.getContext().getObjectType(),
                 reqVO.getContext().getObjectId(), reqVO.getContext().getObjectVersion(), reqVO.getContext().getActionCode());
@@ -303,18 +309,25 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
             throw new FormCenterException(FormCenterErrorCode.BPM_BINDING_MISSING,
                     "BPM process key is required before form action submit");
         }
-        BusinessActionContext context = toContext(JsonUtils.parseObject(instance.getBusinessContextJson(),
-                BusinessActionContextReqVO.class));
-        preflightControlledAction(context, userId, reqVO.getFormData());
+        FormActionInstance domainInstance = toDomainInstance(instance, toStoredPolicy(policy));
+        domainInstance.setFormData(reqVO.getFormData());
+        FormControlledActionLifecycleAdapter lifecycleAdapter = runLifecyclePreflight(domainInstance);
         String processInstanceId = processInstanceApi.createProcessInstance(userId,
                 buildBpmRequest(instance, policy, reqVO.getStartUserSelectAssignees()));
-        instance.setStatus(FormInstanceStatus.IN_APPROVAL.name());
-        instance.setFormDataJson(JsonUtils.toJsonString(reqVO.getFormData()));
-        instance.setBpmProcessInstanceId(processInstanceId);
-        actionInstanceMapper.updateById(instance);
-        recordSnapshot(instance, FormSnapshotType.SUBMIT, instance.getFormDataJson());
-        openControlledActionPending(instance, policy);
-        persistCurrentActiveTaskPermissions(instance);
+        try {
+            instance.setStatus(FormInstanceStatus.IN_APPROVAL.name());
+            instance.setFormDataJson(JsonUtils.toJsonString(reqVO.getFormData()));
+            instance.setBpmProcessInstanceId(processInstanceId);
+            actionInstanceMapper.updateById(instance);
+            recordSnapshot(instance, FormSnapshotType.SUBMIT, instance.getFormDataJson());
+            persistCurrentActiveTaskPermissions(instance);
+            domainInstance.setStatus(FormInstanceStatus.IN_APPROVAL);
+            domainInstance.setBpmBinding(new FormBpmBinding(processInstanceId, null));
+            lifecycleAdapter.onPendingApprovalStarted(domainInstance);
+        } catch (RuntimeException submitFailure) {
+            cancelCreatedProcessInstance(userId, processInstanceId, instanceId, submitFailure);
+            throw submitFailure;
+        }
         return toInstanceResp(instance);
     }
 
@@ -392,12 +405,15 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void onBpmProcessRejected(FormBpmProcessRejectedReqVO reqVO) {
-        FormActionInstanceDO instance = requireInstanceByProcessInstanceId(reqVO.getProcessInstanceId());
-        requireStatus(instance, FormInstanceStatus.IN_APPROVAL, FormInstanceStatus.REWORKING);
-        revokeAllActiveTaskPermissions(instance);
-        instance.setStatus(FormInstanceStatus.REJECTED.name());
-        actionInstanceMapper.updateById(instance);
-        closeControlledActionPending(instance, FormControlledActionCloseReason.REJECTED);
+        closePendingApproval(reqVO.getProcessInstanceId(), FormInstanceStatus.REJECTED,
+                FormControlledActionApprovalOutcome.REJECTED, reqVO.getReason());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void onBpmProcessCancelled(FormBpmProcessCancelledReqVO reqVO) {
+        closePendingApproval(reqVO.getProcessInstanceId(), FormInstanceStatus.ABANDONED,
+                FormControlledActionApprovalOutcome.CANCELLED, reqVO.getReason());
     }
 
     @Override
@@ -405,14 +421,17 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     public FormEffectExecutionRespVO onBpmProcessApproved(FormBpmProcessApprovedReqVO reqVO) {
         FormActionInstanceDO instance = requireInstanceByProcessInstanceId(reqVO.getProcessInstanceId());
         requireStatus(instance, FormInstanceStatus.IN_APPROVAL);
+        FormActionPolicyDO policy = requirePolicy(instance.getPolicyId());
+        FormControlledActionLifecycleAdapter lifecycleAdapter = requireLifecycleAdapter(toDomainInstance(instance, policy));
         revokeAllActiveTaskPermissions(instance);
         instance.setStatus(FormInstanceStatus.PENDING_EFFECT.name());
         actionInstanceMapper.updateById(instance);
-        FormEffectExecutionRespVO effect = applyBusinessEffect(instance);
-        if (FormEffectStatus.APPLIED.name().equals(effect.getStatus())) {
-            closeControlledActionPending(instance, FormControlledActionCloseReason.APPROVED);
-        }
-        return effect;
+        FormEffectExecutionRespVO response = applyBusinessEffect(instance, policy);
+        FormControlledActionApprovalOutcome outcome = FormEffectStatus.APPLIED.name().equals(response.getStatus())
+                ? FormControlledActionApprovalOutcome.EFFECTIVE
+                : FormControlledActionApprovalOutcome.EFFECT_FAILED_PENDING;
+        notifyPendingApprovalClosed(instance, outcome, null, lifecycleAdapter);
+        return response;
     }
 
     @Override
@@ -436,9 +455,16 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     public FormEffectExecutionRespVO retryEffect(Long instanceId) {
         FormActionInstanceDO instance = requireInstance(instanceId);
         requireStatus(instance, FormInstanceStatus.EFFECT_FAILED_PENDING);
+        FormActionPolicyDO policy = requirePolicy(instance.getPolicyId());
+        FormControlledActionLifecycleAdapter lifecycleAdapter = requireLifecycleAdapter(toDomainInstance(instance, policy));
         instance.setStatus(FormInstanceStatus.PENDING_EFFECT.name());
         actionInstanceMapper.updateById(instance);
-        return applyBusinessEffect(instance);
+        FormEffectExecutionRespVO response = applyBusinessEffect(instance, policy);
+        FormControlledActionApprovalOutcome outcome = FormEffectStatus.APPLIED.name().equals(response.getStatus())
+                ? FormControlledActionApprovalOutcome.EFFECTIVE
+                : FormControlledActionApprovalOutcome.EFFECT_FAILED_PENDING;
+        notifyPendingApprovalClosed(instance, outcome, null, lifecycleAdapter);
+        return response;
     }
 
     private byte[] readSourceBytes(FormCenterTemplateImportReqVO reqVO) {
@@ -645,6 +671,23 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
                 .build();
     }
 
+    private FormActionPolicy toStoredPolicy(FormActionPolicyDO policyDO) {
+        return FormActionPolicy.builder()
+                .policyId(policyDO.getId())
+                .tenantId(policyDO.getTenantId())
+                .dataDomain(policyDO.getDataDomain())
+                .systemCode(policyDO.getSystemCode())
+                .objectType(policyDO.getObjectType())
+                .actionCode(policyDO.getActionCode())
+                .objectState(policyDO.getObjectState())
+                .policyType(FormPolicyType.valueOf(policyDO.getPolicyType()))
+                .bpmProcessKey(policyDO.getBpmProcessKey())
+                .effectExecutorCode(policyDO.getEffectExecutorCode())
+                .status(policyDO.getStatus())
+                .slots(parsePolicySlots(policyDO.getSlotsJson()))
+                .build();
+    }
+
     private List<FormPolicySlot> resolveLatestPublishedSlots(Long tenantId, List<FormPolicySlot> slots) {
         return slots.stream()
                 .map(slot -> resolveLatestPublishedSlot(tenantId, slot))
@@ -691,12 +734,21 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
             throw new FormCenterException(FormCenterErrorCode.BPM_BINDING_MISSING,
                     "Form action instance not found by BPM process instance: " + processInstanceId);
         }
+        if (!Objects.equals(processInstanceId, instance.getBpmProcessInstanceId())) {
+            throw new FormCenterException(FormCenterErrorCode.BPM_CALLBACK_STALE,
+                    "BPM callback process instance is stale: " + processInstanceId);
+        }
         return instance;
     }
 
     private void revokeTaskPermissions(FormActionInstanceDO instance, String taskId) {
-        for (FormTaskPermissionDO permission : taskPermissionMapper.selectActiveByTaskId(instance.getTenantId(),
-                instance.getId(), taskId)) {
+        List<FormTaskPermissionDO> activePermissions = taskPermissionMapper.selectActiveByTaskId(instance.getTenantId(),
+                instance.getId(), taskId);
+        if (activePermissions.isEmpty()) {
+            throw new FormCenterException(FormCenterErrorCode.BPM_TASK_PERMISSION_MISSING,
+                    "Active form task permission not found for BPM task: " + taskId);
+        }
+        for (FormTaskPermissionDO permission : activePermissions) {
             permission.setStatus(FormTaskPermissionDO.STATUS_REVOKED);
             taskPermissionMapper.updateById(permission);
         }
@@ -752,54 +804,11 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         }
     }
 
-    private void preflightControlledAction(BusinessActionContext context, Long applicantUserId,
-            Map<String, Object> formData) {
-        FormControlledActionLifecycleAdapter adapter = requireControlledActionLifecycleAdapter(context);
-        if (adapter != null) {
-            adapter.preflight(context, applicantUserId, formData);
-        }
-    }
-
-    private void openControlledActionPending(FormActionInstanceDO instance, FormActionPolicyDO policy) {
-        FormActionInstance domainInstance = toDomainInstanceSnapshot(instance, policy);
-        FormControlledActionLifecycleAdapter adapter = requireControlledActionLifecycleAdapter(
-                domainInstance.getBusinessContext());
-        if (adapter != null) {
-            adapter.openPending(domainInstance);
-        }
-    }
-
-    private void closeControlledActionPending(FormActionInstanceDO instance, FormControlledActionCloseReason reason) {
-        FormActionPolicyDO policy = requirePolicy(instance.getPolicyId());
-        FormActionInstance domainInstance = toDomainInstanceSnapshot(instance, policy);
-        FormControlledActionLifecycleAdapter adapter = requireControlledActionLifecycleAdapter(
-                domainInstance.getBusinessContext());
-        if (adapter != null) {
-            adapter.closePending(domainInstance, reason);
-        }
-    }
-
-    private FormControlledActionLifecycleAdapter requireControlledActionLifecycleAdapter(BusinessActionContext context) {
-        if (!requiresControlledLifecycle(context)) {
-            return null;
-        }
-        return lifecycleAdapters.stream()
-                .filter(adapter -> adapter.supports(context))
-                .findFirst()
-                .orElseThrow(() -> new FormCenterException(
-                        FormCenterErrorCode.FORM_ACTION_LIFECYCLE_ADAPTER_MISSING,
-                        "Controlled action lifecycle adapter is not registered: " + context.getSystemCode()
-                                + "/" + context.getObjectType() + "/" + context.getActionCode()));
-    }
-
-    private boolean requiresControlledLifecycle(BusinessActionContext context) {
-        return context != null
-                && "DCC".equals(context.getSystemCode())
-                && "CONTROLLED_FILE".equals(context.getObjectType())
-                && "OBSOLETE".equals(context.getActionCode());
-    }
-
     private FormEffectExecutionRespVO applyBusinessEffect(FormActionInstanceDO instance) {
+        return applyBusinessEffect(instance, requirePolicy(instance.getPolicyId()));
+    }
+
+    private FormEffectExecutionRespVO applyBusinessEffect(FormActionInstanceDO instance, FormActionPolicyDO policy) {
         FormEffectExecutionDO existingExecution = effectExecutionMapper.selectByInstanceIdAndIdempotencyKey(
                 instance.getTenantId(), instance.getId(), instance.getIdempotencyKey());
         if (existingExecution != null && FormEffectStatus.APPLIED.name().equals(existingExecution.getStatus())) {
@@ -808,7 +817,6 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
             return toEffectResp(existingExecution);
         }
 
-        FormActionPolicyDO policy = requirePolicy(instance.getPolicyId());
         FormBusinessEffectExecutor executor = requireEffectExecutor(policy.getEffectExecutorCode());
         FormBusinessEffectResult result = executor.execute(toDomainInstance(instance, policy), instance.getIdempotencyKey());
 
@@ -850,10 +858,71 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
                         "Effect executor is not registered: " + executorCode));
     }
 
+    private FormControlledActionLifecycleAdapter runLifecyclePreflight(FormActionInstance instance) {
+        FormControlledActionLifecycleAdapter adapter = requireLifecycleAdapter(instance);
+        FormBusinessEffectPrecheck precheck = adapter.preflight(instance);
+        if (precheck == null || !precheck.isPassed()) {
+            String reason = precheck == null ? "Lifecycle preflight did not return a result"
+                    : precheck.getFailureReason();
+            throw new FormCenterException(FormCenterErrorCode.CONTROLLED_ACTION_PREFLIGHT_FAILED,
+                    "Controlled action lifecycle preflight failed: " + reason);
+        }
+        return adapter;
+    }
+
+    private void cancelCreatedProcessInstance(Long userId, String processInstanceId, Long instanceId,
+            RuntimeException submitFailure) {
+        try {
+            processInstanceApi.cancelProcessInstance(userId, processInstanceId,
+                    "form action submit compensation: instanceId=" + instanceId);
+        } catch (RuntimeException compensationFailure) {
+            compensationFailure.addSuppressed(submitFailure);
+            throw compensationFailure;
+        }
+    }
+
+    private void closePendingApproval(String processInstanceId, FormInstanceStatus targetStatus,
+            FormControlledActionApprovalOutcome outcome, String reason) {
+        FormActionInstanceDO instance = requireInstanceByProcessInstanceId(processInstanceId);
+        requireStatus(instance, FormInstanceStatus.IN_APPROVAL, FormInstanceStatus.REWORKING);
+        revokeAllActiveTaskPermissions(instance);
+        instance.setStatus(targetStatus.name());
+        actionInstanceMapper.updateById(instance);
+        notifyPendingApprovalClosed(instance, outcome, reason);
+    }
+
+    private void notifyPendingApprovalClosed(FormActionInstanceDO instance,
+            FormControlledActionApprovalOutcome outcome, String reason) {
+        notifyPendingApprovalClosed(instance, outcome, reason, null);
+    }
+
+    private void notifyPendingApprovalClosed(FormActionInstanceDO instance,
+            FormControlledActionApprovalOutcome outcome, String reason, FormControlledActionLifecycleAdapter adapter) {
+        FormActionPolicyDO policy = requirePolicy(instance.getPolicyId());
+        FormActionInstance domainInstance = toDomainInstance(instance, toStoredPolicy(policy));
+        FormControlledActionLifecycleAdapter lifecycleAdapter = adapter == null ? requireLifecycleAdapter(domainInstance) : adapter;
+        lifecycleAdapter.onPendingApprovalClosed(domainInstance, outcome, reason);
+    }
+
+    private FormControlledActionLifecycleAdapter requireLifecycleAdapter(FormActionInstance instance) {
+        return lifecycleAdapters.stream()
+                .filter(candidate -> candidate.supports(instance))
+                .findFirst()
+                .orElseThrow(() -> new FormCenterException(FormCenterErrorCode.CONTROLLED_ACTION_ADAPTER_MISSING,
+                        "Controlled action lifecycle adapter is not registered: "
+                                + instance.getBusinessContext().getSystemCode() + "/"
+                                + instance.getBusinessContext().getObjectType() + "/"
+                                + instance.getBusinessContext().getActionCode()));
+    }
+
     private FormActionInstance toDomainInstance(FormActionInstanceDO instance, FormActionPolicyDO policy) {
+        return toDomainInstance(instance, toPolicy(policy));
+    }
+
+    private FormActionInstance toDomainInstance(FormActionInstanceDO instance, FormActionPolicy policy) {
         BusinessActionContextReqVO contextReqVO = JsonUtils.parseObject(instance.getBusinessContextJson(),
                 BusinessActionContextReqVO.class);
-        FormActionInstance domain = new FormActionInstance(instance.getInstanceCode(), FormActionResolution.from(toPolicy(policy)),
+        FormActionInstance domain = new FormActionInstance(instance.getInstanceCode(), FormActionResolution.from(policy),
                 toContext(contextReqVO),
                 instance.getApplicantUserId(), instance.getIdempotencyKey());
         domain.setStatus(FormInstanceStatus.valueOf(instance.getStatus()));

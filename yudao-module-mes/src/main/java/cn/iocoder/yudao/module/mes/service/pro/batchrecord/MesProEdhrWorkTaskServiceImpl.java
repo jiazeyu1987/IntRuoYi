@@ -1147,8 +1147,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         }
         List<MesProEdhrBatchExecutionTaskDO> batchTasks =
                 batchTaskMapper.selectListByBatchExecutionId(completedTask.getBatchExecutionId());
-        if (TASK_TYPE_REVIEW.equals(completedTask.getTaskType()) && hasPendingReviewForCurrentExecution(completedTask)
-                || hasUnsatisfiedParallelPeer(currentBatchTask, batchTasks)) {
+        if (TASK_TYPE_REVIEW.equals(completedTask.getTaskType()) && hasPendingReviewForCurrentExecution(completedTask)) {
             return;
         }
         MesProEdhrBatchExecutionTaskDO nextTask = batchTasks.stream()
@@ -1161,7 +1160,9 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                         .thenComparing(MesProEdhrBatchExecutionTaskDO::getId))
                 .orElse(null);
         if (nextTask != null) {
-            if (hasUnsatisfiedSpecialBeforeNext(nextTask, batchTasks)
+            boolean sameProcessNext = Objects.equals(nextTask.getRouteProcessId(), currentBatchTask.getRouteProcessId());
+            if ((!sameProcessNext && hasUnsatisfiedParallelPeer(currentBatchTask, batchTasks))
+                    || (!sameProcessNext && hasUnsatisfiedSpecialBeforeNext(nextTask, batchTasks))
                     || hasActiveFillForBatchTask(nextTask.getId())) {
                 return;
             }

@@ -90,6 +90,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.flowable.task.api.Task;
 import org.junit.jupiter.api.AfterEach;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -209,12 +210,21 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledContentAdapter platformAdapter;
 
+    private final DccControlledFileApprovalRouteAssigneeResolver approvalRouteAssigneeResolver =
+            new DccControlledFileApprovalRouteAssigneeResolver();
+
     @InjectMocks
     private DccControlledFileWorkflowServiceImpl workflowService;
 
     @BeforeEach
     void setDefaultUploadTicketBindings() {
         TenantContextHolder.setTenantId(1L);
+        ReflectionTestUtils.setField(approvalRouteAssigneeResolver, "routeMapper", routeMapper);
+        ReflectionTestUtils.setField(approvalRouteAssigneeResolver, "routeNodeMapper", routeNodeMapper);
+        ReflectionTestUtils.setField(approvalRouteAssigneeResolver, "positionAssignmentMapper", positionAssignmentMapper);
+        ReflectionTestUtils.setField(approvalRouteAssigneeResolver, "positionRuntimeResolver", positionRuntimeResolver);
+        ReflectionTestUtils.setField(approvalRouteAssigneeResolver, "adminUserApi", adminUserApi);
+        ReflectionTestUtils.setField(workflowService, "approvalRouteAssigneeResolver", approvalRouteAssigneeResolver);
         lenient().when(uploadTicketService.resolveForBinding(any(DccUploadTicketResolveCommand.class)))
                 .thenAnswer(invocation -> {
                     DccUploadTicketResolveCommand command = invocation.getArgument(0);
@@ -490,6 +500,47 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         when(controlledFileMapper.selectList(
                 org.mockito.ArgumentMatchers.<SFunction<DccControlledFileDO, ?>>any(), eq(700L)))
                 .thenReturn(List.of(activeFile, pendingFile));
+
+        assertServiceException(() -> workflowService.submitControlledFile(99L, reqVO),
+                CONTROLLED_FILE_WORKFLOW_IN_PROGRESS);
+
+        verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
+        verify(bpmProcessInstanceApi, never()).createProcessInstance(any(Long.class), any());
+    }
+
+    @Test
+    void submitControlledFile_readyToPublishCandidate_throwsInProgress() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.2");
+        reqVO.setChangeType(DccControlledFileChangeTypeEnum.REVISION.getCode());
+        mockCommonSubmitDependencies();
+        DccControlledFileMasterDO master = DccControlledFileMasterDO.builder()
+                .id(700L)
+                .categoryId(10L)
+                .directoryId(21L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .currentActiveControlledFileId(800L)
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build();
+        DccControlledFileDO activeFile = DccControlledFileDO.builder()
+                .id(800L)
+                .masterId(700L)
+                .versionNo("V1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .sourceFileId(88L)
+                .originalFileId(88L)
+                .build();
+        DccControlledFileDO readyToPublishFile = DccControlledFileDO.builder()
+                .id(801L)
+                .masterId(700L)
+                .versionNo("V1.1")
+                .status(DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus())
+                .build();
+        when(controlledFileMasterMapper.selectListByFileNumber("SOP-001")).thenReturn(List.of(master));
+        when(controlledFileMapper.selectById(800L)).thenReturn(activeFile);
+        when(controlledFileMapper.selectList(
+                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileDO, ?>>any(), eq(700L)))
+                .thenReturn(List.of(activeFile, readyToPublishFile));
 
         assertServiceException(() -> workflowService.submitControlledFile(99L, reqVO),
                 CONTROLLED_FILE_WORKFLOW_IN_PROGRESS);
@@ -968,6 +1019,89 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         verify(finalizationService).activateWithoutApproval(901L, true);
         verify(bpmProcessInstanceApi, never()).createProcessInstance(any(Long.class), any());
         verify(routeSnapshotMapper, never()).insert(any(DccControlledFileRouteSnapshotDO.class));
+    }
+
+    @Test
+    void submitControlledFileWithoutApproval_formCenterApprovalRegistersPlatformCandidateBeforeFinalization() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
+        mockCommonSubmitDependencies();
+        when(directoryMapper.selectEnabledList()).thenReturn(List.of(
+                directory(20L, null, "01.图纸"),
+                directory(21L, 20L, "二级目录")));
+        doAnswer(invocation -> {
+            DccControlledFileMasterDO master = invocation.getArgument(0);
+            master.setId(700L);
+            return 1;
+        }).when(controlledFileMasterMapper).insert(any(DccControlledFileMasterDO.class));
+        doAnswer(invocation -> {
+            DccControlledFileDO file = invocation.getArgument(0);
+            file.setId(901L);
+            return 1;
+        }).when(controlledFileMapper).insert(any(DccControlledFileDO.class));
+
+        Long fileId = workflowService.submitControlledFileWithoutApproval(99L, reqVO,
+                "form-process-1", "effect-idem-1");
+
+        assertEquals(901L, fileId);
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(platformAdapter).recordApprovedUploadFinalizationStarted(fileCaptor.capture(), eq(99L),
+                eq("form-process-1"), eq("effect-idem-1"));
+        assertEquals(901L, fileCaptor.getValue().getId());
+        assertEquals("form-process-1", fileCaptor.getValue().getProcessInstanceId());
+        verify(finalizationService).activateWithoutApproval(901L, true);
+    }
+
+    @Test
+    void submitControlledFileWithoutApproval_formCenterRevisionStopsAtReadyToPublish() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.1");
+        reqVO.setChangeType(DccControlledFileChangeTypeEnum.REVISION.getCode());
+        reqVO.setFileName("SOP-001-修订");
+        mockCommonSubmitDependencies();
+        DccControlledFileMasterDO master = DccControlledFileMasterDO.builder()
+                .id(700L)
+                .categoryId(10L)
+                .directoryId(21L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .currentActiveControlledFileId(800L)
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build();
+        DccControlledFileDO activeFile = DccControlledFileDO.builder()
+                .id(800L)
+                .masterId(700L)
+                .categoryId(10L)
+                .directoryId(21L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .versionNo("V1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .sourceFileId(88L)
+                .originalFileId(88L)
+                .build();
+        when(controlledFileMasterMapper.selectListByFileNumber("SOP-001")).thenReturn(List.of(master));
+        when(controlledFileMapper.selectById(800L)).thenReturn(activeFile);
+        lenient().when(controlledFileMapper.selectList(
+                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileDO, ?>>any(), eq(700L)))
+                .thenReturn(List.of(activeFile));
+        doAnswer(invocation -> {
+            DccControlledFileDO file = invocation.getArgument(0);
+            file.setId(902L);
+            return 1;
+        }).when(controlledFileMapper).insert(any(DccControlledFileDO.class));
+
+        Long fileId = workflowService.submitControlledFileWithoutApproval(99L, reqVO,
+                "form-process-revision", "effect-idem-revision");
+
+        assertEquals(902L, fileId);
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).insert(fileCaptor.capture());
+        assertEquals(DccControlledFileChangeTypeEnum.REVISION.getCode(), fileCaptor.getValue().getChangeType());
+        assertEquals(DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus(), fileCaptor.getValue().getStatus());
+        assertEquals(88L, fileCaptor.getValue().getOriginalFileId());
+        assertEquals(100L, fileCaptor.getValue().getSourceFileId());
+        verify(platformAdapter).recordApprovedUploadReadyToPublish(fileCaptor.getValue(), 99L,
+                "form-process-revision", "effect-idem-revision");
+        verify(finalizationService, never()).activateWithoutApproval(any(Long.class), any(Boolean.class));
     }
 
     @Test

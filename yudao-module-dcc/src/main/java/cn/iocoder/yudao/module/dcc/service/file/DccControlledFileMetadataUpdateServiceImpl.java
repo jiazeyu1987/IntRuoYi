@@ -70,6 +70,8 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
     private DccProjectCodeAssignmentService projectCodeAssignmentService;
     @Resource
     private DccProjectCodeMetadataChangeAuditService metadataChangeAuditService;
+    @Resource
+    private DccControlledFilePendingActionGuard pendingActionGuard;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -94,6 +96,7 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
             authorization = DccProjectCodeAssignmentAuthorization.docControlDirect(
                     file.getDccProjectCodeId() == null ? metadata.dccProjectCodeId() : file.getDccProjectCodeId());
         }
+        pendingActionGuard.assertNoPendingBusinessAction(file);
         validateCategory(metadata.categoryId());
         DccCategoryDirectoryBindingDO binding = categoryDirectoryBindingMapper.selectActiveByCategoryId(metadata.categoryId());
         if (binding == null) {

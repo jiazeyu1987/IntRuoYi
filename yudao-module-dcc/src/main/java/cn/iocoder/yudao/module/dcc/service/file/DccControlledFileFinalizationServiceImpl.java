@@ -30,6 +30,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgr
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileChangeTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileDistributionStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileChangeTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMessageJobStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
@@ -62,6 +63,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PDF_CONVERSION_CONFIG_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PDF_CONVERSION_FAILED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PUBLISH_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_GENERATION_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_RETRY_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_INVALID;
@@ -132,6 +134,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     private DccObsoleteFileStorageService obsoleteFileStorageService;
     @Resource
     private DccControlledContentAdapter platformAdapter;
+    @Resource
+    private DccControlledFilePendingActionGuard pendingActionGuard;
 
     @Override
     public void handleProcessInstanceStatusChanged(BpmProcessInstanceStatusEvent event) {
@@ -141,6 +145,15 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
             return;
         }
         if (BpmProcessInstanceStatusEnum.APPROVE.getStatus().equals(event.getStatus())) {
+            if (isRevisionApprovalSplitCandidate(file)) {
+                controlledFileMapper.updateById(DccControlledFileDO.builder()
+                        .id(fileId)
+                        .status(DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus())
+                        .approvedTime(LocalDateTime.now())
+                        .build());
+                platformAdapter.recordApprovedReadyToPublish(file, event.getActorUserId(), event.getId());
+                return;
+            }
             platformAdapter.recordFinalizationStarted(file, event.getActorUserId(), event.getId());
             runFinalizationWithFailureHandling(file, event.getActorUserId(), event.getId());
             return;
@@ -177,6 +190,26 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         String eventKey = "dcc-finalization-retry:" + id;
         platformAdapter.recordFinalizationRetried(file, null, eventKey);
         runFinalizationWithFailureHandling(file, null, eventKey);
+    }
+
+    @Override
+    public void precheckPublishControlledFile(Long userId, Long id) {
+        requirePublishReadyCandidate(userId, id, true);
+    }
+
+    @Override
+    public void applyApprovedPublishControlledFile(Long userId, Long id, String eventKey) {
+        DccControlledFileDO file = requirePublishReadyCandidate(userId, id, false);
+        String normalizedEventKey = StrUtil.blankToDefault(StrUtil.trim(eventKey), "dcc-publish:" + id);
+        controlledFileMapper.updateById(DccControlledFileDO.builder()
+                .id(id)
+                .status(DccControlledFileStatusEnum.FINALIZING.getStatus())
+                .finalizationError("")
+                .build());
+        file.setStatus(DccControlledFileStatusEnum.FINALIZING.getStatus());
+        file.setFinalizationError("");
+        platformAdapter.recordPublishFinalizationStarted(file, userId, normalizedEventKey);
+        runFinalizationWithFailureHandling(file, userId, normalizedEventKey);
     }
 
     @Override
@@ -234,6 +267,26 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                 auditContext);
     }
 
+    private boolean isRevisionApprovalSplitCandidate(DccControlledFileDO file) {
+        return DccControlledFileChangeTypeEnum.REVISION.getCode().equals(file.getChangeType());
+    }
+
+    private DccControlledFileDO requirePublishReadyCandidate(Long userId, Long id, boolean enforcePendingActionGuard) {
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (!DccControlledFileStatusEnum.READY_TO_PUBLISH.getStatus().equals(file.getStatus())
+                || !permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                DccFileCategoryPermissionActionEnum.APPROVE)) {
+            throw exception(CONTROLLED_FILE_PUBLISH_NOT_ALLOWED);
+        }
+        if (enforcePendingActionGuard) {
+            pendingActionGuard.assertNoPendingBusinessAction(file);
+        }
+        return file;
+    }
+
     private void runFinalizationWithFailureHandling(Long fileId) {
         runFinalizationWithFailureHandling(fileId, false);
     }
@@ -264,7 +317,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     }
 
     private void finalizeRevision(Long fileId, boolean skipGovernance) {
-        finalizeRevision(fileId, skipGovernance, null, skipGovernance ? null : "dcc-finalization:" + fileId);
+        finalizeRevision(fileId, skipGovernance, null, "dcc-finalization:" + fileId);
     }
 
     private void finalizeRevision(Long fileId, boolean skipGovernance, Long actorId, String eventKey) {
@@ -298,7 +351,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         }
         PublishedArtifact publishedArtifact = resolveStampedPublishedArtifact(file, skipGovernance);
         if (skipGovernance) {
-            activateRevisionWithoutGovernance(file, master, publishedArtifact);
+            activateRevisionWithoutGovernance(file, master, publishedArtifact, actorId, eventKey);
             return;
         }
         List<ResolvedDistributionPlan> distributionPlans = resolveDistributionPlans(file, category,
@@ -482,7 +535,10 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
 
     private void activateRevisionWithoutGovernance(DccControlledFileDO file,
                                                    DccControlledFileMasterDO master,
-                                                   PublishedArtifact publishedArtifact) {
+                                                   PublishedArtifact publishedArtifact,
+                                                   Long actorId,
+                                                   String eventKey) {
+        DccControlledFileDO previousActive = resolvePreviousActiveRevision(master, file.getId());
         supersedePreviousActiveRevision(master, file.getId());
         controlledFileMapper.updateById(DccControlledFileDO.builder()
                 .id(file.getId())
@@ -499,6 +555,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                 .currentActiveControlledFileId(file.getId())
                 .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
                 .build());
+        platformAdapter.recordFinalized(previousActive, file, actorId, eventKey);
     }
 
     private List<ResolvedDistributionPlan> resolveDistributionPlans(DccControlledFileDO file,

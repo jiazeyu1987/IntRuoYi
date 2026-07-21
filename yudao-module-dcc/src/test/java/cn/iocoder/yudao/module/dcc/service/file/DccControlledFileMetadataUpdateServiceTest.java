@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -68,6 +69,8 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
     private DccProjectCodeAssignmentService projectCodeAssignmentService;
     @Mock
     private DccProjectCodeMetadataChangeAuditService metadataChangeAuditService;
+    @Mock
+    private DccControlledFilePendingActionGuard pendingActionGuard;
 
     @InjectMocks
     private DccControlledFileMetadataUpdateServiceImpl metadataUpdateService;
@@ -175,6 +178,25 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         verify(projectCodeAssignmentService).assertMetadataUpdateAllowed(123L, 900L, 9100L);
         verify(controlledFileMapper).updateById(any(DccControlledFileDO.class));
         verify(metadataChangeAuditService).recordMetadataChange(any());
+    }
+
+    @Test
+    void updateMetadata_pendingObsoleteActionFailsBeforeWritingMetadata() {
+        DccControlledFileMetadataUpdateReqVO reqVO = updateReq();
+        DccControlledFileDO file = activeFile();
+        mockDocControl();
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+        doThrow(new IllegalStateException("controlled file is locked by active form action"))
+                .when(pendingActionGuard).assertNoPendingBusinessAction(file);
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> metadataUpdateService.updateMetadata(99L, 900L, reqVO));
+
+        verify(pendingActionGuard).assertNoPendingBusinessAction(file);
+        verify(controlledFileMasterMapper, never()).selectById(700L);
+        verify(controlledFileMasterMapper, never()).updateById(any(DccControlledFileMasterDO.class));
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+        verify(metadataChangeAuditService, never()).recordMetadataChange(any());
     }
 
     @Test

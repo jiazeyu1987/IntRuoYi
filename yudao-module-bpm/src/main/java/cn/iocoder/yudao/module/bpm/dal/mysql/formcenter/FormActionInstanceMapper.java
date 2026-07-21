@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.bpm.dal.mysql.formcenter;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.QueryWrapperX;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO;
+import cn.iocoder.yudao.module.bpm.formcenter.model.FormInstanceStatus;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.util.Collection;
@@ -40,6 +41,18 @@ public interface FormActionInstanceMapper extends BaseMapperX<FormActionInstance
                 .eq("action_code", actionCode)
                 .in("status", statuses)
                 .orderByDesc("id"));
+    }
+
+    default FormActionInstanceDO selectActiveByBusinessObject(Long tenantId, String systemCode, String objectType,
+            String objectId) {
+        return selectOne(new QueryWrapperX<FormActionInstanceDO>()
+                .eq("tenant_id", tenantId)
+                .eq("system_code", systemCode)
+                .eq("object_type", objectType)
+                .eq("object_id", objectId)
+                .in("status", FormInstanceStatus.IN_APPROVAL.name(), FormInstanceStatus.REWORKING.name())
+                .orderByDesc("id")
+                .last("LIMIT 1"));
     }
 
 }

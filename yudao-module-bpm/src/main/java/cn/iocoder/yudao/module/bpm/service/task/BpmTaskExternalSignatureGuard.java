@@ -40,7 +40,8 @@ public class BpmTaskExternalSignatureGuard {
                 && !isFormCenterOwnedProcess(task)) {
             throw exception(TASK_APPROVAL_REQUIRES_DCC_SIGNATURE);
         }
-        if (StrUtil.equals(definition.getKey(), EDHR_BATCH_RECORD_PROCESS_DEFINITION_KEY)) {
+        if (StrUtil.equals(definition.getKey(), EDHR_BATCH_RECORD_PROCESS_DEFINITION_KEY)
+                && !isFormCenterOwnedProcess(task)) {
             throw exception(TASK_APPROVAL_REQUIRES_EDHR_SIGNATURE);
         }
     }
@@ -49,10 +50,22 @@ public class BpmTaskExternalSignatureGuard {
         if (task == null || StrUtil.isBlank(task.getProcessInstanceId())) {
             return false;
         }
-        Long tenantId = TenantContextHolder.getTenantId();
+        Long tenantId = resolveTenantId(task);
         if (tenantId == null) {
             return false;
         }
         return formActionInstanceMapper.selectByProcessInstanceId(tenantId, task.getProcessInstanceId()) != null;
+    }
+
+    private Long resolveTenantId(Task task) {
+        Long tenantId = TenantContextHolder.getTenantId();
+        if (tenantId != null || task == null || StrUtil.isBlank(task.getTenantId())) {
+            return tenantId;
+        }
+        try {
+            return Long.valueOf(task.getTenantId());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 }

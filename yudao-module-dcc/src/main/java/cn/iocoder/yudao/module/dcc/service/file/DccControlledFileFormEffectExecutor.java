@@ -2,9 +2,13 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.module.bpm.formcenter.model.BusinessActionContext;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormActionInstance;
+import cn.iocoder.yudao.module.bpm.formcenter.model.FormControlledActionApprovalOutcome;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectExecutor;
+import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectPrecheck;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectResult;
+import cn.iocoder.yudao.module.bpm.formcenter.service.FormControlledActionLifecycleAdapter;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -12,13 +16,16 @@ import java.util.List;
 import java.util.Map;
 
 @Service
-public class DccControlledFileFormEffectExecutor implements FormBusinessEffectExecutor {
+public class DccControlledFileFormEffectExecutor
+        implements FormBusinessEffectExecutor, FormControlledActionLifecycleAdapter {
 
     public static final String EXECUTOR_CODE = "DCC_UPLOAD";
+    private static final String LIFECYCLE_CONTEXT_ERROR =
+            "DCC_UPLOAD lifecycle adapter only accepts DCC CONTROLLED_FILE UPLOAD actions";
 
     private final DccControlledFileWorkflowService workflowService;
 
-    public DccControlledFileFormEffectExecutor(DccControlledFileWorkflowService workflowService) {
+    public DccControlledFileFormEffectExecutor(@Lazy DccControlledFileWorkflowService workflowService) {
         this.workflowService = workflowService;
     }
 
@@ -29,16 +36,56 @@ public class DccControlledFileFormEffectExecutor implements FormBusinessEffectEx
 
     @Override
     public FormBusinessEffectResult execute(FormActionInstance instance, String idempotencyKey) {
-        BusinessActionContext context = instance.getBusinessContext();
-        if (!isDccUpload(context)) {
+        if (!supports(instance)) {
             return FormBusinessEffectResult.failure("DCC_UPLOAD executor only accepts DCC CONTROLLED_FILE UPLOAD actions");
         }
         try {
+            String approvalProcessInstanceId = instance.getBpmBinding() == null
+                    ? null : instance.getBpmBinding().getProcessInstanceId();
             Long fileId = workflowService.submitControlledFileWithoutApproval(instance.getApplicantUserId(),
-                    toSubmitReqVO(instance.getFormData()));
+                    toSubmitReqVO(instance.getFormData()), approvalProcessInstanceId, idempotencyKey);
             return FormBusinessEffectResult.success(String.valueOf(fileId));
         } catch (IllegalArgumentException ex) {
             return FormBusinessEffectResult.failure(ex.getMessage());
+        }
+    }
+
+    @Override
+    public boolean supports(FormActionInstance instance) {
+        return instance != null && isDccUpload(instance.getBusinessContext());
+    }
+
+    @Override
+    public FormBusinessEffectPrecheck preflight(FormActionInstance instance) {
+        if (!supports(instance)) {
+            return FormBusinessEffectPrecheck.fail(LIFECYCLE_CONTEXT_ERROR);
+        }
+        try {
+            toSubmitReqVO(instance.getFormData());
+            return FormBusinessEffectPrecheck.pass();
+        } catch (IllegalArgumentException ex) {
+            return FormBusinessEffectPrecheck.fail(ex.getMessage());
+        }
+    }
+
+    @Override
+    public void onPendingApprovalStarted(FormActionInstance instance) {
+        requirePreflightPassed(instance);
+    }
+
+    @Override
+    public void onPendingApprovalClosed(FormActionInstance instance, FormControlledActionApprovalOutcome outcome,
+            String reason) {
+        requirePreflightPassed(instance);
+        if (outcome == null) {
+            throw new IllegalArgumentException("DCC_UPLOAD lifecycle outcome is required");
+        }
+    }
+
+    private void requirePreflightPassed(FormActionInstance instance) {
+        FormBusinessEffectPrecheck precheck = preflight(instance);
+        if (!precheck.isPassed()) {
+            throw new IllegalArgumentException(precheck.getFailureReason());
         }
     }
 

@@ -10,9 +10,9 @@ import lombok.EqualsAndHashCode;
 
 @TableName("system_entitlement_policy")
 @KeySequence("system_entitlement_policy_seq")
+@TenantIgnore
 @Data
 @EqualsAndHashCode(callSuper = true)
-@TenantIgnore
 public class SystemEntitlementPolicyDO extends BaseDO {
 
     @TableId

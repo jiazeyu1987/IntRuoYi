@@ -312,6 +312,81 @@ public class FileServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testMoveFile_whenPreviousStorageMoveAlreadyCompleted_updatesRowAfterVerifyingTarget() throws Exception {
+        FileDO dbFile = randomPojo(FileDO.class, o -> o.setConfigId(10L)
+                .setName("SOP-001.pdf")
+                .setPath("dcc/stamped/SOP-001.pdf")
+                .setUrl("https://old.example.com/SOP-001.pdf")
+                .setType("application/pdf"));
+        fileMapper.insert(dbFile);
+        String targetPath = "dcc/stamped/作废文件/" + dbFile.getId() + "/SOP-001.pdf";
+        FileClient client = mock(FileClient.class);
+        when(fileConfigService.getFileClient(eq(10L))).thenReturn(client);
+        when(client.move(eq("dcc/stamped/SOP-001.pdf"), eq(targetPath), eq("application/pdf")))
+                .thenThrow(new IllegalStateException("source object missing after previous copy"));
+        when(client.getContent(eq(targetPath))).thenReturn("moved".getBytes());
+        when(client.getContent(eq("dcc/stamped/SOP-001.pdf"))).thenThrow(NoSuchKeyException.builder().build());
+        when(client.presignGetUrl(eq(targetPath), isNull())).thenReturn("https://new.example.com/SOP-001.pdf");
+
+        FileDO result = fileService.moveFile(dbFile.getId(), targetPath);
+
+        assertEquals(targetPath, result.getPath());
+        assertEquals("https://new.example.com/SOP-001.pdf", result.getUrl());
+        FileDO updated = fileMapper.selectById(dbFile.getId());
+        assertEquals(targetPath, updated.getPath());
+        assertEquals("https://new.example.com/SOP-001.pdf", updated.getUrl());
+    }
+
+    @Test
+    public void testMoveFile_whenPreviousLocalStorageMoveReturnsNullForMissingSource_updatesRow() throws Exception {
+        FileDO dbFile = randomPojo(FileDO.class, o -> o.setConfigId(10L)
+                .setName("SOP-001.pdf")
+                .setPath("dcc/stamped/SOP-001.pdf")
+                .setUrl("https://old.example.com/SOP-001.pdf")
+                .setType("application/pdf"));
+        fileMapper.insert(dbFile);
+        String targetPath = "dcc/stamped/作废文件/" + dbFile.getId() + "/SOP-001.pdf";
+        FileClient client = mock(FileClient.class);
+        when(fileConfigService.getFileClient(eq(10L))).thenReturn(client);
+        when(client.move(eq("dcc/stamped/SOP-001.pdf"), eq(targetPath), eq("application/pdf")))
+                .thenThrow(new IllegalStateException("local source missing after previous move"));
+        when(client.getContent(eq(targetPath))).thenReturn("moved".getBytes());
+        when(client.getContent(eq("dcc/stamped/SOP-001.pdf"))).thenReturn(null);
+        when(client.presignGetUrl(eq(targetPath), isNull())).thenReturn("https://new.example.com/SOP-001.pdf");
+
+        FileDO result = fileService.moveFile(dbFile.getId(), targetPath);
+
+        assertEquals(targetPath, result.getPath());
+        assertEquals("https://new.example.com/SOP-001.pdf", result.getUrl());
+        FileDO updated = fileMapper.selectById(dbFile.getId());
+        assertEquals(targetPath, updated.getPath());
+        assertEquals("https://new.example.com/SOP-001.pdf", updated.getUrl());
+    }
+
+    @Test
+    public void testMoveFile_whenPreviousStorageMoveLeftSourcePresent_failsFast() throws Exception {
+        FileDO dbFile = randomPojo(FileDO.class, o -> o.setConfigId(10L)
+                .setName("SOP-001.pdf")
+                .setPath("dcc/stamped/SOP-001.pdf")
+                .setUrl("https://old.example.com/SOP-001.pdf")
+                .setType("application/pdf"));
+        fileMapper.insert(dbFile);
+        String targetPath = "dcc/stamped/作废文件/" + dbFile.getId() + "/SOP-001.pdf";
+        FileClient client = mock(FileClient.class);
+        when(fileConfigService.getFileClient(eq(10L))).thenReturn(client);
+        when(client.move(eq("dcc/stamped/SOP-001.pdf"), eq(targetPath), eq("application/pdf")))
+                .thenThrow(new IllegalStateException("delete source failed"));
+        when(client.getContent(eq(targetPath))).thenReturn("moved".getBytes());
+        when(client.getContent(eq("dcc/stamped/SOP-001.pdf"))).thenReturn("source".getBytes());
+
+        assertThrows(IllegalStateException.class, () -> fileService.moveFile(dbFile.getId(), targetPath));
+
+        FileDO updated = fileMapper.selectById(dbFile.getId());
+        assertEquals("dcc/stamped/SOP-001.pdf", updated.getPath());
+        assertEquals("https://old.example.com/SOP-001.pdf", updated.getUrl());
+    }
+
+    @Test
     public void testMoveFile_whenProtectedShowroomMedia_failFastBeforeStorageMove() {
         FileDO dbFile = randomPojo(FileDO.class, o -> o.setConfigId(28L)
                 .setPath("showroom/product/cover/product-001.png"));
