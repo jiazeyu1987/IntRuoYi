@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicy
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicyResolution;
 import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicyRespVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicySaveReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicySwitchModeReqVO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.businessapproval.BusinessApprovalPolicyDO;
 import cn.iocoder.yudao.module.bpm.dal.mysql.businessapproval.BusinessApprovalPolicyMapper;
 import jakarta.annotation.Resource;
@@ -133,6 +134,42 @@ class BusinessApprovalPolicyAdministrationServiceTest extends BaseDbUnitTest {
         assertEquals("mes-route-version-approval-v1", resolution.getProcessDefinitionKey());
     }
 
+    @Test
+    void switchPublishedBpmPolicyToDirectDisablesOldPolicyAndPublishesDirectPolicy() {
+        BusinessApprovalPolicyRespVO published = policyService.savePolicy(
+                bpmRequiredReq("mes-route-version-approval-v1"));
+        policyService.publishPolicy(published.getId());
+
+        BusinessApprovalPolicyRespVO switched = policyService.switchPolicyMode(published.getId(),
+                switchModeReq(BusinessApprovalPolicyMode.DIRECT, null));
+
+        BusinessApprovalPolicyDO oldPolicy = policyMapper.selectById(published.getId());
+        BusinessApprovalPolicyDO newPolicy = policyMapper.selectById(switched.getId());
+        assertEquals(BusinessApprovalPolicy.STATUS_DISABLED, oldPolicy.getStatus());
+        assertEquals(BusinessApprovalPolicy.STATUS_PUBLISHED, newPolicy.getStatus());
+        assertEquals(BusinessApprovalPolicyMode.DIRECT.name(), newPolicy.getPolicyMode());
+        assertEquals("mes-route-version-approval-v1", newPolicy.getProcessDefinitionKey());
+
+        BusinessApprovalPolicyResolution resolution =
+                resolveService.resolve(BusinessApprovalPolicyResolveServiceTest.baseContext().build());
+        assertEquals(BusinessApprovalPolicyMode.DIRECT, resolution.getMode());
+    }
+
+    @Test
+    void switchPublishedDirectPolicyToBpmRequiresExplicitProcessDefinitionKeyAndKeepsOldPolicyPublished() {
+        BusinessApprovalPolicyRespVO published = policyService.savePolicy(directReq());
+        policyService.publishPolicy(published.getId());
+
+        BusinessApprovalException ex = assertThrows(BusinessApprovalException.class,
+                () -> policyService.switchPolicyMode(published.getId(),
+                        switchModeReq(BusinessApprovalPolicyMode.BPM_REQUIRED, null)));
+
+        assertEquals(BusinessApprovalErrorCode.BUSINESS_APPROVAL_PROCESS_DEFINITION_MISSING, ex.getErrorCode());
+        BusinessApprovalPolicyDO oldPolicy = policyMapper.selectById(published.getId());
+        assertEquals(BusinessApprovalPolicy.STATUS_PUBLISHED, oldPolicy.getStatus());
+        assertEquals(BusinessApprovalPolicyMode.DIRECT.name(), oldPolicy.getPolicyMode());
+    }
+
     private BusinessApprovalPolicySaveReqVO directReq() {
         BusinessApprovalPolicySaveReqVO reqVO = baseReq();
         reqVO.setPolicyMode(BusinessApprovalPolicyMode.DIRECT.name());
@@ -143,6 +180,14 @@ class BusinessApprovalPolicyAdministrationServiceTest extends BaseDbUnitTest {
     private BusinessApprovalPolicySaveReqVO bpmRequiredReq(String processDefinitionKey) {
         BusinessApprovalPolicySaveReqVO reqVO = baseReq();
         reqVO.setPolicyMode(BusinessApprovalPolicyMode.BPM_REQUIRED.name());
+        reqVO.setProcessDefinitionKey(processDefinitionKey);
+        return reqVO;
+    }
+
+    private BusinessApprovalPolicySwitchModeReqVO switchModeReq(BusinessApprovalPolicyMode mode,
+            String processDefinitionKey) {
+        BusinessApprovalPolicySwitchModeReqVO reqVO = new BusinessApprovalPolicySwitchModeReqVO();
+        reqVO.setPolicyMode(mode.name());
         reqVO.setProcessDefinitionKey(processDefinitionKey);
         return reqVO;
     }

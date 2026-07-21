@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicy
 import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicyPageReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicyRespVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicySaveReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicySwitchModeReqVO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.businessapproval.BusinessApprovalPolicyDO;
 import cn.iocoder.yudao.module.bpm.dal.mysql.businessapproval.BusinessApprovalPolicyMapper;
 import jakarta.annotation.Resource;
@@ -77,6 +78,53 @@ public class BusinessApprovalPolicyAdministrationService {
         BusinessApprovalPolicyDO policy = requirePolicy(policyId);
         policy.setStatus(BusinessApprovalPolicy.STATUS_DISABLED);
         policyMapper.updateById(policy);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public BusinessApprovalPolicyRespVO switchPolicyMode(Long policyId, BusinessApprovalPolicySwitchModeReqVO reqVO) {
+        BusinessApprovalPolicyDO sourcePolicy = requirePolicy(policyId);
+        if (!BusinessApprovalPolicy.STATUS_PUBLISHED.equals(sourcePolicy.getStatus())) {
+            throw new BusinessApprovalException(BusinessApprovalErrorCode.BUSINESS_APPROVAL_POLICY_STATUS_INVALID,
+                    "Only published business approval policy can switch mode: " + policyId);
+        }
+        BusinessApprovalPolicyMode targetMode = parseMode(reqVO.getPolicyMode());
+        String processDefinitionKey = resolveSwitchProcessDefinitionKey(sourcePolicy, targetMode, reqVO);
+        executorRegistry.requireExecutor(sourcePolicy.getEffectExecutorCode());
+
+        sourcePolicy.setStatus(BusinessApprovalPolicy.STATUS_DISABLED);
+        policyMapper.updateById(sourcePolicy);
+
+        BusinessApprovalPolicyDO targetPolicy = BusinessApprovalPolicyDO.builder()
+                .tenantId(sourcePolicy.getTenantId())
+                .dataDomain(sourcePolicy.getDataDomain())
+                .systemCode(sourcePolicy.getSystemCode())
+                .objectType(sourcePolicy.getObjectType())
+                .actionCode(sourcePolicy.getActionCode())
+                .objectState(sourcePolicy.getObjectState())
+                .policyMode(targetMode.name())
+                .processDefinitionKey(processDefinitionKey)
+                .effectExecutorCode(sourcePolicy.getEffectExecutorCode())
+                .status(BusinessApprovalPolicy.STATUS_PUBLISHED)
+                .remark(sourcePolicy.getRemark())
+                .build();
+        policyMapper.insert(targetPolicy);
+        return toResp(targetPolicy);
+    }
+
+    private String resolveSwitchProcessDefinitionKey(BusinessApprovalPolicyDO sourcePolicy,
+            BusinessApprovalPolicyMode targetMode, BusinessApprovalPolicySwitchModeReqVO reqVO) {
+        if (targetMode == BusinessApprovalPolicyMode.DIRECT) {
+            return StrUtil.isBlank(sourcePolicy.getProcessDefinitionKey())
+                    ? null : StrUtil.trim(sourcePolicy.getProcessDefinitionKey());
+        }
+        String processDefinitionKey = StrUtil.blankToDefault(reqVO.getProcessDefinitionKey(),
+                sourcePolicy.getProcessDefinitionKey());
+        if (StrUtil.isBlank(processDefinitionKey)) {
+            throw new BusinessApprovalException(
+                    BusinessApprovalErrorCode.BUSINESS_APPROVAL_PROCESS_DEFINITION_MISSING,
+                    "BPM process definition key is required for BPM_REQUIRED policy");
+        }
+        return StrUtil.trim(processDefinitionKey);
     }
 
     private boolean hasOtherPublishedPolicy(BusinessApprovalPolicyDO policy) {

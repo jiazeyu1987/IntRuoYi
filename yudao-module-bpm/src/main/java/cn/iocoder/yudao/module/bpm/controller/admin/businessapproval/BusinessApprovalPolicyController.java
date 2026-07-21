@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalPoli
 import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicyPageReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicyRespVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicySaveReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicySwitchModeReqVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
@@ -60,6 +61,14 @@ public class BusinessApprovalPolicyController {
     public CommonResult<Boolean> disablePolicy(@PathVariable("policyId") Long policyId) {
         policyService.disablePolicy(policyId);
         return success(true);
+    }
+
+    @PostMapping("/{policyId}/switch-mode")
+    @Operation(summary = "一键切换平台业务审批策略模式")
+    @PreAuthorize("@ss.hasPermission('bpm:business-approval-policy:publish')")
+    public CommonResult<BusinessApprovalPolicyRespVO> switchPolicyMode(@PathVariable("policyId") Long policyId,
+            @Valid @RequestBody BusinessApprovalPolicySwitchModeReqVO reqVO) {
+        return success(policyService.switchPolicyMode(policyId, reqVO));
     }
 
 }

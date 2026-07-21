@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.bpm.businessapproval.controller;
 import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.BusinessApprovalPolicyController;
 import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicyPageReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicySaveReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicySwitchModeReqVO;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,6 +43,13 @@ class BusinessApprovalPolicyControllerContractTest {
         assertArrayEquals(new String[]{"/{policyId}/disable"}, disable.getAnnotation(PostMapping.class).value());
         assertEquals("@ss.hasPermission('bpm:business-approval-policy:disable')",
                 disable.getAnnotation(PreAuthorize.class).value());
+
+        Method switchMode = BusinessApprovalPolicyController.class.getDeclaredMethod("switchPolicyMode",
+                Long.class, BusinessApprovalPolicySwitchModeReqVO.class);
+        assertArrayEquals(new String[]{"/{policyId}/switch-mode"},
+                switchMode.getAnnotation(PostMapping.class).value());
+        assertEquals("@ss.hasPermission('bpm:business-approval-policy:publish')",
+                switchMode.getAnnotation(PreAuthorize.class).value());
     }
 
 }
