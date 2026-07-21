@@ -510,7 +510,94 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 selectedDate, context.workOrderMap, context.itemMap, context.materialDemandByWorkOrderId,
                 context.availableStockByItemId, context.firstStartDateByWorkOrderId));
         response.setScheduleIssueSummary(buildScheduleIssueSummary(dailyIssues, context.workOrderMap));
+        response.setProcessCapacitySummary(buildProcessCapacitySummary(rows, selectedDate));
         return response;
+    }
+
+    private MesProScheduleCalendarDayDetailRespVO.ProcessCapacitySummary buildProcessCapacitySummary(List<TaskCalendarRow> rows,
+                                                                                                      LocalDate selectedDate) {
+        if (CollUtil.isEmpty(rows)) {
+            return emptyProcessCapacitySummary();
+        }
+        Map<String, ProcessCapacityAccumulator> accumulatorMap = new LinkedHashMap<>();
+        for (TaskCalendarRow row : rows) {
+            String processKey = buildProcessCapacityProcessKey(row);
+            ProcessCapacityAccumulator accumulator = accumulatorMap.computeIfAbsent(processKey,
+                    ignored -> new ProcessCapacityAccumulator(row.processId, buildProcessCapacityProcessName(row)));
+            accumulator.taskCount++;
+            if (row.workOrderId != null) {
+                accumulator.workOrderIds.add(row.workOrderId);
+            }
+            BigDecimal dailyQuantity = ObjUtil.defaultIfNull(calculateDailyQuantity(row, selectedDate), BigDecimal.ZERO);
+            accumulator.scheduledQuantity = accumulator.scheduledQuantity.add(dailyQuantity);
+            if (row.resourceLineId != null && hasPositive(row.shiftCapacityTotal)) {
+                accumulator.maxCapacityByLine.merge(row.resourceLineId, row.shiftCapacityTotal,
+                        (left, right) -> left.compareTo(right) >= 0 ? left : right);
+            }
+        }
+
+        List<MesProScheduleCalendarDayDetailRespVO.ProcessCapacityItem> items = accumulatorMap.values().stream()
+                .map(accumulator -> {
+                    BigDecimal maxCapacity = accumulator.maxCapacityByLine.values().stream()
+                            .reduce(BigDecimal.ZERO, BigDecimal::add);
+                    BigDecimal remainingCapacity = maxCapacity.subtract(accumulator.scheduledQuantity);
+                    if (remainingCapacity.compareTo(BigDecimal.ZERO) < 0) {
+                        remainingCapacity = BigDecimal.ZERO;
+                    }
+                    BigDecimal utilizationRate = hasPositive(maxCapacity)
+                            ? accumulator.scheduledQuantity
+                            .multiply(BigDecimal.valueOf(100))
+                            .divide(maxCapacity, 6, java.math.RoundingMode.HALF_UP)
+                            : BigDecimal.ZERO;
+                    return MesProScheduleCalendarDayDetailRespVO.ProcessCapacityItem.builder()
+                            .processId(accumulator.processId)
+                            .processName(accumulator.processName)
+                            .taskCount(accumulator.taskCount)
+                            .workOrderCount(accumulator.workOrderIds.size())
+                            .maxCapacity(maxCapacity)
+                            .scheduledQuantity(accumulator.scheduledQuantity)
+                            .remainingCapacity(remainingCapacity)
+                            .utilizationRate(utilizationRate)
+                            .build();
+                })
+                .toList();
+        return MesProScheduleCalendarDayDetailRespVO.ProcessCapacitySummary.builder()
+                .processCount(items.size())
+                .totalMaxCapacity(items.stream()
+                        .map(MesProScheduleCalendarDayDetailRespVO.ProcessCapacityItem::getMaxCapacity)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add))
+                .totalScheduledQuantity(items.stream()
+                        .map(MesProScheduleCalendarDayDetailRespVO.ProcessCapacityItem::getScheduledQuantity)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add))
+                .totalRemainingCapacity(items.stream()
+                        .map(MesProScheduleCalendarDayDetailRespVO.ProcessCapacityItem::getRemainingCapacity)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add))
+                .items(items)
+                .build();
+    }
+
+    private MesProScheduleCalendarDayDetailRespVO.ProcessCapacitySummary emptyProcessCapacitySummary() {
+        return MesProScheduleCalendarDayDetailRespVO.ProcessCapacitySummary.builder()
+                .processCount(0)
+                .totalMaxCapacity(BigDecimal.ZERO)
+                .totalScheduledQuantity(BigDecimal.ZERO)
+                .totalRemainingCapacity(BigDecimal.ZERO)
+                .items(Collections.emptyList())
+                .build();
+    }
+
+    private String buildProcessCapacityProcessKey(TaskCalendarRow row) {
+        if (row.processId != null) {
+            return "PROCESS:" + row.processId;
+        }
+        return "NAME:" + StrUtil.blankToDefault(row.processName, "未绑定工序");
+    }
+
+    private String buildProcessCapacityProcessName(TaskCalendarRow row) {
+        if (StrUtil.isNotBlank(row.processName)) {
+            return row.processName;
+        }
+        return row.processId != null ? "工序#" + row.processId : "未绑定工序";
     }
 
     private MesProScheduleCalendarDayDetailRespVO.MaterialDemandSummary buildMaterialDemandSummary(
@@ -966,6 +1053,15 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         Map<Long, MesProTaskScheduleExtDO> extMap = taskScheduleExtMapper.selectListByTaskIds(
                 visibleTasks.stream().map(MesProTaskDO::getId).toList()).stream()
                 .collect(Collectors.toMap(MesProTaskScheduleExtDO::getTaskId, item -> item));
+        Set<Long> scheduleOrderProcessIds = extMap.values().stream()
+                .map(MesProTaskScheduleExtDO::getScheduleOrderProcessId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, MesProScheduleOrderProcessDO> scheduleOrderProcessMap = scheduleOrderProcessIds.isEmpty()
+                ? Collections.emptyMap()
+                : ObjUtil.defaultIfNull(scheduleOrderProcessMapper.selectByIds(scheduleOrderProcessIds),
+                        Collections.<MesProScheduleOrderProcessDO>emptyList()).stream()
+                .collect(Collectors.toMap(MesProScheduleOrderProcessDO::getId, item -> item, (left, right) -> left, LinkedHashMap::new));
         Map<Long, TaskExecutionSummary> executionSummaryByTaskId = buildExecutionSummaryByTaskId(visibleTasks);
 
         Set<Long> planIds = lineMap.values().stream().map(MesMdProductionLineDO::getCalendarPlanId).filter(Objects::nonNull).collect(Collectors.toSet());
@@ -997,7 +1093,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
 
         List<TaskCalendarRow> taskRows = visibleTasks.stream()
                 .map(task -> toTaskRow(task, workOrderMap, workstationMap, lineMap, workshopMap, processMap,
-                        routeMap, itemMap, extMap, shiftsByPlanId, scheduleOrderMapByWorkOrderId, executionSummaryByTaskId))
+                        routeMap, itemMap, extMap, scheduleOrderProcessMap, shiftsByPlanId,
+                        scheduleOrderMapByWorkOrderId, executionSummaryByTaskId))
                 .toList();
         validateCapacityPlanCoverage(startDateTime, endDateTime, taskRows);
         Map<String, List<TaskCalendarRow>> tasksByDate = buildTasksByDate(
@@ -1067,6 +1164,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                                       Map<Long, MesProRouteDO> routeMap,
                                       Map<Long, MesMdItemDO> itemMap,
                                       Map<Long, MesProTaskScheduleExtDO> extMap,
+                                      Map<Long, MesProScheduleOrderProcessDO> scheduleOrderProcessMap,
                                       Map<Long, List<MesCalPlanShiftDO>> shiftsByPlanId,
                                       Map<Long, MesProScheduleOrderDO> scheduleOrderMapByWorkOrderId,
                                       Map<Long, TaskExecutionSummary> executionSummaryByTaskId) {
@@ -1079,10 +1177,14 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         MesProRouteDO route = routeMap.get(task.getRouteId());
         MesMdItemDO item = itemMap.get(task.getItemId());
         MesProTaskScheduleExtDO ext = extMap.get(task.getId());
+        MesProScheduleOrderProcessDO scheduleOrderProcess = ext != null && ext.getScheduleOrderProcessId() != null
+                ? scheduleOrderProcessMap.get(ext.getScheduleOrderProcessId()) : null;
         MesProScheduleOrderDO scheduleOrder = scheduleOrderMapByWorkOrderId.get(task.getWorkOrderId());
         TaskExecutionSummary executionSummary = executionSummaryByTaskId.getOrDefault(task.getId(), TaskExecutionSummary.empty());
         String shiftCode = resolveShiftCode(task, line, shiftsByPlanId);
-        String processName = process != null ? process.getName() : (task.getProcessId() != null ? "工序不存在" : "");
+        Long processId = task.getProcessId() != null ? task.getProcessId()
+                : (scheduleOrderProcess != null ? scheduleOrderProcess.getProcessId() : null);
+        String processName = resolveCalendarProcessName(process, scheduleOrderProcess, processId);
         boolean workshopMissing = workstation != null && workstation.getWorkshopId() != null && workshop == null;
 
         return TaskCalendarRow.builder()
@@ -1099,7 +1201,11 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .lineId(task.getRouteId())
                 .lineCode(buildScheduleRouteLineCode(task.getRouteId(), route))
                 .lineName(task.getRouteId() == null ? "未绑定工艺路线" : buildScheduleRouteLineLabel(task.getRouteId(), route))
+                .processId(processId)
                 .processName(processName)
+                .scheduleOrderProcessId(ext != null ? ext.getScheduleOrderProcessId() : null)
+                .shiftCapacityTotal(scheduleOrderProcess != null ? scheduleOrderProcess.getShiftCapacityTotal() : null)
+                .capacitySource(scheduleOrderProcess != null ? scheduleOrderProcess.getCapacitySource() : null)
                 .itemCode(item != null ? item.getCode() : "")
                 .itemName(item != null ? item.getName() : (task.getItemId() != null ? "物料不存在" : ""))
                 .quantity(task.getQuantity())
@@ -1906,6 +2012,20 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         }
     }
 
+    private static class ProcessCapacityAccumulator {
+        private final Long processId;
+        private final String processName;
+        private int taskCount;
+        private BigDecimal scheduledQuantity = BigDecimal.ZERO;
+        private final Set<Long> workOrderIds = new LinkedHashSet<>();
+        private final Map<Long, BigDecimal> maxCapacityByLine = new LinkedHashMap<>();
+
+        private ProcessCapacityAccumulator(Long processId, String processName) {
+            this.processId = processId;
+            this.processName = processName;
+        }
+    }
+
     @Getter
     @Builder
     private static class TaskCalendarRow {
@@ -1922,7 +2042,11 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         private Long lineId;
         private String lineCode;
         private String lineName;
+        private Long processId;
         private String processName;
+        private Long scheduleOrderProcessId;
+        private BigDecimal shiftCapacityTotal;
+        private String capacitySource;
         private String itemCode;
         private String itemName;
         private BigDecimal quantity;

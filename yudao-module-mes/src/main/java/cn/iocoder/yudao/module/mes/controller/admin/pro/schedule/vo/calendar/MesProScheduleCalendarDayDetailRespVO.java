@@ -31,6 +31,8 @@ public class MesProScheduleCalendarDayDetailRespVO {
 
     private ScheduleIssueSummary scheduleIssueSummary;
 
+    private ProcessCapacitySummary processCapacitySummary;
+
     @Data
     @Builder
     public static class WorkshopDetailItem {
@@ -163,6 +165,29 @@ public class MesProScheduleCalendarDayDetailRespVO {
         private String status;
         private String sourceType;
         private Long sourceId;
+    }
+
+    @Data
+    @Builder
+    public static class ProcessCapacitySummary {
+        private Integer processCount;
+        private BigDecimal totalMaxCapacity;
+        private BigDecimal totalScheduledQuantity;
+        private BigDecimal totalRemainingCapacity;
+        private List<ProcessCapacityItem> items;
+    }
+
+    @Data
+    @Builder
+    public static class ProcessCapacityItem {
+        private Long processId;
+        private String processName;
+        private Integer taskCount;
+        private Integer workOrderCount;
+        private BigDecimal maxCapacity;
+        private BigDecimal scheduledQuantity;
+        private BigDecimal remainingCapacity;
+        private BigDecimal utilizationRate;
     }
 
 }
