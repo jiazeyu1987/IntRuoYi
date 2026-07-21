@@ -187,6 +187,7 @@ public class MesProScheduleCalendarDayDetailRespVO {
         private BigDecimal maxCapacity;
         private BigDecimal scheduledQuantity;
         private BigDecimal remainingCapacity;
+        private BigDecimal overCapacity;
         private BigDecimal utilizationRate;
     }
 

@@ -2608,6 +2608,77 @@ class MesProScheduleCalendarServiceImplTest {
         assertEquals(0, new BigDecimal("50.000000").compareTo(summary.getUtilizationRate()));
     }
 
+    @Test
+    void getDayDetail_shouldExposeProcessCapacityOverrun() {
+        stubRuleAndSimulation();
+        MesProTaskDO overrunTask = MesProTaskDO.builder()
+                .id(110L)
+                .code("PT-OVERRUN")
+                .workOrderId(210L)
+                .workstationId(310L)
+                .processId(410L)
+                .itemId(510L)
+                .quantity(new BigDecimal("120"))
+                .startTime(LocalDateTime.of(2026, 5, 15, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 15, 12, 0))
+                .build();
+        overrunTask.setUpdateTime(LocalDateTime.of(2026, 5, 15, 8, 30));
+        when(taskMapper.selectListByStartTimeRange(isNull(), any())).thenReturn(List.of(overrunTask));
+        when(taskMapper.selectCurrentScheduleCount()).thenReturn(1L);
+        when(taskMapper.selectLatestUpdatedTask()).thenReturn(overrunTask);
+        when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(210L,
+                MesProWorkOrderDO.builder().id(210L).code("WO-OVERRUN").productId(510L).quantity(new BigDecimal("120")).build()));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(210L, Map.of(511L, BigDecimal.ONE))));
+        when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(
+                MesMdWorkstationDO.builder().id(310L).workshopId(710L).productionLineId(610L).build()));
+        when(productionLineService.getProductionLineMap(anyCollection())).thenReturn(Map.of(610L,
+                MesMdProductionLineDO.builder().id(610L).calendarPlanId(810L).code("LINE-OVERRUN").name("Line Overrun").build()));
+        when(workshopService.getWorkshopMap(anyCollection())).thenReturn(Map.of(710L,
+                MesMdWorkshopDO.builder().id(710L).code("WS-OVERRUN").name("Workshop Overrun").build()));
+        when(processService.getProcessMap(anyCollection())).thenReturn(Map.of(410L,
+                MesProProcessDO.builder().id(410L).name("Overrun Process").build()));
+        when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(510L,
+                new MesMdItemDO().setId(510L).setCode("ITEM-OVERRUN").setName("Item Overrun"), 511L,
+                new MesMdItemDO().setId(511L).setCode("MAT-OVERRUN").setName("Material Overrun")));
+        when(taskScheduleExtMapper.selectListByTaskIds(anyCollection())).thenReturn(List.of(
+                MesProTaskScheduleExtDO.builder()
+                        .taskId(110L)
+                        .scheduleOrderId(910L)
+                        .scheduleOrderProcessId(3010L)
+                        .scheduleSource("AUTO")
+                        .locked(false)
+                        .riskStatus("NONE")
+                        .build()));
+        when(scheduleOrderProcessMapper.selectByIds(anyCollection())).thenReturn(List.of(
+                MesProScheduleOrderProcessDO.builder()
+                        .id(3010L)
+                        .scheduleOrderId(910L)
+                        .processId(410L)
+                        .sort(1)
+                        .processName("Overrun Process")
+                        .shiftCapacityTotal(new BigDecimal("100"))
+                        .capacitySource("MACHINE")
+                        .build()));
+        when(planShiftService.getPlanShiftListByPlanId(810L)).thenReturn(List.of(
+                MesCalPlanShiftDO.builder().id(811L).planId(810L).sort(1).name("Day").startTime("08:00").endTime("20:00").build()
+        ));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(anyCollection(), any())).thenReturn(List.of(
+                MesProCapacityPlanDO.builder().id(960L).lineId(610L).calendarDate(LocalDateTime.of(2026, 5, 15, 0, 0)).shiftId(811L).capacityMinutes(720).enabled(true).build()
+        ));
+        when(scheduleIssueMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyList());
+
+        var resp = service.getDayDetail("2026-05-15");
+
+        assertEquals(1, resp.getProcessCapacitySummary().getItems().size());
+        var summary = resp.getProcessCapacitySummary().getItems().get(0);
+        assertEquals(0, new BigDecimal("100").compareTo(summary.getMaxCapacity()));
+        assertEquals(0, new BigDecimal("120").compareTo(summary.getScheduledQuantity()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(summary.getRemainingCapacity()));
+        assertEquals(0, new BigDecimal("20").compareTo(summary.getOverCapacity()));
+        assertEquals(0, new BigDecimal("120.000000").compareTo(summary.getUtilizationRate()));
+    }
+
     private void stubRuleAndSimulation() {
         MesProScheduleCalendarRuleDO rule = MesProScheduleCalendarRuleDO.builder()
                 .id(10L)

@@ -544,6 +544,10 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                     if (remainingCapacity.compareTo(BigDecimal.ZERO) < 0) {
                         remainingCapacity = BigDecimal.ZERO;
                     }
+                    BigDecimal overCapacity = hasPositive(maxCapacity)
+                            && accumulator.scheduledQuantity.compareTo(maxCapacity) > 0
+                            ? accumulator.scheduledQuantity.subtract(maxCapacity)
+                            : BigDecimal.ZERO;
                     BigDecimal utilizationRate = hasPositive(maxCapacity)
                             ? accumulator.scheduledQuantity
                             .multiply(BigDecimal.valueOf(100))
@@ -557,6 +561,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                             .maxCapacity(maxCapacity)
                             .scheduledQuantity(accumulator.scheduledQuantity)
                             .remainingCapacity(remainingCapacity)
+                            .overCapacity(overCapacity)
                             .utilizationRate(utilizationRate)
                             .build();
                 })
