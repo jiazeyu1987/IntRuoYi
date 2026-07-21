@@ -82,6 +82,8 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchReco
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.api.permission.RoleApi;
+import cn.iocoder.yudao.module.system.api.permission.dto.RoleRespDTO;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
@@ -152,7 +154,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @Import({MesProBatchRecordExecutionServiceImpl.class, MesProEdhrCandidateResolver.class,
-        MesProEdhrPreReleaseEditabilityService.class})
+        MesProEdhrPreReleaseEditabilityService.class, MesProEdhrGoldenFingerPermissionService.class})
 class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
 
     private static final String DOMAIN_TRACE_HASH =
@@ -221,6 +223,10 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     private DeptApi deptApi;
     @MockitoBean
     private PermissionApi permissionApi;
+    @MockitoBean
+    private RoleApi roleApi;
+    @MockitoBean
+    private MesProEdhrOperationAuditService operationAuditService;
     @MockitoBean
     private MesProRouteProcessService routeProcessService;
 
@@ -1035,6 +1041,82 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(0, draft.getStatus());
         assertNull(draft.getProcessInstanceId());
         assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
+    }
+
+    @Test
+    void submitBatchRecordExecution_goldenFingerBypassesAssigneeRequiredFieldsAndRecordsAudit() {
+        MesProBatchRecordExecutionDO execution = attachReviewSignatureSnapshot(
+                insertExecution(0, "BRE-GF-SUBMIT", "BATCH-GF-SUBMIT"));
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(requiredFieldExecutionSnapshotJson())
+                .setCellValuesJson("[]")
+                .setCellValuesHash(MesProBatchRecordExecutionFieldAuditHasher.hashCellValues("[]")));
+        grantGoldenFingerPermission(99L);
+        when(workTaskService.validateGoldenFingerFillTaskForExecution(8001L, execution.getId()))
+                .thenReturn(new MesProEdhrWorkTaskDO()
+                        .setId(8001L)
+                        .setExecutionId(execution.getId())
+                        .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_FILL)
+                        .setStatus(MesProEdhrWorkTaskStatus.TODO)
+                        .setAssigneeUserId(188L));
+        when(workTaskService.completeFillAndCreateNextFillAfterGoldenFingerSubmit(8001L, execution.getId()))
+                .thenReturn(new MesProEdhrWorkTaskDO().setId(8001L));
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "金手指提交"))
+                .thenReturn(9701L);
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("admin");
+            executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                    .setId(execution.getId())
+                    .setWorkTaskId(8001L)
+                    .setPassword("secret")
+                    .setComment("金手指提交"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(workTaskService).validateGoldenFingerFillTaskForExecution(8001L, execution.getId());
+        verify(workTaskService).completeFillAndCreateNextFillAfterGoldenFingerSubmit(8001L, execution.getId());
+        verify(workTaskService, never()).validateWritableFillTaskForExecution(8001L, execution.getId());
+        verify(domainTraceService, never()).verifyForSubmit(anyLong());
+        verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
+        verify(operationAuditService).record(argThat(audit ->
+                "GOLDEN_FINGER_SUBMIT".equals(audit.getOperationType())
+                        && MesProEdhrGoldenFingerPermissionService.PERMISSION.equals(audit.getPermissionCode())
+                        && "ALLOW_GOLDEN_FINGER".equals(audit.getPermissionDecision())
+                        && audit.getMetadataJson() != null
+                        && audit.getMetadataJson().contains("ASSIGNEE")
+                        && audit.getMetadataJson().contains("REQUIRED_FIELDS")));
+        MesProBatchRecordExecutionDO completed = executionMapper.selectById(execution.getId());
+        assertEquals(4, completed.getStatus());
+        assertEquals(99L, completed.getSubmittedBy());
+        assertNull(completed.getProcessInstanceId());
+    }
+
+    @Test
+    void submitBatchRecordExecution_goldenFingerStillRejectsTerminalExecution() {
+        MesProBatchRecordExecutionDO execution = insertExecution(2, "BRE-GF-LOCKED", "BATCH-GF-LOCKED");
+        grantGoldenFingerPermission(99L);
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            assertServiceException(() -> executionService.submitBatchRecordExecution(
+                            new MesProBatchRecordExecutionSubmitReqVO()
+                                    .setId(execution.getId())
+                                    .setWorkTaskId(8001L)
+                                    .setPassword("secret")
+                                    .setComment("金手指提交")),
+                    PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(executionSignatureService, never()).recordSubmitSignature(anyLong(), any(), any());
+        verify(operationAuditService, never()).record(any());
     }
 
     @Test
@@ -4051,6 +4133,18 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .setTaskId(3003L)
                 .setWorkstationId(4004L)
                 .setBatchRecordReportId("report-" + execution.getExecutionCode()));
+    }
+
+    private void grantGoldenFingerPermission(Long userId) {
+        RoleRespDTO role = new RoleRespDTO();
+        role.setId(910399L);
+        role.setCode(MesProEdhrGoldenFingerPermissionService.ROLE_CODE);
+        role.setName("批记录金手指管理员");
+        role.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        when(permissionApi.getUserRoleIdListByUserId(userId)).thenReturn(Set.of(role.getId()));
+        when(roleApi.getRoleList(any())).thenReturn(List.of(role));
+        when(permissionApi.hasAnyPermissionsInRoles(Set.of(role.getId()),
+                MesProEdhrGoldenFingerPermissionService.PERMISSION)).thenReturn(true);
     }
 
     private void ensureDefaultApprovalContext() {

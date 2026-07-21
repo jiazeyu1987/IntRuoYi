@@ -370,6 +370,20 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     @Override
+    public MesProEdhrWorkTaskDO validateGoldenFingerFillTaskForExecution(Long workTaskId, Long executionId) {
+        MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(workTaskId);
+        if (workTask == null || !Objects.equals(workTask.getExecutionId(), executionId)) {
+            throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
+        }
+        boolean fillTaskType = Objects.equals(workTask.getTaskType(), TASK_TYPE_FILL)
+                || Objects.equals(workTask.getTaskType(), TASK_TYPE_REWORK);
+        if (!fillTaskType || !isProcessableStatus(workTask.getStatus())) {
+            throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
+        }
+        return workTask;
+    }
+
+    @Override
     public MesProEdhrWorkTaskDO validateWritableReviewOrApproveTask(Long workTaskId, Long executionId) {
         MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(workTaskId);
         if (workTask == null || !Objects.equals(workTask.getExecutionId(), executionId)) {
@@ -882,6 +896,25 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     public MesProEdhrWorkTaskDO completeFillAndCreateNextFillAfterOrdinarySubmit(Long workTaskId, Long executionId) {
         MesProEdhrWorkTaskDO workTask = validateSubmitTask(workTaskId, executionId);
         completeTask(workTask);
+        MesProEdhrBatchExecutionTaskDO batchTask = batchTaskMapper.selectById(workTask.getBatchTaskId());
+        if (batchTask != null) {
+            batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                    .setId(batchTask.getId())
+                    .setExecutionId(executionId)
+                    .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED)
+                    .setSubmittedAt(LocalDateTime.now())
+                    .setApprovedAt(LocalDateTime.now()));
+        }
+        MesProEdhrWorkTaskDO completed = workTaskMapper.selectById(workTask.getId());
+        createNextFillAfterReview(completed);
+        return completed;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProEdhrWorkTaskDO completeFillAndCreateNextFillAfterGoldenFingerSubmit(Long workTaskId, Long executionId) {
+        MesProEdhrWorkTaskDO workTask = validateGoldenFingerFillTaskForExecution(workTaskId, executionId);
+        completeTask(workTask, "GOLDEN_FINGER_SUBMIT", "批记录金手指管理员提交");
         MesProEdhrBatchExecutionTaskDO batchTask = batchTaskMapper.selectById(workTask.getBatchTaskId());
         if (batchTask != null) {
             batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()

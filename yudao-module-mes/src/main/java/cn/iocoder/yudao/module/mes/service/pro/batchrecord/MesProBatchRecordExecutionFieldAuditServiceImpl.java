@@ -148,6 +148,8 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
     private MesProEdhrOperationAuditService operationAuditService;
     @Resource
     private MesProBatchRecordExecutionFieldResponsibilityService responsibilityService;
+    @Resource
+    private MesProEdhrGoldenFingerPermissionService goldenFingerPermissionService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -167,12 +169,22 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
         if (!draftExecution && !preReleaseEditableExecution) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
         }
+        Long currentUserId = currentAuditUserId();
+        boolean goldenFingerMode = goldenFingerPermissionService.hasGoldenFingerPermission(currentUserId);
         if (draftExecution) {
-            MesProEdhrWorkTaskDO workTask = workTaskService.validateWritableFillTaskForExecution(
-                    command.getWorkTaskId(), execution.getId());
-            validateBatchSharedFillScope(command, execution, workTask);
+            MesProEdhrWorkTaskDO workTask = goldenFingerMode
+                    ? workTaskService.validateGoldenFingerFillTaskForExecution(command.getWorkTaskId(), execution.getId())
+                    : workTaskService.validateWritableFillTaskForExecution(command.getWorkTaskId(), execution.getId());
+            if (!goldenFingerMode) {
+                validateBatchSharedFillScope(command, execution, workTask);
+            }
         } else {
-            preReleaseEditabilityService.requireSubmittedOrdinaryEditable(execution, command.getWorkTaskId());
+            if (goldenFingerMode) {
+                preReleaseEditabilityService.requireSubmittedOrdinaryGoldenFingerEditable(
+                        execution, command.getWorkTaskId());
+            } else {
+                preReleaseEditabilityService.requireSubmittedOrdinaryEditable(execution, command.getWorkTaskId());
+            }
         }
         validateBaselineAvailable(execution);
         validateBaselineMatches(command, execution);
@@ -285,15 +297,17 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 .setRecordCategory(execution.getRecordCategory())
                 .setOperationType(ACTION_FIELD_CHANGE)
                 .setActionName("保存字段审计变更")
-                .setActorUserId(currentAuditUserId())
+                .setActorUserId(currentUserId)
                 .setActorUsername(SecurityFrameworkUtils.getLoginUserNickname())
-                .setPermissionCode("mes:pro-batch-record-execution:field-audit-update")
-                .setPermissionDecision("ALLOW")
+                .setPermissionCode(goldenFingerMode
+                        ? MesProEdhrGoldenFingerPermissionService.PERMISSION
+                        : "mes:pro-batch-record-execution:field-audit-update")
+                .setPermissionDecision(goldenFingerMode ? "ALLOW_GOLDEN_FINGER" : "ALLOW")
                 .setResultStatus("SUCCESS")
                 .setBeforeSummaryHash(execution.getFieldAuditHeadHash())
                 .setAfterSummaryHash(newHeadHash)
                 .setMetadataJson(buildFieldAuditOperationMetadata(execution, resolvedChanges,
-                        items.size(), signature.getSignatureId())));
+                        items.size(), signature.getSignatureId(), goldenFingerMode)));
         return result;
     }
 
@@ -1636,7 +1650,8 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
     private String buildFieldAuditOperationMetadata(MesProBatchRecordExecutionDO execution,
                                                     List<ResolvedChange> resolvedChanges,
                                                     int changedFieldCount,
-                                                    Long signatureId) {
+                                                    Long signatureId,
+                                                    boolean goldenFingerMode) {
         ObjectNode metadata = JsonNodeFactory.instance.objectNode();
         metadata.put("changedFieldCount", changedFieldCount);
         if (signatureId == null) {
@@ -1646,6 +1661,12 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
         }
         metadata.put("recordCategory", execution.getRecordCategory());
         metadata.put("validationProfile", execution.getValidationProfile());
+        metadata.put("goldenFingerMode", goldenFingerMode);
+        if (goldenFingerMode) {
+            ArrayNode bypassedChecks = metadata.putArray("bypassedChecks");
+            bypassedChecks.add("ASSIGNEE");
+            bypassedChecks.add("FILL_SCOPE");
+        }
 
         ArrayNode warnings = metadata.putArray("nonBlockingLimitWarnings");
         for (ResolvedChange change : resolvedChanges) {

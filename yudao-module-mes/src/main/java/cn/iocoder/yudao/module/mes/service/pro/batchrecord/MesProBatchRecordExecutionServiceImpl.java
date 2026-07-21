@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
+import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -224,6 +225,10 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private MesProEdhrCandidateResolver candidateResolver;
     @Resource
     private MesProEdhrPreReleaseEditabilityService preReleaseEditabilityService;
+    @Resource
+    private MesProEdhrGoldenFingerPermissionService goldenFingerPermissionService;
+    @Resource
+    private MesProEdhrOperationAuditService operationAuditService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -455,6 +460,16 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     public void submitBatchRecordExecution(MesProBatchRecordExecutionSubmitReqVO reqVO) {
         MesProBatchRecordExecutionDO execution = getSubmittableExecution(reqVO.getId());
         boolean preReleaseResubmit = Objects.equals(execution.getStatus(), EXECUTION_STATUS_FILL_COMPLETED);
+        Long userId = requireLoginUserId();
+        if (goldenFingerPermissionService.hasGoldenFingerPermission(userId)) {
+            if (preReleaseResubmit) {
+                preReleaseEditabilityService.requireSubmittedOrdinaryGoldenFingerEditable(execution, reqVO.getWorkTaskId());
+            } else {
+                workTaskService.validateGoldenFingerFillTaskForExecution(reqVO.getWorkTaskId(), execution.getId());
+            }
+            submitGoldenFingerFill(reqVO, execution, userId, !preReleaseResubmit);
+            return;
+        }
         if (preReleaseResubmit) {
             preReleaseEditabilityService.requireSubmittedOrdinaryEditable(execution, reqVO.getWorkTaskId());
         } else {
@@ -472,7 +487,6 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         }
         List<ReviewSignatureAssignment> reviewAssignments = resolveReviewSignatureAssignments(execution);
         reviewAssignments = applyReviewAssigneeSelections(reviewAssignments, reqVO.getReviewAssigneeSelections());
-        Long userId = requireLoginUserId();
         LocalDateTime now = LocalDateTime.now();
         MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand =
                 buildSignatureTimeCommand(reqVO.getSignatureTime());
@@ -525,6 +539,55 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         }
     }
 
+    private void submitGoldenFingerFill(MesProBatchRecordExecutionSubmitReqVO reqVO,
+                                        MesProBatchRecordExecutionDO execution,
+                                        Long userId,
+                                        boolean completeFillTask) {
+        FieldAuditEvidence fieldAuditEvidence = validateFieldAuditEvidence(execution);
+        LocalDateTime now = LocalDateTime.now();
+        MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand =
+                buildSignatureTimeCommand(reqVO.getSignatureTime());
+        Long submitSignatureId = signatureTimeCommand == null
+                ? executionSignatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment())
+                : executionSignatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment(),
+                signatureTimeCommand);
+        executionSignatureService.bindSignatureFieldAuditEvidence(submitSignatureId, execution.getId(),
+                fieldAuditEvidence.fieldAuditRevision(), fieldAuditEvidence.fieldAuditHeadHash(),
+                fieldAuditEvidence.cellValuesHash());
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setStatus(EXECUTION_STATUS_FILL_COMPLETED)
+                .setSubmittedBy(userId)
+                .setSubmittedAt(now)
+                .setClosedAt(now)
+                .setActiveContextKey(null));
+        executionMapper.clearActiveContextKey(execution.getId());
+        if (completeFillTask) {
+            workTaskService.completeFillAndCreateNextFillAfterGoldenFingerSubmit(reqVO.getWorkTaskId(), execution.getId());
+        }
+        operationAuditService.record(new MesProEdhrOperationAuditCommand()
+                .setRequestId("EDHR-GF-" + IdWorker.getId())
+                .setObjectType("BATCH_RECORD_EXECUTION")
+                .setObjectId(String.valueOf(execution.getId()))
+                .setBatchExecutionId(execution.getId())
+                .setExecutionId(execution.getId())
+                .setWorkTaskId(reqVO.getWorkTaskId())
+                .setRouteProcessId(execution.getRouteProcessId())
+                .setReportId(execution.getBatchRecordReportId())
+                .setRecordCategory(execution.getRecordCategory())
+                .setOperationType("GOLDEN_FINGER_SUBMIT")
+                .setActionName("批记录金手指提交执行")
+                .setActorUserId(userId)
+                .setActorUsername(SecurityFrameworkUtils.getLoginUserNickname())
+                .setPermissionCode(MesProEdhrGoldenFingerPermissionService.PERMISSION)
+                .setPermissionDecision("ALLOW_GOLDEN_FINGER")
+                .setResultStatus("SUCCESS")
+                .setBeforeSummaryHash(execution.getFieldAuditHeadHash())
+                .setAfterSummaryHash(fieldAuditEvidence.fieldAuditHeadHash())
+                .setMetadataJson(buildGoldenFingerSubmitMetadata(execution, fieldAuditEvidence, submitSignatureId,
+                        completeFillTask)));
+    }
+
     private void submitOrdinaryProcessFill(MesProBatchRecordExecutionSubmitReqVO reqVO,
                                            MesProBatchRecordExecutionDO execution,
                                            ApprovalExecutionContext approvalContext,
@@ -555,6 +618,30 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         if (completeFillTask) {
             workTaskService.completeFillAndCreateNextFillAfterOrdinarySubmit(reqVO.getWorkTaskId(), execution.getId());
         }
+    }
+
+    private String buildGoldenFingerSubmitMetadata(MesProBatchRecordExecutionDO execution,
+                                                   FieldAuditEvidence fieldAuditEvidence,
+                                                   Long submitSignatureId,
+                                                   boolean completedFillTask) {
+        JSONObject metadata = new JSONObject(true);
+        metadata.put("mode", "GOLDEN_FINGER_TEST");
+        metadata.put("scope", "PRE_RELEASE_FORM_FILL_SUBMIT");
+        metadata.put("executionStatusBefore", execution.getStatus());
+        metadata.put("submitSignatureId", submitSignatureId);
+        metadata.put("cellValuesHash", fieldAuditEvidence.cellValuesHash());
+        metadata.put("fieldAuditRevision", fieldAuditEvidence.fieldAuditRevision());
+        metadata.put("fieldAuditHeadHash", fieldAuditEvidence.fieldAuditHeadHash());
+        metadata.put("completedFillTask", completedFillTask);
+        JSONArray bypassedChecks = new JSONArray();
+        bypassedChecks.add("ASSIGNEE");
+        bypassedChecks.add("REQUIRED_FIELDS");
+        bypassedChecks.add("SIGNATURE_COMPLETENESS");
+        bypassedChecks.add("ATTACHMENT_REQUIREMENTS");
+        bypassedChecks.add("DOMAIN_TRACE");
+        bypassedChecks.add("REVIEW_ASSIGNMENT");
+        metadata.put("bypassedChecks", bypassedChecks);
+        return metadata.toJSONString();
     }
 
     @Override

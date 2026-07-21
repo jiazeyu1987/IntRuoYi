@@ -26,6 +26,15 @@ public interface PermissionService {
     boolean hasAnyPermissions(Long userId, String... permissions);
 
     /**
+     * 判断指定角色集合是否显式拥有任一权限，不使用动态权益或超级管理员放宽。
+     *
+     * @param roleIds     角色编号集合
+     * @param permissions 权限
+     * @return 是否
+     */
+    boolean hasAnyPermissionsInRoles(Collection<Long> roleIds, String... permissions);
+
+    /**
      * 判断是否有角色，任一一个即可
      *
      * @param roles 角色数组

@@ -51,7 +51,8 @@ public class MesProBatchRecordExecutionFieldAuditController {
 
     @PutMapping("/save-changes")
     @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-execution:field-audit-update') "
-            + "or (#reqVO.workTaskId != null and @ss.hasPermission('mes:pro-batch-record-execution:update'))")
+            + "or (#reqVO.workTaskId != null and @ss.hasPermission('mes:pro-batch-record-execution:update')) "
+            + "or @ss.hasPermission('mes:pro-batch-record-execution:golden-finger')")
     public CommonResult<MesProBatchRecordExecutionFieldAuditSaveRespVO> saveChanges(
             @Valid @RequestBody MesProBatchRecordExecutionFieldAuditSaveChangesReqVO reqVO) {
         MesProBatchRecordExecutionFieldAuditSaveResult result = fieldAuditService.saveChanges(toCommand(reqVO));

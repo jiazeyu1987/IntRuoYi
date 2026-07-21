@@ -125,6 +125,27 @@ public class PermissionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testHasAnyPermissionsInRoles_requiresExplicitRoleMenuOnly() {
+        try (MockedStatic<SpringUtil> springUtilMockedStatic = mockStatic(SpringUtil.class)) {
+            springUtilMockedStatic.when(() -> SpringUtil.getBean(eq(PermissionServiceImpl.class)))
+                    .thenReturn(permissionService);
+
+            Long roleId = 100L;
+            String permission = "mes:pro-batch-record-execution:golden-finger";
+            RoleDO role = randomPojo(RoleDO.class, o -> o.setId(roleId)
+                    .setStatus(CommonStatusEnum.ENABLE.getStatus()));
+            when(roleService.getRoleListFromCache(eq(Set.of(roleId)))).thenReturn(toList(role));
+            Long menuId = 3000L;
+            when(menuService.getMenuIdListByPermissionFromCache(eq(permission))).thenReturn(singletonList(menuId));
+            roleMenuMapper.insert(randomPojo(RoleMenuDO.class).setRoleId(roleId).setMenuId(menuId));
+
+            assertTrue(permissionService.hasAnyPermissionsInRoles(Set.of(roleId), permission));
+            verifyNoInteractions(systemEntitlementService);
+            verify(roleService, never()).hasAnySuperAdmin(any());
+        }
+    }
+
+    @Test
     public void testHasAnyRoles() {
         try (MockedStatic<SpringUtil> springUtilMockedStatic = mockStatic(SpringUtil.class)) {
             springUtilMockedStatic.when(() -> SpringUtil.getBean(eq(PermissionServiceImpl.class)))

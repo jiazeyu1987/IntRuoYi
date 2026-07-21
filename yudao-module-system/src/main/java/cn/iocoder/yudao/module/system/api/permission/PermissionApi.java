@@ -31,6 +31,15 @@ public interface PermissionApi extends PermissionCommonApi {
     Set<Long> getUserRoleIdListByUserId(Long userId);
 
     /**
+     * 判断指定角色集合是否显式拥有任一权限，不使用动态权益或超级管理员放宽。
+     *
+     * @param roleIds     角色编号集合
+     * @param permissions 权限
+     * @return 是否
+     */
+    boolean hasAnyPermissionsInRoles(Collection<Long> roleIds, String... permissions);
+
+    /**
      * 判断是否拥有指定角色，并且默认把超级管理员视为通过。
      *
      * @param userId 用户编号

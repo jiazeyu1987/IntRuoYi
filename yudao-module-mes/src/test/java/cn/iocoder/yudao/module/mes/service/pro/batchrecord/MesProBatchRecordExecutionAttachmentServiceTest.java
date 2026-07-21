@@ -12,6 +12,8 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordEx
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.api.permission.RoleApi;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,7 +34,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@Import(MesProBatchRecordExecutionAttachmentServiceImpl.class)
+@Import({MesProBatchRecordExecutionAttachmentServiceImpl.class, MesProEdhrGoldenFingerPermissionService.class})
 class MesProBatchRecordExecutionAttachmentServiceTest extends BaseDbUnitTest {
 
     private static final Long TENANT_ID = 122L;
@@ -48,6 +50,10 @@ class MesProBatchRecordExecutionAttachmentServiceTest extends BaseDbUnitTest {
     private MesProBatchRecordExecutionAttachmentMapper attachmentMapper;
     @MockitoBean
     private FileService fileService;
+    @MockitoBean
+    private PermissionApi permissionApi;
+    @MockitoBean
+    private RoleApi roleApi;
 
     @BeforeEach
     void setTenant() {

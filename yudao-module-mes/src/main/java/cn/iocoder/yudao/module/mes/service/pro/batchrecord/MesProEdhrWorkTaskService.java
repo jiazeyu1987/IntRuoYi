@@ -60,6 +60,8 @@ public interface MesProEdhrWorkTaskService {
 
     MesProEdhrWorkTaskDO validateWritableFillTaskForExecution(Long workTaskId, Long executionId);
 
+    MesProEdhrWorkTaskDO validateGoldenFingerFillTaskForExecution(Long workTaskId, Long executionId);
+
     MesProEdhrWorkTaskDO validateWritableReviewOrApproveTask(Long workTaskId, Long executionId);
 
     MesProEdhrWorkTaskDO getAssignedTaskForDetail(Long workTaskId, Long executionId, String expectedTaskType);
@@ -91,6 +93,8 @@ public interface MesProEdhrWorkTaskService {
                                                  List<MesProEdhrReviewTaskCreateCommand> reviewTasks);
 
     MesProEdhrWorkTaskDO completeFillAndCreateNextFillAfterOrdinarySubmit(Long workTaskId, Long executionId);
+
+    MesProEdhrWorkTaskDO completeFillAndCreateNextFillAfterGoldenFingerSubmit(Long workTaskId, Long executionId);
 
     MesProEdhrWorkTaskDO completeOneReviewTask(Long workTaskId, Long executionId);
 

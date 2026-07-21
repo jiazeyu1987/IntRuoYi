@@ -30,7 +30,8 @@ public class MesProBatchRecordExecutionAttachmentController {
     private MesProBatchRecordExecutionAttachmentService attachmentService;
 
     @PostMapping("/prepare-upload")
-    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-execution:field-audit-update')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-batch-record-execution:field-audit-update', "
+            + "'mes:pro-batch-record-execution:golden-finger')")
     public CommonResult<MesProBatchRecordExecutionAttachmentPrepareUploadRespVO> prepareUpload(
             @Valid MesProBatchRecordExecutionAttachmentPrepareUploadReqVO reqVO,
             @RequestPart("file") MultipartFile file) throws IOException {

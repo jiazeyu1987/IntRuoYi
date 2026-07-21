@@ -56,6 +56,8 @@ public class MesProBatchRecordExecutionAttachmentServiceImpl implements MesProBa
     private MesProBatchRecordExecutionAttachmentMapper attachmentMapper;
     @Resource
     private FileService fileService;
+    @Resource
+    private MesProEdhrGoldenFingerPermissionService goldenFingerPermissionService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -311,9 +313,10 @@ public class MesProBatchRecordExecutionAttachmentServiceImpl implements MesProBa
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
         }
         MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(workTaskId);
+        boolean goldenFingerMode = goldenFingerPermissionService.hasGoldenFingerPermission(operatorId);
         if (workTask == null
                 || !Objects.equals(workTask.getExecutionId(), execution.getId())
-                || !isAssignedOrCandidate(workTask, operatorId)
+                || (!goldenFingerMode && !isAssignedOrCandidate(workTask, operatorId))
                 || !List.of(MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING,
                         MesProEdhrWorkTaskStatus.OVERDUE).contains(workTask.getStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_ATTACHMENT_WORK_TASK_INVALID);
