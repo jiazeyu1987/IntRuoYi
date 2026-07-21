@@ -137,25 +137,21 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     @Override
     public PageResult<MesProEdhrWorkTaskRespVO> getApprovalCenterTodoPage(MesProEdhrWorkTaskPageReqVO reqVO,
                                                                           boolean globalView) {
-        if (!globalView) {
-            return getMyPage(reqVO);
-        }
+        Long assigneeUserId = globalView ? null : requireLoginUserId();
         String status = StrUtil.blankToDefault(reqVO.getStatus(), MesProEdhrWorkTaskStatus.TODO);
         if (!Objects.equals(status, MesProEdhrWorkTaskStatus.TODO)
                 && !Objects.equals(status, MesProEdhrWorkTaskStatus.OVERDUE)) {
             throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
         }
-        PageResult<MesProEdhrWorkTaskDO> page = workTaskMapper.selectApprovalCenterTodoPage(reqVO, null, status);
+        PageResult<MesProEdhrWorkTaskDO> page = workTaskMapper.selectApprovalCenterTodoPage(reqVO, assigneeUserId, status);
         return buildWorkTaskRespPage(page, requireLoginUserId());
     }
 
     @Override
     public PageResult<MesProEdhrWorkTaskRespVO> getApprovalCenterDonePage(MesProEdhrWorkTaskPageReqVO reqVO,
                                                                           boolean globalView) {
-        if (!globalView) {
-            return getDonePage(reqVO);
-        }
-        PageResult<MesProEdhrWorkTaskDO> page = workTaskMapper.selectApprovalCenterDonePage(reqVO, null);
+        Long assigneeUserId = globalView ? null : requireLoginUserId();
+        PageResult<MesProEdhrWorkTaskDO> page = workTaskMapper.selectApprovalCenterDonePage(reqVO, assigneeUserId);
         return buildWorkTaskRespPage(page, requireLoginUserId());
     }
 

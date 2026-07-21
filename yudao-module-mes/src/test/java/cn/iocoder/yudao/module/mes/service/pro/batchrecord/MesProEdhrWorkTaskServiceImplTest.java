@@ -1031,6 +1031,89 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void getApprovalCenterTodoPage_excludesPersonalFillTasksAndKeepsApprovalTasks() {
+        MesProEdhrWorkTaskDO fillTask = insertFillTask(5110L, 2110L, "approval-center-fill")
+                .setAssigneeUserId(810L);
+        workTaskMapper.updateById(fillTask);
+        MesProEdhrWorkTaskDO reviewTask = insertCandidateReviewTask(5111L, 2111L, "QA_REVIEW",
+                810L, "810", "approval-center-review");
+        MesProEdhrWorkTaskDO approveTask = insertApproveTask(5112L, 2112L, "QA_APPROVE",
+                810L, "approval-center-approve");
+        MesProEdhrWorkTaskDO releaseApproveTask = insertApproveTask(5113L, 2113L, null,
+                        810L, "approval-center-release")
+                .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_RELEASE_APPROVE);
+        workTaskMapper.updateById(releaseApproveTask);
+        MesProEdhrWorkTaskPageReqVO reqVO = new MesProEdhrWorkTaskPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(810L);
+            PageResult<MesProEdhrWorkTaskRespVO> approvalPage =
+                    workTaskService.getApprovalCenterTodoPage(reqVO, false);
+            PageResult<MesProEdhrWorkTaskRespVO> personalPage = workTaskService.getMyPage(reqVO);
+
+            assertEquals(3L, approvalPage.getTotal());
+            assertFalse(approvalPage.getList().stream()
+                    .anyMatch(task -> Objects.equals(task.getId(), fillTask.getId())));
+            assertEquals(Set.of(
+                            MesProEdhrWorkTaskService.TASK_TYPE_REVIEW,
+                            MesProEdhrWorkTaskService.TASK_TYPE_APPROVE,
+                            MesProEdhrWorkTaskService.TASK_TYPE_RELEASE_APPROVE),
+                    approvalPage.getList().stream()
+                            .map(MesProEdhrWorkTaskRespVO::getTaskType)
+                            .collect(java.util.stream.Collectors.toSet()));
+            assertTrue(personalPage.getList().stream()
+                    .anyMatch(task -> Objects.equals(task.getId(), fillTask.getId())));
+            assertTrue(personalPage.getList().stream()
+                    .anyMatch(task -> Objects.equals(task.getId(), reviewTask.getId())));
+            assertTrue(personalPage.getList().stream()
+                    .anyMatch(task -> Objects.equals(task.getId(), approveTask.getId())));
+        }
+    }
+
+    @Test
+    void getApprovalCenterDonePage_excludesCompletedFillTasksAndKeepsApprovalHistory() {
+        MesProEdhrWorkTaskDO fillTask = insertFillTask(5120L, 2120L, "approval-center-done-fill")
+                .setAssigneeUserId(811L)
+                .setStatus(MesProEdhrWorkTaskStatus.DONE)
+                .setCompletedAt(LocalDateTime.parse("2026-07-21T09:00:00"));
+        workTaskMapper.updateById(fillTask);
+        MesProEdhrWorkTaskDO reviewTask = insertCandidateReviewTask(5121L, 2121L, "QA_REVIEW",
+                        811L, "811", "approval-center-done-review")
+                .setStatus(MesProEdhrWorkTaskStatus.DONE)
+                .setCompletedAt(LocalDateTime.parse("2026-07-21T09:05:00"));
+        workTaskMapper.updateById(reviewTask);
+        MesProEdhrWorkTaskDO approveTask = insertApproveTask(5122L, 2122L, "QA_APPROVE",
+                        811L, "approval-center-done-approve")
+                .setStatus(MesProEdhrWorkTaskStatus.DONE)
+                .setCompletedAt(LocalDateTime.parse("2026-07-21T09:10:00"));
+        workTaskMapper.updateById(approveTask);
+        MesProEdhrWorkTaskPageReqVO reqVO = new MesProEdhrWorkTaskPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(811L);
+            PageResult<MesProEdhrWorkTaskRespVO> approvalPage =
+                    workTaskService.getApprovalCenterDonePage(reqVO, false);
+            PageResult<MesProEdhrWorkTaskRespVO> personalPage = workTaskService.getDonePage(reqVO);
+
+            assertEquals(2L, approvalPage.getTotal());
+            assertFalse(approvalPage.getList().stream()
+                    .anyMatch(task -> Objects.equals(task.getId(), fillTask.getId())));
+            assertEquals(Set.of(
+                            MesProEdhrWorkTaskService.TASK_TYPE_REVIEW,
+                            MesProEdhrWorkTaskService.TASK_TYPE_APPROVE),
+                    approvalPage.getList().stream()
+                            .map(MesProEdhrWorkTaskRespVO::getTaskType)
+                            .collect(java.util.stream.Collectors.toSet()));
+            assertTrue(personalPage.getList().stream()
+                    .anyMatch(task -> Objects.equals(task.getId(), fillTask.getId())));
+        }
+    }
+
+    @Test
     void processOverdueTasks_marksOnlyDueTodoAndDoingTasksAndSendsNotify() {
         LocalDateTime now = LocalDateTime.of(2026, 6, 12, 10, 0);
         MesProEdhrWorkTaskDO dueTodo = insertFillTask(601L, 2601L, "601")
