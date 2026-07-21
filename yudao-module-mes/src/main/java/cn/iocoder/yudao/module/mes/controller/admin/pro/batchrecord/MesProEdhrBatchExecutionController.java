@@ -18,8 +18,11 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskPreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchWorkbenchRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrLocalStateSampleReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrLocalStateSampleRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchWorkbenchService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrLocalStateSampleService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRehearsalReadinessCommand;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRehearsalReadinessResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRehearsalReadinessService;
@@ -55,6 +58,8 @@ public class MesProEdhrBatchExecutionController {
     private MesProEdhrBatchWorkbenchService batchWorkbenchService;
     @Resource
     private MesProEdhrRehearsalReadinessService rehearsalReadinessService;
+    @Resource
+    private MesProEdhrLocalStateSampleService localStateSampleService;
 
     @GetMapping("/page")
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")
@@ -85,6 +90,13 @@ public class MesProEdhrBatchExecutionController {
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:create')")
     public CommonResult<EdhrBatchExecutionRespVO> openOrCreate(@Valid @RequestBody EdhrBatchExecutionOpenOrCreateReqVO reqVO) {
         return success(batchExecutionService.openOrCreate(reqVO));
+    }
+
+    @PostMapping("/local-state-sample")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:create')")
+    public CommonResult<EdhrLocalStateSampleRespVO> createLocalStateSample(
+            @Valid @RequestBody EdhrLocalStateSampleReqVO reqVO) {
+        return success(localStateSampleService.createLocalStateSample(reqVO));
     }
 
     @PostMapping("/task/open")

@@ -7,6 +7,7 @@ import cn.hutool.core.util.ObjUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRoutePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteRespVO;
@@ -40,6 +41,9 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendar
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionRuleCommand;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionScopeSaveCommand;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionScopeService;
 import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchService;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
@@ -91,6 +95,13 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private static final String ROUTE_VERSION_STATUS_DRAFT = "DRAFT";
     private static final String ROUTE_VERSION_STATUS_PENDING_APPROVAL = "PENDING_APPROVAL";
     private static final String ROUTE_VERSION_STATUS_READY_TO_PUBLISH = "READY_TO_PUBLISH";
+    private static final String ROUTE_PERMISSION_OBJECT_TYPE = "ROUTE";
+    private static final String PERMISSION_SUBJECT_TYPE_USER = "USER";
+    private static final String PERMISSION_DECISION_ALLOW = "ALLOW";
+    private static final String PERMISSION_STATUS_ENABLED = "ENABLED";
+    private static final int COPIED_ROUTE_OWNER_PERMISSION_PRIORITY = 10;
+    private static final List<String> COPIED_ROUTE_OWNER_ABILITIES = List.of(
+            "VIEW", "ROUTE_EDIT", "PERMISSION_ADMIN");
     private static final List<String> PENDING_ROUTE_VERSION_STATUSES = List.of(
             ROUTE_VERSION_STATUS_READY_TO_PUBLISH,
             ROUTE_VERSION_STATUS_PENDING_APPROVAL,
@@ -142,6 +153,8 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
     @Resource
     private MesProRouteControlledContentAdapter platformAdapter;
+    @Resource
+    private MesProEdhrPermissionScopeService permissionScopeService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -197,6 +210,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
                 .remark(sourceRoute.getRemark())
                 .build();
         routeMapper.insert(targetRoute);
+        bindCopiedRouteOwnerPermission(targetRoute.getId());
 
         copyProductBindings(sourceRouteId, targetRoute.getId());
 
@@ -220,6 +234,25 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         refreshRouteVersionSnapshot(targetRoute, targetVersion.getId());
         registerActiveVersionRef(targetVersion);
         return targetRoute.getId();
+    }
+
+    private void bindCopiedRouteOwnerPermission(Long targetRouteId) {
+        Long copierUserId = SecurityFrameworkUtils.getLoginUserId();
+        permissionScopeService.saveRules(new MesProEdhrPermissionScopeSaveCommand()
+                .setScopeName("route-" + targetRouteId)
+                .setObjectType(ROUTE_PERMISSION_OBJECT_TYPE)
+                .setObjectId(String.valueOf(targetRouteId))
+                .setActorUserId(copierUserId)
+                .setActorUsername(SecurityFrameworkUtils.getLoginUserNickname())
+                .setRules(COPIED_ROUTE_OWNER_ABILITIES.stream()
+                        .map(ability -> new MesProEdhrPermissionRuleCommand()
+                                .setSubjectType(PERMISSION_SUBJECT_TYPE_USER)
+                                .setSubjectId(copierUserId)
+                                .setAbility(ability)
+                                .setDecision(PERMISSION_DECISION_ALLOW)
+                                .setPriority(COPIED_ROUTE_OWNER_PERMISSION_PRIORITY)
+                                .setStatus(PERMISSION_STATUS_ENABLED))
+                        .toList()));
     }
 
     private void copyRouteFlowConfigs(Long sourceRouteId, Long targetRouteId, Map<Long, Long> copiedRouteProcessIds) {
@@ -408,8 +441,30 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             createInitialRouteVersion(route);
             return;
         }
+        MesProRouteVersionDO draftCandidate = findReusableDraftCandidate(routeId, activeVersion);
+        if (draftCandidate != null) {
+            copyExistingProcessScheduleConfigs(activeVersion.getId(), draftCandidate.getId(), routeId);
+            refreshRouteVersionSnapshot(route, draftCandidate.getId());
+            return;
+        }
         MesProRouteVersionDO newVersion = createDraftCandidateRouteVersion(route, activeVersion);
         copyExistingProcessScheduleConfigs(activeVersion.getId(), newVersion.getId(), routeId);
+    }
+
+    private MesProRouteVersionDO findReusableDraftCandidate(Long routeId, MesProRouteVersionDO activeVersion) {
+        MesProRouteVersionDO openCandidate = routeVersionMapper.selectOpenCandidateByRouteId(routeId);
+        if (openCandidate == null) {
+            return null;
+        }
+        if (!ROUTE_VERSION_STATUS_DRAFT.equals(openCandidate.getLifecycleStatus())) {
+            throw exception(PRO_ROUTE_VERSION_CONFLICT,
+                    routeId, openCandidate.getId(), openCandidate.getLifecycleStatus());
+        }
+        if (!Objects.equals(openCandidate.getSourceRouteVersionId(), activeVersion.getId())) {
+            throw exception(PRO_ROUTE_VERSION_CONFLICT,
+                    routeId, openCandidate.getSourceRouteVersionId(), activeVersion.getId());
+        }
+        return openCandidate;
     }
 
     @Override
@@ -668,6 +723,11 @@ public class MesProRouteServiceImpl implements MesProRouteService {
                 continue;
             }
             MesProRouteScheduleConfigDO sourceConfig = entry.getValue();
+            MesProRouteScheduleConfigDO existingTargetConfig = routeScheduleConfigMapper
+                    .selectByRouteVersionIdAndRouteProcessId(targetRouteVersionId, entry.getKey());
+            if (existingTargetConfig != null) {
+                continue;
+            }
             MesProRouteScheduleConfigDO targetConfig = BeanUtils.toBean(sourceConfig, MesProRouteScheduleConfigDO.class);
             targetConfig.setId(null);
             targetConfig.setRouteVersionId(targetRouteVersionId);

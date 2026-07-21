@@ -1,14 +1,17 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
-import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
@@ -43,6 +46,8 @@ class MesProEdhrPermissionScopeServiceTest extends BaseDbUnitTest {
 
     @MockitoBean
     private PermissionApi permissionApi;
+    @MockitoBean
+    private AdminUserApi adminUserApi;
     @MockitoBean
     private DeptApi deptApi;
     @MockitoBean
@@ -265,6 +270,41 @@ class MesProEdhrPermissionScopeServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void evaluate_adminUserCanViewAnyBatchExecutionWithoutScope() {
+        when(adminUserApi.getUser(1L)).thenReturn(adminUser(1L, "admin"));
+
+        MesProEdhrPermissionEvaluateResult result = permissionScopeService.evaluate(
+                new MesProEdhrPermissionEvaluateCommand()
+                        .setObjectType("BATCH_RECORD_EXECUTION")
+                        .setObjectId("9001")
+                        .setAbilities(List.of("VIEW"))
+                        .setActorUserId(1L));
+
+        assertEquals("ALLOW", result.getDecisions().get("VIEW"));
+        verify(operationAuditService).record(argThat(audit ->
+                "PERMISSION_EVALUATE".equals(audit.getOperationType())
+                        && "ALLOW".equals(audit.getPermissionDecision())
+                        && "SUCCESS".equals(audit.getResultStatus())
+                        && "BATCH_RECORD_EXECUTION".equals(audit.getObjectType())
+                        && "9001".equals(audit.getObjectId())
+                        && audit.getMetadataJson().contains("\"adminReadonlyBypass\":true")));
+    }
+
+    @Test
+    void evaluate_adminUserReadonlyDoesNotAllowFill() {
+        when(adminUserApi.getUser(1L)).thenReturn(adminUser(1L, "admin"));
+
+        MesProEdhrPermissionEvaluateResult result = permissionScopeService.evaluate(
+                new MesProEdhrPermissionEvaluateCommand()
+                        .setObjectType("BATCH_RECORD_EXECUTION")
+                        .setObjectId("9001")
+                        .setAbilities(List.of("FILL"))
+                        .setActorUserId(1L));
+
+        assertEquals("DENY", result.getDecisions().get("FILL"));
+    }
+
+    @Test
     void evaluate_malformedRuleFailsFast() {
         insertScope(1003L, "RECORD_TABLE", "RPT-4003", null);
         insertRule(31L, 1003L, "TEAM", 9003L, "VIEW", "ALLOW", 1);
@@ -305,5 +345,13 @@ class MesProEdhrPermissionScopeServiceTest extends BaseDbUnitTest {
                 .setEffectiveTo(LocalDateTime.of(2026, 12, 31, 23, 59))
                 .setStatus("ENABLED")
                 .setVersion(1));
+    }
+
+    private AdminUserRespDTO adminUser(Long userId, String username) {
+        AdminUserRespDTO user = new AdminUserRespDTO();
+        user.setId(userId);
+        user.setUsername(username);
+        user.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        return user;
     }
 }

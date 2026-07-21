@@ -54,6 +54,7 @@ def test_entitlement_policy_seed_is_minimal_and_does_not_mutate_static_roles() -
         "mes:pro-edhr-batch-execution:create",
         "mes:pro-edhr-batch-execution:close",
         "mes:pro-edhr-batch-execution:archive",
+        "mes:pro-edhr-batch-execution:overview",
         "mes:pro-edhr-change:void",
         "mes:pro-edhr-batch-execution:quality-reject",
         "mes:pro-edhr-work-task:update",

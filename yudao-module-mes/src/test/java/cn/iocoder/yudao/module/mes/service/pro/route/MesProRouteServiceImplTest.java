@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.util.AssertUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSaveReqVO;
@@ -30,6 +31,9 @@ import cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionRuleCommand;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionScopeSaveCommand;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionScopeService;
 import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchService;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
@@ -39,6 +43,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +63,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -102,6 +108,8 @@ class MesProRouteServiceImplTest {
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
     @Mock
     private MesProRouteControlledContentAdapter platformAdapter;
+    @Mock
+    private MesProEdhrPermissionScopeService permissionScopeService;
 
     @BeforeEach
     void stubCurrentRouteProcessIdentity() {
@@ -443,6 +451,64 @@ class MesProRouteServiceImplTest {
         assertEquals(targetVersionId, activeCaptor.getValue().getId());
         assertEquals(targetRouteId, activeCaptor.getValue().getRouteId());
         assertEquals("V1", activeCaptor.getValue().getVersionNo());
+    }
+
+    @Test
+    void copyRoute_shouldGrantRouteEditPermissionToCopier() {
+        Long sourceRouteId = 9016L;
+        Long targetRouteId = 9017L;
+        Long targetVersionId = 9217L;
+        Long copierUserId = 501L;
+        String targetCode = "ROUTE-COPY-PERM";
+        String targetName = "复制权限路线";
+
+        when(routeMapper.selectById(sourceRouteId)).thenReturn(MesProRouteDO.builder()
+                .id(sourceRouteId)
+                .code("ROUTE-SOURCE-PERM")
+                .name("源权限路线")
+                .build());
+        when(routeMapper.selectByCode(targetCode)).thenReturn(null);
+        when(routeMapper.selectByName(targetName)).thenReturn(null);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            MesProRouteDO targetRoute = invocation.getArgument(0);
+            targetRoute.setId(targetRouteId);
+            return 1;
+        }).when(routeMapper).insert(any(MesProRouteDO.class));
+        when(routeProductMapper.selectListByRouteId(anyLong())).thenReturn(emptyList());
+        when(routeProductBomMapper.selectList(anyLong(), nullable(Long.class), nullable(Long.class)))
+                .thenReturn(emptyList());
+        when(routeProcessMapper.selectListByRouteId(sourceRouteId)).thenReturn(emptyList());
+        when(routeVersionMapper.selectActiveByRouteId(sourceRouteId)).thenReturn(null);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            MesProRouteVersionDO targetVersion = invocation.getArgument(0);
+            targetVersion.setId(targetVersionId);
+            return 1;
+        }).when(routeVersionMapper).insert(any(MesProRouteVersionDO.class));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(copierUserId);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+
+            routeService.copyRoute(sourceRouteId, targetCode, targetName);
+        }
+
+        ArgumentCaptor<MesProEdhrPermissionScopeSaveCommand> scopeCaptor =
+                ArgumentCaptor.forClass(MesProEdhrPermissionScopeSaveCommand.class);
+        verify(permissionScopeService).saveRules(scopeCaptor.capture());
+        MesProEdhrPermissionScopeSaveCommand command = scopeCaptor.getValue();
+        assertEquals("route-" + targetRouteId, command.getScopeName());
+        assertEquals("ROUTE", command.getObjectType());
+        assertEquals(String.valueOf(targetRouteId), command.getObjectId());
+        assertEquals(copierUserId, command.getActorUserId());
+        assertEquals("aoteman", command.getActorUsername());
+        assertEquals(List.of("VIEW", "ROUTE_EDIT", "PERMISSION_ADMIN"),
+                command.getRules().stream().map(MesProEdhrPermissionRuleCommand::getAbility).toList());
+        command.getRules().forEach(rule -> {
+            assertEquals("USER", rule.getSubjectType());
+            assertEquals(copierUserId, rule.getSubjectId());
+            assertEquals("ALLOW", rule.getDecision());
+            assertEquals("ENABLED", rule.getStatus());
+        });
     }
 
     @Test

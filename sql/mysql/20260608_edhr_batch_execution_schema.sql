@@ -174,6 +174,11 @@ WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 900042, 'eDHR批次执行全量查看', 'mes:pro-edhr-batch-execution:overview', 3, 9, 900033, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-batch-execution', NOW(), 'edhr-batch-execution', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-batch-execution:overview');
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
 SELECT 900037, 'eDHR批次执行关闭', 'mes:pro-edhr-batch-execution:close', 3, 4, 900033, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-batch-execution', NOW(), 'edhr-batch-execution', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-batch-execution:close');
 
@@ -201,6 +206,8 @@ WHERE `permission` IN (
     'mes:pro-edhr-batch-execution:create',
     'mes:pro-edhr-batch-execution:update',
     'mes:pro-edhr-batch-execution:close',
+    'mes:pro-edhr-batch-execution:quality-reject',
+    'mes:pro-edhr-batch-execution:overview',
     'mes:pro-edhr-batch-execution-archive:query',
     'mes:pro-edhr-batch-execution-archive:create',
     'mes:pro-edhr-batch-execution-archive:download'
@@ -227,9 +234,9 @@ BEGIN
   SELECT `id`
   FROM `system_menu`
   WHERE `deleted` = b'0'
-    AND `id` IN (900033, 900034, 900035, 900036, 900037, 900038, 900039, 900040);
+    AND `id` IN (900033, 900034, 900035, 900036, 900037, 900038, 900039, 900040, 900041, 900042);
 
-  IF (SELECT COUNT(*) FROM `tmp_edhr_batch_execution_menu_ids`) <> 8 THEN
+  IF (SELECT COUNT(*) FROM `tmp_edhr_batch_execution_menu_ids`) <> 10 THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'Missing eDHR batch execution system_menu rows; cannot merge tenant package menu_ids';
   END IF;

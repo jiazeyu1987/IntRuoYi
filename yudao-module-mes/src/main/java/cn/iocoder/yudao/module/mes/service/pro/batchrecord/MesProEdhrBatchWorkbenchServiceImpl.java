@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExec
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrOperationAuditEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 
@@ -42,6 +43,8 @@ public class MesProEdhrBatchWorkbenchServiceImpl implements MesProEdhrBatchWorkb
     private MesProBatchRecordDomainTraceSnapshotMapper domainTraceSnapshotMapper;
     @Resource
     private MesProEdhrBatchStageResolver batchStageResolver;
+    @Resource
+    private MesProEdhrBatchExecutionVisibilityService batchExecutionVisibilityService;
 
     @Override
     public EdhrBatchWorkbenchRespVO getWorkbench(Long batchExecutionId) {
@@ -50,6 +53,7 @@ public class MesProEdhrBatchWorkbenchServiceImpl implements MesProEdhrBatchWorkb
             throw exception(PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS);
         }
         List<MesProEdhrBatchExecutionTaskDO> tasks = batchTaskMapper.selectListByBatchExecutionId(batchExecutionId);
+        batchExecutionVisibilityService.requireVisibleBatch(batch, tasks, currentUserId());
         MesProEdhrReleaseTransactionDO releaseTransaction = releaseTransactionMapper.selectByBatchExecutionId(batchExecutionId);
         EdhrBatchWorkbenchRespVO.WorkbenchTaskSummary taskSummary = buildTaskSummary(tasks);
         EdhrBatchWorkbenchRespVO resolved = batchStageResolver.resolve(batch, tasks, releaseTransaction, taskSummary);
@@ -183,5 +187,10 @@ public class MesProEdhrBatchWorkbenchServiceImpl implements MesProEdhrBatchWorkb
         if (MesProEdhrReleaseServiceImpl.STATUS_REJECTED.equals(releaseStatus)) return "已驳回";
         if (MesProEdhrReleaseServiceImpl.STATUS_WITHDRAWN.equals(releaseStatus)) return "已撤回";
         return releaseStatus == null ? "待预检" : releaseStatus;
+    }
+
+    private Long currentUserId() {
+        Long loginUserId = SecurityFrameworkUtils.getLoginUserId();
+        return loginUserId == null ? 0L : loginUserId;
     }
 }

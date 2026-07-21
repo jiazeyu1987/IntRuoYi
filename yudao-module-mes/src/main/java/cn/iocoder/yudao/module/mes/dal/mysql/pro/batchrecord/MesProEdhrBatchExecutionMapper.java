@@ -40,6 +40,14 @@ public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBa
     }
 
     default PageResult<MesProEdhrBatchExecutionDO> selectPage(EdhrBatchExecutionPageReqVO reqVO) {
+        return selectPage(reqVO, buildPageQuery(reqVO));
+    }
+
+    default List<MesProEdhrBatchExecutionDO> selectList(EdhrBatchExecutionPageReqVO reqVO) {
+        return selectList(buildPageQuery(reqVO));
+    }
+
+    private LambdaQueryWrapperX<MesProEdhrBatchExecutionDO> buildPageQuery(EdhrBatchExecutionPageReqVO reqVO) {
         LambdaQueryWrapperX<MesProEdhrBatchExecutionDO> queryWrapper = new LambdaQueryWrapperX<MesProEdhrBatchExecutionDO>()
                 .likeIfPresent(MesProEdhrBatchExecutionDO::getBatchExecutionCode, reqVO.getBatchExecutionCode())
                 .eqIfPresent(MesProEdhrBatchExecutionDO::getWorkOrderId, reqVO.getWorkOrderId())
@@ -59,8 +67,7 @@ public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBa
                 "status", QuickFilterUtils.QuickFilterField.integerSelect(MesProEdhrBatchExecutionDO::getStatus),
                 "createTime", QuickFilterUtils.QuickFilterField.localDateTimeRange(MesProEdhrBatchExecutionDO::getCreateTime)
         ));
-        return selectPage(reqVO, queryWrapper
-                .orderByDesc(MesProEdhrBatchExecutionDO::getId));
+        return queryWrapper.orderByDesc(MesProEdhrBatchExecutionDO::getId);
     }
 
     default List<MesProEdhrBatchExecutionDO> selectUnarchivedListByBatchCode(String batchCode) {

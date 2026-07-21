@@ -10,8 +10,11 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskPreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchWorkbenchRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrLocalStateSampleReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrLocalStateSampleRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchWorkbenchService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrLocalStateSampleService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRehearsalReadinessCommand;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRehearsalReadinessResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRehearsalReadinessService;
@@ -45,6 +48,8 @@ class MesProEdhrBatchExecutionControllerTest {
     private MesProEdhrBatchWorkbenchService batchWorkbenchService;
     @Mock
     private MesProEdhrRehearsalReadinessService rehearsalReadinessService;
+    @Mock
+    private MesProEdhrLocalStateSampleService localStateSampleService;
     @InjectMocks
     private MesProEdhrBatchExecutionController controller;
 
@@ -82,6 +87,21 @@ class MesProEdhrBatchExecutionControllerTest {
 
         verify(batchExecutionService).close(any());
         verify(batchExecutionService).getReviewTimeline(1L);
+    }
+
+    @Test
+    void localStateSample_delegatesToSampleService() {
+        EdhrLocalStateSampleRespVO response = new EdhrLocalStateSampleRespVO()
+                .setBatchExecutionId(101L)
+                .setBatchExecutionCode("EDHR-UI-SAMPLE-CLOSE-20260720123000")
+                .setSampleState("CLOSE");
+        when(localStateSampleService.createLocalStateSample(any())).thenReturn(response);
+
+        assertSame(response, controller.createLocalStateSample(new EdhrLocalStateSampleReqVO()
+                .setState("CLOSE")).getData());
+
+        verify(localStateSampleService).createLocalStateSample(argThat(req ->
+                "CLOSE".equals(req.getState())));
     }
 
     @Test
@@ -129,6 +149,13 @@ class MesProEdhrBatchExecutionControllerTest {
         assertArrayEquals(new String[]{"/close"}, close.getAnnotation(PostMapping.class).value());
         assertEquals("@ss.hasPermission('mes:pro-edhr-batch-execution:close')",
                 close.getAnnotation(PreAuthorize.class).value());
+
+        Method localStateSample = MesProEdhrBatchExecutionController.class.getDeclaredMethod("createLocalStateSample",
+                EdhrLocalStateSampleReqVO.class);
+        assertArrayEquals(new String[]{"/local-state-sample"},
+                localStateSample.getAnnotation(PostMapping.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-edhr-batch-execution:create')",
+                localStateSample.getAnnotation(PreAuthorize.class).value());
 
         Method reviewTimeline = MesProEdhrBatchExecutionController.class.getDeclaredMethod("reviewTimeline",
                 Long.class);

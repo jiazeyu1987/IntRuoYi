@@ -91,12 +91,17 @@ def test_edhr_batch_execution_permissions_and_tenant_package_merge_are_fail_fast
         "mes:pro-edhr-batch-execution:update",
         "mes:pro-edhr-batch-execution:close",
         "mes:pro-edhr-batch-execution:quality-reject",
+        "mes:pro-edhr-batch-execution:overview",
         "mes:pro-edhr-batch-execution-archive:query",
         "mes:pro-edhr-batch-execution-archive:create",
         "mes:pro-edhr-batch-execution-archive:download",
     ]:
         assert permission in text
 
+    assert (
+        "`id` IN (900033, 900034, 900035, 900036, 900037, 900038, 900039, 900040, 900041, 900042)"
+    ) in text
+    assert "COUNT(*) FROM `tmp_edhr_batch_execution_menu_ids`) <> 10" in text
     assert "Invalid system_tenant_package.menu_ids JSON; cannot merge eDHR batch execution menus" in text
     assert "Missing eDHR batch execution system_menu rows; cannot merge tenant package menu_ids" in text
     assert "SIGNAL SQLSTATE '45000'" in text

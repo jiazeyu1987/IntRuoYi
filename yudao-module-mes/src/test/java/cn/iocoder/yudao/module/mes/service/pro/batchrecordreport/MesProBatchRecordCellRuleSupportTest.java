@@ -81,6 +81,129 @@ class MesProBatchRecordCellRuleSupportTest {
     }
 
     @Test
+    void manualRulePlaceholder_roundTripsToRuleJsonAndFillForm() {
+        BatchRecordReportCellRuleVO rule = new BatchRecordReportCellRuleVO()
+                .setRowIndex(2)
+                .setColumnIndex(4)
+                .setValueType("STRING")
+                .setComponentFlag("input-text")
+                .setRequired(true)
+                .setLabel("生产批号")
+                .setPlaceholder("请输入生产批号")
+                .setConstraints(Map.of())
+                .setSource("MANUAL")
+                .setConfidence(1.0)
+                .setReviewed(true);
+
+        JSONObject json = MesProBatchRecordCellRuleSupport.toRuleJson(rule);
+        BatchRecordReportCellRuleVO roundTripped = MesProBatchRecordCellRuleSupport.toRuleVO(2, 4, json);
+        JSONObject cell = JSON.parseObject("""
+                {
+                  "text":"",
+                  "fillForm":{"field":"ebr_r2_c4","component":"Input","componentFlag":"input-text"}
+                }
+                """);
+
+        MesProBatchRecordCellRuleSupport.ensureManualFillForm(rule, cell, "REPORT-PROMPT");
+
+        assertEquals("请输入生产批号", json.getString("placeholder"));
+        assertEquals("请输入生产批号", roundTripped.getPlaceholder());
+        assertEquals("请输入生产批号", cell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
+                .getString("placeholder"));
+    }
+
+    @Test
+    void manualRuleHelpText_roundTripsToRuleJsonAndFillForm() {
+        BatchRecordReportCellRuleVO rule = new BatchRecordReportCellRuleVO()
+                .setRowIndex(2)
+                .setColumnIndex(4)
+                .setValueType("STRING")
+                .setComponentFlag("input-text")
+                .setRequired(true)
+                .setLabel("生产批号")
+                .setPlaceholder("请输入生产批号")
+                .setHelpText("填写当前批次对应的生产批号，需与工单批号保持一致")
+                .setConstraints(Map.of())
+                .setSource("MANUAL")
+                .setConfidence(1.0)
+                .setReviewed(true);
+
+        JSONObject json = MesProBatchRecordCellRuleSupport.toRuleJson(rule);
+        BatchRecordReportCellRuleVO roundTripped = MesProBatchRecordCellRuleSupport.toRuleVO(2, 4, json);
+        JSONObject cell = JSON.parseObject("""
+                {
+                  "text":"",
+                  "fillForm":{"field":"ebr_r2_c4","component":"Input","componentFlag":"input-text"}
+                }
+                """);
+
+        MesProBatchRecordCellRuleSupport.ensureManualFillForm(rule, cell, "REPORT-HELP");
+
+        assertEquals("填写当前批次对应的生产批号，需与工单批号保持一致", json.getString("helpText"));
+        assertEquals("填写当前批次对应的生产批号，需与工单批号保持一致", roundTripped.getHelpText());
+        assertEquals("填写当前批次对应的生产批号，需与工单批号保持一致", cell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
+                .getString("helpText"));
+    }
+
+    @Test
+    void buildSuggestions_preservesExistingFillFormPlaceholder() {
+        JSONObject root = JSON.parseObject("""
+                {
+                  "rows":{
+                    "0":{"cells":{"0":{"text":"生产批号"}}},
+                    "1":{"cells":{
+                      "0":{
+                        "text":"",
+                        "fillForm":{
+                          "field":"ebr_r1_c0",
+                          "component":"Input",
+                          "componentFlag":"input-text",
+                          "placeholder":"请输入生产批号"
+                        }
+                      }
+                    }}
+                  }
+                }
+                """);
+
+        BatchRecordReportCellRuleVO rule = findRule(MesProBatchRecordCellRuleSupport.buildSuggestions(root), 1, 0);
+
+        assertEquals("请输入生产批号", rule.getPlaceholder());
+    }
+
+    @Test
+    void buildSuggestions_generatesHelpTextForAutoFieldRecognitionWithoutReviewing() {
+        JSONObject root = JSON.parseObject("""
+                {
+                  "rows":{
+                    "0":{"cells":{"0":{"text":"生产批号"}}},
+                    "1":{"cells":{
+                      "0":{
+                        "text":"",
+                        "fillForm":{
+                          "field":"ebr_r1_c0",
+                          "component":"Input",
+                          "componentFlag":"input-text",
+                          "placeholder":"请输入生产批号"
+                        }
+                      }
+                    }}
+                  }
+                }
+                """);
+
+        BatchRecordReportCellRuleVO rule = findRule(MesProBatchRecordCellRuleSupport.buildSuggestions(root), 1, 0);
+
+        assertEquals("生产批号", rule.getLabel());
+        assertNotNull(rule.getHelpText());
+        assertTrue(rule.getHelpText().contains("生产批号"));
+        assertEquals("AUTO", rule.getSource());
+        assertEquals(false, rule.getReviewed());
+    }
+
+    @Test
     void buildAutoCheckboxRule_keepsSharedAutoCheckboxDefaults() {
         BatchRecordReportCellRuleVO rule = MesProBatchRecordCellRuleSupport
                 .buildAutoCheckboxRule(2, 3, "□符合要求");

@@ -24,6 +24,7 @@ public class MesProReplanExplanationRespVO {
     private Summary summary;
     private List<OrderItem> orders;
     private List<WorkOrderItem> workOrders;
+    private List<DailyExplanationItem> dailyExplanations;
     private List<MaterialItem> materials;
     private ProtectionSummary protectionSummary;
     private List<MesProAutoScheduleProtectedTaskRespVO> protectedTasks;
@@ -101,6 +102,25 @@ public class MesProReplanExplanationRespVO {
         private LocalDateTime startTime;
         private LocalDateTime endTime;
         private Boolean bottleneck;
+    }
+
+    @Data
+    public static class DailyExplanationItem {
+        private LocalDate planDate;
+        private Long workOrderId;
+        private String workOrderCode;
+        private Long scheduleOrderProcessId;
+        private Long processId;
+        private String processName;
+        private BigDecimal plannedQuantity;
+        private Integer generatedTaskCount;
+        private Integer availableWindowMinutes;
+        private Integer usedWindowMinutes;
+        private Integer protectedOccupiedMinutes;
+        private LocalDateTime dependencyReleasedAt;
+        private BigDecimal remainingQuantityBefore;
+        private BigDecimal remainingQuantityAfter;
+        private String reasonCode;
     }
 
     @Data

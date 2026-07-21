@@ -199,6 +199,22 @@ class DccApprovalPositionAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals(0, assignmentMapper.selectList(DccPositionAssignmentDO::getPositionId, departmentOwner.getId()).size());
     }
 
+    @Test
+    void replaceAssignments_authorizedRepresentative_acceptsLocalDccAssignment() {
+        DccApprovalPositionDO authorizedRepresentative = createPosition(SPECIAL_AUTH_REP_CODE, "部门授权代表",
+                "LOCAL", true);
+
+        List<DccPositionAssignmentDO> saved = positionAdminService.replaceAssignments(
+                authorizedRepresentative.getId(), List.of(DccPositionAssignmentSaveReqVOBuilder.user(99L)));
+
+        assertEquals(1, saved.size());
+        assertEquals(99L, saved.get(0).getUserId());
+        List<DccPositionAssignmentDO> rows = assignmentMapper.selectList(
+                DccPositionAssignmentDO::getPositionId, authorizedRepresentative.getId());
+        assertEquals(1, rows.size());
+        assertEquals(99L, rows.get(0).getUserId());
+    }
+
     private static final class DccPositionAssignmentSaveReqVOBuilder {
         private static DccPositionAssignmentSaveReqVO user(Long userId) {
             DccPositionAssignmentSaveReqVO reqVO = new DccPositionAssignmentSaveReqVO();

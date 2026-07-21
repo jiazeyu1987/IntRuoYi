@@ -7,6 +7,7 @@ import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
@@ -40,7 +41,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrFlowEventDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
@@ -73,7 +73,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordCha
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
@@ -266,7 +265,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Resource
     private MesProEdhrBatchExecutionMapper batchExecutionMapper;
     @Resource
-    private MesProEdhrBatchTaskVisibilityService batchTaskVisibilityService;
+    private MesProEdhrBatchExecutionVisibilityService batchExecutionVisibilityService;
     @Resource
     private MesProEdhrBatchExecutionTaskMapper batchTaskMapper;
     @Resource
@@ -336,29 +335,49 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Resource
     private FileService fileService;
     @Resource
-    private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
-    @Resource
-    private MesProEdhrCandidateResolver candidateResolver;
-    @Resource
     private AdminUserApi adminUserApi;
     @Resource
     private PermissionApi permissionApi;
     @Resource
     private MesProEdhrBatchStageResolver batchStageResolver;
+    @Resource
+    private MesProEdhrPreReleaseEditabilityService preReleaseEditabilityService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public PageResult<EdhrBatchExecutionRespVO> getPage(EdhrBatchExecutionPageReqVO reqVO) {
-        PageResult<MesProEdhrBatchExecutionDO> page = batchExecutionMapper.selectPage(reqVO);
-        PageResult<EdhrBatchExecutionRespVO> result =
-                new PageResult<>(page.getList().stream()
-                        .map(this::toPageResp)
-                        .toList(), page.getTotal());
+        Long currentUserId = currentUserId();
+        PageResult<EdhrBatchExecutionRespVO> result;
+        if (batchExecutionVisibilityService.hasOverviewPermission(currentUserId)) {
+            PageResult<MesProEdhrBatchExecutionDO> page = batchExecutionMapper.selectPage(reqVO);
+            result = new PageResult<>(page.getList().stream()
+                    .map(this::toPageResp)
+                    .toList(), page.getTotal());
+        } else {
+            List<MesProEdhrBatchExecutionDO> visibleBatches = batchExecutionMapper.selectList(reqVO).stream()
+                    .filter(batch -> batchExecutionVisibilityService.canViewBatch(batch, currentUserId))
+                    .toList();
+            result = new PageResult<>(sliceVisibleBatches(visibleBatches, reqVO).stream()
+                    .map(this::toPageResp)
+                    .toList(), (long) visibleBatches.size());
+        }
         recordOperationAudit("BATCH_EXECUTION_PAGE", "LIST", "QUERY",
                 "查询 eDHR 批次列表", null, null, null, null, null,
                 null, null, "mes:pro-edhr-batch-execution:query", "ALLOW",
                 "SUCCESS", null, null, null);
         return result;
+    }
+
+    private List<MesProEdhrBatchExecutionDO> sliceVisibleBatches(List<MesProEdhrBatchExecutionDO> batches,
+                                                                 EdhrBatchExecutionPageReqVO reqVO) {
+        if (PageParam.PAGE_SIZE_NONE.equals(reqVO.getPageSize())) {
+            return batches;
+        }
+        int pageNo = reqVO.getPageNo() == null ? 1 : Math.max(reqVO.getPageNo(), 1);
+        int pageSize = reqVO.getPageSize() == null ? 10 : Math.max(reqVO.getPageSize(), 1);
+        int fromIndex = Math.min((pageNo - 1) * pageSize, batches.size());
+        int toIndex = Math.min(fromIndex + pageSize, batches.size());
+        return batches.subList(fromIndex, toIndex);
     }
 
     private EdhrBatchExecutionRespVO toPageResp(MesProEdhrBatchExecutionDO batch) {
@@ -444,6 +463,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         try {
             syncIfActive(batch);
             batch = batchExecutionMapper.selectById(batch.getId());
+            batchExecutionVisibilityService.requireVisibleBatch(batch, currentUserId());
             result = toResp(batch);
         } catch (ServiceException ex) {
             if (!isDefaultReportRequired(ex)) {
@@ -787,17 +807,28 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     public EdhrBatchExecutionRespVO skipSpecialNode(Long taskId, String reason, String password,
                                                     List<MesProEdhrSpecialNodeAttachment> attachments) {
         MesProEdhrBatchExecutionTaskDO task = validateTaskForSpecialAction(taskId);
-        if (!SKIPPABLE_SPECIAL_NODE_TYPES.contains(resolveNodeType(task))) {
+        boolean specialNodeSkip = SKIPPABLE_SPECIAL_NODE_TYPES.contains(resolveNodeType(task));
+        boolean optionalRouteFormSkip = isOptionalRouteFormTask(task);
+        if (!specialNodeSkip && !optionalRouteFormSkip) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_SPECIAL_NODE_INVALID);
         }
         if (StrUtil.isBlank(reason) || StrUtil.isBlank(password)) {
-            throw exception(BAD_REQUEST, "特殊节点跳过必须填写原因和签名密码");
+            throw exception(BAD_REQUEST, specialNodeSkip
+                    ? "特殊节点跳过必须填写原因和签名密码"
+                    : "可选表单跳过必须填写原因和签名密码");
         }
-        // 普通模板表单不允许跳过；只有 T1-v2 定义的无模板特殊节点可跳过。
         MesProEdhrBatchExecutionDO batch = batchExecutionMapper.selectById(task.getBatchExecutionId());
         Long actorId = currentUserId();
-        validateBatchSignaturePassword(batch, actorId, password, "SPECIAL_NODE_SKIP",
-                "跳过 eDHR 特殊工序", "mes:pro-edhr-batch-execution:update");
+        MesProEdhrWorkTaskDO optionalWorkTask = null;
+        if (specialNodeSkip) {
+            validateCurrentUserIsBatchOwner(batch);
+        } else {
+            optionalWorkTask = validateOptionalRouteFormSkipWorkTask(task, actorId);
+        }
+        String signatureAction = specialNodeSkip ? "SPECIAL_NODE_SKIP" : "ROUTE_FORM_OPTIONAL_SKIP";
+        String actionName = specialNodeSkip ? "跳过 eDHR 特殊工序" : "跳过 eDHR 可选路线表单";
+        validateBatchSignaturePassword(batch, actorId, password, signatureAction,
+                actionName, "mes:pro-edhr-batch-execution:update");
         LocalDateTime operatedAt = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         List<MesProBatchRecordExecutionAttachmentDO> persistedAttachments =
                 persistSpecialNodeAttachments(task, attachments, operatedAt);
@@ -808,7 +839,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setBatchExecutionId(task.getBatchExecutionId())
                 .setActorId(actorId)
                 .setActorName(String.valueOf(actorId))
-                .setActionType("SPECIAL_NODE_SKIP")
+                .setActionType(signatureAction)
                 .setSignatureMode("PASSWORD")
                 .setPasswordVerified(true)
                 .setComment(skipReason)
@@ -822,6 +853,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         payload.put("skipReason", skipReason);
         payload.put("skipSignatureId", signature.getId());
         payload.put("skipSignatureHash", signature.getAggregateHash());
+        payload.put("skipTaskType", specialNodeSkip ? "SPECIAL_NODE" : "OPTIONAL_ROUTE_FORM");
+        if (optionalWorkTask != null) {
+            payload.put("workTaskId", optionalWorkTask.getId());
+        }
         if (!persistedAttachments.isEmpty()) {
             payload.put("attachments", persistedAttachments.stream().map(this::toSpecialNodeAttachmentPayload).toList());
         }
@@ -830,10 +865,13 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setSkippedAt(operatedAt)
                 .setSpecialPayloadJson(payload.toJSONString());
         batchTaskMapper.updateById(task);
+        if (optionalWorkTask != null) {
+            workTaskService.completeOptionalFillTaskBySkip(optionalWorkTask.getId(), skipReason);
+        }
         syncBatchStatus(batch);
         MesProEdhrBatchExecutionDO latest = batchExecutionMapper.selectById(task.getBatchExecutionId());
         recordOperationAudit("BATCH_EXECUTION_TASK", String.valueOf(task.getId()), "SKIP",
-                "跳过 eDHR 特殊工序", task.getBatchExecutionId(), task.getExecutionId(), task.getId(),
+                actionName, task.getBatchExecutionId(), task.getExecutionId(), task.getId(),
                 batch.getRouteId(), task.getRouteProcessId(), task.getBatchRecordReportId(), task.getRecordCategory(),
                 "mes:pro-edhr-batch-execution:update", "ALLOW", "SUCCESS", null, null,
                 payload.toJSONString());
@@ -852,6 +890,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                                                         List<MesProEdhrSpecialNodeAttachment> attachments) {
         // 灭菌报告选择填写完成时，灭菌批次必填。
         MesProEdhrBatchExecutionTaskDO task = validateTaskForSpecialAction(taskId);
+        MesProEdhrBatchExecutionDO batch = batchExecutionMapper.selectById(task.getBatchExecutionId());
+        validateCurrentUserIsBatchOwner(batch);
         String nodeType = resolveNodeType(task);
         if (!SKIPPABLE_SPECIAL_NODE_TYPES.contains(nodeType)) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_SPECIAL_NODE_INVALID);
@@ -875,7 +915,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setApprovedAt(operatedAt)
                 .setSpecialPayloadJson(payload.isEmpty() ? null : payload.toJSONString());
         batchTaskMapper.updateById(task);
-        MesProEdhrBatchExecutionDO batch = batchExecutionMapper.selectById(task.getBatchExecutionId());
         syncBatchStatus(batch);
         MesProEdhrBatchExecutionDO latest = batchExecutionMapper.selectById(task.getBatchExecutionId());
         recordOperationAudit("BATCH_EXECUTION_TASK", String.valueOf(task.getId()), "COMPLETE",
@@ -892,6 +931,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             MesProEdhrSpecialNodeAttachmentPrepareUploadCommand command) {
         requireSpecialNodeAttachmentPrepareUploadCommand(command);
         MesProEdhrBatchExecutionTaskDO task = validateTaskForSpecialAction(command.getTaskId());
+        MesProEdhrBatchExecutionDO batch = batchExecutionMapper.selectById(task.getBatchExecutionId());
+        validateCurrentUserIsBatchOwner(batch);
         if (!SKIPPABLE_SPECIAL_NODE_TYPES.contains(resolveNodeType(task))) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_SPECIAL_NODE_INVALID);
         }
@@ -1148,8 +1189,22 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 || Objects.equals(task.getStatus(), TASK_STATUS_SKIPPED)) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
         }
-        validateCurrentUserIsBatchOwner(batch);
         return task;
+    }
+
+    private MesProEdhrWorkTaskDO validateOptionalRouteFormSkipWorkTask(MesProEdhrBatchExecutionTaskDO task,
+                                                                       Long actorId) {
+        if (!isOptionalRouteFormTask(task)) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_SPECIAL_NODE_INVALID);
+        }
+        MesProEdhrWorkTaskDO workTask = workTaskMapper.selectActiveByBatchTaskAndType(task.getId(), WORK_TASK_TYPE_FILL);
+        if (workTask == null) {
+            workTask = workTaskMapper.selectActiveByBatchTaskAndType(task.getId(), WORK_TASK_TYPE_REWORK);
+        }
+        if (!isAssignedOrCandidate(workTask, actorId)) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_NOT_VISIBLE);
+        }
+        return workTask;
     }
 
     private MesProEdhrBatchExecutionTaskDO toTaskDO(Long batchExecutionId, BatchTaskConfig taskConfig) {
@@ -1172,6 +1227,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         MesProRouteFlowProcessBatchRecordDO batchRecord = taskConfig.batchRecord();
         MesProBatchRecordReportDO report = taskConfig.report();
         String slotConfigSnapshotHash = resolveSlotConfigSnapshotHash(batchRecord);
+        boolean requiredTask = isRequiredRoutePolicy(batchRecord.getRequiredPolicy());
         return new MesProEdhrBatchExecutionTaskDO()
                 .setBatchExecutionId(batchExecutionId)
                 .setNodeType(NODE_TYPE_ROUTE_FORM)
@@ -1203,9 +1259,17 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setArchiveVisibility(batchRecord.getArchiveVisibility())
                 .setSlotConfigSnapshotHash(slotConfigSnapshotHash)
                 .setStatus(TASK_STATUS_WAITING)
-                .setRequiredFlag(Boolean.TRUE)
+                .setRequiredFlag(requiredTask)
                 .setBlockerCode(null)
                 .setBlockerMessage(null);
+    }
+
+    private boolean isRequiredRoutePolicy(String requiredPolicy) {
+        return !"OPTIONAL".equals(StrUtil.trim(requiredPolicy));
+    }
+
+    private boolean isOptionalRouteFormTask(MesProEdhrBatchExecutionTaskDO task) {
+        return isRouteForm(task) && "OPTIONAL".equals(StrUtil.trim(task.getRequiredPolicy()));
     }
 
     private String resolveSlotConfigSnapshotHash(MesProRouteFlowProcessBatchRecordDO batchRecord) {
@@ -1308,8 +1372,15 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (task == null || !Objects.equals(task.getBatchExecutionId(), batch.getId())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_NOT_EXISTS);
         }
-        if (Objects.equals(task.getStatus(), TASK_STATUS_APPROVED)
-                || Objects.equals(task.getStatus(), TASK_STATUS_SKIPPED)) {
+        if (Objects.equals(task.getStatus(), TASK_STATUS_APPROVED)) {
+            EdhrBatchExecutionTaskOpenRespVO preReleaseOpenResp =
+                    openPreReleaseSubmittedOrdinaryTaskIfAllowed(batch, task, reqVO);
+            if (preReleaseOpenResp != null) {
+                return preReleaseOpenResp;
+            }
+            throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
+        }
+        if (Objects.equals(task.getStatus(), TASK_STATUS_SKIPPED)) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
         }
         if (isSpecialNode(task)) {
@@ -1362,6 +1433,33 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (task.getExecutionId() != null) {
             workTaskService.bindExecution(task.getId(), task.getExecutionId());
         }
+        return buildTaskOpenResp(batch, task, openWorkTask, permissionScopeId);
+    }
+
+    private EdhrBatchExecutionTaskOpenRespVO openPreReleaseSubmittedOrdinaryTaskIfAllowed(
+            MesProEdhrBatchExecutionDO batch,
+            MesProEdhrBatchExecutionTaskDO task,
+            EdhrBatchExecutionTaskOpenReqVO reqVO) {
+        if (task.getExecutionId() == null || isSpecialNode(task)) {
+            return null;
+        }
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(task.getExecutionId());
+        if (execution == null
+                || !Objects.equals(execution.getStatus(),
+                MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_FILL_COMPLETED)) {
+            return null;
+        }
+        MesProEdhrPreReleaseEditabilityService.MesProEdhrPreReleaseEditability editability =
+                preReleaseEditabilityService.requireSubmittedOrdinaryEditable(execution, reqVO.getWorkTaskId());
+        Long permissionScopeId = resolveTaskPermissionScopeId(task);
+        requireTaskFillAbility(batch, task, editability.workTask(), permissionScopeId);
+        return buildTaskOpenResp(batch, task, editability.workTask(), permissionScopeId);
+    }
+
+    private EdhrBatchExecutionTaskOpenRespVO buildTaskOpenResp(MesProEdhrBatchExecutionDO batch,
+                                                               MesProEdhrBatchExecutionTaskDO task,
+                                                               MesProEdhrWorkTaskDO openWorkTask,
+                                                               Long permissionScopeId) {
         Map<String, Object> executionPageQuery = new LinkedHashMap<>();
         executionPageQuery.put("id", task.getExecutionId());
         executionPageQuery.put("batchExecutionId", batch.getId());
@@ -1489,6 +1587,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     public EdhrBatchExecutionReviewTimelineRespVO getReviewTimeline(Long id) {
         MesProEdhrBatchExecutionDO batch = validateBatchExists(id);
         List<MesProEdhrBatchExecutionTaskDO> tasks = batchTaskMapper.selectListByBatchExecutionId(batch.getId());
+        batchExecutionVisibilityService.requireVisibleBatch(batch, tasks, currentUserId());
         List<MesProEdhrBatchExecutionSignatureDO> signatures =
                 batchSignatureMapper.selectListByBatchExecutionId(batch.getId());
         List<MesProEdhrBatchExecutionArchiveDO> archives =
@@ -1546,11 +1645,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .filter(candidate -> Objects.equals(candidate.getId(), taskId))
                 .findFirst()
                 .orElseThrow(() -> exception(PRO_EDHR_BATCH_EXECUTION_TASK_NOT_EXISTS));
-        MesProEdhrBatchTaskVisibilityService.VisibilityScope visibilityScope =
-                batchTaskVisibilityService.resolve(batch, tasks, currentUserId());
-        if (!visibilityScope.canView(taskId)) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_NOT_VISIBLE);
-        }
+        batchExecutionVisibilityService.requireVisibleBatch(batch, tasks, currentUserId());
         if (task.getExecutionId() != null) {
             EdhrBatchExecutionReviewTimelineRespVO.ExecutionReview review = toExecutionReview(task);
             if (review == null) {
@@ -2522,7 +2617,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             if (requiredTask) {
                 requiredTotal++;
             }
-            if (requiredTask && task.getExecutionId() != null) {
+            if (!Objects.equals(task.getStatus(), TASK_STATUS_SKIPPED) && task.getExecutionId() != null) {
                 MesProBatchRecordExecutionDO execution = executionMapper.selectById(task.getExecutionId());
                 if (execution != null) {
                     task.setStatus(mapExecutionStatus(execution));
@@ -2613,6 +2708,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             previousProcessesApproved = allTasks.stream()
                     .filter(this::isRouteForm)
                     .filter(candidate -> !Boolean.FALSE.equals(candidate.getRequiredFlag()))
+                    .filter(candidate -> isRouteFormBeforeOrAtSpecialNode(candidate, task))
                     .allMatch(this::isTaskApproved);
         }
         if (!previousProcessesApproved) {
@@ -2621,6 +2717,16 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                     : "请先完成全部必需工序记录");
         }
         return new TaskGate(true, null);
+    }
+
+    private boolean isRouteFormBeforeOrAtSpecialNode(MesProEdhrBatchExecutionTaskDO routeFormTask,
+                                                     MesProEdhrBatchExecutionTaskDO specialTask) {
+        Integer specialSort = specialTask.getRouteProcessSort();
+        if (specialSort == null) {
+            return true;
+        }
+        Integer routeSort = routeFormTask.getRouteProcessSort();
+        return routeSort == null || routeSort <= specialSort;
     }
 
     private boolean isTaskApproved(MesProEdhrBatchExecutionTaskDO task) {
@@ -2803,9 +2909,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 || Objects.equals(latest.getStatus(), BATCH_STATUS_ARCHIVED) ? List.of() : collectCloseBlockers(batch.getId());
         var releaseTransaction = releaseTransactionMapper.selectByBatchExecutionId(batch.getId());
         String mainStage = batchStageResolver.resolveMainStageCode(latest, releaseTransaction);
-        MesProEdhrBatchExecutionTaskDO currentProcessTask = resolveCurrentProcessTask(tasks);
+        MesProEdhrBatchExecutionTaskDO currentProcessTask =
+                batchExecutionVisibilityService.resolveCurrentProcessTask(tasks);
         Map<String, List<EdhrBatchExecutionRespVO.CurrentProcessFiller>> currentProcessFillerMap =
-                resolveCurrentProcessFillerMap(currentProcessTask);
+                batchExecutionVisibilityService.resolveCurrentProcessFillerMap(currentProcessTask);
         MesProEdhrRecordChangeEventDO pendingVoidChange = selectPendingBatchVoidChange(latest.getId());
         boolean pendingVoid = pendingVoidChange != null;
         boolean voidedTerminal = Objects.equals(latest.getStatus(), BATCH_STATUS_VOIDED);
@@ -2844,7 +2951,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setMainStageLabel(batchStageResolver.resolveMainStageDisplayLabel(mainStage))
                 .setStageOwnerRole(batchStageResolver.resolveStageOwnerRole(mainStage))
                 .setStageBlockers(batchStageResolver.resolveStageBlockers(latest, releaseTransaction))
-                .setCanClose(actionLockReason == null && blockers.isEmpty() && !tasks.isEmpty()
+                .setCanClose(actionLockReason == null && isCurrentUserCloseOwner(closeRule, currentUserId)
+                        && blockers.isEmpty() && !tasks.isEmpty()
                         && !Objects.equals(latest.getStatus(), BATCH_STATUS_CLOSED)
                         && !Objects.equals(latest.getStatus(), BATCH_STATUS_ARCHIVED))
                 .setCanArchive(actionLockReason == null && (Objects.equals(latest.getStatus(), BATCH_STATUS_CLOSED)
@@ -2923,61 +3031,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                         LinkedHashMap::new));
     }
 
-    private MesProEdhrBatchExecutionTaskDO resolveCurrentProcessTask(List<MesProEdhrBatchExecutionTaskDO> tasks) {
-        List<MesProEdhrBatchExecutionTaskDO> routeTasks = tasks.stream()
-                .filter(this::isRouteForm)
-                .filter(task -> !Boolean.FALSE.equals(task.getRequiredFlag()))
-                .toList();
-        if (routeTasks.isEmpty()) {
-            return null;
-        }
-        return routeTasks.stream()
-                .filter(task -> !isTaskApproved(task))
-                .filter(task -> !Objects.equals(task.getStatus(), TASK_STATUS_WAITING))
-                .findFirst()
-                .or(() -> routeTasks.stream().filter(task -> !isTaskApproved(task)).findFirst())
-                .or(() -> routeTasks.stream().reduce((previous, current) -> current))
-                .orElse(null);
-    }
-
-    private Map<String, List<EdhrBatchExecutionRespVO.CurrentProcessFiller>> resolveCurrentProcessFillerMap(
-            MesProEdhrBatchExecutionTaskDO currentProcessTask) {
-        if (currentProcessTask == null || currentProcessTask.getRouteProcessId() == null
-                || StrUtil.isBlank(currentProcessTask.getBatchRecordReportId())) {
-            return Map.of();
-        }
-        ResolvedTaskFormBinding resolvedBinding = resolveLatestApprovedTaskFormBinding(currentProcessTask);
-        Map<String, MesProEdhrProcessFormPermissionRuleDO> latestRuleMap =
-                processFormPermissionRuleMapper.selectEnabledFillRulesForRouteOrReport(
-                                currentProcessTask.getRouteProcessId(), resolvedBinding.reportId(),
-                                resolvedBinding.versionId())
-                        .stream()
-                        .collect(Collectors.toMap(MesProEdhrProcessFormPermissionRuleDO::getRuleType,
-                                rule -> rule, (first, ignored) -> first, LinkedHashMap::new));
-        Map<String, List<Long>> ruleUserIdMap = new LinkedHashMap<>();
-        Set<Long> userIds = new LinkedHashSet<>();
-        for (Map.Entry<String, MesProEdhrProcessFormPermissionRuleDO> entry : latestRuleMap.entrySet()) {
-            MesProEdhrCandidateResolver.MesProEdhrCandidateContract candidate =
-                    candidateResolver.resolveProcessFormRule(entry.getValue());
-            List<Long> ruleUserIds = parseCommaSeparatedIds(candidate.userSnapshot(),
-                    "EDHR_CURRENT_PROCESS_FILLER_SNAPSHOT_INVALID: ruleId=" + entry.getValue().getId());
-            ruleUserIdMap.put(entry.getKey(), ruleUserIds);
-            userIds.addAll(ruleUserIds);
-        }
-        Map<Long, AdminUserRespDTO> userMap = userIds.isEmpty() ? Map.of()
-                : Objects.requireNonNull(adminUserApi.getUserMap(userIds),
-                "EDHR_CURRENT_PROCESS_FILLER_USER_MAP_REQUIRED: admin user map is required");
-        Map<String, List<EdhrBatchExecutionRespVO.CurrentProcessFiller>> result = new LinkedHashMap<>();
-        for (Map.Entry<String, List<Long>> entry : ruleUserIdMap.entrySet()) {
-            result.put(entry.getKey(), entry.getValue().stream()
-                    .map(userId -> new EdhrBatchExecutionRespVO.CurrentProcessFiller()
-                            .setUserId(userId)
-                            .setDisplayName(resolveFillableUserDisplayName(userMap, userId)))
-                    .toList());
-        }
-        return result;
-    }
-
     private MesProEdhrBatchExecutionDO recoverMissingRouteFormTasksBeforeRead(MesProEdhrBatchExecutionDO batch) {
         if (!isActiveBatch(batch)) {
             return batch;
@@ -2991,46 +3044,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         MesProEdhrBatchExecutionDO latest = batchExecutionMapper.selectById(batch.getId());
         syncBatchStatus(latest);
         return batchExecutionMapper.selectById(batch.getId());
-    }
-
-    private ResolvedTaskFormBinding resolveLatestApprovedTaskFormBinding(MesProEdhrBatchExecutionTaskDO task) {
-        MesProBatchRecordReportDO boundReport = reportMapper.selectByReportId(task.getBatchRecordReportId());
-        if (boundReport == null) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
-        }
-        Long definitionId = task.getBatchRecordDefinitionId() != null
-                ? task.getBatchRecordDefinitionId()
-                : boundReport.getBatchRecordDefinitionId();
-        if (definitionId == null) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
-        }
-        MesProBatchRecordVersionDO latestVersion =
-                batchRecordVersionMapper.selectLatestApprovedByDefinitionId(definitionId);
-        if (latestVersion == null || latestVersion.getId() == null) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
-        }
-        MesProBatchRecordReportDO latestReport = resolveLatestApprovedMemberReport(
-                definitionId, latestVersion.getId(), task.getFormSlotType(), boundReport);
-        return new ResolvedTaskFormBinding(latestReport.getReportId(), latestVersion.getId());
-    }
-
-    private List<Long> parseCommaSeparatedIds(String rawIds, String errorPrefix) {
-        if (StrUtil.isBlank(rawIds)) {
-            return List.of();
-        }
-        Set<Long> ids = new LinkedHashSet<>();
-        for (String item : rawIds.split(",")) {
-            String token = StrUtil.trim(item);
-            if (StrUtil.isBlank(token)) {
-                continue;
-            }
-            try {
-                ids.add(Long.valueOf(token));
-            } catch (NumberFormatException ex) {
-                throw new IllegalStateException(errorPrefix + ", token=" + token, ex);
-            }
-        }
-        return List.copyOf(ids);
     }
 
     private void syncIfActive(MesProEdhrBatchExecutionDO batch) {
@@ -3288,6 +3301,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             if (specialNodeContext != null) {
                 return specialNodeContext;
             }
+            TaskActionContext preReleaseContext = resolvePreReleaseSubmittedOrdinaryActionContext(task);
+            if (preReleaseContext != null) {
+                return preReleaseContext;
+            }
             String disabledReason = taskGate.available() ? null : taskGate.message();
             return new TaskActionContext("UNRELATED", List.of(), disabledReason, null, null, null);
         }
@@ -3302,8 +3319,28 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                     matchedTask.getId(), matchedTask.getTaskType(), matchedTask.getActionUrl());
         }
         return new TaskActionContext(roleForTaskType(matchedTask.getTaskType()),
-                allowedActionsForTaskType(matchedTask.getTaskType()), null,
+                allowedActionsForTask(task, matchedTask.getTaskType()), null,
                 matchedTask.getId(), matchedTask.getTaskType(), matchedTask.getActionUrl());
+    }
+
+    private TaskActionContext resolvePreReleaseSubmittedOrdinaryActionContext(MesProEdhrBatchExecutionTaskDO task) {
+        if (task == null || task.getExecutionId() == null || !isRouteForm(task)) {
+            return null;
+        }
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(task.getExecutionId());
+        MesProEdhrPreReleaseEditabilityService.MesProEdhrPreReleaseEditability editability =
+                preReleaseEditabilityService.resolveSubmittedOrdinaryEditableForCurrentUser(execution);
+        MesProEdhrWorkTaskDO workTask = editability.workTask();
+        if (!isFillOrReworkWorkTask(workTask)) {
+            return null;
+        }
+        if (!editability.editable()) {
+            return new TaskActionContext(roleForTaskType(workTask.getTaskType()), List.of(), editability.reason(),
+                    workTask.getId(), workTask.getTaskType(), workTask.getActionUrl());
+        }
+        return new TaskActionContext(roleForTaskType(workTask.getTaskType()),
+                allowedActionsForTask(task, workTask.getTaskType()), null,
+                workTask.getId(), workTask.getTaskType(), workTask.getActionUrl());
     }
 
     private TaskActionContext resolveSpecialNodeCloseActionContext(MesProEdhrBatchExecutionTaskDO task,
@@ -3404,6 +3441,17 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             return List.of("ARCHIVE");
         }
         return List.of();
+    }
+
+    private List<String> allowedActionsForTask(MesProEdhrBatchExecutionTaskDO task, String taskType) {
+        List<String> actions = allowedActionsForTaskType(taskType);
+        if (!isOptionalRouteFormTask(task)
+                || !(WORK_TASK_TYPE_FILL.equals(taskType) || WORK_TASK_TYPE_REWORK.equals(taskType))) {
+            return actions;
+        }
+        List<String> optionalActions = new ArrayList<>(actions);
+        optionalActions.add("SKIP");
+        return optionalActions;
     }
 
     private EdhrBatchExecutionArchiveRespVO toArchiveResp(MesProEdhrBatchExecutionArchiveDO archive) {
@@ -4413,10 +4461,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
 
     private record ResolvedRouteFormBinding(MesProRouteFlowProcessBatchRecordDO record,
                                             MesProBatchRecordReportDO report) {
-    }
-
-    private record ResolvedTaskFormBinding(String reportId,
-                                           Long versionId) {
     }
 
     private record TaskGate(boolean available, String message) {

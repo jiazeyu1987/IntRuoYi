@@ -164,9 +164,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private static final String VALIDATION_PROFILE_BATCH = "CONTROLLED_BATCH";
     private static final String VALIDATION_PROFILE_INTERNAL = "INTERNAL_TRACE";
     private static final String BATCH_RECORD_VERSION_STATUS_APPROVED = "APPROVED";
-    private static final int APPROVAL_FILTER_SCAN_PAGE_SIZE = 100;
     private static final String INSTANCE_SCOPE_PROCESS = "PROCESS";
     private static final String INSTANCE_SCOPE_BATCH_SHARED = "BATCH_SHARED";
+    private static final int APPROVAL_FILTER_SCAN_PAGE_SIZE = 100;
 
     @Resource
     private MesProBatchRecordExecutionMapper executionMapper;
@@ -222,6 +222,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private MesProEdhrPermissionGateService permissionGateService;
     @Resource
     private MesProEdhrCandidateResolver candidateResolver;
+    @Resource
+    private MesProEdhrPreReleaseEditabilityService preReleaseEditabilityService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -298,7 +300,11 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             throw exception(PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS);
         }
         if (workTaskId != null) {
-            workTaskService.validateWritableFillTaskForExecution(workTaskId, execution.getId());
+            if (Objects.equals(execution.getStatus(), EXECUTION_STATUS_FILL_COMPLETED)) {
+                preReleaseEditabilityService.requireSubmittedOrdinaryEditable(execution, workTaskId);
+            } else {
+                workTaskService.validateWritableFillTaskForExecution(workTaskId, execution.getId());
+            }
             return buildResp(execution);
         }
         requireExecutionAbility(execution, workTaskId, "VIEW",
@@ -381,9 +387,11 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         MesProBatchRecordReportDO report = requireBatchRecordReport(batchRecordReportId);
         String batchCode = resolveBatchCode(reqVO.getBatchCode(), workOrder);
         MesProBatchRecordExecutionDO existing = INSTANCE_SCOPE_BATCH_SHARED.equals(instanceScope)
-                ? executionMapper.selectActiveByBatchShared(reqVO.getBatchExecutionId(), sharedFormKey, batchCode, ACTIVE_EXECUTION_STATUSES)
+                ? executionMapper.selectActiveByBatchShared(reqVO.getBatchExecutionId(), sharedFormKey, batchCode,
+                        ACTIVE_EXECUTION_STATUSES)
                 : executionMapper.selectActiveByContext(
-                        workOrder.getId(), routeProcess.getId(), batchRecordReportId, batchCode, ACTIVE_EXECUTION_STATUSES);
+                        workOrder.getId(), routeProcess.getId(), batchRecordReportId, batchCode,
+                        ACTIVE_EXECUTION_STATUSES);
         if (existing != null) {
             return buildOpenOrCreateResp(existing, false);
         }
@@ -445,14 +453,22 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void submitBatchRecordExecution(MesProBatchRecordExecutionSubmitReqVO reqVO) {
-        MesProBatchRecordExecutionDO execution = getDraftExecution(reqVO.getId());
-        requireSubmitAbilityOrFillTask(execution, reqVO.getWorkTaskId());
+        MesProBatchRecordExecutionDO execution = getSubmittableExecution(reqVO.getId());
+        boolean preReleaseResubmit = Objects.equals(execution.getStatus(), EXECUTION_STATUS_FILL_COMPLETED);
+        if (preReleaseResubmit) {
+            preReleaseEditabilityService.requireSubmittedOrdinaryEditable(execution, reqVO.getWorkTaskId());
+        } else {
+            requireSubmitAbilityOrFillTask(execution, reqVO.getWorkTaskId());
+        }
         MesProBatchRecordDomainTraceDetailRespVO domainTrace = domainTraceService.verifyForSubmit(execution.getId());
         ApprovalExecutionContext approvalContext = validateApprovalSubmissionPrerequisites(execution);
         boolean ordinaryProcessSubmit = isRouteBoundBatchExecutionForm(execution) || !hasReviewSignatureAssignments(execution);
         if (ordinaryProcessSubmit) {
-            submitOrdinaryProcessFill(reqVO, execution, approvalContext, domainTrace);
+            submitOrdinaryProcessFill(reqVO, execution, approvalContext, domainTrace, !preReleaseResubmit);
             return;
+        }
+        if (preReleaseResubmit) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
         }
         List<ReviewSignatureAssignment> reviewAssignments = resolveReviewSignatureAssignments(execution);
         reviewAssignments = applyReviewAssigneeSelections(reviewAssignments, reqVO.getReviewAssigneeSelections());
@@ -512,7 +528,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private void submitOrdinaryProcessFill(MesProBatchRecordExecutionSubmitReqVO reqVO,
                                            MesProBatchRecordExecutionDO execution,
                                            ApprovalExecutionContext approvalContext,
-                                           MesProBatchRecordDomainTraceDetailRespVO domainTrace) {
+                                           MesProBatchRecordDomainTraceDetailRespVO domainTrace,
+                                           boolean completeFillTask) {
         Long userId = requireLoginUserId();
         LocalDateTime now = LocalDateTime.now();
         MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand =
@@ -535,7 +552,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .setDomainTraceVerifiedAt(now)
                 .setActiveContextKey(null));
         executionMapper.clearActiveContextKey(execution.getId());
-        workTaskService.completeFillAndCreateNextFillAfterOrdinarySubmit(reqVO.getWorkTaskId(), execution.getId());
+        if (completeFillTask) {
+            workTaskService.completeFillAndCreateNextFillAfterOrdinarySubmit(reqVO.getWorkTaskId(), execution.getId());
+        }
     }
 
     @Override
@@ -1074,6 +1093,18 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             throw exception(PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS);
         }
         if (!Integer.valueOf(EXECUTION_STATUS_DRAFT).equals(execution.getStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+        }
+        return execution;
+    }
+
+    private MesProBatchRecordExecutionDO getSubmittableExecution(Long id) {
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(id);
+        if (execution == null) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS);
+        }
+        if (!Objects.equals(execution.getStatus(), EXECUTION_STATUS_DRAFT)
+                && !Objects.equals(execution.getStatus(), EXECUTION_STATUS_FILL_COMPLETED)) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
         }
         return execution;
@@ -2155,7 +2186,6 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             respVO.setRouteCode(route.getCode());
             respVO.setRouteName(route.getName());
         }
-        respVO.setInstanceScope(resolveExecutionInstanceScope(execution.getInstanceScope()));
         if (routeProcess != null) {
             respVO.setRouteId(routeProcess.getRouteId());
             respVO.setProcessId(routeProcess.getProcessId());
@@ -2172,6 +2202,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             respVO.setBatchRecordReportCode(report.getReportCode());
             respVO.setBatchRecordReportName(report.getReportName());
         }
+        respVO.setInstanceScope(resolveExecutionInstanceScope(execution.getInstanceScope()));
         respVO.setActiveContextKey(buildExecutionActiveContextKey(execution));
         boolean bindingResolved = StrUtil.isNotBlank(execution.getBatchRecordReportId()) && report != null;
         boolean canOpen = bindingResolved && StrUtil.isNotBlank(execution.getExecutionSnapshotJson());
@@ -2196,6 +2227,10 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         respVO.setCanViewSignatures(true);
         respVO.setCanGenerateArchive(closureEvidenceReady);
         respVO.setCanDownloadArchive(archiveMapper.selectLatestByExecutionId(execution.getId()) != null);
+        MesProEdhrPreReleaseEditabilityService.MesProEdhrPreReleaseEditability preReleaseEditability =
+                preReleaseEditabilityService.resolveSubmittedOrdinaryEditableForCurrentUser(execution);
+        respVO.setPreReleaseEditable(preReleaseEditability.editable());
+        respVO.setPreReleaseEditReason(preReleaseEditability.reason());
         if (includeCellValues) {
             respVO.setCellValues(JsonUtils.parseArray(execution.getCellValuesJson(), MesProBatchRecordExecutionCellValueVO.class));
             respVO.setSignatureSummaries(signatureMapper.selectListByExecutionId(execution.getId()).stream()
@@ -2642,6 +2677,12 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                                 StrUtil.blankToDefault(fillForm.getString("componentFlag"),
                                         StrUtil.blankToDefault(fillForm.getString("component"), "input-text")))));
                 field.put("required", Boolean.TRUE.equals(cellRule.getBoolean("required")));
+                putIfPresent(field, "placeholder", firstNonBlank(
+                        cellRule.getString("placeholder"),
+                        fillForm.getString("placeholder")));
+                putIfPresent(field, "helpText", firstNonBlank(
+                        cellRule.getString("helpText"),
+                        fillForm.getString("helpText")));
                 field.put("constraints", cellRule.getJSONObject("constraints") == null
                         ? new JSONObject(true) : cellRule.getJSONObject("constraints"));
                 JSONObject attachmentRule = cellRule.getJSONObject("attachmentRule");

@@ -86,6 +86,8 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     private static final String ENTITLEMENT_SOURCE_TYPE_FILLER = "EDHR_PROCESS_FORM_FILLER";
     private static final String ENTITLEMENT_SOURCE_TYPE_WORK_TASK = "EDHR_WORK_TASK_ASSIGNEE";
     private static final String ENTITLEMENT_POLICY_FILLER_MINIMAL = "MES_EDHR_FILLER_MINIMAL";
+    private static final String ENTITLEMENT_POLICY_APPROVAL_REVIEWER_MINIMAL =
+            "MES_EDHR_APPROVAL_REVIEWER_MINIMAL";
     private static final String ENTITLEMENT_POLICY_RELEASE_APPROVER_MINIMAL = "MES_EDHR_RELEASE_APPROVER_MINIMAL";
 
     @Resource
@@ -679,6 +681,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
             return;
         }
         createFillTask(batch, firstTask, null, null);
+        createOptionalCompanionFillTasks(batch, firstTask, null);
     }
 
     @Override
@@ -841,6 +844,21 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 .setId(fillTask.getId())
                 .setExecutionId(executionId)
                 .setActionUrl(buildExecutionActionUrl(fillTask, executionId)));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void completeOptionalFillTaskBySkip(Long workTaskId, String reason) {
+        MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(workTaskId);
+        if (workTask == null) {
+            throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
+        }
+        boolean fillOrReworkTask = TASK_TYPE_FILL.equals(workTask.getTaskType())
+                || TASK_TYPE_REWORK.equals(workTask.getTaskType());
+        if (!fillOrReworkTask || !isActiveFillOrReworkStatus(workTask.getStatus())) {
+            throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
+        }
+        completeTask(workTask, "OPTIONAL_SKIP", reason);
     }
 
     @Override
@@ -1158,6 +1176,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
             }
             createFillTask(batch, nextTask, requireLoginUserId(),
                     TASK_TYPE_REVIEW.equals(completedTask.getTaskType()) ? completedTask.getSignatureCellKey() : null);
+            createOptionalCompanionFillTasks(batch, nextTask, requireLoginUserId());
         }
     }
 
@@ -1237,10 +1256,8 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     private boolean hasActiveFillForBatchTask(Long batchTaskId) {
         return workTaskMapper.selectList().stream()
                 .anyMatch(task -> Objects.equals(task.getBatchTaskId(), batchTaskId)
-                        && TASK_TYPE_FILL.equals(task.getTaskType())
-                        && (MesProEdhrWorkTaskStatus.TODO.equals(task.getStatus())
-                        || MesProEdhrWorkTaskStatus.DOING.equals(task.getStatus())
-                        || MesProEdhrWorkTaskStatus.OVERDUE.equals(task.getStatus())));
+                        && (TASK_TYPE_FILL.equals(task.getTaskType()) || TASK_TYPE_REWORK.equals(task.getTaskType()))
+                        && isActiveFillOrReworkStatus(task.getStatus()));
     }
 
     private boolean isApprovedOrSkipped(MesProEdhrBatchExecutionTaskDO task) {
@@ -1372,6 +1389,26 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                     .setOwnershipLocked(false);
         }
         createTask(task);
+    }
+
+    private void createOptionalCompanionFillTasks(MesProEdhrBatchExecutionDO batch,
+                                                  MesProEdhrBatchExecutionTaskDO anchorTask,
+                                                  Long sourceUserId) {
+        if (batch == null || batch.getId() == null || anchorTask == null || anchorTask.getRouteProcessId() == null) {
+            return;
+        }
+        batchTaskMapper.selectListByBatchExecutionId(batch.getId()).stream()
+                .filter(task -> !Objects.equals(task.getId(), anchorTask.getId()))
+                .filter(task -> Objects.equals(task.getRouteProcessId(), anchorTask.getRouteProcessId()))
+                .filter(task -> MesProEdhrBatchExecutionServiceImpl.NODE_TYPE_ROUTE_FORM.equals(task.getNodeType()))
+                .filter(task -> Boolean.FALSE.equals(task.getRequiredFlag()))
+                .filter(task -> Objects.equals(task.getStatus(), MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING))
+                .filter(task -> !hasActiveFillForBatchTask(task.getId()))
+                .sorted(Comparator.comparing(MesProEdhrBatchExecutionTaskDO::getBatchRecordSort,
+                                Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(MesProEdhrBatchExecutionTaskDO::getId,
+                                Comparator.nullsLast(Long::compareTo)))
+                .forEach(task -> createFillTask(batch, task, sourceUserId, null));
     }
 
     private void validateAdvancePrerequisites(MesProEdhrBatchExecutionDO batch,
@@ -1693,12 +1730,17 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     private boolean requiresRuntimeTaskEntitlement(MesProEdhrWorkTaskDO task) {
         return task != null && (TASK_TYPE_FILL.equals(task.getTaskType())
                 || TASK_TYPE_REWORK.equals(task.getTaskType())
+                || TASK_TYPE_REVIEW.equals(task.getTaskType())
+                || TASK_TYPE_APPROVE.equals(task.getTaskType())
                 || TASK_TYPE_RELEASE_APPROVE.equals(task.getTaskType()));
     }
 
     private String resolveRuntimeTaskEntitlementPolicyCode(MesProEdhrWorkTaskDO task) {
         if (TASK_TYPE_RELEASE_APPROVE.equals(task.getTaskType())) {
             return ENTITLEMENT_POLICY_RELEASE_APPROVER_MINIMAL;
+        }
+        if (TASK_TYPE_REVIEW.equals(task.getTaskType()) || TASK_TYPE_APPROVE.equals(task.getTaskType())) {
+            return ENTITLEMENT_POLICY_APPROVAL_REVIEWER_MINIMAL;
         }
         return ENTITLEMENT_POLICY_FILLER_MINIMAL;
     }
@@ -1870,6 +1912,12 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
 
     private boolean isProcessableStatus(String status) {
         return Objects.equals(status, MesProEdhrWorkTaskStatus.TODO)
+                || Objects.equals(status, MesProEdhrWorkTaskStatus.OVERDUE);
+    }
+
+    private boolean isActiveFillOrReworkStatus(String status) {
+        return Objects.equals(status, MesProEdhrWorkTaskStatus.TODO)
+                || Objects.equals(status, MesProEdhrWorkTaskStatus.DOING)
                 || Objects.equals(status, MesProEdhrWorkTaskStatus.OVERDUE);
     }
 

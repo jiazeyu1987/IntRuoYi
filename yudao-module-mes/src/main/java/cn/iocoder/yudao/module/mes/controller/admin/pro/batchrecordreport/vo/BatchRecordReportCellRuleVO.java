@@ -24,6 +24,10 @@ public class BatchRecordReportCellRuleVO {
 
     private String label;
 
+    private String placeholder;
+
+    private String helpText;
+
     private Map<String, Object> constraints;
 
     private Map<String, Object> attachmentRule;

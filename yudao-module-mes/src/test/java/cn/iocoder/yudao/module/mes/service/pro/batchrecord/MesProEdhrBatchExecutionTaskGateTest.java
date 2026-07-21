@@ -64,6 +64,34 @@ class MesProEdhrBatchExecutionTaskGateTest {
         assertFalse(available(task, List.of(task)));
     }
 
+    @Test
+    void resolveTaskGate_shouldUnlockPreRouteSpecialNodeBeforeRouteForms() {
+        MesProEdhrBatchExecutionTaskDO incomingInspection = specialTask(10L,
+                MesProEdhrBatchExecutionServiceImpl.NODE_TYPE_INCOMING_INSPECTION_REPORT,
+                0, MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING);
+        MesProEdhrBatchExecutionTaskDO firstRouteForm = task(11L, 101L, null, true,
+                MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING)
+                .setRouteProcessSort(10);
+
+        assertTrue(available(incomingInspection, List.of(incomingInspection, firstRouteForm)));
+    }
+
+    @Test
+    void resolveTaskGate_shouldWaitForPriorRouteFormsBeforePostRouteSpecialNode() {
+        MesProEdhrBatchExecutionTaskDO firstRouteForm = task(12L, 101L, null, true,
+                MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING)
+                .setRouteProcessSort(10);
+        MesProEdhrBatchExecutionTaskDO sterilization = specialTask(13L,
+                MesProEdhrBatchExecutionServiceImpl.NODE_TYPE_STERILIZATION_REPORT,
+                9000, MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING);
+
+        assertFalse(available(sterilization, List.of(firstRouteForm, sterilization)));
+
+        firstRouteForm.setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED);
+
+        assertTrue(available(sterilization, List.of(firstRouteForm, sterilization)));
+    }
+
     private boolean available(MesProEdhrBatchExecutionTaskDO task,
                               List<MesProEdhrBatchExecutionTaskDO> allTasks) {
         Object gate = ReflectionTestUtils.invokeMethod(service, "resolveTaskGate", task, allTasks);
@@ -84,6 +112,19 @@ class MesProEdhrBatchExecutionTaskGateTest {
                 .batchRecordReportId("REPORT-" + id)
                 .batchRecordSort(1)
                 .executionMode("PARALLEL")
+                .requiredFlag(true)
+                .status(status)
+                .build();
+    }
+
+    private MesProEdhrBatchExecutionTaskDO specialTask(Long id,
+                                                       String nodeType,
+                                                       Integer routeProcessSort,
+                                                       int status) {
+        return MesProEdhrBatchExecutionTaskDO.builder()
+                .id(id)
+                .nodeType(nodeType)
+                .routeProcessSort(routeProcessSort)
                 .requiredFlag(true)
                 .status(status)
                 .build();

@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrOperationAuditRespVO;
@@ -12,6 +13,8 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissio
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -37,6 +40,9 @@ public class MesProEdhrPermissionScopeServiceImpl implements MesProEdhrPermissio
     private static final String DECISION_ALLOW = "ALLOW";
     private static final String DECISION_DENY = "DENY";
     private static final String STATUS_ENABLED = "ENABLED";
+    private static final String OBJECT_TYPE_BATCH_RECORD_EXECUTION = "BATCH_RECORD_EXECUTION";
+    private static final String ABILITY_VIEW = "VIEW";
+    private static final String ADMIN_USERNAME = "admin";
     private static final String OPERATION_PERMISSION_EVALUATE = "PERMISSION_EVALUATE";
     private static final String OPERATION_PERMISSION_RULE_SAVE = "PERMISSION_RULE_SAVE";
     private static final Set<String> SUPPORTED_SUBJECT_TYPES = Set.of("USER", "ROLE", "DEPT");
@@ -51,6 +57,8 @@ public class MesProEdhrPermissionScopeServiceImpl implements MesProEdhrPermissio
     private MesProEdhrPermissionRuleMapper ruleMapper;
     @Resource
     private PermissionApi permissionApi;
+    @Resource
+    private AdminUserApi adminUserApi;
     @Resource
     private DeptApi deptApi;
     @Resource
@@ -154,12 +162,15 @@ public class MesProEdhrPermissionScopeServiceImpl implements MesProEdhrPermissio
         List<MesProEdhrPermissionScopeDO> scopeChain = scope == null ? List.of() : buildScopeChain(scope);
         boolean superAdminBypass = scope != null
                 && permissionApi.hasAnyRoles(actorUserId, RoleCodeEnum.SUPER_ADMIN.getCode());
+        boolean adminReadonlyBypass = isAdminReadonlyViewBypass(scope, command, actorUserId);
 
         Map<String, String> decisions = new LinkedHashMap<>();
         Set<Long> matchedRuleIds = new LinkedHashSet<>();
         LocalDateTime now = LocalDateTime.now();
         for (String ability : command.getAbilities()) {
             RuleDecision decision = superAdminBypass
+                    ? new RuleDecision(DECISION_ALLOW, null)
+                    : adminReadonlyBypass && ABILITY_VIEW.equals(ability)
                     ? new RuleDecision(DECISION_ALLOW, null)
                     : decide(scopeChain, ability, actorUserId, actorDeptId, now);
             decisions.put(ability, decision.decision());
@@ -174,6 +185,7 @@ public class MesProEdhrPermissionScopeServiceImpl implements MesProEdhrPermissio
         metadata.put("decisions", decisions);
         metadata.put("matchedRuleIds", matchedRuleIds);
         metadata.put("superAdminBypass", superAdminBypass);
+        metadata.put("adminReadonlyBypass", adminReadonlyBypass);
         MesProEdhrOperationAuditRespVO audit = operationAuditService.record(new MesProEdhrOperationAuditCommand()
                 .setRequestId("EDHR-PERM-" + java.util.UUID.randomUUID())
                 .setObjectType(scope != null ? scope.getObjectType() : command.getObjectType())
@@ -346,6 +358,22 @@ public class MesProEdhrPermissionScopeServiceImpl implements MesProEdhrPermissio
         return deptApi.getChildDeptList(subjectDeptId).stream()
                 .map(DeptRespDTO::getId)
                 .anyMatch(actorDeptId::equals);
+    }
+
+    private boolean isAdminReadonlyViewBypass(MesProEdhrPermissionScopeDO scope,
+                                              MesProEdhrPermissionEvaluateCommand command,
+                                              Long actorUserId) {
+        if (!command.getAbilities().contains(ABILITY_VIEW)) {
+            return false;
+        }
+        String objectType = scope == null ? command.getObjectType() : scope.getObjectType();
+        if (!OBJECT_TYPE_BATCH_RECORD_EXECUTION.equals(objectType)) {
+            return false;
+        }
+        AdminUserRespDTO user = adminUserApi.getUser(actorUserId);
+        return user != null
+                && ADMIN_USERNAME.equals(user.getUsername())
+                && CommonStatusEnum.ENABLE.getStatus().equals(user.getStatus());
     }
 
     private String joinRuleIds(Set<Long> matchedRuleIds) {

@@ -13,7 +13,9 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProductionLineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
@@ -24,7 +26,9 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterial
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProCapacityActualMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProCapacityPlanMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleIssueMapper;
@@ -51,8 +55,10 @@ import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.RouteSnapshotResolver;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleApplyGuard;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleDefaultCompatibilityPolicy;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleInputAssembler;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleTopologyResolver;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
@@ -64,6 +70,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -73,6 +80,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_ORDER_NOT_SCHEDULABLE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_SCOPE_EMPTY;
@@ -101,6 +109,21 @@ class MesProAutoScheduleContractTest {
     @Spy
     private ScheduleDefaultCompatibilityPolicy scheduleDefaultCompatibilityPolicy = new ScheduleDefaultCompatibilityPolicy();
 
+    @Spy
+    private ScheduleInputAssembler scheduleInputAssembler =
+            new ScheduleInputAssembler(scheduleDefaultCompatibilityPolicy);
+
+    @Spy
+    private CapacityWindowAllocator capacityWindowAllocator = new CapacityWindowAllocator();
+
+    @Spy
+    private SchedulePlanner schedulePlanner = new SchedulePlanner();
+
+    @InjectMocks
+    private ScheduleApplier scheduleApplier;
+
+    private RouteSnapshotResolver routeSnapshotResolver;
+
     @Mock
     private MesProWorkOrderService workOrderService;
     @Mock
@@ -120,9 +143,13 @@ class MesProAutoScheduleContractTest {
     @Mock
     private MesProRouteProcessService routeProcessService;
     @Mock
+    private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
+    @Mock
     private cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper routeFlowConfigMapper;
     @Mock
     private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
+    @Mock
+    private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Mock
     private MesProScheduleOrderService scheduleOrderService;
     @Mock
@@ -175,7 +202,23 @@ class MesProAutoScheduleContractTest {
         org.mockito.Mockito.lenient().when(routeProcessService.getProcessIdentityMap(
                         org.mockito.ArgumentMatchers.anyCollection()))
                 .thenAnswer(invocation -> identityMap(invocation.getArgument(0)));
+        lenient().when(routeProcessFlowEdgeMapper.selectListByRouteId(anyLong())).thenAnswer(invocation -> {
+            Long routeId = invocation.getArgument(0);
+            if (Objects.equals(routeId, 20L)) {
+                return List.of(routeEdge(3L, 4L, 1));
+            }
+            if (Objects.equals(routeId, 200L)) {
+                return List.of(routeEdge(30L, 31L, 1));
+            }
+            return Collections.emptyList();
+        });
+        routeSnapshotResolver = new RouteSnapshotResolver(routeProcessService, routeProcessFlowEdgeMapper);
+        ReflectionTestUtils.setField(autoScheduleService, "routeSnapshotResolver", routeSnapshotResolver);
+        ReflectionTestUtils.setField(autoScheduleService, "schedulePlanner", schedulePlanner);
+        ReflectionTestUtils.setField(autoScheduleService, "scheduleApplier", scheduleApplier);
         lenient().when(routeService.getRouteMapIgnoreDeleted(any())).thenReturn(Collections.emptyMap());
+        lenient().when(routeScheduleConfigMapper.selectListByRouteVersionId(anyLong()))
+                .thenReturn(Collections.<MesProRouteScheduleConfigDO>emptyList());
         org.mockito.Mockito.lenient().when(routeFlowConfigMapper.selectByRouteIdAndUseType(
                         org.mockito.ArgumentMatchers.anyLong(),
                         org.mockito.ArgumentMatchers.anyString()))
@@ -196,10 +239,12 @@ class MesProAutoScheduleContractTest {
         scheduleOrder = MesProScheduleOrderDO.builder()
                 .id(501L)
                 .workOrderId(1L)
+                .routeId(20L)
                 .productId(100L)
                 .quantity(BigDecimal.ONE)
                 .promiseDate(LocalDate.of(2026, 5, 20))
                 .priorityNo(20)
+                .routeVersionId(700L)
                 .routeStatus(MesProScheduleOrderRouteStatusEnum.READY.getStatus())
                 .autoSchedulable(Boolean.TRUE)
                 .build();
@@ -271,6 +316,14 @@ class MesProAutoScheduleContractTest {
         Map<Long, Long> result = new java.util.LinkedHashMap<>();
         processIds.stream().filter(java.util.Objects::nonNull).forEach(id -> result.put(id, id));
         return result;
+    }
+
+    private MesProRouteProcessFlowEdgeDO routeEdge(Long sourceRouteProcessId, Long targetRouteProcessId, Integer sort) {
+        return MesProRouteProcessFlowEdgeDO.builder()
+                .sourceRouteProcessId(sourceRouteProcessId)
+                .targetRouteProcessId(targetRouteProcessId)
+                .sort(sort)
+                .build();
     }
 
     private MesProScheduleOrderPreflightRespVO passPreflightResp() {

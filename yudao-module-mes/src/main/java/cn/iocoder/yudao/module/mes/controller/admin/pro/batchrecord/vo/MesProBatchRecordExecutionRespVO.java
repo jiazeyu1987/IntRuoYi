@@ -139,6 +139,10 @@ public class MesProBatchRecordExecutionRespVO {
 
     private Boolean canDownloadArchive;
 
+    private Boolean preReleaseEditable;
+
+    private String preReleaseEditReason;
+
     private List<MesProBatchRecordExecutionSignatureRespVO> signatureSummaries;
 
     private List<ReviewAssigneeOption> reviewAssigneeOptions;

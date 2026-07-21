@@ -44,7 +44,10 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRec
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordTemplateDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordDefinitionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
@@ -60,7 +63,12 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordEx
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordTemplateMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordDefinitionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionMapper;
@@ -118,6 +126,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REQUIRED_FIELD_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_RELEASE_STATUS_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_NOT_EXISTS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -142,7 +151,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@Import({MesProBatchRecordExecutionServiceImpl.class, MesProEdhrCandidateResolver.class})
+@Import({MesProBatchRecordExecutionServiceImpl.class, MesProEdhrCandidateResolver.class,
+        MesProEdhrPreReleaseEditabilityService.class})
 class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
 
     private static final String DOMAIN_TRACE_HASH =
@@ -178,6 +188,14 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     private MesProBatchRecordExecutionAttachmentMapper attachmentMapper;
     @Resource
     private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
+    @Resource
+    private MesProEdhrBatchExecutionMapper edhrBatchExecutionMapper;
+    @Resource
+    private MesProEdhrBatchExecutionTaskMapper edhrBatchExecutionTaskMapper;
+    @Resource
+    private MesProEdhrReleaseTransactionMapper releaseTransactionMapper;
+    @Resource
+    private MesProEdhrWorkTaskMapper workTaskMapper;
     @Resource
     private MesWmBatchMapper batchMapper;
 
@@ -1047,6 +1065,87 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertNull(completed.getApprovedAt());
         assertNotNull(completed.getClosedAt());
         assertNull(completed.getProcessInstanceId());
+    }
+
+    @Test
+    void submitOrdinaryProcessResubmitBeforeReleaseUpdatesSignatureWithoutCreatingNextTaskAgain() {
+        MesProBatchRecordExecutionDO execution =
+                insertExecution(4, "BRE-SUBMIT-ORDINARY-REDO", "BATCH-SUBMIT-ORDINARY-REDO");
+        String cellValuesJson = "[{\"rowIndex\":4,\"columnIndex\":5,\"valueType\":\"NUMBER\","
+                + "\"value\":38.1,\"valueDisplay\":\"38.1\"}]";
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(requiredFieldOrdinaryExecutionSnapshotJson())
+                .setCellValuesJson(cellValuesJson)
+                .setCellValuesHash(MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(cellValuesJson))
+                .setSubmittedBy(77L)
+                .setSubmittedAt(LocalDateTime.of(2026, 7, 20, 8, 30))
+                .setClosedAt(LocalDateTime.of(2026, 7, 20, 8, 35)));
+        insertPreReleaseBatchTask(execution, 91001L, 92001L,
+                MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_IN_PROGRESS);
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "重新提交填写"))
+                .thenReturn(1501L);
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                    .setId(execution.getId())
+                    .setWorkTaskId(8001L)
+                    .setPassword("secret")
+                    .setComment("重新提交填写"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "重新提交填写");
+        verify(executionSignatureService)
+                .bindSignatureFieldAuditEvidence(1501L, execution.getId(),
+                        0L, MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH,
+                        MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(cellValuesJson));
+        verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
+        verify(workTaskService, never()).createReviewTasks(anyLong(), anyLong(), any());
+        verify(workTaskService, never()).completeFillAndCreateNextFillAfterOrdinarySubmit(anyLong(), anyLong());
+
+        MesProBatchRecordExecutionDO updated = executionMapper.selectById(execution.getId());
+        assertEquals(4, updated.getStatus());
+        assertEquals(99L, updated.getSubmittedBy());
+        assertNotNull(updated.getSubmittedAt());
+        assertNotEquals(LocalDateTime.of(2026, 7, 20, 8, 30), updated.getSubmittedAt());
+        assertNull(updated.getProcessInstanceId());
+    }
+
+    @Test
+    void submitOrdinaryProcessResubmitRejectsWhenReleasePendingApproval() {
+        MesProBatchRecordExecutionDO execution =
+                insertExecution(4, "BRE-SUBMIT-ORDINARY-RELEASE-LOCK", "BATCH-SUBMIT-ORDINARY-RELEASE-LOCK");
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(requiredFieldOrdinaryExecutionSnapshotJson()));
+        Long batchExecutionId = 93001L;
+        insertPreReleaseBatchTask(execution, batchExecutionId, 94001L,
+                MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_IN_PROGRESS);
+        releaseTransactionMapper.insert(new MesProEdhrReleaseTransactionDO()
+                .setBatchExecutionId(batchExecutionId)
+                .setReleaseCode("REL-LOCK")
+                .setReleaseStatus(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL));
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            assertServiceException(() -> executionService.submitBatchRecordExecution(
+                            new MesProBatchRecordExecutionSubmitReqVO()
+                                    .setId(execution.getId())
+                                    .setWorkTaskId(8001L)
+                                    .setPassword("secret")
+                                    .setComment("审批中修改")),
+                    PRO_EDHR_RELEASE_STATUS_INVALID);
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(executionSignatureService, never()).recordSubmitSignature(anyLong(), any(), any());
+        verify(workTaskService, never()).completeFillAndCreateNextFillAfterOrdinarySubmit(anyLong(), anyLong());
     }
 
     @Test
@@ -2871,10 +2970,12 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("OP-001", fields.getJSONObject(0).getString("defaultValue"));
         assertEquals("OP-001", fields.getJSONObject(0).getString("value"));
         assertEquals("STRING", fields.getJSONObject(0).getString("valueType"));
+        assertEquals("填写实际执行本表单的操作人员姓名或工号", fields.getJSONObject(0).getString("helpText"));
         assertEquals("操作员", fields.getJSONObject(0).getJSONObject("edhrCellRule").getString("label"));
         assertEquals("备注", fields.getJSONObject(1).getString("label"));
         assertEquals("input-textarea", fields.getJSONObject(1).getString("component"));
         assertEquals("STRING", fields.getJSONObject(1).getString("valueType"));
+        assertEquals("记录本次操作相关的补充说明", fields.getJSONObject(1).getString("helpText"));
 
         MesProBatchRecordExecutionRespVO detail = executionService.getBatchRecordExecution(executionId);
         JSONObject detailLayout = JSON.parseObject(detail.getSheetLayoutJson());
@@ -3544,6 +3645,55 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .build();
         executionMapper.insert(execution);
         return execution;
+    }
+
+    private void insertPreReleaseBatchTask(MesProBatchRecordExecutionDO execution, Long batchExecutionId,
+                                           Long batchTaskId, Integer batchStatus) {
+        edhrBatchExecutionMapper.insert(new MesProEdhrBatchExecutionDO()
+                .setId(batchExecutionId)
+                .setBatchExecutionCode("EDHR-" + batchExecutionId)
+                .setWorkOrderId(execution.getWorkOrderId())
+                .setWorkOrderCode(execution.getWorkOrderCode())
+                .setBatchCode(execution.getBatchCode())
+                .setRouteId(1001L)
+                .setStatus(batchStatus)
+                .setTaskTotal(1)
+                .setTaskApprovedCount(1)
+                .setBlockedCount(0));
+        edhrBatchExecutionTaskMapper.insert(new MesProEdhrBatchExecutionTaskDO()
+                .setId(batchTaskId)
+                .setBatchExecutionId(batchExecutionId)
+                .setNodeType(MesProEdhrBatchExecutionServiceImpl.NODE_TYPE_ROUTE_FORM)
+                .setRouteProcessId(execution.getRouteProcessId())
+                .setRouteProcessSort(1)
+                .setProcessId(2002L)
+                .setProcessCode("P-REDO")
+                .setProcessName("重新提交工序")
+                .setBatchRecordReportId(execution.getBatchRecordReportId())
+                .setBatchRecordReportName("重新提交表单")
+                .setExecutionId(execution.getId())
+                .setRequiredFlag(Boolean.TRUE)
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED));
+        workTaskMapper.insert(new MesProEdhrWorkTaskDO()
+                .setId(8001L)
+                .setTaskCode("EDHRT-REDO-" + execution.getId())
+                .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_FILL)
+                .setBatchExecutionId(batchExecutionId)
+                .setBatchTaskId(batchTaskId)
+                .setBusinessScopeType("BATCH_TASK")
+                .setBusinessScopeId(batchTaskId)
+                .setExecutionId(execution.getId())
+                .setWorkOrderId(execution.getWorkOrderId())
+                .setWorkOrderCode(execution.getWorkOrderCode())
+                .setBatchCode(execution.getBatchCode())
+                .setRouteId(1001L)
+                .setRouteProcessId(execution.getRouteProcessId())
+                .setProcessId(2002L)
+                .setProcessName("重新提交工序")
+                .setAssigneeUserId(99L)
+                .setCandidateUserSnapshot("99")
+                .setStatus(MesProEdhrWorkTaskStatus.DONE)
+                .setActionUrl("/mes/pro/feedback/edhr-execution/detail?id=" + execution.getId()));
     }
 
     private MesProEdhrProcessFormPermissionRuleDO processFormPermissionRule(Long routeProcessId,
@@ -4259,9 +4409,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                     "0":{
                       "cells":{
                         "0":{"text":"操作员"},
-                        "1":{"text":"","fillForm":{"field":"ebr_snapshot_r0_c1","component":"Input","componentFlag":"input-text","required":true,"label":"","labelText":"","defaultValue":"OP-001","value":"OP-001"},"edhrCellRule":{"rowIndex":0,"columnIndex":1,"valueType":"STRING","componentFlag":"input-text","required":true,"label":"操作员","constraints":{},"source":"MANUAL","confidence":1.0,"reviewed":true}},
+                        "1":{"text":"","fillForm":{"field":"ebr_snapshot_r0_c1","component":"Input","componentFlag":"input-text","required":true,"label":"","labelText":"","defaultValue":"OP-001","value":"OP-001"},"edhrCellRule":{"rowIndex":0,"columnIndex":1,"valueType":"STRING","componentFlag":"input-text","required":true,"label":"操作员","helpText":"填写实际执行本表单的操作人员姓名或工号","constraints":{},"source":"MANUAL","confidence":1.0,"reviewed":true}},
                         "2":{"text":"备注"},
-                        "3":{"text":"","fillForm":{"field":"ebr_snapshot_r0_c3","component":"Input","componentFlag":"input-textarea","required":false,"label":"","labelText":""},"edhrCellRule":{"rowIndex":0,"columnIndex":3,"valueType":"STRING","componentFlag":"input-textarea","required":false,"label":"备注","constraints":{},"source":"MANUAL","confidence":1.0,"reviewed":true}}
+                        "3":{"text":"","fillForm":{"field":"ebr_snapshot_r0_c3","component":"Input","componentFlag":"input-textarea","required":false,"label":"","labelText":""},"edhrCellRule":{"rowIndex":0,"columnIndex":3,"valueType":"STRING","componentFlag":"input-textarea","required":false,"label":"备注","helpText":"记录本次操作相关的补充说明","constraints":{},"source":"MANUAL","confidence":1.0,"reviewed":true}}
                       },
                       "height":24
                     }

@@ -737,4 +737,69 @@ class MesProRouteVersionAndCopyTest {
         assertEquals(910L, configCaptor.getValue().getCopiedFromConfigId());
         assertEquals("MANUAL_OVERRIDE", configCaptor.getValue().getCapacityMode());
     }
+
+    @Test
+    void maintainRouteVersionAfterProcessChange_shouldReuseExistingDraftCandidateAndRefreshSnapshot() {
+        Long routeId = 32L;
+        MesProRouteDO route = MesProRouteDO.builder()
+                .id(routeId)
+                .code("R-PROC-REUSE")
+                .name("reuse candidate route")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        MesProRouteVersionDO activeVersion = MesProRouteVersionDO.builder()
+                .id(620L)
+                .routeId(routeId)
+                .versionNo("R-PROC-REUSE-V1")
+                .active(Boolean.TRUE)
+                .lifecycleStatus("ACTIVE")
+                .build();
+        MesProRouteVersionDO draftCandidate = MesProRouteVersionDO.builder()
+                .id(621L)
+                .routeId(routeId)
+                .versionNo("R-PROC-REUSE-V2")
+                .active(Boolean.FALSE)
+                .lifecycleStatus("DRAFT")
+                .sourceRouteVersionId(activeVersion.getId())
+                .build();
+        MesProRouteProcessDO existingProcess = MesProRouteProcessDO.builder()
+                .id(720L)
+                .routeId(routeId)
+                .processId(820L)
+                .sort(1)
+                .build();
+        MesProRouteScheduleConfigDO activeConfig = MesProRouteScheduleConfigDO.builder()
+                .id(920L)
+                .routeVersionId(activeVersion.getId())
+                .routeProcessId(existingProcess.getId())
+                .capacityMode("FINITE_HOURLY")
+                .hourlyCapacity(new BigDecimal("20"))
+                .build();
+
+        when(routeMapper.selectById(routeId)).thenReturn(route);
+        when(routeVersionMapper.selectActiveByRouteId(routeId)).thenReturn(activeVersion);
+        when(routeVersionMapper.selectOpenCandidateByRouteId(routeId)).thenReturn(draftCandidate);
+        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(existingProcess));
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(activeVersion.getId()))
+                .thenReturn(List.of(activeConfig));
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(
+                draftCandidate.getId(), existingProcess.getId())).thenReturn(null);
+
+        routeService.maintainRouteVersionAfterProcessChange(routeId);
+
+        verify(routeVersionMapper, never()).insert(any(MesProRouteVersionDO.class));
+        verify(controlledContentAdapter, never()).recordCandidateCreated(any(), any(), any(), any());
+
+        ArgumentCaptor<MesProRouteVersionDO> versionUpdateCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(routeVersionMapper).updateById(versionUpdateCaptor.capture());
+        assertEquals(draftCandidate.getId(), versionUpdateCaptor.getValue().getId());
+        assertTrue(versionUpdateCaptor.getValue().getRouteSnapshotJson().contains("R-PROC-REUSE"));
+
+        ArgumentCaptor<MesProRouteScheduleConfigDO> configCaptor =
+                ArgumentCaptor.forClass(MesProRouteScheduleConfigDO.class);
+        verify(routeScheduleConfigMapper).insert(configCaptor.capture());
+        assertEquals(draftCandidate.getId(), configCaptor.getValue().getRouteVersionId());
+        assertEquals(activeConfig.getId(), configCaptor.getValue().getCopiedFromConfigId());
+        assertEquals("MANUAL_OVERRIDE", configCaptor.getValue().getCapacityMode());
+    }
 }

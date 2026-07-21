@@ -48,6 +48,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.time.LocalDateTime;
 
@@ -67,6 +68,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -159,6 +161,39 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
             assertEquals(fillTask.getId(), myPage.getList().get(0).getId());
             assertEquals(fillTask.getActionUrl(), myPage.getList().get(0).getActionUrl());
         }
+    }
+
+    @Test
+    void createInitialFillTask_createsAllOptionalCompanionTasksForSameProcess() {
+        MesProEdhrBatchExecutionDO batch = batchForInitialFill(3060L, 4160L);
+        MesProEdhrBatchExecutionTaskDO mainTask = batchTask(3060L, 9160L, 5160L,
+                "REPORT-MAIN-OPTIONAL-COMPANION", "ROUTE_FORM", "配液", 10)
+                .setBatchRecordSort(1)
+                .setRequiredPolicy("REQUIRED");
+        MesProEdhrBatchExecutionTaskDO lossTask = batchTask(3060L, 9161L, 5160L,
+                "REPORT-LOSS-OPTIONAL-COMPANION", "ROUTE_FORM", "配液损耗单", 10)
+                .setBatchRecordSort(2)
+                .setRequiredFlag(false)
+                .setRequiredPolicy("OPTIONAL");
+        MesProEdhrBatchExecutionTaskDO inspectionTask = batchTask(3060L, 9162L, 5160L,
+                "REPORT-IPQC-OPTIONAL-COMPANION", "ROUTE_FORM", "配液过程检验单", 10)
+                .setBatchRecordSort(3)
+                .setRequiredFlag(false)
+                .setRequiredPolicy("OPTIONAL");
+        batchTaskMapper.insert(mainTask);
+        batchTaskMapper.insert(lossTask);
+        batchTaskMapper.insert(inspectionTask);
+        insertAssignmentRule(5160L, MesProEdhrWorkTaskService.TASK_TYPE_FILL, 120);
+
+        workTaskService.createInitialFillTask(batch);
+
+        List<Long> dispatchedBatchTaskIds = workTaskMapper.selectList().stream()
+                .filter(task -> MesProEdhrWorkTaskService.TASK_TYPE_FILL.equals(task.getTaskType()))
+                .map(MesProEdhrWorkTaskDO::getBatchTaskId)
+                .sorted()
+                .toList();
+        assertEquals(List.of(mainTask.getId(), lossTask.getId(), inspectionTask.getId()),
+                dispatchedBatchTaskIds);
     }
 
     @Test
@@ -575,6 +610,13 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
                         MesProEdhrWorkTaskService.TASK_TYPE_FILL)
                 .stream()
                 .noneMatch(task -> nextTask.getId().equals(task.getBatchTaskId())));
+
+        ArgumentCaptor<SystemEntitlementSyncReqDTO> syncCaptor =
+                ArgumentCaptor.forClass(SystemEntitlementSyncReqDTO.class);
+        verify(permissionApi).syncEntitlementClaims(syncCaptor.capture());
+        assertEquals("MES_EDHR_APPROVAL_REVIEWER_MINIMAL", syncCaptor.getValue().getPolicyCode());
+        assertEquals("WORK_TASK|" + approveTask.getId(), syncCaptor.getValue().getSourceKey());
+        assertEquals(Set.of(88L), syncCaptor.getValue().getResolvedUserIds());
     }
 
     @Test
@@ -748,6 +790,41 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void createNextFillAfterReview_createsOptionalCompanionsForNextProcess() {
+        insertBatch(batchForInitialFill(3061L, 4161L));
+        MesProEdhrBatchExecutionTaskDO currentTask = batchTask(3061L, 9163L, 5161L,
+                "REPORT-CURRENT-COMPANION", "ROUTE_FORM", "称量", 10)
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED);
+        MesProEdhrBatchExecutionTaskDO nextMainTask = batchTask(3061L, 9164L, 5162L,
+                "REPORT-NEXT-MAIN-COMPANION", "ROUTE_FORM", "包装", 20)
+                .setBatchRecordSort(1)
+                .setRequiredPolicy("REQUIRED");
+        MesProEdhrBatchExecutionTaskDO nextOptionalTask = batchTask(3061L, 9165L, 5162L,
+                "REPORT-NEXT-OPTIONAL-COMPANION", "ROUTE_FORM", "包装过程检验单", 20)
+                .setBatchRecordSort(2)
+                .setRequiredFlag(false)
+                .setRequiredPolicy("OPTIONAL");
+        batchTaskMapper.insert(currentTask);
+        batchTaskMapper.insert(nextMainTask);
+        batchTaskMapper.insert(nextOptionalTask);
+        insertAssignmentRule(5162L, MesProEdhrWorkTaskService.TASK_TYPE_FILL, 120);
+        MesProEdhrWorkTaskDO reviewTask = completedReviewTask(8061L, currentTask, 4161L);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            workTaskService.createNextFillAfterReview(reviewTask);
+        }
+
+        List<Long> dispatchedBatchTaskIds = workTaskMapper.selectList().stream()
+                .filter(task -> MesProEdhrWorkTaskService.TASK_TYPE_FILL.equals(task.getTaskType()))
+                .filter(task -> Objects.equals(5162L, task.getRouteProcessId()))
+                .map(MesProEdhrWorkTaskDO::getBatchTaskId)
+                .sorted()
+                .toList();
+        assertEquals(List.of(nextMainTask.getId(), nextOptionalTask.getId()), dispatchedBatchTaskIds);
+    }
+
+    @Test
     void createReviewTasks_createsOneTodoPerSignatureCellAndCompletesSubmitTask() {
         MesProEdhrWorkTaskDO fillTask = insertFillTask(501L, 2001L, "001");
         insertAssignmentRule(fillTask.getRouteProcessId(), MesProEdhrWorkTaskService.TASK_TYPE_REVIEW, 120);
@@ -791,6 +868,17 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
         assertEquals("EDHR_WORK_TASK_ASSIGNEE", captor.getValue().getSourceType());
         assertEquals("WORK_TASK|" + fillTask.getId(), captor.getValue().getSourceKey());
         assertEquals("MES_EDHR_FILLER_MINIMAL", captor.getValue().getPolicyCode());
+
+        ArgumentCaptor<SystemEntitlementSyncReqDTO> syncCaptor =
+                ArgumentCaptor.forClass(SystemEntitlementSyncReqDTO.class);
+        verify(permissionApi, times(2)).syncEntitlementClaims(syncCaptor.capture());
+        assertTrue(syncCaptor.getAllValues().stream()
+                .allMatch(request -> "MES_EDHR_APPROVAL_REVIEWER_MINIMAL".equals(request.getPolicyCode())));
+        assertEquals(Set.of("WORK_TASK|" + activeReviewTasks.get(0).getId(),
+                        "WORK_TASK|" + activeReviewTasks.get(1).getId()),
+                syncCaptor.getAllValues().stream()
+                        .map(SystemEntitlementSyncReqDTO::getSourceKey)
+                        .collect(java.util.stream.Collectors.toSet()));
     }
 
     @Test
@@ -1325,6 +1413,45 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
 
         assertEquals(PRO_EDHR_WORK_TASK_STATUS_INVALID.getCode(), exception.getCode());
         assertEquals("288", workTaskMapper.selectById(doneTask.getId()).getCandidateUserSnapshot());
+    }
+
+    @Test
+    void completeOptionalFillTaskBySkip_marksFillTaskDoneAndRevokesRuntimeEntitlement() {
+        MesProEdhrBatchExecutionTaskDO batchTask = batchTask(3093L, 9193L, 5193L,
+                "REPORT-OPTIONAL-SKIP-001", "ROUTE_FORM", "光固I可选表单", 10)
+                .setRequiredFlag(false)
+                .setRequiredPolicy("OPTIONAL");
+        batchTaskMapper.insert(batchTask);
+        MesProEdhrWorkTaskDO fillTask = insertFillTask(8093L, batchTask.getId(), "optional-skip")
+                .setRouteProcessId(5193L)
+                .setCandidateUserSnapshot("99");
+        workTaskMapper.updateById(fillTask);
+
+        workTaskService.completeOptionalFillTaskBySkip(fillTask.getId(), "本工序无需填写过程检验单");
+
+        MesProEdhrWorkTaskDO completed = workTaskMapper.selectById(fillTask.getId());
+        assertEquals(MesProEdhrWorkTaskStatus.DONE, completed.getStatus());
+        assertNotNull(completed.getCompletedAt());
+        assertEquals("OPTIONAL_SKIP:本工序无需填写过程检验单", completed.getReason());
+        assertEquals("本工序无需填写过程检验单", completed.getRemark());
+        ArgumentCaptor<SystemEntitlementRevokeReqDTO> captor =
+                ArgumentCaptor.forClass(SystemEntitlementRevokeReqDTO.class);
+        verify(permissionApi).revokeEntitlementSource(captor.capture());
+        assertEquals("EDHR_WORK_TASK_ASSIGNEE", captor.getValue().getSourceType());
+        assertEquals("WORK_TASK|" + fillTask.getId(), captor.getValue().getSourceKey());
+        assertEquals("MES_EDHR_FILLER_MINIMAL", captor.getValue().getPolicyCode());
+    }
+
+    @Test
+    void completeOptionalFillTaskBySkip_rejectsNonFillTask() {
+        MesProEdhrWorkTaskDO reviewTask = insertCandidateReviewTask(8094L, 9194L, "R1C1",
+                99L, "99", "optional-skip-review");
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> workTaskService.completeOptionalFillTaskBySkip(reviewTask.getId(), "不能跳过审核任务"));
+
+        assertEquals(PRO_EDHR_WORK_TASK_STATUS_INVALID.getCode(), exception.getCode());
+        assertEquals(MesProEdhrWorkTaskStatus.TODO, workTaskMapper.selectById(reviewTask.getId()).getStatus());
     }
 
     private MesProEdhrWorkTaskDO insertFillTask(Long executionId, Long batchTaskId, String suffix) {

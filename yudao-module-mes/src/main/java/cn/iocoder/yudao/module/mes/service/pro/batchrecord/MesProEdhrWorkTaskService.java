@@ -85,6 +85,8 @@ public interface MesProEdhrWorkTaskService {
 
     void bindExecution(Long batchTaskId, Long executionId);
 
+    void completeOptionalFillTaskBySkip(Long workTaskId, String reason);
+
     List<MesProEdhrWorkTaskDO> createReviewTasks(Long workTaskId, Long executionId,
                                                  List<MesProEdhrReviewTaskCreateCommand> reviewTasks);
 

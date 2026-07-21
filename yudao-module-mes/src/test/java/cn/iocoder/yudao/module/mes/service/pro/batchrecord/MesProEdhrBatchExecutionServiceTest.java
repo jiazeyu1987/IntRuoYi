@@ -38,6 +38,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
@@ -124,11 +125,13 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatc
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ARCHIVE_REGENERATE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_NOT_VISIBLE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_OWNER_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_PRODUCT_ROUTE_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ROUTE_MISMATCH;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_SPECIAL_NODE_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_BLOCKED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_NOT_EXISTS;
@@ -146,6 +149,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
@@ -158,7 +162,9 @@ import static org.mockito.Mockito.when;
 @Import({
         MesProEdhrBatchExecutionServiceImpl.class,
         MesProEdhrBatchTaskVisibilityService.class,
+        MesProEdhrBatchExecutionVisibilityService.class,
         MesProEdhrCandidateResolver.class,
+        MesProEdhrPreReleaseEditabilityService.class,
         MesProEdhrBatchWorkbenchServiceImpl.class,
         MesProEdhrBatchStageResolver.class
 })
@@ -249,6 +255,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     @BeforeEach
     void setTenant() {
         TenantContextHolder.setTenantId(1L);
+        when(permissionApi.hasAnyPermissions(any(), eq(MesProEdhrBatchTaskVisibilityService.OVERVIEW_PERMISSION)))
+                .thenReturn(true);
     }
 
     @Test
@@ -1046,6 +1054,85 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void getPage_filtersNonOverviewUserByCurrentProcessFillers() {
+        stubCurrentFillerUsers();
+        when(permissionApi.hasAnyPermissions(10001L, MesProEdhrBatchTaskVisibilityService.OVERVIEW_PERMISSION))
+                .thenReturn(false);
+        VisibleBatchFixture mine = openBatchWithSecondProcessCurrentFillers("BATCH-VISIBLE-MINE", 10001L);
+        VisibleBatchFixture others = openBatchWithSecondProcessCurrentFillers("BATCH-VISIBLE-OTHER", 10002L);
+        VisibleBatchFixture none = openBatchWithSecondProcessCurrentFillers("BATCH-VISIBLE-NONE", null);
+        none.currentTask().setBatchRecordReportId("MISSING-REPORT-FOR-VISIBILITY");
+        batchTaskMapper.updateById(none.currentTask());
+
+        PageResult<EdhrBatchExecutionRespVO> page;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
+            page = batchExecutionService.getPage(new EdhrBatchExecutionPageReqVO()
+                    .setBatchCode("BATCH-VISIBLE-"));
+        }
+
+        assertEquals(1L, page.getTotal());
+        assertEquals(List.of(mine.batch().getId()), page.getList().stream()
+                .map(EdhrBatchExecutionRespVO::getId)
+                .toList());
+        assertFalse(page.getList().stream().anyMatch(row -> Objects.equals(row.getId(), others.batch().getId())));
+        assertFalse(page.getList().stream().anyMatch(row -> Objects.equals(row.getId(), none.batch().getId())));
+    }
+
+    @Test
+    void readOnlyDetails_requireCurrentFillerVisibilityForNonOverviewUser() {
+        stubCurrentFillerUsers();
+        when(permissionApi.hasAnyPermissions(10001L, MesProEdhrBatchTaskVisibilityService.OVERVIEW_PERMISSION))
+                .thenReturn(false);
+        VisibleBatchFixture visible = openBatchWithSecondProcessCurrentFillers("BATCH-DETAIL-VISIBLE", 10001L);
+        VisibleBatchFixture hidden = openBatchWithSecondProcessCurrentFillers("BATCH-DETAIL-HIDDEN", 10002L);
+        when(jimuReportGateway.getReportJson(any())).thenReturn("{\"sheets\":[]}");
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
+
+            assertEquals(visible.batch().getId(), batchExecutionService.get(visible.batch().getId()).getId());
+            assertEquals(visible.batch().getId(), batchWorkbenchService.getWorkbench(visible.batch().getId()).getBatchExecutionId());
+            assertEquals(visible.batch().getId(), batchExecutionService.getReviewTimeline(visible.batch().getId()).getBatchExecutionId());
+            assertEquals(visible.batch().getId(),
+                    batchExecutionService.previewTask(visible.batch().getId(), visible.currentTask().getId())
+                            .getBatchExecutionId());
+
+            assertServiceException(() -> batchExecutionService.get(hidden.batch().getId()),
+                    PRO_EDHR_BATCH_EXECUTION_NOT_VISIBLE);
+            assertServiceException(() -> batchWorkbenchService.getWorkbench(hidden.batch().getId()),
+                    PRO_EDHR_BATCH_EXECUTION_NOT_VISIBLE);
+            assertServiceException(() -> batchExecutionService.getReviewTimeline(hidden.batch().getId()),
+                    PRO_EDHR_BATCH_EXECUTION_NOT_VISIBLE);
+            assertServiceException(() -> batchExecutionService.previewTask(hidden.batch().getId(), hidden.currentTask().getId()),
+                    PRO_EDHR_BATCH_EXECUTION_NOT_VISIBLE);
+        }
+    }
+
+    @Test
+    void getPageAndDetails_allowOverviewPermissionToSeeAllBatches() {
+        stubCurrentFillerUsers();
+        VisibleBatchFixture mine = openBatchWithSecondProcessCurrentFillers("BATCH-OVERVIEW-MINE", 10001L);
+        VisibleBatchFixture others = openBatchWithSecondProcessCurrentFillers("BATCH-OVERVIEW-OTHER", 10002L);
+        VisibleBatchFixture none = openBatchWithSecondProcessCurrentFillers("BATCH-OVERVIEW-NONE", null);
+        when(permissionApi.hasAnyPermissions(9001L, MesProEdhrBatchTaskVisibilityService.OVERVIEW_PERMISSION))
+                .thenReturn(true);
+
+        PageResult<EdhrBatchExecutionRespVO> page;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(9001L);
+            page = batchExecutionService.getPage(new EdhrBatchExecutionPageReqVO()
+                    .setBatchCode("BATCH-OVERVIEW-"));
+            assertEquals(others.batch().getId(), batchExecutionService.get(others.batch().getId()).getId());
+            assertEquals(none.batch().getId(), batchExecutionService.get(none.batch().getId()).getId());
+        }
+
+        assertEquals(3L, page.getTotal());
+        assertEquals(List.of(none.batch().getId(), others.batch().getId(), mine.batch().getId()),
+                page.getList().stream().map(EdhrBatchExecutionRespVO::getId).toList());
+    }
+
+    @Test
     void openOrCreate_resolvesLatestApprovedRouteBindingReportAndShowsCurrentFillersToReadonlyViewer() {
         Fixture fixture = insertRouteFixture(true, true);
         MesProRouteProcessDO routeProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).stream()
@@ -1382,17 +1469,42 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 + "MesProEdhrBatchExecutionService.java");
         String serviceImpl = readSource("src/main/java/cn/iocoder/yudao/module/mes/service/pro/batchrecord/"
                 + "MesProEdhrBatchExecutionServiceImpl.java");
+        String errorConstants = readSource("src/main/java/cn/iocoder/yudao/module/mes/service/pro/batchrecord/"
+                + "MesProEdhrBatchExecutionErrorCodeConstants.java");
 
         assertTrue(serviceContract.contains("skipSpecialNode"),
                 "T3 必须提供特殊节点跳过 API；普通 ROUTE_FORM 调用该 API 时要 fail fast。");
         assertTrue(serviceContract.contains("String reason, String password"),
                 "T3 特殊节点跳过必须显式要求原因和签名密码。");
-        assertTrue(serviceImpl.contains("普通模板表单不允许跳过"),
-                "普通模板表单被跳过时必须失败并提示“普通模板表单不允许跳过”。");
+        assertTrue((serviceImpl + errorConstants).contains("必填路线表单不允许跳过"),
+                "必填 ROUTE_FORM 调用跳过 API 时必须失败并提示“必填路线表单不允许跳过”。");
         assertTrue(serviceImpl.contains("特殊节点跳过必须填写原因和签名密码"),
                 "特殊节点跳过缺少原因或密码时必须失败并提示。");
         assertTrue(serviceImpl.contains("ROUTE_FORM"),
                 "跳过逻辑必须显式区分普通 ROUTE_FORM 与四类允许跳过的特殊节点。");
+    }
+
+    @Test
+    void requiredRouteForm_skipMustStillFailFast() {
+        Fixture fixture = insertRouteFixture(true, false);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-REQUIRED-ROUTE-SKIP")
+                .setRouteId(fixture.routeId()));
+        EdhrBatchExecutionTaskRespVO requiredTask = routeTask(batch, 0);
+        insertFillWorkTask(batch, requiredTask, fixture);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
+            ServiceException exception = assertThrows(ServiceException.class,
+                    () -> batchExecutionService.skipSpecialNode(requiredTask.getId(),
+                            "必填表单不得跳过", "secret", List.of()));
+            assertEquals(PRO_EDHR_BATCH_EXECUTION_SPECIAL_NODE_INVALID.getCode(), exception.getCode());
+        }
+
+        MesProEdhrBatchExecutionTaskDO persisted = batchTaskMapper.selectById(requiredTask.getId());
+        assertEquals(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING, persisted.getStatus());
+        assertEquals(Boolean.TRUE, persisted.getRequiredFlag());
     }
 
     @Test
@@ -1927,6 +2039,76 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                         .setBatchExecutionId(batch.getId())
                         .setTaskId(batchTask.getId())),
                 PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
+    }
+
+    @Test
+    void openTask_allowsApprovedOrdinaryFillCompletedBeforeReleaseForHistoricalFiller() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-OPEN-APPROVED-PRE-RELEASE")
+                .setRouteId(fixture.routeId()));
+        skipAllSpecialNodes(batch);
+        EdhrBatchExecutionTaskRespVO batchTask = routeTask(batch, 0);
+        Long executionId = 9013L;
+        bindFillCompletedExecution(batchTask.getId(), executionId);
+        MesProEdhrWorkTaskDO doneFillTask = insertFillWorkTask(batch, batchTask, fixture)
+                .setExecutionId(executionId)
+                .setStatus(MesProEdhrWorkTaskStatus.DONE)
+                .setCompletedAt(LocalDateTime.of(2026, 7, 20, 9, 20));
+        workTaskMapper.updateById(doneFillTask);
+
+        EdhrBatchExecutionRespVO fillerView;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
+            fillerView = batchExecutionService.get(batch.getId());
+        }
+
+        EdhrBatchExecutionTaskRespVO visibleTask = routeTask(fillerView, 0);
+        assertEquals(doneFillTask.getId(), visibleTask.getActiveWorkTaskId());
+        assertTrue(visibleTask.getAllowedActions().contains("OPEN_FORM"));
+        assertTrue(visibleTask.getAllowedActions().contains("SUBMIT"));
+
+        EdhrBatchExecutionTaskOpenRespVO opened = openTaskAsFiller(batch.getId(), batchTask.getId(), doneFillTask.getId());
+
+        assertEquals(executionId, opened.getExecutionId());
+        assertEquals(doneFillTask.getId(), opened.getExecutionPageQuery().get("workTaskId"));
+        verify(singleExecutionService, never()).openOrCreateByContext(any());
+    }
+
+    @Test
+    void openTask_pendingReleaseKeepsApprovedOrdinaryFillCompletedLocked() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-OPEN-APPROVED-RELEASE-LOCK")
+                .setRouteId(fixture.routeId()));
+        skipAllSpecialNodes(batch);
+        EdhrBatchExecutionTaskRespVO batchTask = routeTask(batch, 0);
+        Long executionId = 9014L;
+        bindFillCompletedExecution(batchTask.getId(), executionId);
+        MesProEdhrWorkTaskDO doneFillTask = insertFillWorkTask(batch, batchTask, fixture)
+                .setExecutionId(executionId)
+                .setStatus(MesProEdhrWorkTaskStatus.DONE)
+                .setCompletedAt(LocalDateTime.of(2026, 7, 20, 9, 30));
+        workTaskMapper.updateById(doneFillTask);
+        releaseTransactionMapper.insert(new MesProEdhrReleaseTransactionDO()
+                .setBatchExecutionId(batch.getId())
+                .setReleaseCode("REL-OPEN-LOCK")
+                .setReleaseStatus(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL));
+
+        EdhrBatchExecutionRespVO fillerView;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
+            fillerView = batchExecutionService.get(batch.getId());
+        }
+
+        EdhrBatchExecutionTaskRespVO visibleTask = routeTask(fillerView, 0);
+        assertEquals(doneFillTask.getId(), visibleTask.getActiveWorkTaskId());
+        assertTrue(visibleTask.getAllowedActions().isEmpty());
+        assertEquals("放行审批待处理，只能处理放行审批或撤回放行", visibleTask.getDisabledReason());
+        assertServiceException(() -> openTaskAsFiller(batch.getId(), batchTask.getId(), doneFillTask.getId()),
+                PRO_EDHR_RELEASE_STATUS_INVALID);
     }
 
     @Test
@@ -2534,6 +2716,134 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openOrCreate_withoutBatchSharedSlotsCreatesNoSharedTasks() {
+        Fixture fixture = insertRouteFixture(true, true);
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-NO-SHARED-FORMS")
+                .setRouteId(fixture.routeId()));
+
+        assertTrue(batchTaskMapper.selectListByBatchExecutionId(created.getId()).stream()
+                .noneMatch(task -> "BATCH_SHARED".equals(task.getInstanceScope())));
+        verify(singleExecutionService, never()).openOrCreateByContext(argThat(command ->
+                "BATCH_SHARED".equals(command.getInstanceScope())));
+    }
+
+    @Test
+    void openOrCreate_createsOptionalSharedTasksForArbitraryCount() {
+        Fixture fixture = insertRouteFixture(false, false);
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(fixture.routeId());
+        MesProRouteProcessDO firstProcess = routeProcesses.get(0);
+        MesProRouteProcessDO secondProcess = routeProcesses.get(1);
+        String firstMain = insertReport("RPT-OPTIONAL-SHARED-MAIN-A", "A 工序主表");
+        String secondMain = insertReport("RPT-OPTIONAL-SHARED-MAIN-B", "B 工序主表");
+        String lossReport = insertReport("RPT-OPTIONAL-LOSS", "批次共享损耗单");
+        String inspectionReport = insertReport("RPT-OPTIONAL-IPQC", "批次共享过程检验单");
+        String parameterReport = insertReport("RPT-OPTIONAL-PARAMETER", "批次共享参数记录");
+        insertBatchUseConfigWithSlots(fixture.routeId(), firstProcess.getId(), "SEQUENTIAL", List.of(
+                batchSlot(firstMain, "MAIN", null, null, null, 1),
+                optionalSharedBatchSlot(lossReport, "LOSS_REPORT", "LOSS_SHARED",
+                        "{\"ranges\":[{\"sourceTableIndex\":0,\"startRow\":0,\"endRow\":1}]}", 2),
+                optionalSharedBatchSlot(inspectionReport, "PROCESS_INSPECTION", "IPQC_SHARED",
+                        "{\"ranges\":[{\"sourceTableIndex\":0,\"startRow\":2,\"endRow\":3}]}", 3)
+        ));
+        insertBatchUseConfigWithSlots(fixture.routeId(), secondProcess.getId(), "SEQUENTIAL", List.of(
+                batchSlot(secondMain, "MAIN", null, null, null, 1),
+                optionalSharedBatchSlot(parameterReport, "PARAMETER_RECORD", "PARAMETER_SHARED",
+                        "{\"ranges\":[{\"sourceTableIndex\":1,\"startRow\":4,\"endRow\":5}]}", 2)
+        ));
+        when(singleExecutionService.openOrCreateByContext(any()))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO().setId(9411L).setStatus(0));
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-OPTIONAL-SHARED-COUNT")
+                .setRouteId(fixture.routeId()));
+
+        List<MesProEdhrBatchExecutionTaskDO> sharedTasks = batchTaskMapper.selectListByBatchExecutionId(created.getId()).stream()
+                .filter(task -> "BATCH_SHARED".equals(task.getInstanceScope()))
+                .toList();
+        assertEquals(3, sharedTasks.size());
+        assertEquals(List.of("LOSS_SHARED", "IPQC_SHARED", "PARAMETER_SHARED"),
+                sharedTasks.stream().map(MesProEdhrBatchExecutionTaskDO::getSharedFormKey).toList());
+        assertTrue(sharedTasks.stream().allMatch(task -> Boolean.FALSE.equals(task.getRequiredFlag())));
+        assertTrue(sharedTasks.stream().allMatch(task -> "OPTIONAL".equals(task.getRequiredPolicy())));
+    }
+
+    @Test
+    void optionalSharedRouteTask_skipMarksTaskDoneAndDoesNotBlockClose() {
+        Fixture fixture = insertRouteFixture(false, false);
+        MesProRouteProcessDO firstProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
+        String mainReport = insertReport("RPT-OPTIONAL-SKIP-MAIN", "可选跳过主表");
+        String sharedInspection = insertReport("RPT-OPTIONAL-SKIP-IPQC", "可选跳过过程检验单");
+        insertBatchUseConfigWithSlots(fixture.routeId(), firstProcess.getId(), "SEQUENTIAL", List.of(
+                batchSlot(mainReport, "MAIN", null, null, null, 1),
+                optionalSharedBatchSlot(sharedInspection, "PROCESS_INSPECTION", "IPQC_OPTIONAL_SKIP",
+                        "{\"ranges\":[{\"sourceTableIndex\":0,\"startRow\":0,\"endRow\":1}]}", 2)
+        ));
+        when(singleExecutionService.openOrCreateByContext(any()))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO().setId(9421L).setStatus(0));
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-OPTIONAL-SHARED-SKIP")
+                .setRouteId(fixture.routeId()));
+        EdhrBatchExecutionTaskRespVO optionalTask = routeTasks(batch).stream()
+                .filter(task -> "BATCH_SHARED".equals(task.getInstanceScope()))
+                .findFirst()
+                .orElseThrow();
+        MesProEdhrWorkTaskDO workTask = insertWorkTask(batch, optionalTask, fixture,
+                MesProEdhrWorkTaskService.TASK_TYPE_FILL, 10001L);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            String skipReason = invocation.getArgument(1);
+            workTaskMapper.updateById(new MesProEdhrWorkTaskDO()
+                    .setId(workTask.getId())
+                    .setStatus(MesProEdhrWorkTaskStatus.DONE)
+                    .setCompletedAt(LocalDateTime.now())
+                    .setReason(skipReason)
+                    .setRemark("OPTIONAL_SKIP:" + skipReason));
+            return null;
+        }).when(workTaskService).completeOptionalFillTaskBySkip(eq(workTask.getId()),
+                eq("本工序无需填写过程检验单"));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
+            EdhrBatchExecutionRespVO skipped = batchExecutionService.skipSpecialNode(optionalTask.getId(),
+                    "本工序无需填写过程检验单", "secret", List.of());
+            EdhrBatchExecutionTaskRespVO skippedTask = skipped.getTasks().stream()
+                    .filter(task -> task.getId().equals(optionalTask.getId()))
+                    .findFirst()
+                    .orElseThrow();
+            assertEquals(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_SKIPPED, skippedTask.getStatus());
+            assertEquals(Boolean.FALSE, skippedTask.getRequiredFlag());
+            assertTrue(skippedTask.getAllowedActions() == null || skippedTask.getAllowedActions().isEmpty());
+        }
+
+        MesProEdhrBatchExecutionTaskDO persistedTask = batchTaskMapper.selectById(optionalTask.getId());
+        assertEquals(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_SKIPPED, persistedTask.getStatus());
+        assertEquals(10001L, persistedTask.getSkippedBy());
+        assertTrue(persistedTask.getSpecialPayloadJson().contains("\"skipReason\":\"本工序无需填写过程检验单\""));
+        MesProEdhrWorkTaskDO persistedWorkTask = workTaskMapper.selectById(workTask.getId());
+        assertEquals(MesProEdhrWorkTaskStatus.DONE, persistedWorkTask.getStatus());
+        assertNotNull(persistedWorkTask.getCompletedAt());
+        verify(workTaskService).completeOptionalFillTaskBySkip(workTask.getId(), "本工序无需填写过程检验单");
+
+        bindApprovedExecution(routeTasks(batch).stream()
+                .filter(task -> "PROCESS".equals(task.getInstanceScope()))
+                .findFirst()
+                .orElseThrow()
+                .getId(), 9422L, true, true, true);
+        skipAllSpecialNodes(batch);
+        completeFinalInspectionDossier(batch.getId());
+        markBatchOwner(batch.getId(), 0L);
+        EdhrBatchExecutionRespVO closed = batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
+                .setId(batch.getId())
+                .setPassword("secret")
+                .setComment("close with optional shared form skipped"));
+        assertEquals(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED, closed.getStatus());
+    }
+
+    @Test
     void openTask_requiresFrozenExecutionForBatchSharedTask() {
         Fixture fixture = insertRouteFixture(false, false);
         MesProRouteProcessDO firstProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
@@ -2652,8 +2962,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .orElseThrow();
         assertEquals("PRODUCTION_OWNER", ownerTask.getCurrentUserRole());
         assertEquals(MesProEdhrWorkTaskService.TASK_TYPE_CLOSE, ownerTask.getActiveWorkTaskType());
-        assertEquals(List.of(), ownerTask.getAllowedActions());
-        assertEquals("请先完成全部必需工序记录", ownerTask.getDisabledReason());
+        assertEquals(List.of("CLOSE"), ownerTask.getAllowedActions());
+        assertNull(ownerTask.getDisabledReason());
 
         EdhrBatchExecutionRespVO unrelatedView;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -4132,8 +4442,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         processMapper.insert(process1);
         processMapper.insert(process2);
 
-        String reportId1 = firstReport ? insertReport("RPT-10", "表1") : null;
-        String reportId2 = secondReport ? insertReport("RPT-20", "表2") : null;
+        String reportId1 = firstReport ? insertReport("RPT-10-" + Math.abs(randomLongId()), "表1") : null;
+        String reportId2 = secondReport ? insertReport("RPT-20-" + Math.abs(randomLongId()), "表2") : null;
 
         MesProRouteProcessDO routeProcess1 = MesProRouteProcessDO.builder()
                 .routeId(route.getId())
@@ -4471,6 +4781,14 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 reportSort, "BATCH_SHARED", sharedFormKey, fillableScopeJson);
     }
 
+    private BatchSlot optionalSharedBatchSlot(String reportId, String formSlotType, String sharedFormKey,
+                                              String fillableScopeJson, int reportSort) {
+        return new BatchSlot(reportId, formSlotType, "INTERNAL_RECORD", "INTERNAL_TRACE",
+                5012L, "OPTIONAL", "QUALITY", "FINAL_DHR",
+                "3333333333333333333333333333333333333333333333333333333333333333",
+                reportSort, "BATCH_SHARED", sharedFormKey, fillableScopeJson);
+    }
+
     private MesProRouteFlowProcessBatchRecordDO insertBatchUseConfig(Long routeId, Long routeProcessId,
                                                                      String executionMode, String reportId,
                                                                      String recordCategory, String validationProfile,
@@ -4590,6 +4908,34 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setCompletionPolicy("ANY_ONE")
                 .setDueMinutes(Integer.MAX_VALUE)
                 .setEnabled(Boolean.TRUE));
+    }
+
+    private VisibleBatchFixture openBatchWithSecondProcessCurrentFillers(String batchCode, Long currentFillerUserId) {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode(batchCode)
+                .setRouteId(fixture.routeId()));
+        List<EdhrBatchExecutionTaskRespVO> routeTasks = routeTasks(batch);
+        batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                .setId(routeTasks.get(0).getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED));
+        batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                .setId(routeTasks.get(1).getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_DRAFT));
+        MesProEdhrBatchExecutionTaskDO currentTask = batchTaskMapper.selectById(routeTasks.get(1).getId());
+        if (currentFillerUserId != null) {
+            insertCurrentProcessFillRule(currentTask.getRouteProcessId(), fixture.reportId2(), "FILL", currentFillerUserId);
+        }
+        return new VisibleBatchFixture(batch, currentTask);
+    }
+
+    private void stubCurrentFillerUsers() {
+        AdminUserRespDTO mine = adminUser(10001L, "王歆", CommonStatusEnum.ENABLE.getStatus());
+        AdminUserRespDTO other = adminUser(10002L, "其他填写人", CommonStatusEnum.ENABLE.getStatus());
+        when(adminUserApi.getUserList(List.of(10001L))).thenReturn(List.of(mine));
+        when(adminUserApi.getUserList(List.of(10002L))).thenReturn(List.of(other));
+        when(adminUserApi.getUserMap(any())).thenReturn(Map.of(10001L, mine, 10002L, other));
     }
 
     private AdminUserRespDTO adminUser(Long userId, String nickname, Integer status) {
@@ -4852,6 +5198,10 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
 
     private record Fixture(Long workOrderId, Long routeId, Long routeVersionId, String routeVersionNo,
                            Long productId, String reportId1, String reportId2) {
+    }
+
+    private record VisibleBatchFixture(EdhrBatchExecutionRespVO batch,
+                                       MesProEdhrBatchExecutionTaskDO currentTask) {
     }
 
     private record BatchSlot(String reportId, String formSlotType, String recordCategory,

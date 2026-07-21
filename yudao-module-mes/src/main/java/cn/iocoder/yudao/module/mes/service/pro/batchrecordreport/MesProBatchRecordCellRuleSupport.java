@@ -316,10 +316,10 @@ public final class MesProBatchRecordCellRuleSupport {
             }
             JSONObject existing = cell.getJSONObject(CELL_RULE_KEY);
             if (isReviewedRule(existing)) {
-                suggestions.add(toRuleVO(rowIndex, columnIndex, existing));
+                suggestions.add(withFillFormPlaceholder(toRuleVO(rowIndex, columnIndex, existing), cell));
                 return;
             }
-            suggestions.add(suggestRule(rows, rowIndex, columnIndex, cell));
+            suggestions.add(withFillFormPlaceholder(suggestRule(rows, rowIndex, columnIndex, cell), cell));
         });
         suggestions.sort(ruleComparator());
         return suggestions;
@@ -336,7 +336,8 @@ public final class MesProBatchRecordCellRuleSupport {
             if (isReviewedRule(existing)) {
                 return;
             }
-            BatchRecordReportCellRuleVO suggestion = suggestRule(rows, rowIndex, columnIndex, cell);
+            BatchRecordReportCellRuleVO suggestion = withFillFormPlaceholder(
+                    suggestRule(rows, rowIndex, columnIndex, cell), cell);
             ensureManualFillForm(suggestion, cell, reportCode);
             cell.put(CELL_RULE_KEY, toRuleJson(suggestion));
             counter.value++;
@@ -377,6 +378,12 @@ public final class MesProBatchRecordCellRuleSupport {
         json.put("componentFlag", defaultComponentFlag(valueType, rule.getComponentFlag()));
         json.put("required", Boolean.TRUE.equals(rule.getRequired()));
         json.put("label", StrUtil.trim(rule.getLabel()));
+        if (StrUtil.isNotBlank(rule.getPlaceholder())) {
+            json.put("placeholder", StrUtil.trim(rule.getPlaceholder()));
+        }
+        if (StrUtil.isNotBlank(rule.getHelpText())) {
+            json.put("helpText", StrUtil.trim(rule.getHelpText()));
+        }
         json.put("constraints", mapToJson(rule.getConstraints()));
         JSONObject attachmentRule = mapToJson(rule.getAttachmentRule());
         if (!attachmentRule.isEmpty()) {
@@ -409,6 +416,8 @@ public final class MesProBatchRecordCellRuleSupport {
                 .setComponentFlag(rule.getString("componentFlag"))
                 .setRequired(rule.getBoolean("required"))
                 .setLabel(rule.getString("label"))
+                .setPlaceholder(rule.getString("placeholder"))
+                .setHelpText(rule.getString("helpText"))
                 .setConstraints(constraints)
                 .setAttachmentRule(attachmentRule)
                 .setUnit(rule.getString("unit"))
@@ -621,11 +630,38 @@ public final class MesProBatchRecordCellRuleSupport {
                 .setRequired(false)
                 .setLabel(StrUtil.blankToDefault(StrUtil.trim(label), "第 " + (rowIndex + 1) + " 行第 "
                         + (columnIndex + 1) + " 列"))
+                .setHelpText(defaultHelpText(normalizedValueType,
+                        StrUtil.blankToDefault(StrUtil.trim(label), "第 " + (rowIndex + 1) + " 行第 "
+                                + (columnIndex + 1) + " 列"), unit))
                 .setConstraints(inferConstraints(normalizedValueType, label, unit))
                 .setUnit(unit)
                 .setSource("AUTO")
                 .setConfidence(confidence)
                 .setReviewed(reviewed);
+    }
+
+    private static BatchRecordReportCellRuleVO withFillFormPlaceholder(BatchRecordReportCellRuleVO rule, JSONObject cell) {
+        JSONObject fillForm = cell == null ? null : cell.getJSONObject(FILL_FORM_KEY);
+        if (rule != null && rule.getPlaceholder() == null && fillForm != null
+                && StrUtil.isNotBlank(fillForm.getString("placeholder"))) {
+            rule.setPlaceholder(StrUtil.trim(fillForm.getString("placeholder")));
+        }
+        if (rule != null && rule.getHelpText() == null && fillForm != null
+                && StrUtil.isNotBlank(fillForm.getString("helpText"))) {
+            rule.setHelpText(StrUtil.trim(fillForm.getString("helpText")));
+        }
+        return rule;
+    }
+
+    private static String defaultHelpText(String valueType, String label, String unit) {
+        String normalizedLabel = StrUtil.blankToDefault(StrUtil.trim(label), "");
+        if ("BOOLEAN".equals(normalizeValueType(valueType))) {
+            return "\u6839\u636e\u5b9e\u9645\u60c5\u51b5\u52fe\u9009\u3010" + normalizedLabel + "\u3011";
+        }
+        if ("NUMBER".equals(normalizeValueType(valueType)) && StrUtil.isNotBlank(unit)) {
+            return "\u586b\u5199\u3010" + normalizedLabel + "\u3011\uff0c\u5355\u4f4d\uff1a" + unit;
+        }
+        return "\u586b\u5199\u3010" + normalizedLabel + "\u3011";
     }
 
     private static void syncFillFormWithRule(BatchRecordReportCellRuleVO rule, JSONObject fillForm) {
@@ -636,6 +672,14 @@ public final class MesProBatchRecordCellRuleSupport {
         String label = StrUtil.blankToDefault(StrUtil.trim(rule.getLabel()), "");
         if (StrUtil.isNotBlank(label)) {
             fillForm.put("labelText", label);
+        }
+        if (rule.getPlaceholder() != null) {
+            fillForm.put("placeholder", StrUtil.blankToDefault(StrUtil.trim(rule.getPlaceholder()), ""));
+        } else if (!fillForm.containsKey("placeholder")) {
+            fillForm.put("placeholder", "");
+        }
+        if (rule.getHelpText() != null) {
+            fillForm.put("helpText", StrUtil.blankToDefault(StrUtil.trim(rule.getHelpText()), ""));
         }
         if ("BOOLEAN".equals(valueType)) {
             if (fillForm.get("value") == null || "".equals(fillForm.get("value"))) {

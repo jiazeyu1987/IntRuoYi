@@ -35,7 +35,7 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
     ErrorCode PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED =
             new ErrorCode(1_040_750_412, "eDHR 批次缺少唯一批记录路线");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_SPECIAL_NODE_INVALID =
-            new ErrorCode(1_040_750_414, "普通模板表单不允许跳过");
+            new ErrorCode(1_040_750_414, "必填路线表单不允许跳过");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_STERILIZATION_BATCH_REQUIRED =
             new ErrorCode(1_040_750_415, "灭菌批次必填");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING =
@@ -88,4 +88,12 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_452, "eDHR 统一变更禁止覆盖当前历史版本");
     ErrorCode PRO_EDHR_UNIFIED_CHANGE_STATUS_INVALID =
             new ErrorCode(1_040_750_453, "当前 eDHR 统一变更状态不允许该操作");
+    ErrorCode PRO_EDHR_LOCAL_STATE_SAMPLE_STATE_INVALID =
+            new ErrorCode(1_040_750_454, "本地 eDHR 状态样本枚举无效");
+    ErrorCode PRO_EDHR_LOCAL_STATE_SAMPLE_PROFILE_FORBIDDEN =
+            new ErrorCode(1_040_750_455, "本地 eDHR 状态样本只能在 local profile 创建");
+    ErrorCode PRO_EDHR_LOCAL_STATE_SAMPLE_CONTEXT_FORBIDDEN =
+            new ErrorCode(1_040_750_456, "本地 eDHR 状态样本只能由芋道源码/admin 当前租户创建");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_NOT_VISIBLE =
+            new ErrorCode(1_040_750_457, "当前用户不可查看该 eDHR 批次执行");
 }

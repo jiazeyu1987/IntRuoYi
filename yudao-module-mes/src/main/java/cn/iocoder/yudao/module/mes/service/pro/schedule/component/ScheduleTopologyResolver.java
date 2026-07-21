@@ -38,14 +38,15 @@ public class ScheduleTopologyResolver {
                 safeList(snapshotProcesses).stream()
                         .collect(Collectors.toMap(MesProScheduleOrderProcessDO::getRouteProcessId,
                                 item -> item, (left, right) -> left, LinkedHashMap::new));
-        Map<Long, MesProRouteProcessDO> routeProcessMap = safeList(routeProcesses).stream()
-                .collect(Collectors.toMap(MesProRouteProcessDO::getId,
-                        item -> item, (left, right) -> left, LinkedHashMap::new));
+        Map<Long, MesProRouteProcessDO> routeProcessMap =
+                buildRouteProcessMapByTopologyKey(snapshotProcesses, routeProcesses);
         List<MesProScheduleOrderProcessDO> roots = snapshotMap.values().stream()
                 .filter(item -> Boolean.TRUE.equals(item.getRootProcessFlag()))
                 .filter(item -> item.getPredecessorRouteProcessId() == null)
+                .sorted(Comparator.comparing(MesProScheduleOrderProcessDO::getSort,
+                        Comparator.nullsLast(Integer::compareTo)))
                 .toList();
-        if (roots.size() != 1 || snapshotMap.size() != routeProcessMap.size()) {
+        if (roots.isEmpty() || snapshotMap.size() != routeProcessMap.size()) {
             throw new IllegalStateException("排产工序拓扑快照无效，scheduleOrderId=" + scheduleOrder.getId());
         }
         Map<Long, List<MesProScheduleOrderProcessDO>> children = snapshotMap.values().stream()
@@ -54,7 +55,9 @@ public class ScheduleTopologyResolver {
                         LinkedHashMap::new, Collectors.toList()));
         List<MesProRouteProcessDO> ordered = new ArrayList<>();
         Queue<Long> pending = new ArrayDeque<>();
-        pending.add(roots.get(0).getRouteProcessId());
+        roots.stream()
+                .map(MesProScheduleOrderProcessDO::getRouteProcessId)
+                .forEach(pending::add);
         while (!pending.isEmpty()) {
             Long routeProcessId = pending.remove();
             MesProRouteProcessDO routeProcess = routeProcessMap.get(routeProcessId);
@@ -68,7 +71,7 @@ public class ScheduleTopologyResolver {
                     .map(MesProScheduleOrderProcessDO::getRouteProcessId)
                     .forEach(pending::add);
         }
-        if (ordered.size() != routeProcesses.size()) {
+        if (ordered.size() != routeProcessMap.size()) {
             throw new IllegalStateException("排产工序拓扑快照存在断点或循环，scheduleOrderId=" + scheduleOrder.getId());
         }
         return ordered;
@@ -90,9 +93,11 @@ public class ScheduleTopologyResolver {
                 .map(MesProScheduleOrderProcessDO::getRouteProcessId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, MesProRouteProcessDO> routeProcessMap =
+                buildRouteProcessMapByTopologyKey(snapshotProcesses, routeProcesses);
         if (routeProcessIds.size() != safeList(routeProcesses).size()
                 || snapshotRouteProcessIds.size() != safeList(snapshotProcesses).size()
-                || !routeProcessIds.equals(snapshotRouteProcessIds)) {
+                || routeProcessMap.size() != snapshotRouteProcessIds.size()) {
             return "排产工序拓扑快照无效，scheduleOrderId=" + scheduleOrder.getId();
         }
         List<MesProScheduleOrderProcessDO> roots = safeList(snapshotProcesses).stream()
@@ -101,7 +106,7 @@ public class ScheduleTopologyResolver {
                 .toList();
         boolean rootFlagsConsistent = safeList(snapshotProcesses).stream().allMatch(item ->
                 Boolean.TRUE.equals(item.getRootProcessFlag()) == (item.getPredecessorRouteProcessId() == null));
-        if (roots.size() != 1 || !rootFlagsConsistent) {
+        if (roots.isEmpty() || !rootFlagsConsistent) {
             return "排产工序拓扑快照无效，scheduleOrderId=" + scheduleOrder.getId();
         }
         for (MesProScheduleOrderProcessDO process : safeList(snapshotProcesses)) {
@@ -118,7 +123,9 @@ public class ScheduleTopologyResolver {
                         Collectors.mapping(MesProScheduleOrderProcessDO::getRouteProcessId, Collectors.toList())));
         Set<Long> visited = new LinkedHashSet<>();
         Queue<Long> pending = new ArrayDeque<>();
-        pending.add(roots.get(0).getRouteProcessId());
+        roots.stream()
+                .map(MesProScheduleOrderProcessDO::getRouteProcessId)
+                .forEach(pending::add);
         while (!pending.isEmpty()) {
             Long routeProcessId = pending.remove();
             if (!visited.add(routeProcessId)) {
@@ -126,10 +133,49 @@ public class ScheduleTopologyResolver {
             }
             pending.addAll(children.getOrDefault(routeProcessId, Collections.emptyList()));
         }
-        if (visited.size() != routeProcessIds.size()) {
+        if (visited.size() != routeProcessMap.size()) {
             return "排产工序拓扑快照存在断点或循环，scheduleOrderId=" + scheduleOrder.getId();
         }
         return null;
+    }
+
+    private Map<Long, MesProRouteProcessDO> buildRouteProcessMapByTopologyKey(
+            List<MesProScheduleOrderProcessDO> snapshotProcesses,
+            List<MesProRouteProcessDO> routeProcesses) {
+        List<MesProScheduleOrderProcessDO> safeSnapshotProcesses = safeList(snapshotProcesses);
+        List<MesProRouteProcessDO> safeRouteProcesses = safeList(routeProcesses);
+        if (safeSnapshotProcesses.size() != safeRouteProcesses.size()) {
+            return Collections.emptyMap();
+        }
+        Map<Long, MesProRouteProcessDO> routeProcessById = safeRouteProcesses.stream()
+                .filter(routeProcess -> routeProcess.getId() != null)
+                .collect(Collectors.toMap(MesProRouteProcessDO::getId, item -> item,
+                        (left, right) -> left, LinkedHashMap::new));
+        Map<Integer, List<MesProRouteProcessDO>> routeProcessesBySort = safeRouteProcesses.stream()
+                .filter(routeProcess -> routeProcess.getSort() != null)
+                .collect(Collectors.groupingBy(MesProRouteProcessDO::getSort,
+                        LinkedHashMap::new, Collectors.toList()));
+        Map<Long, MesProRouteProcessDO> routeProcessMap = new LinkedHashMap<>();
+        Set<Long> mappedRuntimeRouteProcessIds = new LinkedHashSet<>();
+        for (MesProScheduleOrderProcessDO snapshotProcess : safeSnapshotProcesses) {
+            if (snapshotProcess.getRouteProcessId() == null) {
+                return Collections.emptyMap();
+            }
+            MesProRouteProcessDO routeProcess = routeProcessById.get(snapshotProcess.getRouteProcessId());
+            if (routeProcess == null && snapshotProcess.getSort() != null) {
+                List<MesProRouteProcessDO> sortMatches =
+                        routeProcessesBySort.getOrDefault(snapshotProcess.getSort(), Collections.emptyList());
+                if (sortMatches.size() == 1) {
+                    routeProcess = sortMatches.get(0);
+                }
+            }
+            if (routeProcess == null || routeProcess.getId() == null
+                    || !mappedRuntimeRouteProcessIds.add(routeProcess.getId())
+                    || routeProcessMap.put(snapshotProcess.getRouteProcessId(), routeProcess) != null) {
+                return Collections.emptyMap();
+            }
+        }
+        return routeProcessMap;
     }
 
     private static <T> List<T> safeList(List<T> items) {

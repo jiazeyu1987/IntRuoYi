@@ -99,7 +99,6 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_POSITION_UPLOADER_MAPPING_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DRAWING_PDF_FILE_INVALID;
@@ -1455,21 +1454,23 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void previewRoute_authorizedRepresentativeWithSubmitterContext_failFast() {
+    void previewRoute_authorizedRepresentative_usesDccAssignmentInsteadOfRuntimeResolver() {
         when(categoryMapper.selectById(10L)).thenReturn(DccFileCategoryDO.builder()
                 .id(10L).active(Boolean.TRUE).source("LOCAL").build());
         when(routeMapper.selectLatestActiveByCategoryId(10L)).thenReturn(
                 DccCategoryApprovalRouteDO.builder().id(30L).categoryId(10L).versionNo(2).active(Boolean.TRUE).build());
         when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
                 routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "POSITION", 900334L)));
-        when(positionRuntimeResolver.isUploaderDerivedPosition(900334L)).thenReturn(Boolean.TRUE);
-        when(positionRuntimeResolver.resolveUserIds(900334L, 99L, false))
-                .thenThrow(new cn.iocoder.yudao.framework.common.exception.ServiceException(
-                        APPROVAL_POSITION_UPLOADER_MAPPING_INVALID.getCode(),
-                        "Approval position runtime mapping failed: 部门授权代表 requires an assigned IntAuth quality system approver"));
+        when(positionRuntimeResolver.isUploaderDerivedPosition(900334L)).thenReturn(Boolean.FALSE);
+        when(positionAssignmentMapper.selectActiveListByPositionId(900334L)).thenReturn(List.of(
+                DccPositionAssignmentDO.builder().id(61L).positionId(900334L)
+                        .assignmentType("USER").userId(301L).active(Boolean.TRUE).build()));
 
-        assertServiceException(() -> workflowService.previewRoute(99L, 10L), APPROVAL_POSITION_UPLOADER_MAPPING_INVALID,
-                "部门授权代表 requires an assigned IntAuth quality system approver");
+        List<DccControlledFileRoutePreviewRespVO> respVOS = workflowService.previewRoute(99L, 10L);
+
+        assertEquals(1, respVOS.size());
+        assertEquals(List.of(301L), respVOS.get(0).getResolvedUserIds());
+        verify(positionRuntimeResolver, never()).resolveUserIds(900334L, 99L, false);
     }
 
     @Test

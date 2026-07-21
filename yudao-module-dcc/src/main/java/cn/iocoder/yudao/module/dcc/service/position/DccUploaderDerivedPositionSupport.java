@@ -14,11 +14,6 @@ public final class DccUploaderDerivedPositionSupport {
             "部门负责人",
             "编制部门负责人"
     );
-    private static final Set<String> AUTHORIZED_REPRESENTATIVE_POSITION_NAMES = Set.of(
-            "部门授权代表",
-            "授权代表"
-    );
-
     private DccUploaderDerivedPositionSupport() {
     }
 
@@ -29,8 +24,7 @@ public final class DccUploaderDerivedPositionSupport {
     public static boolean isUploaderDerivedPositionName(String positionName) {
         String normalizedName = StrUtil.trimToEmpty(positionName);
         return DIRECT_MANAGER_POSITION_NAMES.contains(normalizedName)
-                || DEPARTMENT_SCOPED_POSITION_NAMES.contains(normalizedName)
-                || AUTHORIZED_REPRESENTATIVE_POSITION_NAMES.contains(normalizedName);
+                || DEPARTMENT_SCOPED_POSITION_NAMES.contains(normalizedName);
     }
 
     public static boolean isDirectManagerPositionName(String positionName) {
@@ -39,10 +33,6 @@ public final class DccUploaderDerivedPositionSupport {
 
     public static boolean isDepartmentScopedPositionName(String positionName) {
         return DEPARTMENT_SCOPED_POSITION_NAMES.contains(StrUtil.trimToEmpty(positionName));
-    }
-
-    public static boolean isAuthorizedRepresentativePositionName(String positionName) {
-        return AUTHORIZED_REPRESENTATIVE_POSITION_NAMES.contains(StrUtil.trimToEmpty(positionName));
     }
 
 }

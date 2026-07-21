@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProduction
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
@@ -31,6 +32,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderD
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
@@ -66,8 +68,10 @@ import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.RouteSnapshotResolver;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleApplyGuard;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleDefaultCompatibilityPolicy;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleInputAssembler;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleTopologyResolver;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
@@ -79,6 +83,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -113,6 +118,12 @@ class MesProAutoScheduleAlgorithmContractTest {
     @Spy private ScheduleTopologyResolver scheduleTopologyResolver = new ScheduleTopologyResolver();
     @Spy private ScheduleApplyGuard scheduleApplyGuard = new ScheduleApplyGuard();
     @Spy private ScheduleDefaultCompatibilityPolicy scheduleDefaultCompatibilityPolicy = new ScheduleDefaultCompatibilityPolicy();
+    @Spy private ScheduleInputAssembler scheduleInputAssembler =
+            new ScheduleInputAssembler(scheduleDefaultCompatibilityPolicy);
+    @Spy private CapacityWindowAllocator capacityWindowAllocator = new CapacityWindowAllocator();
+    @Spy private SchedulePlanner schedulePlanner = new SchedulePlanner();
+    @InjectMocks private ScheduleApplier scheduleApplier;
+    private RouteSnapshotResolver routeSnapshotResolver;
 
     @Mock private MesProWorkOrderService workOrderService;
     @Mock private MesProWorkOrderMapper workOrderMapper;
@@ -122,6 +133,7 @@ class MesProAutoScheduleAlgorithmContractTest {
     @Mock private MesWmMaterialStockMapper materialStockMapper;
     @Mock private MesProRouteProductService routeProductService;
     @Mock private MesProRouteProcessService routeProcessService;
+    @Mock private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
     @Mock private MesProRouteService routeService;
     @Mock private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Mock private MesProRouteFlowConfigMapper routeFlowConfigMapper;
@@ -167,6 +179,26 @@ class MesProAutoScheduleAlgorithmContractTest {
                         org.mockito.ArgumentMatchers.nullable(Long.class)))
                 .thenAnswer(invocation -> resolveRouteProcess(
                         invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2)));
+        org.mockito.Mockito.lenient().when(routeProcessService.resolveFrozenRouteProcess(
+                        org.mockito.ArgumentMatchers.nullable(Long.class),
+                        org.mockito.ArgumentMatchers.nullable(Long.class),
+                        org.mockito.ArgumentMatchers.nullable(Long.class)))
+                .thenAnswer(invocation -> resolveRouteProcess(
+                        invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2)));
+        lenient().when(routeProcessFlowEdgeMapper.selectListByRouteId(anyLong()))
+                .thenReturn(List.of(routeEdge(30L, 31L, 1)));
+        routeSnapshotResolver = new RouteSnapshotResolver(routeProcessService, routeProcessFlowEdgeMapper);
+        ReflectionTestUtils.setField(autoScheduleService, "routeSnapshotResolver", routeSnapshotResolver);
+        ReflectionTestUtils.setField(autoScheduleService, "schedulePlanner", schedulePlanner);
+        ReflectionTestUtils.setField(autoScheduleService, "scheduleApplier", scheduleApplier);
+        long[] generatedTaskIdSequence = {90_000L};
+        lenient().doAnswer(invocation -> {
+            MesProTaskDO task = invocation.getArgument(0);
+            if (task.getId() == null) {
+                task.setId(generatedTaskIdSequence[0]++);
+            }
+            return 1;
+        }).when(taskMapper).insert(any(MesProTaskDO.class));
         urgentWorkOrder = MesProWorkOrderDO.builder().id(1L).code("WO-URGENT").productId(100L)
                 .quantity(new BigDecimal("10")).clientId(10L).build();
         laterWorkOrder = MesProWorkOrderDO.builder().id(2L).code("WO-LATER").productId(100L)
@@ -289,6 +321,14 @@ class MesProAutoScheduleAlgorithmContractTest {
         return result;
     }
 
+    private MesProRouteProcessFlowEdgeDO routeEdge(Long sourceRouteProcessId, Long targetRouteProcessId, Integer sort) {
+        return MesProRouteProcessFlowEdgeDO.builder()
+                .sourceRouteProcessId(sourceRouteProcessId)
+                .targetRouteProcessId(targetRouteProcessId)
+                .sort(sort)
+                .build();
+    }
+
     private MesProRouteProcessDO resolveRouteProcess(Long routeProcessId, Long routeId, Long processId) {
         List<MesProRouteProcessDO> routeProcesses = routeProcessService.getRouteProcessListByRouteId(routeId);
         if (routeProcesses != null) {
@@ -329,8 +369,8 @@ class MesProAutoScheduleAlgorithmContractTest {
         assertEquals(2L, tasks.get(2).getWorkOrderId());
         assertEquals(LocalDateTime.of(2026, 5, 13, 8, 0), tasks.get(0).getStartTime());
         assertEquals(LocalDateTime.of(2026, 5, 13, 10, 0), tasks.get(0).getEndTime());
-        assertEquals(LocalDateTime.of(2026, 5, 13, 8, 0), tasks.get(1).getStartTime());
-        assertEquals(LocalDateTime.of(2026, 5, 13, 9, 0), tasks.get(1).getEndTime());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 10, 0), tasks.get(1).getStartTime());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 11, 0), tasks.get(1).getEndTime());
 
         ArgumentCaptor<MesProScheduleOrderDO> orderCaptor = ArgumentCaptor.forClass(MesProScheduleOrderDO.class);
         verify(scheduleOrderMapper, org.mockito.Mockito.atLeast(2)).updateById(orderCaptor.capture());
@@ -338,7 +378,7 @@ class MesProAutoScheduleAlgorithmContractTest {
                 .filter(order -> Long.valueOf(501L).equals(order.getId()))
                 .findFirst().orElseThrow();
         assertEquals(LocalDateTime.of(2026, 5, 13, 8, 0), urgentUpdate.getPlannedStartTime());
-        assertEquals(LocalDateTime.of(2026, 5, 13, 10, 0), urgentUpdate.getPlannedEndTime());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 11, 0), urgentUpdate.getPlannedEndTime());
         assertEquals(LocalDateTime.of(2026, 5, 14, 13, 0), urgentUpdate.getLatestStartTime());
         assertFalse(urgentUpdate.getDelayRiskFlag());
         assertFalse(urgentUpdate.getStartRiskFlag());
@@ -410,8 +450,8 @@ class MesProAutoScheduleAlgorithmContractTest {
         assertEquals(1, infiniteTasks.size());
         assertEquals(LocalDateTime.of(2026, 5, 13, 20, 0), finiteTasks.get(0).getStartDate());
         assertEquals(LocalDateTime.of(2026, 5, 13, 22, 0), finiteTasks.get(0).getEndDate());
-        assertEquals(LocalDateTime.of(2026, 5, 13, 20, 0), infiniteTasks.get(0).getStartDate());
-        assertEquals(LocalDateTime.of(2026, 5, 13, 21, 0), infiniteTasks.get(0).getEndDate());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 22, 0), infiniteTasks.get(0).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 23, 0), infiniteTasks.get(0).getEndDate());
     }
 
     @Test
@@ -460,6 +500,7 @@ class MesProAutoScheduleAlgorithmContractTest {
     @Test
     void preview_shouldPreferNightWindowsForEveryFiniteNightShiftSegment() {
         urgentWorkOrder.setQuantity(new BigDecimal("50"));
+        urgentOrder = scheduleOrder(501L, 1L, LocalDate.of(2026, 5, 20), null);
         lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L))).thenReturn(List.of(urgentOrder));
         MesProScheduleOrderProcessDO nightProcess = scheduleOrderProcess(601L, 501L, 300L, 1,
                 MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(), new BigDecimal("5"), null, null, true);
@@ -620,8 +661,8 @@ class MesProAutoScheduleAlgorithmContractTest {
         List<GanttDataRespVO> infiniteTasks = processTasks(preview, 1L, 301L);
         assertEquals(LocalDateTime.of(2026, 5, 13, 8, 0), finiteTasks.get(0).getStartDate());
         assertEquals(LocalDateTime.of(2026, 5, 13, 10, 0), finiteTasks.get(0).getEndDate());
-        assertEquals(LocalDateTime.of(2026, 5, 13, 8, 0), infiniteTasks.get(0).getStartDate());
-        assertEquals(LocalDateTime.of(2026, 5, 13, 9, 0), infiniteTasks.get(0).getEndDate());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 10, 0), infiniteTasks.get(0).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 11, 0), infiniteTasks.get(0).getEndDate());
     }
 
     @Test
@@ -665,7 +706,7 @@ class MesProAutoScheduleAlgorithmContractTest {
 
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(req(List.of(501L), LocalDateTime.of(2026, 5, 13, 8, 0)));
 
-        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), () -> String.valueOf(preview.getIssues()));
         List<GanttDataRespVO> tasks = preview.getTasks().stream()
                 .filter(task -> Integer.valueOf(303).equals(task.getType()))
                 .toList();
@@ -699,15 +740,15 @@ class MesProAutoScheduleAlgorithmContractTest {
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(
                 req(List.of(501L), LocalDateTime.of(2026, 5, 13, 8, 0)));
 
-        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), () -> String.valueOf(preview.getIssues()));
         List<GanttDataRespVO> tasks = preview.getTasks().stream()
                 .filter(task -> Integer.valueOf(303).equals(task.getType()))
                 .toList();
         assertEquals(2, tasks.size());
         assertEquals(LocalDateTime.of(2026, 5, 13, 8, 0), tasks.get(0).getStartDate());
         assertEquals(LocalDateTime.of(2026, 5, 13, 10, 0), tasks.get(0).getEndDate());
-        assertEquals(LocalDateTime.of(2026, 5, 13, 8, 0), tasks.get(1).getStartDate());
-        assertEquals(LocalDateTime.of(2026, 5, 13, 8, 30), tasks.get(1).getEndDate());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 10, 0), tasks.get(1).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 10, 30), tasks.get(1).getEndDate());
     }
 
     @Test
@@ -734,7 +775,7 @@ class MesProAutoScheduleAlgorithmContractTest {
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(
                 req(List.of(501L), LocalDateTime.of(2026, 5, 13, 8, 0)));
 
-        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), () -> String.valueOf(preview.getIssues()));
         assertEquals(2, preview.getSummary().getGeneratedTaskCount());
         List<GanttDataRespVO> tasks = preview.getTasks().stream()
                 .filter(task -> Integer.valueOf(303).equals(task.getType()))
@@ -759,8 +800,8 @@ class MesProAutoScheduleAlgorithmContractTest {
         assertEquals(LocalDateTime.of(2026, 5, 13, 16, 0), finiteTasks.get(0).getEndDate());
         assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), finiteTasks.get(1).getStartDate());
         assertEquals(LocalDateTime.of(2026, 5, 14, 9, 0), finiteTasks.get(1).getEndDate());
-        assertEquals(LocalDateTime.of(2026, 5, 13, 15, 0), infiniteTasks.get(0).getStartDate());
-        assertEquals(LocalDateTime.of(2026, 5, 13, 15, 30), infiniteTasks.get(0).getEndDate());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 9, 0), infiniteTasks.get(0).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 9, 30), infiniteTasks.get(0).getEndDate());
     }
 
     private MesProAutoSchedulePreviewReqVO req() {
@@ -798,6 +839,7 @@ class MesProAutoScheduleAlgorithmContractTest {
     private MesProScheduleOrderDO scheduleOrder(Long id, Long workOrderId, LocalDate promiseDate, Integer priorityNo) {
         return MesProScheduleOrderDO.builder()
                 .id(id).workOrderId(workOrderId).productId(100L).quantity(new BigDecimal("10"))
+                .routeId(200L)
                 .promiseDate(promiseDate).priorityNo(priorityNo)
                 .routeVersionId(700L)
                 .routeStatus(MesProScheduleOrderRouteStatusEnum.READY.getStatus())
