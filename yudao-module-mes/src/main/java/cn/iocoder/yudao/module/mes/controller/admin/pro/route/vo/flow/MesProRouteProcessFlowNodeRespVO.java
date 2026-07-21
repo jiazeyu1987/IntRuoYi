@@ -13,6 +13,13 @@ public class MesProRouteProcessFlowNodeRespVO {
 
     private String processName;
 
+    /**
+     * 当前路线工序显式绑定的工作站编号。
+     *
+     * <p>{@link #workstationId} 可用于展示同工序可用工作站，不能作为路线工序已经绑定的判断依据。</p>
+     */
+    private Long routeProcessWorkstationId;
+
     private Long workstationId;
 
     private String workstationCode;

@@ -38,6 +38,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -159,6 +160,7 @@ class MesProRouteProcessFlowServiceImplTest {
         assertEquals(111L, graph.getNodes().get(0).getRouteProcessId());
         assertEquals("PROC-1001", graph.getNodes().get(0).getProcessCode());
         assertEquals(81001L, graph.getNodes().get(0).getWorkstationId());
+        assertEquals(81001L, graph.getNodes().get(0).getRouteProcessWorkstationId());
         assertEquals("WS-CAND-001", graph.getNodes().get(0).getWorkstationCode());
         assertEquals("候选首工序工作站", graph.getNodes().get(0).getWorkstationName());
         assertEquals(10, graph.getNodes().get(0).getX());
@@ -222,6 +224,7 @@ class MesProRouteProcessFlowServiceImplTest {
         MesProRouteProcessFlowGraphRespVO graph = flowService.getGraph(routeId, candidateRouteVersionId);
 
         assertEquals(81001L, graph.getNodes().get(0).getWorkstationId());
+        assertNull(graph.getNodes().get(0).getRouteProcessWorkstationId());
         assertEquals("WS-ALIAS-001", graph.getNodes().get(0).getWorkstationCode());
         assertEquals("历史同编码工序工作站", graph.getNodes().get(0).getWorkstationName());
     }

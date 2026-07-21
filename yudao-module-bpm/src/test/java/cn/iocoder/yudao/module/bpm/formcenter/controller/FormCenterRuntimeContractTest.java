@@ -201,4 +201,12 @@ class FormCenterRuntimeContractTest {
                 "tenantId must not be required from the client; runtime resolves it from TenantContextHolder");
     }
 
+    @Test
+    void templateImportContractUsesSystemGeneratedVersionNumber() throws Exception {
+        Assertions.assertThrows(NoSuchFieldException.class,
+                () -> FormCenterTemplateImportReqVO.class.getDeclaredField("versionNo"),
+                "导入模板不允许再暴露手工版本号字段，版本号必须由系统自动生成");
+        FormCenterTemplateImportReqVO.class.getDeclaredField("selectedTemplateId");
+    }
+
 }
