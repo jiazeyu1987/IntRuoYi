@@ -68,11 +68,13 @@ class MesProRouteControlledContentAdapterTest {
     @Test
     void recordSubmittedAndWithdrawn_shouldMirrorReviewStateAndReturnToDraft() {
         MesProRouteVersionDO candidate = draftCandidate(activeVersion());
+        ControlledContentKey key = routeKey(candidate.getRouteId());
+        when(lifecycleCoreService.getVersionRef(key, candidate.getId()))
+                .thenReturn(ControlledContentVersionRefDO.builder().id(7002L).build());
 
         adapter.recordSubmitted(candidate, 502L, "route-approval-502");
         adapter.recordWithdrawn(candidate, 503L);
 
-        ControlledContentKey key = routeKey(candidate.getRouteId());
         verify(lifecycleCoreService).transitionVersionRef(key, candidate.getId(),
                 ControlledContentCanonicalStatus.IN_REVIEW,
                 MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL,
@@ -85,20 +87,68 @@ class MesProRouteControlledContentAdapterTest {
     }
 
     @Test
+    void recordSubmitted_shouldRegisterHistoricalDraftCandidateRefBeforeSubmit() {
+        MesProRouteVersionDO active = activeVersion();
+        MesProRouteVersionDO candidate = draftCandidate(active);
+        ControlledContentKey key = routeKey(candidate.getRouteId());
+        when(lifecycleCoreService.getVersionRef(key, candidate.getId())).thenReturn(null);
+        when(lifecycleCoreService.getActiveRef(key)).thenReturn(ControlledContentVersionRefDO.builder()
+                .id(7001L)
+                .nativeVersionId(active.getId())
+                .build());
+
+        adapter.recordSubmitted(candidate, 502L, null);
+
+        verify(lifecycleCoreService).createCandidateRef(key, candidate.getRouteId(), candidate.getId(),
+                candidate.getVersionNo(), MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT,
+                7001L, active.getId(), 502L, "route version historical draft registered before submission");
+        verify(lifecycleCoreService).transitionVersionRef(key, candidate.getId(),
+                ControlledContentCanonicalStatus.IN_REVIEW,
+                MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL,
+                ControlledContentTransitionAction.SUBMIT, 502L, "route version submitted",
+                null);
+    }
+
+    @Test
     void recordRejectedAndCancelled_shouldCloseOpenCandidateInPlatform() {
         MesProRouteVersionDO candidate = draftCandidate(activeVersion());
         candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_REJECTED);
         candidate.setApprovalProcessInstanceId("route-approval-505");
+        ControlledContentKey key = routeKey(candidate.getRouteId());
+        when(lifecycleCoreService.getVersionRef(key, candidate.getId()))
+                .thenReturn(ControlledContentVersionRefDO.builder().id(7002L).build());
 
         adapter.recordRejected(candidate, 505L, "资料不完整", "approval-event-505");
         adapter.recordCancelled(candidate, 506L);
 
-        ControlledContentKey key = routeKey(candidate.getRouteId());
         verify(lifecycleCoreService).transitionVersionRefByDomainEvent(key, candidate.getId(),
                 ControlledContentCanonicalStatus.IN_REVIEW, ControlledContentCanonicalStatus.REJECTED,
                 MesProRouteVersionLifecycleServiceImpl.STATUS_REJECTED,
                 ControlledContentTransitionAction.REJECT, 505L, "资料不完整",
                 "route-approval-505", "approval-event-505");
+        verify(lifecycleCoreService).transitionVersionRef(key, candidate.getId(),
+                ControlledContentCanonicalStatus.CANCELLED,
+                MesProRouteVersionLifecycleServiceImpl.STATUS_CANCELLED,
+                ControlledContentTransitionAction.CANCEL, 506L, "route version candidate cancelled",
+                null);
+    }
+
+    @Test
+    void recordCancelled_shouldRegisterHistoricalDraftCandidateRefBeforeCancel() {
+        MesProRouteVersionDO active = activeVersion();
+        MesProRouteVersionDO candidate = draftCandidate(active);
+        ControlledContentKey key = routeKey(candidate.getRouteId());
+        when(lifecycleCoreService.getVersionRef(key, candidate.getId())).thenReturn(null);
+        when(lifecycleCoreService.getActiveRef(key)).thenReturn(ControlledContentVersionRefDO.builder()
+                .id(7001L)
+                .nativeVersionId(active.getId())
+                .build());
+
+        adapter.recordCancelled(candidate, 506L);
+
+        verify(lifecycleCoreService).createCandidateRef(key, candidate.getRouteId(), candidate.getId(),
+                candidate.getVersionNo(), MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT,
+                7001L, active.getId(), 506L, "route version historical draft registered before cancellation");
         verify(lifecycleCoreService).transitionVersionRef(key, candidate.getId(),
                 ControlledContentCanonicalStatus.CANCELLED,
                 MesProRouteVersionLifecycleServiceImpl.STATUS_CANCELLED,

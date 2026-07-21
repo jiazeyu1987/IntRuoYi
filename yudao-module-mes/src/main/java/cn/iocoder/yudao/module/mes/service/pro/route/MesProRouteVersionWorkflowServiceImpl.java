@@ -122,11 +122,11 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
         }
         Long submitterUserId = requireLoginUserId();
         LocalDateTime submittedTime = LocalDateTime.now();
+        platformAdapter.recordSubmitted(candidate, submitterUserId, null);
         candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL);
         candidate.setSubmittedBy(submitterUserId);
         candidate.setSubmittedTime(submittedTime);
         candidate.setApprovalProcessInstanceId(null);
-        platformAdapter.recordSubmitted(candidate, submitterUserId, null);
 
         MesProRouteVersionDO update = new MesProRouteVersionDO();
         update.setId(candidate.getId());

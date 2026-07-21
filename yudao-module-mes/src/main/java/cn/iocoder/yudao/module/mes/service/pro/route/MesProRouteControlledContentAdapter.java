@@ -46,7 +46,10 @@ public class MesProRouteControlledContentAdapter {
 
     public void recordSubmitted(MesProRouteVersionDO candidate, Long actorId, String approvalProcessInstanceId) {
         requireVersion(candidate, "candidate");
-        lifecycleCoreService.transitionVersionRef(routeKey(candidate), candidate.getId(),
+        ControlledContentKey key = routeKey(candidate);
+        ensureHistoricalDraftCandidateRef(candidate, actorId, key,
+                "route version historical draft registered before submission");
+        lifecycleCoreService.transitionVersionRef(key, candidate.getId(),
                 ControlledContentCanonicalStatus.IN_REVIEW, MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL,
                 ControlledContentTransitionAction.SUBMIT, actorId, "route version submitted",
                 approvalProcessInstanceId);
@@ -80,7 +83,9 @@ public class MesProRouteControlledContentAdapter {
 
     public void recordCancelled(MesProRouteVersionDO candidate, Long actorId) {
         requireVersion(candidate, "candidate");
-        lifecycleCoreService.transitionVersionRef(routeKey(candidate), candidate.getId(),
+        ControlledContentKey key = routeKey(candidate);
+        ensureHistoricalDraftCandidateRef(candidate, actorId, key);
+        lifecycleCoreService.transitionVersionRef(key, candidate.getId(),
                 ControlledContentCanonicalStatus.CANCELLED, MesProRouteVersionLifecycleServiceImpl.STATUS_CANCELLED,
                 ControlledContentTransitionAction.CANCEL, actorId, "route version candidate cancelled",
                 null);
@@ -103,6 +108,32 @@ public class MesProRouteControlledContentAdapter {
             throw new IllegalArgumentException("routeId is required for route controlled content lifecycle");
         }
         return ControlledContentKey.of(tenantId, ControlledContentType.MES_ROUTE, String.valueOf(version.getRouteId()));
+    }
+
+    private void ensureHistoricalDraftCandidateRef(MesProRouteVersionDO candidate, Long actorId,
+                                                   ControlledContentKey key) {
+        ensureHistoricalDraftCandidateRef(candidate, actorId, key,
+                "route version historical draft registered before cancellation");
+    }
+
+    private void ensureHistoricalDraftCandidateRef(MesProRouteVersionDO candidate, Long actorId,
+                                                   ControlledContentKey key, String reason) {
+        ControlledContentVersionRefDO existingRef = lifecycleCoreService.getVersionRef(key, candidate.getId());
+        if (existingRef != null) {
+            return;
+        }
+        if (!MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(candidate.getLifecycleStatus())) {
+            throw new IllegalStateException("controlled content ref does not exist for non-draft route candidate: "
+                    + candidate.getRouteId() + "/" + candidate.getId() + "/" + candidate.getLifecycleStatus());
+        }
+        ControlledContentVersionRefDO activeRef = lifecycleCoreService.getActiveRef(key);
+        if (activeRef == null) {
+            throw new IllegalStateException("controlled content active ref does not exist for route: "
+                    + candidate.getRouteId());
+        }
+        lifecycleCoreService.createCandidateRef(key, candidate.getRouteId(), candidate.getId(),
+                candidate.getVersionNo(), candidate.getLifecycleStatus(), activeRef.getId(),
+                candidate.getSourceRouteVersionId(), actorId, reason);
     }
 
     private void requireVersion(MesProRouteVersionDO version, String role) {
