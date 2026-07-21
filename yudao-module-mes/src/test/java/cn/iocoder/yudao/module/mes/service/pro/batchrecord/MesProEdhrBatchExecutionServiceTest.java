@@ -1708,6 +1708,53 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void prepareSpecialNodeAttachmentUpload_allowsClosedBatchBeforeRelease() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-SPECIAL-UPLOAD-CLOSED-BEFORE-RELEASE")
+                .setRouteId(fixture.routeId()));
+        EdhrBatchExecutionTaskRespVO sterilization = batch.getTasks().stream()
+                .filter(task -> "STERILIZATION_REPORT".equals(task.getNodeType()))
+                .findFirst()
+                .orElseThrow();
+        markBatchOwner(batch.getId(), 188L);
+        batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                .setId(sterilization.getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED));
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
+                .setId(batch.getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED));
+        byte[] content = "closed before release special attachment".getBytes(StandardCharsets.UTF_8);
+        String directory = "edhr/special-nodes/" + batch.getId() + "/" + sterilization.getId() + "/attachments";
+        when(fileService.createFileAndReturnId(content, "closed-before-release.pdf", directory, "application/pdf"))
+                .thenReturn(9203L);
+        when(fileService.getFile(9203L)).thenReturn(FileDO.builder()
+                .id(9203L)
+                .configId(28L)
+                .name("closed-before-release.pdf")
+                .path(directory + "/closed-before-release.pdf")
+                .url("http://127.0.0.1:9000/yudao/" + directory + "/closed-before-release.pdf")
+                .type("application/pdf")
+                .size((long) content.length)
+                .build());
+
+        MesProEdhrSpecialNodeAttachmentPrepareUploadResult result;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(188L);
+            result = batchExecutionService.prepareSpecialNodeAttachmentUpload(
+                    new MesProEdhrSpecialNodeAttachmentPrepareUploadCommand()
+                            .setTaskId(sterilization.getId())
+                            .setFileName("closed-before-release.pdf")
+                            .setContentType("application/pdf")
+                            .setContent(content));
+        }
+
+        assertEquals(9203L, result.getFileId());
+        assertTrue(result.getUploadToken().contains(String.valueOf(sterilization.getId())));
+    }
+
+    @Test
     void completeSpecialNode_persistsAttachmentsAndArchiveManifestContainsSpecialEvidence() {
         Fixture fixture = insertRouteFixture(true, true);
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()

@@ -1195,7 +1195,22 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     private MesProEdhrBatchExecutionTaskDO validateTaskForSpecialAttachmentUpload(Long taskId) {
-        MesProEdhrBatchExecutionTaskDO task = validateSpecialNodeTaskBeforeRelease(taskId);
+        MesProEdhrBatchExecutionTaskDO task = batchTaskMapper.selectByIdForUpdate(taskId);
+        if (task == null) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_NOT_EXISTS);
+        }
+        MesProEdhrBatchExecutionDO batch = validateBatchExists(task.getBatchExecutionId());
+        if (Objects.equals(batch.getStatus(), BATCH_STATUS_ARCHIVED)
+                || Objects.equals(batch.getStatus(), BATCH_STATUS_REJECTED)
+                || Objects.equals(batch.getStatus(), BATCH_STATUS_VOIDED)) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
+        }
+        MesProEdhrReleaseTransactionDO releaseTransaction =
+                releaseTransactionMapper.selectByBatchExecutionId(batch.getId());
+        if (releaseTransaction != null
+                && MesProEdhrReleaseServiceImpl.STATUS_RELEASED.equals(releaseTransaction.getReleaseStatus())) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
+        }
         if (Objects.equals(task.getStatus(), TASK_STATUS_BLOCKED)) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
         }
