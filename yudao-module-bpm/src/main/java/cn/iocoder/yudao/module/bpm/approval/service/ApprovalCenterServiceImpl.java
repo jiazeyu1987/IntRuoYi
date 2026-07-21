@@ -158,7 +158,7 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
     }
 
     private boolean hasApprovalAdminRole(Long loginUserId) {
-        return permissionApi.hasAnyRolesOrSuperAdmin(loginUserId, RoleCodeEnum.APPROVAL_ADMIN.getCode());
+        return permissionApi.hasAnyRoles(loginUserId, RoleCodeEnum.APPROVAL_ADMIN.getCode());
     }
 
     private static void assertViewSupported(ApprovalTaskProvider provider, ApprovalTaskViewType viewType) {

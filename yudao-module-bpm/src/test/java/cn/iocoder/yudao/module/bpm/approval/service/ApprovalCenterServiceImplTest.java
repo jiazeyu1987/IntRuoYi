@@ -37,6 +37,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -226,7 +227,7 @@ class ApprovalCenterServiceImplTest {
 
     @Test
     void getTaskPageMarksGlobalViewWhenLoginUserHasApprovalAdminRole() {
-        when(permissionApi.hasAnyRolesOrSuperAdmin(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode())).thenReturn(true);
+        when(permissionApi.hasAnyRoles(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode())).thenReturn(true);
         ApprovalTaskProvider provider = provider(ApprovalModuleCode.BPM, Set.of(ApprovalTaskViewType.TODO),
                 List.of(summary("global-row", LocalDateTime.parse("2026-06-23T11:00:00"))), loginUserId -> true);
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
@@ -240,6 +241,31 @@ class ApprovalCenterServiceImplTest {
                 .setPageSize(10));
 
         assertEquals(1L, page.getTotal());
+        verify(permissionApi).hasAnyRoles(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode());
+        verify(permissionApi, never()).hasAnyRolesOrSuperAdmin(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode());
+    }
+
+    @Test
+    void getTaskPageKeepsGlobalViewFalseWhenUserLacksApprovalAdminRole() {
+        when(permissionApi.hasAnyRoles(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode())).thenReturn(false);
+        AtomicReference<ApprovalTaskQueryContext> capturedContext = new AtomicReference<>();
+        ApprovalTaskProvider provider = pagedProvider(ApprovalModuleCode.BPM,
+                List.of(summary("self-related-row", LocalDateTime.parse("2026-07-21T09:00:00"))),
+                capturedContext::set);
+        ApprovalCenterService service = new ApprovalCenterServiceImpl(
+                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi, adminUserApi,
+                signatureRecordService);
+
+        PageResult<ApprovalTaskSummary> page = service.getTaskPage(100L, new ApprovalTaskQuery()
+                .setModuleCode(ApprovalModuleCode.BPM)
+                .setViewType(ApprovalTaskViewType.TODO)
+                .setPageNo(1)
+                .setPageSize(10));
+
+        assertEquals(1L, page.getTotal());
+        assertFalse(capturedContext.get().isGlobalView());
+        verify(permissionApi).hasAnyRoles(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode());
+        verify(permissionApi, never()).hasAnyRolesOrSuperAdmin(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode());
     }
 
     @Test
@@ -291,7 +317,7 @@ class ApprovalCenterServiceImplTest {
 
     @Test
     void reviewTaskPersistsSignatureRecordBeforeDispatchingToVisibleProviderWithGlobalFlag() {
-        when(permissionApi.hasAnyRolesOrSuperAdmin(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode())).thenReturn(true);
+        when(permissionApi.hasAnyRoles(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode())).thenReturn(true);
         AtomicReference<ApprovalTaskReviewContext> captured = new AtomicReference<>();
         List<String> events = new ArrayList<>();
         doAnswer(invocation -> {
