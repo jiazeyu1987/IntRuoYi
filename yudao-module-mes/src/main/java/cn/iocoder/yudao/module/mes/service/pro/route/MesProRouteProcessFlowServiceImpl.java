@@ -1195,6 +1195,7 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                     node.setProcessId(routeProcess.getProcessId());
                     node.setProcessCode(process.getCode());
                     node.setProcessName(process.getName());
+                    node.setRouteProcessWorkstationId(routeProcess.getWorkstationId());
                     applyWorkstation(node, routeProcess,
                             workstationListMap.get(routeProcess.getProcessId()), workstationById);
                     node.setSort(routeProcess.getSort());
