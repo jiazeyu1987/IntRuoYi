@@ -5,6 +5,11 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
 import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalContext;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequest;
+import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalErrorCode;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalException;
+import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalOrchestrator;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.*;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionSnapshotDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormEffectExecutionDO;
@@ -43,11 +48,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
 
     private static final String BUSINESS_KEY_PREFIX = "FORM_ACTION:";
+    private static final String TEMPLATE_IMPORT_ACTION_CREATE = "CREATE";
+    private static final String TEMPLATE_IMPORT_ACTION_UPGRADE = "UPGRADE";
+    private static final String FORM_TEMPLATE_APPROVAL_DATA_DOMAIN = "FORM_CENTER";
+    private static final String FORM_TEMPLATE_APPROVAL_SYSTEM_CODE = "FORM_CENTER";
+    private static final String FORM_TEMPLATE_APPROVAL_OBJECT_TYPE = "FORM_TEMPLATE";
+    private static final Pattern AUTO_VERSION_PATTERN = Pattern.compile("^([Vv]?)(\\d+)((?:\\.\\d+)*)$");
 
     @Resource
     private FormTemplateVersionMapper templateVersionMapper;
@@ -67,6 +80,8 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     private BpmProcessInstanceApi processInstanceApi;
     @Resource
     private TaskService flowableTaskService;
+    @Autowired(required = false)
+    private BusinessApprovalOrchestrator businessApprovalOrchestrator;
     @Autowired(required = false)
     private List<FormControlledActionLifecycleAdapter> lifecycleAdapters = List.of();
     @Autowired(required = false)
@@ -90,9 +105,15 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public FormCenterTemplateImportRespVO importDoc(FormCenterTemplateImportReqVO reqVO) {
+    public FormCenterTemplateImportRespVO importDoc(FormCenterTemplateImportReqVO reqVO, Long applicantUserId) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        String templateName = normalizeTemplateName(reqVO.getTemplateName());
+        FormTemplateVersionDO latestExisting = resolveImportTargetTemplate(tenantId, templateName,
+                reqVO.getSelectedTemplateId());
+        boolean upgradeImport = latestExisting != null;
+        String versionNo = upgradeImport ? nextVersionNo(latestExisting.getVersionNo()) : "V1.0";
         byte[] sourceBytes = readSourceBytes(reqVO);
-        FormTemplateImportCommand command = FormTemplateImportCommand.of(reqVO.getTemplateName(), reqVO.getVersionNo(),
+        FormTemplateImportCommand command = FormTemplateImportCommand.of(templateName, versionNo,
                 reqVO.getFile().getOriginalFilename(), sourceBytes, reqVO.getRemark());
         validateDocSource(command);
         FormTemplateRecognition recognition = templateRecognizer.recognize(command);
@@ -101,9 +122,10 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
                     "Template recognition failed: " + recognition.getFailureReason());
         }
         FormTemplateVersionDO insertObj = FormTemplateVersionDO.builder()
-                .tenantId(TenantContextHolder.getRequiredTenantId())
-                .templateName(reqVO.getTemplateName())
-                .versionNo(reqVO.getVersionNo())
+                .tenantId(tenantId)
+                .templateId(upgradeImport ? latestExisting.getTemplateId() : null)
+                .templateName(templateName)
+                .versionNo(versionNo)
                 .status(FormTemplateStatus.DRAFT.name())
                 .sourceFileName(command.getSourceFileName())
                 .sourceFileContent(Base64.getEncoder().encodeToString(sourceBytes))
@@ -111,13 +133,26 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
                 .remark(reqVO.getRemark())
                 .build();
         templateVersionMapper.insert(insertObj);
-        insertObj.setTemplateId(insertObj.getId());
-        templateVersionMapper.updateById(insertObj);
+        if (!upgradeImport) {
+            insertObj.setTemplateId(insertObj.getId());
+            templateVersionMapper.updateById(insertObj);
+        }
 
         FormCenterTemplateImportRespVO respVO = new FormCenterTemplateImportRespVO();
         respVO.setTemplateId(insertObj.getTemplateId());
         respVO.setVersionNo(insertObj.getVersionNo());
         respVO.setStatus(insertObj.getStatus());
+        respVO.setImportAction(upgradeImport ? TEMPLATE_IMPORT_ACTION_UPGRADE : TEMPLATE_IMPORT_ACTION_CREATE);
+        respVO.setSourceTemplateId(upgradeImport ? latestExisting.getTemplateId() : null);
+        if (upgradeImport) {
+            BusinessApprovalRequest approvalRequest = submitTemplateUpgradeApproval(tenantId, insertObj,
+                    applicantUserId, reqVO.getRemark());
+            respVO.setApprovalRequestId(approvalRequest.getRequestId());
+            respVO.setApprovalProcessInstanceId(approvalRequest.getProcessInstanceId());
+            if (approvalRequest.getResultState() != null && !approvalRequest.getResultState().isBlank()) {
+                respVO.setStatus(approvalRequest.getResultState());
+            }
+        }
         respVO.setRecognizedFields(recognition.getFields());
         respVO.setWarnings(List.of());
         return respVO;
@@ -195,6 +230,10 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
             throw new FormCenterException(FormCenterErrorCode.TEMPLATE_VERSION_IMMUTABLE,
                     "Obsolete template versions cannot be published: " + templateId + "/" + versionNo);
         }
+        if (FormTemplateStatus.PENDING_APPROVAL.name().equals(version.getStatus())) {
+            throw new FormCenterException(FormCenterErrorCode.TEMPLATE_VERSION_IMMUTABLE,
+                    "Template versions pending approval cannot be published directly: " + templateId + "/" + versionNo);
+        }
         version.setStatus(FormTemplateStatus.PUBLISHED.name());
         templateVersionMapper.updateById(version);
     }
@@ -207,6 +246,10 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
             throw new FormCenterException(FormCenterErrorCode.TEMPLATE_VERSION_IMMUTABLE,
                     "Obsolete template versions cannot be disabled: " + templateId + "/" + versionNo);
         }
+        if (FormTemplateStatus.PENDING_APPROVAL.name().equals(version.getStatus())) {
+            throw new FormCenterException(FormCenterErrorCode.TEMPLATE_VERSION_IMMUTABLE,
+                    "Template versions pending approval cannot be disabled directly: " + templateId + "/" + versionNo);
+        }
         version.setStatus(FormTemplateStatus.DISABLED.name());
         templateVersionMapper.updateById(version);
     }
@@ -215,6 +258,10 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     @Transactional(rollbackFor = Exception.class)
     public void obsoleteTemplate(Long templateId, String versionNo) {
         FormTemplateVersionDO version = requireTemplateVersion(templateId, versionNo);
+        if (FormTemplateStatus.PENDING_APPROVAL.name().equals(version.getStatus())) {
+            throw new FormCenterException(FormCenterErrorCode.TEMPLATE_VERSION_IMMUTABLE,
+                    "Template versions pending approval cannot be obsoleted directly: " + templateId + "/" + versionNo);
+        }
         version.setStatus(FormTemplateStatus.OBSOLETE.name());
         templateVersionMapper.updateById(version);
     }
@@ -485,6 +532,79 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         if (command.getSourceBytes().length == 0) {
             throw new FormCenterException(FormCenterErrorCode.TEMPLATE_SOURCE_INVALID,
                     "Template source file is empty: " + fileName);
+        }
+    }
+
+    private String normalizeTemplateName(String templateName) {
+        if (templateName == null || templateName.trim().isEmpty()) {
+            throw new FormCenterException(FormCenterErrorCode.TEMPLATE_SOURCE_INVALID,
+                    "Template name cannot be blank");
+        }
+        return templateName.trim();
+    }
+
+    private FormTemplateVersionDO resolveImportTargetTemplate(Long tenantId, String templateName,
+            Long selectedTemplateId) {
+        if (selectedTemplateId != null) {
+            FormTemplateVersionDO selected = templateVersionMapper.selectLatestByTemplateId(tenantId, selectedTemplateId);
+            if (selected == null) {
+                throw new FormCenterException(FormCenterErrorCode.TEMPLATE_SOURCE_INVALID,
+                        "Selected template not found: " + selectedTemplateId);
+            }
+            if (!Objects.equals(templateName, selected.getTemplateName())) {
+                throw new FormCenterException(FormCenterErrorCode.TEMPLATE_SOURCE_INVALID,
+                        "Selected template name mismatched: " + selectedTemplateId + "/" + templateName);
+            }
+            return selected;
+        }
+        return templateVersionMapper.selectLatestByTemplateName(tenantId, templateName);
+    }
+
+    private String nextVersionNo(String latestVersionNo) {
+        if (latestVersionNo == null || latestVersionNo.trim().isEmpty()) {
+            throw new FormCenterException(FormCenterErrorCode.TEMPLATE_SOURCE_INVALID,
+                    "Latest template version number is blank");
+        }
+        Matcher matcher = AUTO_VERSION_PATTERN.matcher(latestVersionNo.trim());
+        if (!matcher.matches()) {
+            throw new FormCenterException(FormCenterErrorCode.TEMPLATE_SOURCE_INVALID,
+                    "Template version number cannot be auto-incremented: " + latestVersionNo);
+        }
+        long current;
+        try {
+            current = Long.parseLong(matcher.group(2));
+        } catch (NumberFormatException ex) {
+            throw new FormCenterException(FormCenterErrorCode.TEMPLATE_SOURCE_INVALID,
+                    "Template version number cannot be auto-incremented: " + latestVersionNo);
+        }
+        return matcher.group(1) + (current + 1) + matcher.group(3);
+    }
+
+    private BusinessApprovalRequest submitTemplateUpgradeApproval(Long tenantId, FormTemplateVersionDO version,
+            Long applicantUserId, String reason) {
+        if (businessApprovalOrchestrator == null) {
+            throw new FormCenterException(FormCenterErrorCode.FORM_POLICY_NOT_FOUND,
+                    "Form template upgrade approval orchestrator is not available");
+        }
+        BusinessApprovalContext context = BusinessApprovalContext.builder()
+                .tenantId(tenantId)
+                .dataDomain(FORM_TEMPLATE_APPROVAL_DATA_DOMAIN)
+                .systemCode(FORM_TEMPLATE_APPROVAL_SYSTEM_CODE)
+                .objectType(FORM_TEMPLATE_APPROVAL_OBJECT_TYPE)
+                .objectId(String.valueOf(version.getId()))
+                .objectVersion(version.getVersionNo())
+                .actionCode(TEMPLATE_IMPORT_ACTION_UPGRADE)
+                .objectState(FormTemplateStatus.DRAFT.name())
+                .applicantUserId(applicantUserId)
+                .reason(reason)
+                .build();
+        try {
+            return businessApprovalOrchestrator.submit(context);
+        } catch (BusinessApprovalException ex) {
+            FormCenterErrorCode errorCode = ex.getErrorCode() == BusinessApprovalErrorCode.BUSINESS_APPROVAL_POLICY_NOT_FOUND
+                    ? FormCenterErrorCode.FORM_POLICY_NOT_FOUND : FormCenterErrorCode.FORM_ACTION_CONTEXT_INVALID;
+            throw new FormCenterException(errorCode,
+                    "Form template upgrade approval cannot be started: " + ex.getMessage());
         }
     }
 

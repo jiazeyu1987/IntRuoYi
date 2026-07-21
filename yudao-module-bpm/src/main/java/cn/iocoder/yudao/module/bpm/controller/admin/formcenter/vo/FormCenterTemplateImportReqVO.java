@@ -14,9 +14,8 @@ public class FormCenterTemplateImportReqVO {
     @NotBlank(message = "模板名称不能为空")
     private String templateName;
 
-    @Schema(description = "版本号", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotBlank(message = "版本号不能为空")
-    private String versionNo;
+    @Schema(description = "从下拉模板池选择的稳定模板编号；为空时按模板名称自动识别新建或升版")
+    private Long selectedTemplateId;
 
     @Schema(description = "备注")
     private String remark;

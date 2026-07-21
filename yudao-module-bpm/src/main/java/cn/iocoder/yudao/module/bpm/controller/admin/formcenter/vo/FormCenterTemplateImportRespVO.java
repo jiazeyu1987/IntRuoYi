@@ -19,6 +19,18 @@ public class FormCenterTemplateImportRespVO {
     @Schema(description = "状态")
     private String status;
 
+    @Schema(description = "导入动作：CREATE/UPGRADE")
+    private String importAction;
+
+    @Schema(description = "升版来源模板编号")
+    private Long sourceTemplateId;
+
+    @Schema(description = "平台业务审批申请编号")
+    private Long approvalRequestId;
+
+    @Schema(description = "BPM 审批流程实例编号")
+    private String approvalProcessInstanceId;
+
     @Schema(description = "识别字段")
     private List<FormRecognizedField> recognizedFields;
 

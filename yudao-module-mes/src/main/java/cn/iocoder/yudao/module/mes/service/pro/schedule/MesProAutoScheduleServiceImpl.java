@@ -5,19 +5,9 @@ import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
-import cn.iocoder.yudao.framework.mybatis.core.query.QueryWrapperX;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
-import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
-import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.BusinessActionContextReqVO;
-import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceCreateReqVO;
-import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceRespVO;
-import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceSubmitReqVO;
-import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO;
-import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionInstanceMapper;
-import cn.iocoder.yudao.module.bpm.formcenter.model.FormInstanceStatus;
-import cn.iocoder.yudao.module.bpm.formcenter.runtime.FormCenterRuntimeService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.*;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightIssueRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
@@ -174,11 +164,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final String OPERATION_REPLAN_APPLY = "REPLAN_APPLY";
     private static final String REPLAN_TRIGGER_MANUAL = "MANUAL";
     private static final String REPLAN_TRIGGER_NIGHTLY = "NIGHTLY";
-    private static final String REPLAN_CONTEXT_SYSTEM = "MES";
-    private static final String REPLAN_OBJECT_TYPE = "SCHEDULE_REPLAN_SCOPE";
-    private static final String REPLAN_ACTION_CODE = "REPLAN";
-    private static final String REPLAN_OBJECT_STATE = "READY";
-    private static final String REPLAN_OBJECT_VERSION = "scope-v1";
 
     @Resource
     private MesProWorkOrderService workOrderService;
@@ -252,6 +237,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Resource
     private MesProFeedbackMapper feedbackMapper;
+    @Resource
     private MesKingdeeProductionMaterialListSyncService productionMaterialListSyncService;
     @Resource
     private ScheduleTopologyResolver scheduleTopologyResolver;
@@ -269,10 +255,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private SchedulePlanner schedulePlanner;
     @Resource
     private ScheduleApplier scheduleApplier;
-    @Resource
-    private FormCenterRuntimeService formCenterRuntimeService;
-    @Resource
-    private FormActionInstanceMapper formActionInstanceMapper;
 
     @Override
     public MesProAutoSchedulePreviewRespVO preview(MesProAutoSchedulePreviewReqVO reqVO) {
@@ -286,31 +268,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         return buildReplanPreviewResp(computation);
     }
 
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public FormInstanceRespVO replanSubmitApproval(MesProAutoScheduleReplanReqVO reqVO) {
-        List<Long> scheduleOrderIds = normalizedScheduleOrderIds(reqVO);
-        reqVO.setScheduleOrderIds(scheduleOrderIds);
-        if (StrUtil.isBlank(reqVO.getIdempotencyKey())) {
-            throw new IllegalArgumentException("MES schedule replan idempotencyKey is required");
-        }
-        scheduleApplyGuard.validateCalendarContextTokenProvided(reqVO.getCalendarContextToken());
-        assertNoPendingReplanOverlap(scheduleOrderIds);
-
-        Map<String, Object> formData = buildReplanFormData(reqVO);
-        FormInstanceCreateReqVO createReqVO = new FormInstanceCreateReqVO();
-        createReqVO.setContext(buildReplanContext(reqVO));
-        createReqVO.setIdempotencyKey(reqVO.getIdempotencyKey());
-        createReqVO.setFormData(formData);
-        Long userId = SecurityFrameworkUtils.getLoginUserId();
-        FormInstanceRespVO draft = formCenterRuntimeService.createInstance(createReqVO, userId);
-
-        FormInstanceSubmitReqVO submitReqVO = new FormInstanceSubmitReqVO();
-        submitReqVO.setFormData(formData);
-        submitReqVO.setStartUserSelectAssignees(reqVO.getStartUserSelectAssignees());
-        return formCenterRuntimeService.submitInstance(draft.getId(), submitReqVO, userId);
-    }
-
     private List<Long> normalizedScheduleOrderIds(MesProAutoScheduleReplanReqVO reqVO) {
         if (reqVO == null || CollUtil.isEmpty(reqVO.getScheduleOrderIds())) {
             throw exception(PRO_AUTO_SCHEDULE_SCOPE_EMPTY);
@@ -320,76 +277,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .distinct()
                 .sorted()
                 .toList();
-    }
-
-    private BusinessActionContextReqVO buildReplanContext(MesProAutoScheduleReplanReqVO reqVO) {
-        BusinessActionContextReqVO context = new BusinessActionContextReqVO();
-        context.setDataDomain(REPLAN_CONTEXT_SYSTEM);
-        context.setSystemCode(REPLAN_CONTEXT_SYSTEM);
-        context.setObjectType(REPLAN_OBJECT_TYPE);
-        context.setObjectId(replanScopeKey(reqVO.getScheduleOrderIds()));
-        context.setObjectVersion(REPLAN_OBJECT_VERSION);
-        context.setActionCode(REPLAN_ACTION_CODE);
-        context.setObjectState(REPLAN_OBJECT_STATE);
-        context.setReason(reqVO.getReason());
-        return context;
-    }
-
-    private Map<String, Object> buildReplanFormData(MesProAutoScheduleReplanReqVO reqVO) {
-        Map<String, Object> formData = new LinkedHashMap<>();
-        formData.put("scheduleOrderIds", reqVO.getScheduleOrderIds());
-        formData.put("startTime", reqVO.getStartTime() == null ? null : reqVO.getStartTime().toString());
-        formData.put("runtimeCapacityBasis", reqVO.getRuntimeCapacityBasis());
-        formData.put("preserveManualLockedTasks", reqVO.getPreserveManualLockedTasks());
-        formData.put("calendarContextToken", reqVO.getCalendarContextToken());
-        formData.put("reason", reqVO.getReason());
-        return formData;
-    }
-
-    private void assertNoPendingReplanOverlap(List<Long> scheduleOrderIds) {
-        Set<Long> requested = new LinkedHashSet<>(scheduleOrderIds);
-        List<FormActionInstanceDO> activeInstances = formActionInstanceMapper.selectList(
-                new QueryWrapperX<FormActionInstanceDO>()
-                        .eqIfPresent("tenant_id", TenantContextHolder.getTenantId())
-                        .eq("system_code", REPLAN_CONTEXT_SYSTEM)
-                        .eq("object_type", REPLAN_OBJECT_TYPE)
-                        .eq("action_code", REPLAN_ACTION_CODE)
-                        .in("status", FormInstanceStatus.IN_APPROVAL.name(), FormInstanceStatus.REWORKING.name())
-                        .last("FOR UPDATE"));
-        if (CollUtil.isEmpty(activeInstances)) {
-            return;
-        }
-        for (FormActionInstanceDO active : activeInstances) {
-            Set<Long> overlap = parseReplanScope(active.getObjectId()).stream()
-                    .filter(requested::contains)
-                    .collect(Collectors.toCollection(LinkedHashSet::new));
-            if (!overlap.isEmpty()) {
-                throw exception(PRO_AUTO_SCHEDULE_REPLAN_SCOPE_LOCKED,
-                        overlap.stream().map(String::valueOf).collect(Collectors.joining(","))
-                                + " / " + active.getInstanceCode());
-            }
-        }
-    }
-
-    private Set<Long> parseReplanScope(String objectId) {
-        if (StrUtil.isBlank(objectId)) {
-            throw new IllegalStateException("Active schedule replan instance has empty scope");
-        }
-        Set<Long> result = new LinkedHashSet<>();
-        for (String token : objectId.split(",")) {
-            String trimmed = token.trim();
-            if (trimmed.isEmpty()) {
-                throw new IllegalStateException("Active schedule replan instance has invalid scope: " + objectId);
-            }
-            result.add(Long.valueOf(trimmed));
-        }
-        return result;
-    }
-
-    private String replanScopeKey(List<Long> scheduleOrderIds) {
-        return scheduleOrderIds.stream()
-                .map(String::valueOf)
-                .collect(Collectors.joining(","));
     }
 
     @Override
@@ -645,12 +532,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProAutoScheduleApplyRespVO replanApply(MesProAutoScheduleReplanReqVO reqVO) {
-        return applyInternal(reqVO, OPERATION_REPLAN_APPLY, REPLAN_TRIGGER_MANUAL);
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public MesProAutoScheduleApplyRespVO replanApplyAfterApproval(MesProAutoScheduleReplanReqVO reqVO) {
         return applyInternal(reqVO, OPERATION_REPLAN_APPLY, REPLAN_TRIGGER_MANUAL);
     }
 

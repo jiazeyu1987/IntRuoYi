@@ -40,6 +40,19 @@ SQL_CONTRACTS = [
         ],
     },
     {
+        "sql": "20260719_dcc_upload_form_policy_seed.sql",
+        "test": "test_dcc_upload_form_policy_seed_sql.py",
+        "requires_signal": True,
+        "literals": [
+            "'DCC'",
+            "'CONTROLLED_FILE'",
+            "'UPLOAD'",
+            "'DRAFT'",
+            "'DCC_UPLOAD'",
+            "dcc-controlled-file-approval",
+        ],
+    },
+    {
         "sql": "20260719_dcc_obsolete_form_policy_seed.sql",
         "test": "test_dcc_obsolete_form_policy_seed_sql.py",
         "requires_signal": True,
@@ -115,6 +128,32 @@ SQL_CONTRACTS = [
             "'mes-schedule-replan-approval-v1'",
         ],
     },
+    {
+        "sql": "20260721_mes_schedule_replan_approval_retire.sql",
+        "test": "test_mes_schedule_replan_form_policy_seed_sql.py",
+        "requires_signal": True,
+        "literals": [
+            "'MES'",
+            "'SCHEDULE_REPLAN_SCOPE'",
+            "'REPLAN'",
+            "'READY'",
+            "'MES_SCHEDULE_REPLAN'",
+            "'RETIRED'",
+        ],
+    },
+    {
+        "sql": "20260721_form_template_upgrade_bpm_seed.sql",
+        "test": "test_form_template_upgrade_bpm_seed.py",
+        "requires_signal": True,
+        "literals": [
+            "'FORM_CENTER'",
+            "'FORM_TEMPLATE'",
+            "'UPGRADE'",
+            "'DRAFT'",
+            "'FORM_TEMPLATE_UPGRADE'",
+            "form-template-upgrade-v1",
+        ],
+    },
 ]
 
 
@@ -160,13 +199,22 @@ def test_m7_release_inventory_covers_all_platform_business_actions() -> None:
             assert literal in combined_sql, f"missing {literal} for {contract['sql']}"
 
     for effect_executor in [
+        "DCC_UPLOAD",
         "DCC_OBSOLETE",
         "DCC_PUBLISH",
         "EDHR_RELEASE",
         "EDHR_BATCH_VOID",
-        "MES_SCHEDULE_REPLAN",
+        "FORM_TEMPLATE_UPGRADE",
     ]:
         assert combined_sql.count(effect_executor) >= 2, effect_executor
+
+
+def test_m7_schedule_replan_retirement_is_after_historical_approval_seed_in_inventory() -> None:
+    sql_names = [contract["sql"] for contract in SQL_CONTRACTS]
+
+    assert sql_names.index("20260720_mes_schedule_replan_form_policy_seed.sql") < sql_names.index(
+        "20260721_mes_schedule_replan_approval_retire.sql"
+    )
 
 
 def test_m7_release_inventory_keeps_package_manifests_out_of_backend_sql_gate() -> None:

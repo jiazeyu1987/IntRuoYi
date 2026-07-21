@@ -1,7 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.schedule;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
-import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleApplyRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleDependencyReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanReqVO;
@@ -104,20 +104,18 @@ class MesProAutoScheduleControllerContractTest {
     }
 
     @Test
-    void replanApply_shouldSubmitFormCenterApprovalInsteadOfDirectDomainApply() {
+    void replanApply_shouldApplyImmediatelyWithoutFormCenterApproval() {
         MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
         reqVO.setIdempotencyKey("M5-REPLAN-501");
-        FormInstanceRespVO submitted = new FormInstanceRespVO();
-        submitted.setId(51L);
-        submitted.setStatus("IN_APPROVAL");
-        submitted.setBpmProcessInstanceId("process-51");
-        when(autoScheduleService.replanSubmitApproval(reqVO)).thenReturn(submitted);
+        MesProAutoScheduleApplyRespVO applied = new MesProAutoScheduleApplyRespVO();
+        applied.setApplied(true);
+        when(autoScheduleService.replanApply(reqVO)).thenReturn(applied);
 
-        CommonResult<FormInstanceRespVO> response = controller.replanApply(reqVO);
+        CommonResult<MesProAutoScheduleApplyRespVO> response = controller.replanApply(reqVO);
 
         assertEquals(0, response.getCode());
-        assertEquals(submitted, response.getData());
-        verify(autoScheduleService).replanSubmitApproval(reqVO);
+        assertEquals(applied, response.getData());
+        verify(autoScheduleService).replanApply(reqVO);
     }
 
     @Test

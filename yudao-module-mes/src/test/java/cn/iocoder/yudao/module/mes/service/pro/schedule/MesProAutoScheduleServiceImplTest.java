@@ -84,6 +84,7 @@ import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrder
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncResult;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
+import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -121,6 +122,13 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class MesProAutoScheduleServiceImplTest {
+
+    @Test
+    void dependencies_shouldInjectProductionMaterialListSyncService() throws NoSuchFieldException {
+        assertNotNull(MesProAutoScheduleServiceImpl.class
+                .getDeclaredField("productionMaterialListSyncService")
+                .getAnnotation(Resource.class));
+    }
 
     @InjectMocks
     private MesProAutoScheduleServiceImpl autoScheduleService;
