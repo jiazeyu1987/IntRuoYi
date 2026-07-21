@@ -96,6 +96,10 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     private static final String FLOW_GRAPH_KEY = "flowGraph";
     private static final String BATCH_USE_CONFIGS_KEY = "batchUseConfigs";
     private static final String SCHEDULE_USE_CONFIGS_KEY = "scheduleUseConfigs";
+    private static final Set<String> READABLE_CANDIDATE_STATUSES = Set.of(
+            MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT,
+            MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL,
+            MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH);
 
     @Resource
     private MesProRouteMapper routeMapper;
@@ -132,7 +136,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         validateRouteExists(routeId);
         if (routeVersionId != null) {
             return getCandidateRouteFlowProcessConfigList(
-                    requireDraftCandidateVersion(routeVersionId, routeId), flowConfigType);
+                    requireReadableCandidateVersion(routeVersionId, routeId), flowConfigType);
         }
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(routeId);
         Map<Long, MesProRouteProcessDO> routeProcessMap =
@@ -519,6 +523,23 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         if (Objects.equals(routeVersion.getRouteId(), routeId)
                 && Boolean.FALSE.equals(routeVersion.getActive())
                 && MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(routeVersion.getLifecycleStatus())) {
+            return routeVersion;
+        }
+        throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
+                routeVersion.getId(), routeVersion.getLifecycleStatus());
+    }
+
+    private MesProRouteVersionDO requireReadableCandidateVersion(Long routeVersionId, Long routeId) {
+        if (routeVersionId == null) {
+            throw exception(PRO_ROUTE_VERSION_NOT_EXISTS, routeVersionId);
+        }
+        MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(routeVersionId);
+        if (routeVersion == null) {
+            throw exception(PRO_ROUTE_VERSION_NOT_EXISTS, routeVersionId);
+        }
+        if (Objects.equals(routeVersion.getRouteId(), routeId)
+                && Boolean.FALSE.equals(routeVersion.getActive())
+                && READABLE_CANDIDATE_STATUSES.contains(routeVersion.getLifecycleStatus())) {
             return routeVersion;
         }
         throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,

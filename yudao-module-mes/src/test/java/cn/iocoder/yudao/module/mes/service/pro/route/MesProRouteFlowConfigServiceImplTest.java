@@ -173,6 +173,50 @@ class MesProRouteFlowConfigServiceImplTest {
     }
 
     @Test
+    void getRouteFlowProcessConfigList_shouldReadPendingApprovalCandidateUseConfigSnapshot() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeVersionMapper.selectById(160L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(160L)
+                .routeId(10L)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 10,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "nodes": [
+                                {"routeProcessId": 100, "processId": 1000, "sort": 1, "keyFlag": true, "checkFlag": false}
+                              ]
+                            },
+                            "scheduleUseConfigs": [
+                              {"routeProcessId": 100, "enabled": true, "productionQuantityFactor": 1.25, "remark": "审批中候选排产配置"}
+                            ]
+                          }
+                        }
+                        """)
+                .build());
+        doReturn(List.of(MesProProcessDO.builder().id(1000L).code("P1000").name("审批中候选工序").build()))
+                .when(processMapper).selectBatchIds(anyCollection());
+
+        List<MesProRouteFlowProcessConfigRespVO> result =
+                service.getRouteFlowProcessConfigList(
+                        10L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType(), 160L);
+
+        assertEquals(1, result.size());
+        assertEquals(100L, result.get(0).getRouteProcessId());
+        assertEquals("P1000", result.get(0).getProcessCode());
+        assertEquals("审批中候选工序", result.get(0).getProcessName());
+        assertEquals(new BigDecimal("1.250000"), result.get(0).getProductionQuantityFactor());
+        assertEquals("审批中候选排产配置", result.get(0).getRemark());
+        verify(routeProcessMapper, never()).selectListByRouteId(10L);
+        verify(routeFlowProcessConfigMapper, never()).selectListByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType());
+        verify(routeCandidateConfigService, never()).saveConfigSnapshot(any(), any(), any());
+    }
+
+    @Test
     void getRouteFlowProcessConfigList_shouldPreserveCandidateBatchSharedFields() {
         MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
         when(routeMapper.selectById(10L)).thenReturn(route);
