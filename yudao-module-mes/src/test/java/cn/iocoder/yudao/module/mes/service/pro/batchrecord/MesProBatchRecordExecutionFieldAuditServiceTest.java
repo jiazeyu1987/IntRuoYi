@@ -1,8 +1,9 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
-import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
@@ -33,6 +34,7 @@ import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.permission.RoleApi;
+import cn.iocoder.yudao.module.system.api.permission.dto.RoleRespDTO;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.Resource;
@@ -48,6 +50,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT;
@@ -78,7 +81,8 @@ import static org.mockito.Mockito.when;
 @Import({MesProBatchRecordExecutionFieldAuditServiceImpl.class,
         MesProEdhrPreReleaseEditabilityService.class,
         MesProEdhrWorkTaskServiceImpl.class,
-        MesProBatchRecordExecutionAttachmentServiceImpl.class})
+        MesProBatchRecordExecutionAttachmentServiceImpl.class,
+        MesProEdhrGoldenFingerPermissionService.class})
 class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
 
     private static final Long TENANT_ID = 122L;
@@ -508,6 +512,82 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
         assertTrue(itemMapper.selectListByExecutionId(execution.getId()).isEmpty());
         verify(signatureService, never()).recordFieldChangeSignature(any());
         verify(signatureService, never()).attachFieldChangeSignature(any());
+    }
+
+    @Test
+    void saveChanges_goldenFingerBypassesAssigneeAndSharedScopeAndRecordsAudit() {
+        String beforeJson = JsonUtils.toJsonString(List.of(Map.of(
+                "rowIndex", 1,
+                "columnIndex", 2,
+                "value", "36.6"
+        )));
+        MesProBatchRecordExecutionDO execution = insertDraftExecution(beforeJson);
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setMetaJson(JsonUtils.toJsonString(Map.of("sourceTableIndex", 0))));
+        insertSharedBatchExecutionTask(execution, JsonUtils.toJsonString(Map.of("ranges", List.of(Map.of(
+                "sourceTableIndex", 0,
+                "startRow", 0,
+                "endRow", 0
+        )))));
+        String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(beforeJson);
+        MesProBatchRecordExecutionFieldAuditSaveChangesCommand command =
+                saveCommand(execution, beforeHash, "idem-golden-finger-shared-scope",
+                        new BigDecimal("36.6"), MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                                MesProBatchRecordExecutionFieldAuditValueType.NUMBER, new BigDecimal("36.6")));
+        MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(command.getWorkTaskId())
+                .setAssigneeUserId(188L);
+        workTaskMapper.updateById(workTask);
+        grantGoldenFingerPermission(99L);
+        mockFieldChangeSignature();
+
+        MesProBatchRecordExecutionFieldAuditSaveResult result = fieldAuditService.saveChanges(command);
+
+        assertNotNull(result.getAuditBatchId());
+        assertEquals(1, result.getChangedFieldCount());
+        assertNotEquals(beforeHash, result.getCellValuesHash());
+        verify(signatureService).attachFieldChangeSignature(any());
+        verify(operationAuditService).record(argThat(audit ->
+                "FIELD_CHANGE".equals(audit.getOperationType())
+                        && MesProEdhrGoldenFingerPermissionService.PERMISSION.equals(audit.getPermissionCode())
+                        && "ALLOW_GOLDEN_FINGER".equals(audit.getPermissionDecision())
+                        && audit.getMetadataJson() != null
+                        && audit.getMetadataJson().contains("\"goldenFingerMode\":true")
+                        && audit.getMetadataJson().contains("FILL_SCOPE")));
+    }
+
+    @Test
+    void saveChanges_goldenFingerStillRejectsPendingReleaseLock() {
+        String beforeJson = JsonUtils.toJsonString(List.of(Map.of(
+                "rowIndex", 1,
+                "columnIndex", 2,
+                "value", "36.6"
+        )));
+        MesProBatchRecordExecutionDO execution = insertDraftExecution(beforeJson);
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setStatus(MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_FILL_COMPLETED));
+        MesProEdhrWorkTaskDO workTask = insertFillWorkTask(execution, 188L, MesProEdhrWorkTaskStatus.DONE);
+        Long batchExecutionId = 8501L;
+        insertPreReleaseBatchTask(execution, batchExecutionId, 8502L,
+                MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_IN_PROGRESS);
+        releaseTransactionMapper.insert(new MesProEdhrReleaseTransactionDO()
+                .setBatchExecutionId(batchExecutionId)
+                .setReleaseCode("REL-GF-FIELD-AUDIT-LOCK")
+                .setReleaseStatus(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL));
+        String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(beforeJson);
+        grantGoldenFingerPermission(99L);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> fieldAuditService.saveChanges(saveCommand(execution, beforeHash,
+                        "idem-golden-finger-pending-release", new BigDecimal("36.6"),
+                        MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                                MesProBatchRecordExecutionFieldAuditValueType.NUMBER, new BigDecimal("36.6")))
+                        .setWorkTaskId(workTask.getId())));
+        assertEquals(PRO_EDHR_RELEASE_STATUS_INVALID.getCode(), exception.getCode());
+
+        verify(signatureService, never()).recordFieldChangeSignature(any());
+        assertTrue(batchMapper.selectList().isEmpty());
     }
 
     @Test
@@ -1152,6 +1232,18 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
 
     private void mockFieldChangeSignature() {
         mockFieldChangeSignature(99L, "QA", 501L, LocalDateTime.of(2026, 5, 26, 10, 30));
+    }
+
+    private void grantGoldenFingerPermission(Long userId) {
+        RoleRespDTO role = new RoleRespDTO();
+        role.setId(7007L);
+        role.setCode(MesProEdhrGoldenFingerPermissionService.ROLE_CODE);
+        role.setName("批记录金手指管理员");
+        role.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        when(permissionApi.getUserRoleIdListByUserId(userId)).thenReturn(Set.of(role.getId()));
+        when(roleApi.getRoleList(Set.of(role.getId()))).thenReturn(List.of(role));
+        when(permissionApi.hasAnyPermissionsInRoles(Set.of(role.getId()),
+                MesProEdhrGoldenFingerPermissionService.PERMISSION)).thenReturn(true);
     }
 
     private void mockFieldChangeSignature(Long actorId, String actorName, Long signatureId, LocalDateTime signedAt) {

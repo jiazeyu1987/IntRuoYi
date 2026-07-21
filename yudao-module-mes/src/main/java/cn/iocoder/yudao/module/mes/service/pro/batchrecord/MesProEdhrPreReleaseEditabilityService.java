@@ -74,6 +74,21 @@ public class MesProEdhrPreReleaseEditabilityService {
         return new MesProEdhrPreReleaseEditability(true, PRE_RELEASE_EDITABLE_REASON, batch, batchTask, workTask);
     }
 
+    public MesProEdhrPreReleaseEditability requireSubmittedOrdinaryGoldenFingerEditable(
+            MesProBatchRecordExecutionDO execution, Long workTaskId) {
+        if (execution == null) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS);
+        }
+        if (!Objects.equals(execution.getStatus(), EXECUTION_STATUS_FILL_COMPLETED)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+        }
+        MesProEdhrBatchExecutionTaskDO batchTask = requireRouteFormBatchTask(execution.getId());
+        MesProEdhrBatchExecutionDO batch = requireMutableBatch(batchTask.getBatchExecutionId());
+        requireReleaseUnlocked(batch.getId());
+        MesProEdhrWorkTaskDO workTask = validateHistoricalFillTaskForGoldenFinger(workTaskId, execution.getId(), batchTask);
+        return new MesProEdhrPreReleaseEditability(true, PRE_RELEASE_EDITABLE_REASON, batch, batchTask, workTask);
+    }
+
     public MesProEdhrPreReleaseEditability resolveSubmittedOrdinaryEditableForCurrentUser(
             MesProBatchRecordExecutionDO execution) {
         if (execution == null || !Objects.equals(execution.getStatus(), EXECUTION_STATUS_FILL_COMPLETED)) {
@@ -159,6 +174,28 @@ public class MesProEdhrPreReleaseEditabilityService {
         }
         if (!isAssignedOrCandidate(workTask, requireLoginUserId())) {
             throw exception(PRO_EDHR_WORK_TASK_ASSIGNEE_MISMATCH);
+        }
+        return workTask;
+    }
+
+    private MesProEdhrWorkTaskDO validateHistoricalFillTaskForGoldenFinger(Long workTaskId, Long executionId,
+                                                                           MesProEdhrBatchExecutionTaskDO batchTask) {
+        if (workTaskId == null) {
+            throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
+        }
+        MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(workTaskId);
+        if (workTask == null) {
+            throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
+        }
+        if (!Objects.equals(workTask.getExecutionId(), executionId)
+                || !Objects.equals(workTask.getBatchExecutionId(), batchTask.getBatchExecutionId())
+                || !Objects.equals(workTask.getBatchTaskId(), batchTask.getId())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID, "\u975e\u5f53\u524d\u666e\u901a\u8868\u5355\u586b\u5199\u4efb\u52a1\uff0c\u7981\u6b62\u5199\u5165");
+        }
+        boolean fillTaskType = Objects.equals(workTask.getTaskType(), MesProEdhrWorkTaskService.TASK_TYPE_FILL)
+                || Objects.equals(workTask.getTaskType(), MesProEdhrWorkTaskService.TASK_TYPE_REWORK);
+        if (!fillTaskType || !HISTORICAL_FILL_STATUSES.contains(workTask.getStatus())) {
+            throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
         }
         return workTask;
     }

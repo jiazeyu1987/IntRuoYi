@@ -41,6 +41,11 @@ public class PermissionApiImpl implements PermissionApi {
     }
 
     @Override
+    public boolean hasAnyPermissionsInRoles(Collection<Long> roleIds, String... permissions) {
+        return permissionService.hasAnyPermissionsInRoles(roleIds, permissions);
+    }
+
+    @Override
     public boolean hasAnyRoles(Long userId, String... roles) {
         return permissionService.hasAnyRoles(userId, roles);
     }

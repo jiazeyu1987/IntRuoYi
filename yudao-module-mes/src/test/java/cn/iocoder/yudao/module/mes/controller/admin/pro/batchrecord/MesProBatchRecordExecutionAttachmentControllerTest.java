@@ -104,7 +104,8 @@ class MesProBatchRecordExecutionAttachmentControllerTest {
                 MesProBatchRecordExecutionAttachmentPrepareUploadReqVO.class,
                 org.springframework.web.multipart.MultipartFile.class);
         assertArrayEquals(new String[]{"/prepare-upload"}, method.getAnnotation(PostMapping.class).value());
-        assertEquals("@ss.hasPermission('mes:pro-batch-record-execution:field-audit-update')",
+        assertEquals("@ss.hasAnyPermissions('mes:pro-batch-record-execution:field-audit-update', "
+                        + "'mes:pro-batch-record-execution:golden-finger')",
                 method.getAnnotation(PreAuthorize.class).value());
 
         requireGetter(MesProBatchRecordExecutionAttachmentPrepareUploadReqVO.class, "getExecutionId");

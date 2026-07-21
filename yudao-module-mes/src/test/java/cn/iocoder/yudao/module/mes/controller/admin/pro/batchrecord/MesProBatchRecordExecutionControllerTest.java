@@ -198,6 +198,9 @@ class MesProBatchRecordExecutionControllerTest {
         Method submitMethod = MesProBatchRecordExecutionController.class.getDeclaredMethod("submit",
                 MesProBatchRecordExecutionSubmitReqVO.class);
         assertArrayEquals(new String[]{"/submit"}, submitMethod.getAnnotation(PutMapping.class).value());
+        assertEquals("@ss.hasAnyPermissions('mes:pro-batch-record-execution:update', "
+                        + "'mes:pro-batch-record-execution:golden-finger')",
+                submitMethod.getAnnotation(PreAuthorize.class).value());
 
         Method cosignMethod = MesProBatchRecordExecutionController.class.getDeclaredMethod("cosign",
                 MesProBatchRecordExecutionFormReviewSignReqVO.class);

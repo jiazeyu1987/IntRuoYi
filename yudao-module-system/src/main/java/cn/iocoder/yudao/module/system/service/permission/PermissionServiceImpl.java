@@ -92,6 +92,27 @@ public class PermissionServiceImpl implements PermissionService {
         return roleService.hasAnySuperAdmin(convertSet(roles, RoleDO::getId));
     }
 
+    @Override
+    public boolean hasAnyPermissionsInRoles(Collection<Long> roleIds, String... permissions) {
+        if (CollectionUtil.isEmpty(roleIds) || ArrayUtil.isEmpty(permissions)) {
+            return false;
+        }
+        List<RoleDO> roles = roleService.getRoleListFromCache(roleIds);
+        if (CollUtil.isEmpty(roles)) {
+            return false;
+        }
+        roles.removeIf(role -> !CommonStatusEnum.ENABLE.getStatus().equals(role.getStatus()));
+        if (CollUtil.isEmpty(roles)) {
+            return false;
+        }
+        for (String permission : permissions) {
+            if (hasAnyPermission(roles, permission)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * 判断指定角色，是否拥有该 permission 权限
      *

@@ -86,7 +86,8 @@ public class MesProBatchRecordExecutionController {
     }
 
     @PutMapping("/submit")
-    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-execution:update')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-batch-record-execution:update', "
+            + "'mes:pro-batch-record-execution:golden-finger')")
     public CommonResult<Boolean> submit(@Valid @RequestBody MesProBatchRecordExecutionSubmitReqVO reqVO) {
         executionService.submitBatchRecordExecution(reqVO);
         return success(true);

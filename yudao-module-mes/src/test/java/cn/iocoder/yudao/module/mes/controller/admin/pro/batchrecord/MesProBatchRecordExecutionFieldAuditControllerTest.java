@@ -449,7 +449,8 @@ class MesProBatchRecordExecutionFieldAuditControllerTest {
                 new Class[]{MesProBatchRecordExecutionFieldAuditSaveChangesReqVO.class},
                 PutMapping.class, "/save-changes",
                 "@ss.hasPermission('mes:pro-batch-record-execution:field-audit-update') "
-                        + "or (#reqVO.workTaskId != null and @ss.hasPermission('mes:pro-batch-record-execution:update'))");
+                        + "or (#reqVO.workTaskId != null and @ss.hasPermission('mes:pro-batch-record-execution:update')) "
+                        + "or @ss.hasPermission('mes:pro-batch-record-execution:golden-finger')");
         assertMethod(MesProBatchRecordExecutionFieldAuditController.class, "getPage",
                 new Class[]{MesProBatchRecordExecutionFieldAuditPageReqVO.class},
                 GetMapping.class, "/page",
