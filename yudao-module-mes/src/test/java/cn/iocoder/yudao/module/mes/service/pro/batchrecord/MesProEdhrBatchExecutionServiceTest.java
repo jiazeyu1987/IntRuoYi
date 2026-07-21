@@ -1664,6 +1664,50 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void prepareSpecialNodeAttachmentUpload_allowsApprovedSpecialNodeBeforeRelease() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-SPECIAL-UPLOAD-APPROVED")
+                .setRouteId(fixture.routeId()));
+        EdhrBatchExecutionTaskRespVO incoming = batch.getTasks().stream()
+                .filter(task -> "INCOMING_INSPECTION_REPORT".equals(task.getNodeType()))
+                .findFirst()
+                .orElseThrow();
+        markBatchOwner(batch.getId(), 188L);
+        batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                .setId(incoming.getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED));
+        byte[] content = "approved incoming attachment".getBytes(StandardCharsets.UTF_8);
+        String directory = "edhr/special-nodes/" + batch.getId() + "/" + incoming.getId() + "/attachments";
+        when(fileService.createFileAndReturnId(content, "approved-incoming.pdf", directory, "application/pdf"))
+                .thenReturn(9202L);
+        when(fileService.getFile(9202L)).thenReturn(FileDO.builder()
+                .id(9202L)
+                .configId(28L)
+                .name("approved-incoming.pdf")
+                .path(directory + "/approved-incoming.pdf")
+                .url("http://127.0.0.1:9000/yudao/" + directory + "/approved-incoming.pdf")
+                .type("application/pdf")
+                .size((long) content.length)
+                .build());
+
+        MesProEdhrSpecialNodeAttachmentPrepareUploadResult result;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(188L);
+            result = batchExecutionService.prepareSpecialNodeAttachmentUpload(
+                    new MesProEdhrSpecialNodeAttachmentPrepareUploadCommand()
+                            .setTaskId(incoming.getId())
+                            .setFileName("approved-incoming.pdf")
+                            .setContentType("application/pdf")
+                            .setContent(content));
+        }
+
+        assertEquals(9202L, result.getFileId());
+        assertTrue(result.getUploadToken().contains(String.valueOf(incoming.getId())));
+    }
+
+    @Test
     void completeSpecialNode_persistsAttachmentsAndArchiveManifestContainsSpecialEvidence() {
         Fixture fixture = insertRouteFixture(true, true);
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
@@ -2806,6 +2850,38 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openOrCreate_normalizesHistoricalBatchSharedSlotDefaults() {
+        Fixture fixture = insertRouteFixture(false, false);
+        MesProRouteProcessDO firstProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
+        String mainReport = insertReport("RPT-HISTORICAL-DEFAULT-MAIN", "历史默认主表");
+        String sharedInspection = insertReport("RPT-HISTORICAL-DEFAULT-IPQC", "历史默认过程检验单");
+        insertBatchUseConfigWithSlots(fixture.routeId(), firstProcess.getId(), "SEQUENTIAL", List.of(
+                batchSlot(mainReport, "MAIN", null, null, null, 1),
+                new BatchSlot(sharedInspection, "PROCESS_INSPECTION", null, null, null,
+                        "OPTIONAL", null, null, null, 2,
+                        "BATCH_SHARED", "IPQC_HISTORICAL_DEFAULTS",
+                        "{\"ranges\":[{\"sourceTableIndex\":0,\"startRow\":0,\"endRow\":1}]}")
+        ));
+        when(singleExecutionService.openOrCreateByContext(any()))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO().setId(9431L).setStatus(0));
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-HISTORICAL-DEFAULTS")
+                .setRouteId(fixture.routeId()));
+
+        MesProEdhrBatchExecutionTaskDO sharedTask = batchTaskMapper.selectListByBatchExecutionId(created.getId()).stream()
+                .filter(task -> "IPQC_HISTORICAL_DEFAULTS".equals(task.getSharedFormKey()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("INTERNAL_RECORD", sharedTask.getRecordCategory());
+        assertEquals("INTERNAL_TRACE", sharedTask.getValidationProfile());
+        assertEquals("OPTIONAL", sharedTask.getRequiredPolicy());
+        assertEquals("QUALITY", sharedTask.getOwnerRoleKey());
+        assertEquals("FINAL_DHR", sharedTask.getArchiveVisibility());
+    }
+
+    @Test
     void optionalSharedRouteTask_skipMarksTaskDoneAndDoesNotBlockClose() {
         Fixture fixture = insertRouteFixture(false, false);
         MesProRouteProcessDO firstProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
@@ -2842,6 +2918,18 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
+            EdhrBatchExecutionTaskRespVO activeOptionalTask = batchExecutionService.get(batch.getId()).getTasks().stream()
+                    .filter(task -> task.getId().equals(optionalTask.getId()))
+                    .findFirst()
+                    .orElseThrow();
+            assertEquals(workTask.getId(), activeOptionalTask.getActiveWorkTaskId());
+            assertEquals(MesProEdhrWorkTaskService.TASK_TYPE_FILL, activeOptionalTask.getActiveWorkTaskType());
+            assertTrue(activeOptionalTask.getAllowedActions().contains("SKIP"),
+                    "optional task should be skippable, available=" + activeOptionalTask.getAvailable()
+                            + ", disabledReason=" + activeOptionalTask.getDisabledReason()
+                            + ", actions=" + activeOptionalTask.getAllowedActions());
+            assertNull(activeOptionalTask.getDisabledReason());
+
             EdhrBatchExecutionRespVO skipped = batchExecutionService.skipSpecialNode(optionalTask.getId(),
                     "本工序无需填写过程检验单", "secret", List.of());
             EdhrBatchExecutionTaskRespVO skippedTask = skipped.getTasks().stream()
