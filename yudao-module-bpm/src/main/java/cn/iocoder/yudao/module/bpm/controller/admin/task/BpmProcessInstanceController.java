@@ -17,8 +17,10 @@ import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceService;
 import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,6 +29,7 @@ import jakarta.validation.Valid;
 import org.flowable.engine.history.HistoricProcessInstance;
 import org.flowable.engine.repository.ProcessDefinition;
 import org.flowable.task.api.Task;
+import org.flowable.task.api.TaskInfo;
 import org.flowable.task.api.history.HistoricTaskInstance;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
@@ -40,6 +43,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.*;
 import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
+import static cn.iocoder.yudao.module.bpm.enums.ErrorCodeConstants.PROCESS_INSTANCE_ACCESS_DENIED;
 import static cn.iocoder.yudao.module.bpm.enums.ErrorCodeConstants.PROCESS_INSTANCE_NOT_EXISTS;
 
 @Tag(name = "管理后台 - 流程实例") // 流程实例，通过流程定义创建的一次“申请”
@@ -61,6 +65,8 @@ public class BpmProcessInstanceController {
     private AdminUserApi adminUserApi;
     @Resource
     private DeptApi deptApi;
+    @Resource
+    private PermissionApi permissionApi;
 
     @GetMapping("/my-page")
     @Operation(summary = "获得我的实例分页列表", description = "在【我的流程】菜单中，进行调用")
@@ -137,6 +143,7 @@ public class BpmProcessInstanceController {
         if (processInstance == null) {
             return success(null);
         }
+        assertCanReadProcessInstance(getLoginUserId(), processInstance);
 
         // 拼接返回
         ProcessDefinition processDefinition = processDefinitionService.getProcessDefinition(
@@ -179,6 +186,9 @@ public class BpmProcessInstanceController {
         if (StrUtil.isNotEmpty(reqVO.getProcessVariablesStr())) {
             reqVO.setProcessVariables(JsonUtils.parseObject(reqVO.getProcessVariablesStr(), Map.class));
         }
+        if (StrUtil.isNotBlank(reqVO.getProcessInstanceId())) {
+            assertCanReadProcessInstance(getLoginUserId(), reqVO.getProcessInstanceId());
+        }
         return success(processInstanceService.getApprovalDetail(getLoginUserId(), reqVO));
     }
 
@@ -196,8 +206,10 @@ public class BpmProcessInstanceController {
     @GetMapping("/get-bpmn-model-view")
     @Operation(summary = "获取流程实例的 BPMN 模型视图", description = "在【流程详细】界面中，进行调用")
     @Parameter(name = "id", description = "流程实例的编号", required = true)
+    @PreAuthorize("@ss.hasPermission('bpm:process-instance:query')")
     public CommonResult<BpmProcessInstanceBpmnModelViewRespVO> getProcessInstanceBpmnModelView(
             @RequestParam(value = "id") String id) {
+        assertCanReadProcessInstance(getLoginUserId(), id);
         return success(processInstanceService.getProcessInstanceBpmnModelView(id));
     }
 
@@ -211,6 +223,7 @@ public class BpmProcessInstanceController {
         if (historicProcessInstance == null) {
             throw exception(PROCESS_INSTANCE_NOT_EXISTS);
         }
+        assertCanReadProcessInstance(getLoginUserId(), historicProcessInstance);
         AdminUserRespDTO startUser = adminUserApi.getUser(Long.valueOf(historicProcessInstance.getStartUserId()));
         DeptRespDTO dept = deptApi.getDept(startUser.getDeptId());
         List<HistoricTaskInstance> tasks = taskService.getFinishedTaskListByProcessInstanceIdWithoutCancel(processInstanceId);
@@ -220,6 +233,47 @@ public class BpmProcessInstanceController {
                 processDefinitionService.getProcessDefinitionInfo(historicProcessInstance.getProcessDefinitionId()),
                 tasks, userMap,
                 new UserSimpleBaseVO().setNickname(startUser.getNickname()).setDeptName(dept.getName())));
+    }
+
+    private void assertCanReadProcessInstance(Long loginUserId, String processInstanceId) {
+        HistoricProcessInstance historicProcessInstance = processInstanceService.getHistoricProcessInstance(processInstanceId);
+        if (historicProcessInstance == null) {
+            throw exception(PROCESS_INSTANCE_NOT_EXISTS);
+        }
+        assertCanReadProcessInstance(loginUserId, historicProcessInstance);
+    }
+
+    private void assertCanReadProcessInstance(Long loginUserId, HistoricProcessInstance processInstance) {
+        if (permissionApi.hasAnyRolesOrSuperAdmin(loginUserId, RoleCodeEnum.BPM_ADMIN.getCode())) {
+            return;
+        }
+        if (StrUtil.equals(processInstance.getStartUserId(), String.valueOf(loginUserId))) {
+            return;
+        }
+        if (hasTaskParticipant(loginUserId, processInstance.getId())) {
+            return;
+        }
+        throw exception(PROCESS_INSTANCE_ACCESS_DENIED);
+    }
+
+    private boolean hasTaskParticipant(Long loginUserId, String processInstanceId) {
+        if (loginUserId == null || StrUtil.isBlank(processInstanceId)) {
+            return false;
+        }
+        String loginUserIdStr = String.valueOf(loginUserId);
+        List<Task> runningTasks = taskService.getRunningTaskListByProcessInstanceId(processInstanceId, null, null);
+        if (CollUtil.isNotEmpty(runningTasks) && runningTasks.stream()
+                .anyMatch(task -> isTaskParticipant(loginUserIdStr, task))) {
+            return true;
+        }
+        List<HistoricTaskInstance> historicTasks = taskService.getTaskListByProcessInstanceId(processInstanceId, true);
+        return CollUtil.isNotEmpty(historicTasks) && historicTasks.stream()
+                .anyMatch(task -> isTaskParticipant(loginUserIdStr, task));
+    }
+
+    private boolean isTaskParticipant(String loginUserId, TaskInfo task) {
+        return StrUtil.equals(loginUserId, task.getAssignee())
+                || StrUtil.equals(loginUserId, task.getOwner());
     }
 
 }
