@@ -40,6 +40,7 @@ BEGIN
         COALESCE(`policy`.`bpm_process_key`, '') <> 'mes-edhr-approval-v1'
         OR COALESCE(`policy`.`effect_executor_code`, '') <> 'EDHR_RELEASE'
         OR COALESCE(`policy`.`policy_type`, '') <> 'NONE'
+        OR COALESCE(`policy`.`approval_mode`, '') <> 'BPM_REQUIRED'
         OR COALESCE(`policy`.`slots_json`, '[]') <> '[]'
       )
   ) THEN
@@ -61,6 +62,7 @@ BEGIN
         COALESCE(`policy`.`bpm_process_key`, '') <> 'mes-edhr-batch-execution-void-v1'
         OR COALESCE(`policy`.`effect_executor_code`, '') <> 'EDHR_BATCH_VOID'
         OR COALESCE(`policy`.`policy_type`, '') <> 'NONE'
+        OR COALESCE(`policy`.`approval_mode`, '') <> 'BPM_REQUIRED'
         OR COALESCE(`policy`.`slots_json`, '[]') <> '[]'
       )
   ) THEN
@@ -109,6 +111,7 @@ BEGIN
     `action_code`,
     `object_state`,
     `policy_type`,
+    `approval_mode`,
     `bpm_process_key`,
     `effect_executor_code`,
     `status`,
@@ -128,6 +131,7 @@ BEGIN
     'RELEASE',
     'PRECHECK_PASSED',
     'NONE',
+    'BPM_REQUIRED',
     `source`.`release_process_key`,
     'EDHR_RELEASE',
     'PUBLISHED',
@@ -160,6 +164,7 @@ BEGIN
     `action_code`,
     `object_state`,
     `policy_type`,
+    `approval_mode`,
     `bpm_process_key`,
     `effect_executor_code`,
     `status`,
@@ -179,6 +184,7 @@ BEGIN
     'VOID',
     'CLOSED',
     'NONE',
+    'BPM_REQUIRED',
     `source`.`void_process_key`,
     'EDHR_BATCH_VOID',
     'PUBLISHED',

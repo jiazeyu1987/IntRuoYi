@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS `bpm_form_action_policy` (
   `action_code` varchar(64) NOT NULL COMMENT '动作编码',
   `object_state` varchar(64) NOT NULL COMMENT '对象状态',
   `policy_type` varchar(32) NOT NULL COMMENT '策略类型',
+  `approval_mode` varchar(32) NOT NULL DEFAULT 'BPM_REQUIRED' COMMENT '审批模式：BPM_REQUIRED/DIRECT',
   `bpm_process_key` varchar(128) DEFAULT NULL COMMENT 'BPM 流程 key',
   `effect_executor_code` varchar(128) DEFAULT NULL COMMENT '生效执行器编码',
   `status` varchar(32) NOT NULL COMMENT '状态',

@@ -1032,7 +1032,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
                 .effectExecutorCode(policyDO.getEffectExecutorCode())
                 .status(policyDO.getStatus())
                 .slots(resolveLatestPublishedSlots(policyDO.getTenantId(),
-                        JsonUtils.parseArray(policyDO.getSlotsJson(), FormPolicySlot.class)))
+                        parsePolicySlots(policyDO.getSlotsJson())))
                 .build();
     }
 

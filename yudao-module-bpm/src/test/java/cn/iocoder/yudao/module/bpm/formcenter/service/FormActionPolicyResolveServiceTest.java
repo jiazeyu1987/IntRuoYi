@@ -53,6 +53,22 @@ class FormActionPolicyResolveServiceTest {
     }
 
     @Test
+    void resolveNonePolicyWithBpmApprovalStillRequiresBpm() {
+        FormActionPolicyResolveService service = new FormActionPolicyResolveService(List.of(
+                basePolicy().policyType(FormPolicyType.NONE)
+                        .bpmProcessKey("mes-edhr-approval-v1")
+                        .slots(List.of())
+                        .build()));
+
+        FormActionResolution resolution = service.resolve(baseContext().build());
+
+        assertEquals(FormPolicyType.NONE, resolution.getPolicyType());
+        assertFalse(resolution.requiresForm());
+        assertTrue(resolution.requiresBpm());
+        assertEquals("mes-edhr-approval-v1", resolution.getBpmProcessKey());
+    }
+
+    @Test
     void resolveBlocksPackageWhenSameSlotMatchesMoreThanOneTemplate() {
         FormActionPolicy policy = basePolicy()
                 .policyType(FormPolicyType.PACKAGE)

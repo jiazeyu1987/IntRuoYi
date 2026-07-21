@@ -31,7 +31,7 @@ public class FormActionResolution {
     }
 
     public boolean requiresBpm() {
-        return requiresForm() && approvalMode == FormApprovalMode.BPM_REQUIRED;
+        return approvalMode == FormApprovalMode.BPM_REQUIRED;
     }
 
     public Long getPolicyId() {

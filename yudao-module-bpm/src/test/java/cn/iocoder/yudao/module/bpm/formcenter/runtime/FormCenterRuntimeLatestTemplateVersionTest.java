@@ -91,6 +91,33 @@ class FormCenterRuntimeLatestTemplateVersionTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void resolveAction_treatsNullSlotsJsonAsEmptyForBpmOnlyPolicy() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionPolicyDO policy = FormActionPolicyDO.builder()
+                .id(11L)
+                .tenantId(122L)
+                .dataDomain("MES")
+                .systemCode("MES")
+                .objectType("EDHR_BATCH_EXECUTION")
+                .actionCode("RELEASE")
+                .objectState("PRECHECK_PASSED")
+                .policyType(FormPolicyType.NONE.name())
+                .bpmProcessKey("mes-edhr-approval-v1")
+                .effectExecutorCode("EDHR_RELEASE")
+                .status(FormActionPolicy.STATUS_PUBLISHED)
+                .slotsJson(null)
+                .build();
+        when(actionPolicyMapper.selectPublishedByAction(122L, "MES", "MES", "EDHR_BATCH_EXECUTION",
+                "RELEASE", "PRECHECK_PASSED")).thenReturn(List.of(policy));
+
+        FormActionResolutionRespVO resolution = runtimeService.resolveAction(edhrReleaseContextReq());
+
+        assertEquals(FormPolicyType.NONE.name(), resolution.getPolicyType());
+        assertEquals("mes-edhr-approval-v1", resolution.getBpmProcessKey());
+        assertEquals(0, resolution.getSlots().size());
+    }
+
+    @Test
     void savePolicy_bindsStableTemplateIdentityInsteadOfTreatingTemplateIdAsVersionRowId() {
         TenantContextHolder.setTenantId(122L);
         when(templateVersionMapper.selectLatestPublishedByTemplateId(122L, 200L))
@@ -124,6 +151,19 @@ class FormCenterRuntimeLatestTemplateVersionTest extends BaseMockitoUnitTest {
         reqVO.setObjectVersion("V1");
         reqVO.setActionCode("UPLOAD");
         reqVO.setObjectState("DRAFT");
+        return reqVO;
+    }
+
+    private BusinessActionContextReqVO edhrReleaseContextReq() {
+        BusinessActionContextReqVO reqVO = new BusinessActionContextReqVO();
+        reqVO.setTenantId(122L);
+        reqVO.setDataDomain("MES");
+        reqVO.setSystemCode("MES");
+        reqVO.setObjectType("EDHR_BATCH_EXECUTION");
+        reqVO.setObjectId("900000000702");
+        reqVO.setObjectVersion("89");
+        reqVO.setActionCode("RELEASE");
+        reqVO.setObjectState("PRECHECK_PASSED");
         return reqVO;
     }
 
