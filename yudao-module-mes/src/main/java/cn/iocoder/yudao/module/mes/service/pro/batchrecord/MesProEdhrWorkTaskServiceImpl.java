@@ -1073,6 +1073,9 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 continue;
             }
             if (StrUtil.isBlank(task.getResponsibilitySourceKey())) {
+                if (isFormLevelProcessFormRule(fillRule)) {
+                    continue;
+                }
                 throw exception(PRO_EDHR_WORK_TASK_OWNERSHIP_SOURCE_MISSING,
                         "workTaskId=" + task.getId());
             }
@@ -1691,6 +1694,11 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
             return true;
         }
         return Objects.equals(batchTask.getRouteProcessId(), fillRule.getRouteProcessId());
+    }
+
+    private boolean isFormLevelProcessFormRule(MesProEdhrProcessFormPermissionRuleDO fillRule) {
+        return fillRule != null && Objects.equals(fillRule.getRouteProcessId(),
+                MesProEdhrProcessFormPermissionRuleMapper.FORM_LEVEL_ROUTE_PROCESS_ID);
     }
 
     private void syncRuntimeTaskEntitlement(MesProEdhrWorkTaskDO task) {

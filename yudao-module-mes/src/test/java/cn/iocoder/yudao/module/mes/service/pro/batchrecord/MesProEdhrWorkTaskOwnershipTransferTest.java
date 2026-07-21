@@ -293,6 +293,42 @@ class MesProEdhrWorkTaskOwnershipTransferTest extends BaseDbUnitTest {
     }
 
     @Test
+    void reconcileProcessFormFillTaskOwnership_skipsLegacySourceLessTaskForFormLevelRule() {
+        String reportId = "REPORT-OWN-102";
+        Long versionId = 88102L;
+        String formSourceKey = "FORM|" + reportId + "|" + versionId;
+        insertBatchTask(19120L, 39120L, 5920L, reportId, versionId);
+        MesProEdhrWorkTaskDO legacyRouteTask = insertFillTask(39120L, 19120L, 5920L, 501L, "501");
+        insertBatchTask(19121L, 39121L, 5921L, reportId, versionId);
+        MesProEdhrWorkTaskDO formTask = insertFillTask(39121L, 19121L, 5921L, 501L, "501")
+                .setResponsibilitySourceType(FILLER_SOURCE_TYPE)
+                .setResponsibilitySourceKey(formSourceKey)
+                .setResponsibilitySourceVersion(String.valueOf(versionId))
+                .setResponsibilitySourceDigest("old")
+                .setOwnershipLocked(false);
+        workTaskMapper.updateById(formTask);
+        when(adminUserApi.getUserList(List.of(502L))).thenReturn(List.of(adminUser(502L)));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+            workTaskService.reconcileProcessFormFillTaskOwnership(
+                    formSourceKey,
+                    processFormRule(MesProEdhrProcessFormPermissionRuleMapper.FORM_LEVEL_ROUTE_PROCESS_ID,
+                            reportId, versionId, "502"),
+                    "填写人配置变更");
+        }
+
+        MesProEdhrWorkTaskDO unchangedLegacyTask = workTaskMapper.selectById(legacyRouteTask.getId());
+        assertEquals(501L, unchangedLegacyTask.getAssigneeUserId());
+        assertEquals(null, unchangedLegacyTask.getResponsibilitySourceKey());
+        MesProEdhrWorkTaskDO transferredFormTask = workTaskMapper.selectById(formTask.getId());
+        assertEquals(502L, transferredFormTask.getAssigneeUserId());
+        assertEquals(formSourceKey, transferredFormTask.getResponsibilitySourceKey());
+        verify(permissionApi).syncEntitlementClaims(any(SystemEntitlementSyncReqDTO.class));
+    }
+
+    @Test
     void reconcileProcessFormFillTaskOwnership_rejectsLockedTaskAndKeepsOwner() {
         String sourceKey = "ROUTE|5903|REPORT-OWN-003|88004";
         insertBatchTask(19003L, 39003L, 5903L, "REPORT-OWN-003", 88004L);
