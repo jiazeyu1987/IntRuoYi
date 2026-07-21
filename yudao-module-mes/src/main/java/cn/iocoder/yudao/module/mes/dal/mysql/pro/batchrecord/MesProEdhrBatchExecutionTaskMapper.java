@@ -14,6 +14,8 @@ import java.util.List;
 @Mapper
 public interface MesProEdhrBatchExecutionTaskMapper extends BaseMapperX<MesProEdhrBatchExecutionTaskDO> {
 
+    String NODE_TYPE_ROUTE_FORM = "ROUTE_FORM";
+
     default List<MesProEdhrBatchExecutionTaskDO> selectListByBatchExecutionId(Long batchExecutionId) {
         return selectList(new LambdaQueryWrapperX<MesProEdhrBatchExecutionTaskDO>()
                 .eq(MesProEdhrBatchExecutionTaskDO::getBatchExecutionId, batchExecutionId)
@@ -27,9 +29,28 @@ public interface MesProEdhrBatchExecutionTaskMapper extends BaseMapperX<MesProEd
     MesProEdhrBatchExecutionTaskDO selectByIdForUpdate(@Param("id") Long id);
 
     default MesProEdhrBatchExecutionTaskDO selectByExecutionId(Long executionId) {
-        return selectOne(new LambdaQueryWrapperX<MesProEdhrBatchExecutionTaskDO>()
+        if (executionId == null) {
+            return null;
+        }
+        List<MesProEdhrBatchExecutionTaskDO> tasks = selectList(new LambdaQueryWrapperX<MesProEdhrBatchExecutionTaskDO>()
                 .eq(MesProEdhrBatchExecutionTaskDO::getExecutionId, executionId)
-                .orderByDesc(MesProEdhrBatchExecutionTaskDO::getId));
+                .orderByAsc(MesProEdhrBatchExecutionTaskDO::getRouteProcessSort)
+                .orderByAsc(MesProEdhrBatchExecutionTaskDO::getRouteProcessId)
+                .orderByAsc(MesProEdhrBatchExecutionTaskDO::getBatchRecordSort)
+                .orderByAsc(MesProEdhrBatchExecutionTaskDO::getId));
+        return tasks.stream()
+                .filter(MesProEdhrBatchExecutionTaskMapper::isRouteFormExecutionTask)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static boolean isRouteFormExecutionTask(MesProEdhrBatchExecutionTaskDO task) {
+        String nodeType = task.getNodeType();
+        if (nodeType == null || nodeType.isBlank()) {
+            String reportId = task.getBatchRecordReportId();
+            return reportId != null && !reportId.isBlank();
+        }
+        return NODE_TYPE_ROUTE_FORM.equals(nodeType);
     }
 
     default List<MesProEdhrBatchExecutionTaskDO> selectListByExecutionIds(Collection<Long> executionIds) {
