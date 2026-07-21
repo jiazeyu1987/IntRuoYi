@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.bpm.formcenter.runtime;
 
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalContext;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalEffectResult;
@@ -10,6 +11,8 @@ import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalReques
 import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalOrchestrator;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormCenterTemplateImportReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormCenterTemplateImportRespVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormCenterTemplatePoolPageReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormCenterTemplateRespVO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormTemplateVersionDO;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormTemplateVersionMapper;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormRecognizedField;
@@ -153,6 +156,34 @@ class FormCenterTemplateImportRuntimeTest extends BaseMockitoUnitTest {
         assertEquals("V2.0", versionCaptor.getValue().getVersionNo());
         assertEquals("UPGRADE", result.getImportAction());
         assertEquals(FormTemplateStatus.PENDING_APPROVAL.name(), result.getStatus());
+    }
+
+    @Test
+    void templatePoolExposesRecognizedFieldsForInlinePreview() {
+        TenantContextHolder.setTenantId(122L);
+        FormTemplateVersionDO version = FormTemplateVersionDO.builder()
+                .id(401L)
+                .tenantId(122L)
+                .templateId(400L)
+                .templateName("损耗单")
+                .versionNo("V2.0")
+                .status(FormTemplateStatus.PUBLISHED.name())
+                .jimuSchemaJson("{\"cellRules\":[{\"rowIndex\":3,\"columnIndex\":1,\"valueType\":\"STRING\"}]}")
+                .sourceFileName("loss.doc")
+                .recognizedSchemaJson("[{\"fieldCode\":\"lossReason\",\"label\":\"损耗原因\",\"fieldType\":\"textarea\",\"required\":true}]")
+                .build();
+        when(templateVersionMapper.selectPage(any(FormCenterTemplatePoolPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(version), 1L));
+
+        PageResult<FormCenterTemplateRespVO> result = runtimeService.getTemplatePool(new FormCenterTemplatePoolPageReqVO());
+
+        FormCenterTemplateRespVO row = result.getList().get(0);
+        assertEquals(400L, row.getTemplateId());
+        assertEquals("损耗原因", row.getRecognizedFields().get(0).getLabel());
+        assertEquals("textarea", row.getRecognizedFields().get(0).getFieldType());
+        assertEquals("{\"cellRules\":[{\"rowIndex\":3,\"columnIndex\":1,\"valueType\":\"STRING\"}]}",
+                row.getJimuSchemaJson());
+        assertEquals("loss.doc", row.getSourceFileName());
     }
 
     private void mockRecognizer() {

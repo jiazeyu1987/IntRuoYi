@@ -18,6 +18,8 @@ public interface BusinessApprovalRequestStore {
 
     Optional<BusinessApprovalRequest> findByProcessInstanceId(String processInstanceId);
 
+    Optional<BusinessApprovalRequest> findPendingByBusinessAction(BusinessApprovalContext context);
+
     boolean hasPendingRequest(BusinessApprovalContext context);
 
 }

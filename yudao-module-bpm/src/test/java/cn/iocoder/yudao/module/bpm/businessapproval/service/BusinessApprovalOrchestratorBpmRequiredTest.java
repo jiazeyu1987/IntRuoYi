@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalReques
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -25,7 +26,9 @@ class BusinessApprovalOrchestratorBpmRequiredTest {
                         .build())),
                 new BusinessApprovalEffectExecutorRegistry(List.of(executor)),
                 store,
-                bpmStarter);
+                bpmStarter,
+                null,
+                null);
 
         BusinessApprovalRequest request = orchestrator.submit(BusinessApprovalPolicyResolveServiceTest.baseContext().build());
 
@@ -41,6 +44,36 @@ class BusinessApprovalOrchestratorBpmRequiredTest {
     }
 
     @Test
+    void submitBpmRequiredPolicyMergesDomainVariablesWithoutOverwritingPlatformVariables() {
+        RecordingExecutor executor = new RecordingExecutor("MES_ROUTE_VERSION_PUBLISH");
+        RecordingBpmStarter bpmStarter = new RecordingBpmStarter("bpm-domain-variables");
+        BusinessApprovalOrchestrator orchestrator = new BusinessApprovalOrchestrator(
+                new BusinessApprovalPolicyResolveService(List.of(BusinessApprovalPolicyResolveServiceTest.basePolicy()
+                        .mode(BusinessApprovalPolicyMode.BPM_REQUIRED)
+                        .processDefinitionKey("mes-route-version-approval-v1")
+                        .build())),
+                new BusinessApprovalEffectExecutorRegistry(List.of(executor)),
+                new InMemoryBusinessApprovalRequestStore(),
+                bpmStarter,
+                null,
+                null);
+
+        BusinessApprovalRequest request = orchestrator.submit(BusinessApprovalPolicyResolveServiceTest.baseContext()
+                .variables(Map.of(
+                        "tenantId", 999L,
+                        "businessType", "legacy-domain-business-type",
+                        "edhrExecutionId", 9001L,
+                        "approvalSnapshotHash", "snapshot-hash-9001"))
+                .build());
+
+        assertEquals(BusinessApprovalRequestStatus.PENDING_BPM, request.getStatus());
+        assertEquals("122", String.valueOf(bpmStarter.getLastVariables().get("tenantId")));
+        assertEquals("MES_ROUTE_VERSION_PUBLISH", bpmStarter.getLastVariables().get("businessType"));
+        assertEquals(9001L, bpmStarter.getLastVariables().get("edhrExecutionId"));
+        assertEquals("snapshot-hash-9001", bpmStarter.getLastVariables().get("approvalSnapshotHash"));
+    }
+
+    @Test
     void submitBpmRequiredPolicyCancelsStartedProcessWhenDomainPendingFails() {
         RecordingExecutor executor = new RecordingExecutor("MES_ROUTE_VERSION_PUBLISH").failOnMarkPending();
         InMemoryBusinessApprovalRequestStore store = new InMemoryBusinessApprovalRequestStore();
@@ -52,7 +85,9 @@ class BusinessApprovalOrchestratorBpmRequiredTest {
                         .build())),
                 new BusinessApprovalEffectExecutorRegistry(List.of(executor)),
                 store,
-                bpmStarter);
+                bpmStarter,
+                null,
+                null);
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
                 () -> orchestrator.submit(BusinessApprovalPolicyResolveServiceTest.baseContext().build()));
@@ -73,7 +108,9 @@ class BusinessApprovalOrchestratorBpmRequiredTest {
                         .build())),
                 new BusinessApprovalEffectExecutorRegistry(List.of(executor)),
                 new InMemoryBusinessApprovalRequestStore(),
-                new RecordingBpmStarter("bpm-001"));
+                new RecordingBpmStarter("bpm-001"),
+                null,
+                null);
 
         BusinessApprovalException ex = assertThrows(BusinessApprovalException.class,
                 () -> orchestrator.submit(BusinessApprovalPolicyResolveServiceTest.baseContext().build()));

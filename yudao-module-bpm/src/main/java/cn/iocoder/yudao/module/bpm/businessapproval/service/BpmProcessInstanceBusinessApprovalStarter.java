@@ -32,6 +32,7 @@ public class BpmProcessInstanceBusinessApprovalStarter implements BusinessApprov
         reqDTO.setProcessDefinitionKey(processDefinitionKey);
         reqDTO.setBusinessKey("BUSINESS_APPROVAL:" + request.getRequestId());
         reqDTO.setVariables(variables == null ? Map.of() : new LinkedHashMap<>(variables));
+        reqDTO.setStartUserSelectAssignees(request.getContext().getStartUserSelectAssignees());
         return processInstanceApi.createProcessInstance(request.getContext().getApplicantUserId(), reqDTO);
     }
 

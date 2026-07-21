@@ -13,6 +13,8 @@ import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmTaskCre
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormEffectExecutionRespVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceRespVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceSubmitReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormPolicyRespVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormPolicySwitchApprovalModeReqVO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionPolicyDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormEffectExecutionDO;
@@ -502,6 +504,84 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
         assertEquals(0, executor.executionCount);
         verify(effectExecutionMapper, never()).insert(any(FormEffectExecutionDO.class));
         verify(effectExecutionMapper, never()).updateById(any(FormEffectExecutionDO.class));
+    }
+
+    @Test
+    void submitInstanceDirectApprovalModeAppliesEffectWithoutStartingBpm() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionInstanceDO instance = instance();
+        instance.setStatus(FormInstanceStatus.DRAFT.name());
+        instance.setBpmProcessInstanceId(null);
+        FormActionPolicyDO policy = policy();
+        policy.setBpmProcessKey(null);
+        ReflectionTestUtils.setField(policy, "approvalMode", "DIRECT");
+        FixedLifecycleAdapter lifecycleAdapter = new FixedLifecycleAdapter(FormBusinessEffectPrecheck.pass());
+        ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters", List.of(lifecycleAdapter));
+        ReflectionTestUtils.setField(runtimeService, "effectExecutors",
+                List.of(new FixedEffectExecutor("DCC_UPLOAD", FormBusinessEffectResult.success("FILE-1001"))));
+        when(actionInstanceMapper.selectById(10L)).thenReturn(instance);
+        when(actionPolicyMapper.selectById(20L)).thenReturn(policy);
+        when(effectExecutionMapper.selectByInstanceIdAndIdempotencyKey(122L, 10L, "IDEM-1001"))
+                .thenReturn(null);
+        mockLatestTemplate();
+
+        FormInstanceSubmitReqVO reqVO = new FormInstanceSubmitReqVO();
+        reqVO.setFormData(Map.of("reason", "direct obsolete"));
+
+        FormInstanceRespVO response = runtimeService.submitInstance(10L, reqVO, 100L);
+
+        assertEquals(FormInstanceStatus.EFFECTIVE.name(), response.getStatus());
+        assertNull(response.getBpmProcessInstanceId());
+        assertNull(instance.getBpmProcessInstanceId());
+        assertNull(lifecycleAdapter.pendingStartedInstance);
+        assertEquals(FormControlledActionApprovalOutcome.EFFECTIVE, lifecycleAdapter.pendingClosedOutcome);
+        assertEquals(FormInstanceStatus.EFFECTIVE, lifecycleAdapter.pendingClosedInstance.getStatus());
+        verifyNoInteractions(processInstanceApi);
+        verify(actionSnapshotMapper).insert(any(FormActionSnapshotDO.class));
+        ArgumentCaptor<FormEffectExecutionDO> executionCaptor = ArgumentCaptor.forClass(FormEffectExecutionDO.class);
+        verify(effectExecutionMapper).insert(executionCaptor.capture());
+        assertEquals(FormEffectStatus.APPLIED.name(), executionCaptor.getValue().getStatus());
+        assertEquals("FILE-1001", executionCaptor.getValue().getResultRef());
+    }
+
+    @Test
+    void switchPolicyApprovalModePublishesDirectPolicyAndDisablesSourcePolicy() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionPolicyDO sourcePolicy = policy();
+        sourcePolicy.setApprovalMode("BPM_REQUIRED");
+        when(actionPolicyMapper.selectById(20L)).thenReturn(sourcePolicy);
+
+        FormPolicySwitchApprovalModeReqVO reqVO = new FormPolicySwitchApprovalModeReqVO();
+        reqVO.setApprovalMode("DIRECT");
+
+        FormPolicyRespVO response = runtimeService.switchPolicyApprovalMode(20L, reqVO);
+
+        assertEquals("DISABLED", sourcePolicy.getStatus());
+        verify(actionPolicyMapper).updateById(sourcePolicy);
+        ArgumentCaptor<FormActionPolicyDO> policyCaptor = ArgumentCaptor.forClass(FormActionPolicyDO.class);
+        verify(actionPolicyMapper).insert(policyCaptor.capture());
+        FormActionPolicyDO inserted = policyCaptor.getValue();
+        assertEquals("DIRECT", inserted.getApprovalMode());
+        assertEquals(FormActionPolicy.STATUS_PUBLISHED, inserted.getStatus());
+        assertEquals("form-change-approval", inserted.getBpmProcessKey());
+        assertEquals("DCC_UPLOAD", inserted.getEffectExecutorCode());
+        assertEquals("DIRECT", response.getApprovalMode());
+    }
+
+    @Test
+    void publishPolicyAllowsDirectModeWithoutBpmProcessKey() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionPolicyDO policy = policy();
+        policy.setStatus("DRAFT");
+        policy.setApprovalMode("DIRECT");
+        policy.setBpmProcessKey(null);
+        when(actionPolicyMapper.selectById(20L)).thenReturn(policy);
+        mockLatestTemplate();
+
+        runtimeService.publishPolicy(20L);
+
+        assertEquals(FormActionPolicy.STATUS_PUBLISHED, policy.getStatus());
+        verify(actionPolicyMapper).updateById(policy);
     }
 
     @Test

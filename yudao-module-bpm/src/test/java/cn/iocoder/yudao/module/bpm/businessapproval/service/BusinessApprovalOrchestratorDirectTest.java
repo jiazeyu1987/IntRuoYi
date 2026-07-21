@@ -25,7 +25,9 @@ class BusinessApprovalOrchestratorDirectTest {
                                 .build())),
                 new BusinessApprovalEffectExecutorRegistry(List.of(executor)),
                 store,
-                bpmStarter);
+                bpmStarter,
+                null,
+                null);
 
         BusinessApprovalRequest request = orchestrator.submit(BusinessApprovalPolicyResolveServiceTest.baseContext().build());
 

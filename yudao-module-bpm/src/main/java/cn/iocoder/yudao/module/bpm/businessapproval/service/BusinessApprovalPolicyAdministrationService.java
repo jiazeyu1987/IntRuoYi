@@ -66,6 +66,9 @@ public class BusinessApprovalPolicyAdministrationService {
             throw new BusinessApprovalException(BusinessApprovalErrorCode.BUSINESS_APPROVAL_POLICY_CONFLICT,
                     "Published business approval policy already exists for action " + policy.getActionCode());
         }
+        if (mode == BusinessApprovalPolicyMode.SIGNATURE_REQUIRED) {
+            policy.setProcessDefinitionKey(null);
+        }
         if (mode == BusinessApprovalPolicyMode.DIRECT && StrUtil.isBlank(policy.getProcessDefinitionKey())) {
             policy.setProcessDefinitionKey(null);
         }
@@ -116,6 +119,9 @@ public class BusinessApprovalPolicyAdministrationService {
         if (targetMode == BusinessApprovalPolicyMode.DIRECT) {
             return StrUtil.isBlank(sourcePolicy.getProcessDefinitionKey())
                     ? null : StrUtil.trim(sourcePolicy.getProcessDefinitionKey());
+        }
+        if (targetMode == BusinessApprovalPolicyMode.SIGNATURE_REQUIRED) {
+            return null;
         }
         String processDefinitionKey = StrUtil.blankToDefault(reqVO.getProcessDefinitionKey(),
                 sourcePolicy.getProcessDefinitionKey());

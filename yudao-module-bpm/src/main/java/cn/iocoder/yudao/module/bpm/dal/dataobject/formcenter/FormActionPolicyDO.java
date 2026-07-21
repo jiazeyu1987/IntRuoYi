@@ -34,6 +34,8 @@ public class FormActionPolicyDO extends BaseDO {
 
     private String policyType;
 
+    private String approvalMode;
+
     private String bpmProcessKey;
 
     private String effectExecutorCode;

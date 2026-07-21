@@ -67,6 +67,12 @@ public class PersistentBusinessApprovalRequestStore implements BusinessApprovalR
     }
 
     @Override
+    public Optional<BusinessApprovalRequest> findPendingByBusinessAction(BusinessApprovalContext context) {
+        BusinessApprovalRequestDO requestDO = requestMapper.selectPendingByBusinessAction(context);
+        return Optional.ofNullable(requestDO).map(this::toModel);
+    }
+
+    @Override
     public boolean hasPendingRequest(BusinessApprovalContext context) {
         return requestMapper.selectPendingByBusinessAction(context) != null;
     }

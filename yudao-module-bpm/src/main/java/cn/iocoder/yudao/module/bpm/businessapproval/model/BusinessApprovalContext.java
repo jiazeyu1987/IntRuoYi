@@ -4,6 +4,9 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.extern.jackson.Jacksonized;
 
+import java.util.List;
+import java.util.Map;
+
 @Getter
 @Builder(toBuilder = true)
 @Jacksonized
@@ -19,5 +22,7 @@ public class BusinessApprovalContext {
     private final String objectState;
     private final Long applicantUserId;
     private final String reason;
+    private final Map<String, List<Long>> startUserSelectAssignees;
+    private final Map<String, Object> variables;
 
 }

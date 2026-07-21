@@ -17,6 +17,7 @@ public class FormActionPolicy {
     private final String actionCode;
     private final String objectState;
     private final FormPolicyType policyType;
+    private final FormApprovalMode approvalMode;
     private final String bpmProcessKey;
     private final String effectExecutorCode;
     private final String status;
@@ -31,6 +32,7 @@ public class FormActionPolicy {
         this.actionCode = builder.actionCode;
         this.objectState = builder.objectState;
         this.policyType = builder.policyType;
+        this.approvalMode = builder.approvalMode;
         this.bpmProcessKey = builder.bpmProcessKey;
         this.effectExecutorCode = builder.effectExecutorCode;
         this.status = builder.status;
@@ -51,6 +53,7 @@ public class FormActionPolicy {
                 .actionCode(actionCode)
                 .objectState(objectState)
                 .policyType(policyType)
+                .approvalMode(approvalMode)
                 .bpmProcessKey(bpmProcessKey)
                 .effectExecutorCode(effectExecutorCode)
                 .status(status)
@@ -100,6 +103,10 @@ public class FormActionPolicy {
         return policyType;
     }
 
+    public FormApprovalMode getApprovalMode() {
+        return approvalMode;
+    }
+
     public String getBpmProcessKey() {
         return bpmProcessKey;
     }
@@ -126,6 +133,7 @@ public class FormActionPolicy {
         private String actionCode;
         private String objectState;
         private FormPolicyType policyType;
+        private FormApprovalMode approvalMode = FormApprovalMode.BPM_REQUIRED;
         private String bpmProcessKey;
         private String effectExecutorCode;
         private String status;
@@ -168,6 +176,11 @@ public class FormActionPolicy {
 
         public Builder policyType(FormPolicyType policyType) {
             this.policyType = policyType;
+            return this;
+        }
+
+        public Builder approvalMode(FormApprovalMode approvalMode) {
+            this.approvalMode = approvalMode == null ? FormApprovalMode.BPM_REQUIRED : approvalMode;
             return this;
         }
 

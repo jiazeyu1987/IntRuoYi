@@ -32,6 +32,9 @@ public class FormPolicyRespVO {
     @Schema(description = "策略类型")
     private String policyType;
 
+    @Schema(description = "审批模式：BPM_REQUIRED/DIRECT")
+    private String approvalMode;
+
     @Schema(description = "BPM 流程 key")
     private String bpmProcessKey;
 

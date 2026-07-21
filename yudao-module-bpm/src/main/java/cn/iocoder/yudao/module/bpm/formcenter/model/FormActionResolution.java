@@ -8,6 +8,7 @@ public class FormActionResolution {
 
     private final Long policyId;
     private final FormPolicyType policyType;
+    private final FormApprovalMode approvalMode;
     private final String bpmProcessKey;
     private final String effectExecutorCode;
     private final List<FormPolicySlot> slots;
@@ -15,6 +16,7 @@ public class FormActionResolution {
     private FormActionResolution(FormActionPolicy policy) {
         this.policyId = policy.getPolicyId();
         this.policyType = policy.getPolicyType();
+        this.approvalMode = policy.getApprovalMode();
         this.bpmProcessKey = policy.getBpmProcessKey();
         this.effectExecutorCode = policy.getEffectExecutorCode();
         this.slots = Collections.unmodifiableList(new ArrayList<>(policy.getSlots()));
@@ -28,12 +30,20 @@ public class FormActionResolution {
         return policyType != FormPolicyType.NONE;
     }
 
+    public boolean requiresBpm() {
+        return requiresForm() && approvalMode == FormApprovalMode.BPM_REQUIRED;
+    }
+
     public Long getPolicyId() {
         return policyId;
     }
 
     public FormPolicyType getPolicyType() {
         return policyType;
+    }
+
+    public FormApprovalMode getApprovalMode() {
+        return approvalMode;
     }
 
     public String getBpmProcessKey() {

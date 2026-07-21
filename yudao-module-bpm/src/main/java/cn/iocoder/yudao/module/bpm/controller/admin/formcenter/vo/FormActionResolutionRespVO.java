@@ -14,6 +14,8 @@ public class FormActionResolutionRespVO {
 
     private String policyType;
 
+    private String approvalMode;
+
     private Boolean requiresForm;
 
     private Boolean requiresBpm;

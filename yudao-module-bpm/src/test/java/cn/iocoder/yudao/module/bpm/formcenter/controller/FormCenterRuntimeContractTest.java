@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.bpm.formcenter.controller;
 
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.FormCenterController;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.FormCenterExceptionAdvice;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.BusinessActionContextReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessApprovedReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessRejectedReqVO;
@@ -16,6 +17,7 @@ import jakarta.validation.constraints.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -80,6 +82,13 @@ class FormCenterRuntimeContractTest {
                 disableTemplate.getAnnotation(PostMapping.class).value());
         assertEquals("@ss.hasPermission('form:template:disable')",
                 disableTemplate.getAnnotation(PreAuthorize.class).value());
+
+        Method enableTemplate = FormCenterController.class.getDeclaredMethod("enableTemplate", Long.class,
+                String.class);
+        assertArrayEquals(new String[]{"/templates/{templateId}/versions/{versionNo}/enable"},
+                enableTemplate.getAnnotation(PostMapping.class).value());
+        assertEquals("@ss.hasPermission('form:template:disable')",
+                enableTemplate.getAnnotation(PreAuthorize.class).value());
 
         Method obsoleteTemplate = FormCenterController.class.getDeclaredMethod("obsoleteTemplate", Long.class,
                 String.class);
@@ -166,6 +175,28 @@ class FormCenterRuntimeContractTest {
     }
 
     @Test
+    void formPolicyApprovalModeContractExposesSwitchEndpointAndVos() throws Exception {
+        Class<?> policyRespVO = Class.forName(
+                "cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormPolicyRespVO");
+        Class<?> policySaveReqVO = Class.forName(
+                "cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormPolicySaveReqVO");
+        Class<?> switchReqVO = Class.forName(
+                "cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormPolicySwitchApprovalModeReqVO");
+
+        policyRespVO.getDeclaredField("approvalMode");
+        policySaveReqVO.getDeclaredField("approvalMode");
+        switchReqVO.getDeclaredField("approvalMode");
+        switchReqVO.getDeclaredField("bpmProcessKey");
+
+        Method switchApprovalMode = FormCenterController.class.getDeclaredMethod("switchPolicyApprovalMode",
+                Long.class, switchReqVO);
+        assertArrayEquals(new String[]{"/policies/{policyId}/switch-approval-mode"},
+                switchApprovalMode.getAnnotation(PostMapping.class).value());
+        assertEquals("@ss.hasPermission('form:policy:publish')",
+                switchApprovalMode.getAnnotation(PreAuthorize.class).value());
+    }
+
+    @Test
     void submitReturnsUpdatedInstanceSoFrontendCanContinueToBpmApproval() throws Exception {
         Method submit = FormCenterController.class.getDeclaredMethod("submitInstance", Long.class,
                 cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceSubmitReqVO.class);
@@ -193,6 +224,21 @@ class FormCenterRuntimeContractTest {
                 FormCenterException.class);
 
         assertArrayEquals(new Class[]{FormCenterException.class}, handler.getAnnotation(ExceptionHandler.class).value());
+    }
+
+    @Test
+    void formCenterExceptionAdviceHandlesErrorsFromNonFormCenterControllers() throws Exception {
+        assertEquals(0, FormCenterExceptionAdvice.class.getAnnotation(RestControllerAdvice.class).basePackages().length,
+                "FormCenterException must be handled globally because MES schedule replan calls form center from a MES controller");
+        Method handler = FormCenterExceptionAdvice.class.getDeclaredMethod("handleFormCenterException",
+                FormCenterException.class);
+        assertArrayEquals(new Class[]{FormCenterException.class}, handler.getAnnotation(ExceptionHandler.class).value());
+
+        CommonResult<?> result = new FormCenterExceptionAdvice().handleFormCenterException(new FormCenterException(
+                FormCenterErrorCode.FORM_POLICY_NOT_FOUND, "No published form policy matched action REPLAN"));
+
+        assertEquals(FormCenterErrorCode.FORM_POLICY_NOT_FOUND.getCode(), result.getCode());
+        assertEquals("No published form policy matched action REPLAN", result.getMsg());
     }
 
     @Test

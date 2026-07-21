@@ -60,6 +60,14 @@ public class FormCenterController {
         return success(true);
     }
 
+    @PostMapping("/policies/{policyId}/switch-approval-mode")
+    @Operation(summary = "切换表单策略审批模式")
+    @PreAuthorize("@ss.hasPermission('form:policy:publish')")
+    public CommonResult<FormPolicyRespVO> switchPolicyApprovalMode(@PathVariable("policyId") Long policyId,
+            @Valid @RequestBody FormPolicySwitchApprovalModeReqVO reqVO) {
+        return success(formCenterRuntimeService.switchPolicyApprovalMode(policyId, reqVO));
+    }
+
     @PostMapping("/templates/import-doc")
     @Operation(summary = "导入 doc/docx 表单模板")
     @PreAuthorize("@ss.hasPermission('form:template:create')")
@@ -94,12 +102,53 @@ public class FormCenterController {
         return success(true);
     }
 
+    @PostMapping("/templates/{templateId}/versions/{versionNo}/enable")
+    @Operation(summary = "启用模板版本")
+    @PreAuthorize("@ss.hasPermission('form:template:disable')")
+    public CommonResult<Boolean> enableTemplate(@PathVariable("templateId") Long templateId,
+            @PathVariable("versionNo") String versionNo) {
+        formCenterRuntimeService.enableTemplate(templateId, versionNo);
+        return success(true);
+    }
+
     @PostMapping("/templates/{templateId}/versions/{versionNo}/obsolete")
     @Operation(summary = "作废模板版本")
     @PreAuthorize("@ss.hasPermission('form:template:obsolete')")
     public CommonResult<Boolean> obsoleteTemplate(@PathVariable("templateId") Long templateId,
             @PathVariable("versionNo") String versionNo) {
         formCenterRuntimeService.obsoleteTemplate(templateId, versionNo);
+        return success(true);
+    }
+
+    @PostMapping("/templates/{templateId}/versions/{versionNo}/obsolete-request")
+    @Operation(summary = "提交模板作废申请")
+    @PreAuthorize("@ss.hasPermission('form:template:obsolete')")
+    public CommonResult<FormTemplateObsoleteRespVO> submitTemplateObsoleteRequest(
+            @PathVariable("templateId") Long templateId,
+            @PathVariable("versionNo") String versionNo,
+            @Valid @RequestBody FormTemplateObsoleteReqVO reqVO) {
+        return success(formCenterRuntimeService.submitTemplateObsoleteRequest(templateId, versionNo, reqVO,
+                WebFrameworkUtils.getLoginUserId()));
+    }
+
+    @GetMapping("/templates/{templateId}/versions/{versionNo}/obsolete-request/pending")
+    @Operation(summary = "查询模板作废审批中申请")
+    @PreAuthorize("@ss.hasPermission('form:template:query')")
+    public CommonResult<FormTemplateObsoletePendingRespVO> findTemplateObsoletePendingRequest(
+            @PathVariable("templateId") Long templateId,
+            @PathVariable("versionNo") String versionNo) {
+        return success(formCenterRuntimeService.findTemplateObsoletePendingRequest(templateId, versionNo,
+                WebFrameworkUtils.getLoginUserId()));
+    }
+
+    @PostMapping("/templates/{templateId}/versions/{versionNo}/obsolete-request/withdraw")
+    @Operation(summary = "撤回模板作废申请")
+    @PreAuthorize("@ss.hasPermission('form:template:obsolete')")
+    public CommonResult<Boolean> withdrawTemplateObsoleteRequest(@PathVariable("templateId") Long templateId,
+            @PathVariable("versionNo") String versionNo,
+            @RequestBody(required = false) FormTemplateObsoleteWithdrawReqVO reqVO) {
+        formCenterRuntimeService.withdrawTemplateObsoleteRequest(templateId, versionNo,
+                reqVO == null ? null : reqVO.getReason(), WebFrameworkUtils.getLoginUserId());
         return success(true);
     }
 

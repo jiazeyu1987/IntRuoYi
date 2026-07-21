@@ -72,6 +72,18 @@ class BusinessApprovalPolicyAdministrationServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void publishSignatureRequiredPolicyDoesNotRequireProcessDefinitionKey() {
+        BusinessApprovalPolicyRespVO respVO = policyService.savePolicy(signatureRequiredReq());
+
+        policyService.publishPolicy(respVO.getId());
+
+        BusinessApprovalPolicyDO policyDO = policyMapper.selectById(respVO.getId());
+        assertEquals(BusinessApprovalPolicy.STATUS_PUBLISHED, policyDO.getStatus());
+        assertEquals(BusinessApprovalPolicyMode.SIGNATURE_REQUIRED.name(), policyDO.getPolicyMode());
+        assertEquals(null, policyDO.getProcessDefinitionKey());
+    }
+
+    @Test
     void disablePublishedPolicyRemovesItFromResolution() {
         BusinessApprovalPolicyRespVO respVO = policyService.savePolicy(bpmRequiredReq("mes-route-version-approval-v1"));
         policyService.publishPolicy(respVO.getId());
@@ -170,6 +182,22 @@ class BusinessApprovalPolicyAdministrationServiceTest extends BaseDbUnitTest {
         assertEquals(BusinessApprovalPolicyMode.DIRECT.name(), oldPolicy.getPolicyMode());
     }
 
+    @Test
+    void switchPublishedDirectPolicyToSignatureRequiredDoesNotPromptForProcessDefinitionKey() {
+        BusinessApprovalPolicyRespVO published = policyService.savePolicy(directReq());
+        policyService.publishPolicy(published.getId());
+
+        BusinessApprovalPolicyRespVO switched = policyService.switchPolicyMode(published.getId(),
+                switchModeReq(BusinessApprovalPolicyMode.SIGNATURE_REQUIRED, null));
+
+        BusinessApprovalPolicyDO oldPolicy = policyMapper.selectById(published.getId());
+        BusinessApprovalPolicyDO newPolicy = policyMapper.selectById(switched.getId());
+        assertEquals(BusinessApprovalPolicy.STATUS_DISABLED, oldPolicy.getStatus());
+        assertEquals(BusinessApprovalPolicy.STATUS_PUBLISHED, newPolicy.getStatus());
+        assertEquals(BusinessApprovalPolicyMode.SIGNATURE_REQUIRED.name(), newPolicy.getPolicyMode());
+        assertEquals(null, newPolicy.getProcessDefinitionKey());
+    }
+
     private BusinessApprovalPolicySaveReqVO directReq() {
         BusinessApprovalPolicySaveReqVO reqVO = baseReq();
         reqVO.setPolicyMode(BusinessApprovalPolicyMode.DIRECT.name());
@@ -181,6 +209,13 @@ class BusinessApprovalPolicyAdministrationServiceTest extends BaseDbUnitTest {
         BusinessApprovalPolicySaveReqVO reqVO = baseReq();
         reqVO.setPolicyMode(BusinessApprovalPolicyMode.BPM_REQUIRED.name());
         reqVO.setProcessDefinitionKey(processDefinitionKey);
+        return reqVO;
+    }
+
+    private BusinessApprovalPolicySaveReqVO signatureRequiredReq() {
+        BusinessApprovalPolicySaveReqVO reqVO = baseReq();
+        reqVO.setPolicyMode(BusinessApprovalPolicyMode.SIGNATURE_REQUIRED.name());
+        reqVO.setProcessDefinitionKey(null);
         return reqVO;
     }
 

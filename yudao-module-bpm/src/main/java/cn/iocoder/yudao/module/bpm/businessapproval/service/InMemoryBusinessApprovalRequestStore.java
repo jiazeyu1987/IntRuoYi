@@ -59,6 +59,14 @@ public class InMemoryBusinessApprovalRequestStore implements BusinessApprovalReq
     }
 
     @Override
+    public synchronized Optional<BusinessApprovalRequest> findPendingByBusinessAction(BusinessApprovalContext context) {
+        return byId.values().stream()
+                .filter(request -> request.getStatus() == BusinessApprovalRequestStatus.PENDING_BPM
+                        && sameBusinessAction(request.getContext(), context))
+                .findFirst();
+    }
+
+    @Override
     public synchronized boolean hasPendingRequest(BusinessApprovalContext context) {
         return byId.values().stream().anyMatch(request ->
                 request.getStatus() == BusinessApprovalRequestStatus.PENDING_BPM

@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalReques
 import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalErrorCode;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalException;
 import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalOrchestrator;
+import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalRequestStore;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.*;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionSnapshotDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormEffectExecutionDO;
@@ -57,6 +58,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     private static final String BUSINESS_KEY_PREFIX = "FORM_ACTION:";
     private static final String TEMPLATE_IMPORT_ACTION_CREATE = "CREATE";
     private static final String TEMPLATE_IMPORT_ACTION_UPGRADE = "UPGRADE";
+    private static final String TEMPLATE_ACTION_OBSOLETE = "OBSOLETE";
     private static final String FORM_TEMPLATE_APPROVAL_DATA_DOMAIN = "FORM_CENTER";
     private static final String FORM_TEMPLATE_APPROVAL_SYSTEM_CODE = "FORM_CENTER";
     private static final String FORM_TEMPLATE_APPROVAL_OBJECT_TYPE = "FORM_TEMPLATE";
@@ -82,6 +84,8 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     private TaskService flowableTaskService;
     @Autowired(required = false)
     private BusinessApprovalOrchestrator businessApprovalOrchestrator;
+    @Autowired(required = false)
+    private BusinessApprovalRequestStore businessApprovalRequestStore;
     @Autowired(required = false)
     private List<FormControlledActionLifecycleAdapter> lifecycleAdapters = List.of();
     @Autowired(required = false)
@@ -174,6 +178,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
                 .actionCode(reqVO.getActionCode())
                 .objectState(reqVO.getObjectState())
                 .policyType(policyType.name())
+                .approvalMode(parseApprovalModeOrDefault(reqVO.getApprovalMode()).name())
                 .bpmProcessKey(reqVO.getBpmProcessKey())
                 .effectExecutorCode(reqVO.getEffectExecutorCode())
                 .status("DRAFT")
@@ -188,7 +193,9 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     @Transactional(rollbackFor = Exception.class)
     public void publishPolicy(Long policyId) {
         FormActionPolicyDO policy = requirePolicy(policyId);
-        if (policy.getBpmProcessKey() == null || policy.getBpmProcessKey().isBlank()) {
+        FormApprovalMode approvalMode = parseApprovalModeOrDefault(policy.getApprovalMode());
+        if (approvalMode == FormApprovalMode.BPM_REQUIRED
+                && (policy.getBpmProcessKey() == null || policy.getBpmProcessKey().isBlank())) {
             throw new FormCenterException(FormCenterErrorCode.BPM_BINDING_MISSING,
                     "BPM process key is required before publishing form policy");
         }
@@ -208,6 +215,45 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         }
         policy.setStatus(FormActionPolicy.STATUS_PUBLISHED);
         actionPolicyMapper.updateById(policy);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public FormPolicyRespVO switchPolicyApprovalMode(Long policyId, FormPolicySwitchApprovalModeReqVO reqVO) {
+        FormActionPolicyDO sourcePolicy = requirePolicy(policyId);
+        if (!FormActionPolicy.STATUS_PUBLISHED.equals(sourcePolicy.getStatus())) {
+            throw new FormCenterException(FormCenterErrorCode.FORM_POLICY_NOT_FOUND,
+                    "Only published form policy can switch approval mode: " + policyId);
+        }
+        FormApprovalMode targetMode = parseApprovalMode(reqVO.getApprovalMode());
+        String targetProcessKey = resolveSwitchBpmProcessKey(sourcePolicy, targetMode, reqVO.getBpmProcessKey());
+        if (sourcePolicy.getEffectExecutorCode() == null || sourcePolicy.getEffectExecutorCode().isBlank()) {
+            throw new FormCenterException(FormCenterErrorCode.EFFECT_EXECUTOR_MISSING,
+                    "Effect executor code is required before switching form policy approval mode");
+        }
+        List<FormPolicySlot> slots = parsePolicySlots(sourcePolicy.getSlotsJson());
+        validatePolicySlots(slots);
+
+        sourcePolicy.setStatus("DISABLED");
+        actionPolicyMapper.updateById(sourcePolicy);
+
+        FormActionPolicyDO targetPolicy = FormActionPolicyDO.builder()
+                .tenantId(sourcePolicy.getTenantId())
+                .dataDomain(sourcePolicy.getDataDomain())
+                .systemCode(sourcePolicy.getSystemCode())
+                .objectType(sourcePolicy.getObjectType())
+                .actionCode(sourcePolicy.getActionCode())
+                .objectState(sourcePolicy.getObjectState())
+                .policyType(sourcePolicy.getPolicyType())
+                .approvalMode(targetMode.name())
+                .bpmProcessKey(targetProcessKey)
+                .effectExecutorCode(sourcePolicy.getEffectExecutorCode())
+                .status(FormActionPolicy.STATUS_PUBLISHED)
+                .slotsJson(sourcePolicy.getSlotsJson())
+                .remark(sourcePolicy.getRemark())
+                .build();
+        actionPolicyMapper.insert(targetPolicy);
+        return toPolicyResp(targetPolicy);
     }
 
     @Override
@@ -256,14 +302,70 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void obsoleteTemplate(Long templateId, String versionNo) {
+    public void enableTemplate(Long templateId, String versionNo) {
         FormTemplateVersionDO version = requireTemplateVersion(templateId, versionNo);
+        if (!FormTemplateStatus.DISABLED.name().equals(version.getStatus())) {
+            throw new FormCenterException(FormCenterErrorCode.TEMPLATE_VERSION_IMMUTABLE,
+                    "Only disabled template versions can be enabled: " + templateId + "/" + versionNo);
+        }
+        version.setStatus(FormTemplateStatus.PUBLISHED.name());
+        templateVersionMapper.updateById(version);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void obsoleteTemplate(Long templateId, String versionNo) {
+        requireCurrentTenantTemplateVersion(templateId, versionNo);
+        throw new FormCenterException(FormCenterErrorCode.TEMPLATE_VERSION_IMMUTABLE,
+                "Template obsolete requires BPM approval request: " + templateId + "/" + versionNo);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public FormTemplateObsoleteRespVO submitTemplateObsoleteRequest(Long templateId, String versionNo,
+            FormTemplateObsoleteReqVO reqVO, Long applicantUserId) {
+        FormTemplateVersionDO version = requireCurrentTenantTemplateVersion(templateId, versionNo);
         if (FormTemplateStatus.PENDING_APPROVAL.name().equals(version.getStatus())) {
             throw new FormCenterException(FormCenterErrorCode.TEMPLATE_VERSION_IMMUTABLE,
-                    "Template versions pending approval cannot be obsoleted directly: " + templateId + "/" + versionNo);
+                    "Template versions pending approval cannot submit duplicate obsolete request: "
+                            + templateId + "/" + versionNo);
         }
-        version.setStatus(FormTemplateStatus.OBSOLETE.name());
-        templateVersionMapper.updateById(version);
+        if (FormTemplateStatus.OBSOLETE.name().equals(version.getStatus())) {
+            throw new FormCenterException(FormCenterErrorCode.TEMPLATE_VERSION_IMMUTABLE,
+                    "Obsolete template versions cannot submit obsolete request: " + templateId + "/" + versionNo);
+        }
+        BusinessApprovalRequest approvalRequest = submitTemplateObsoleteApproval(version, applicantUserId,
+                normalizeObsoleteReason(reqVO.getReason()), reqVO.getStartUserSelectAssignees());
+        FormTemplateObsoleteRespVO respVO = new FormTemplateObsoleteRespVO();
+        respVO.setApprovalRequestId(approvalRequest.getRequestId());
+        respVO.setApprovalProcessInstanceId(approvalRequest.getProcessInstanceId());
+        respVO.setStatus(approvalRequest.getResultState() == null || approvalRequest.getResultState().isBlank()
+                ? FormTemplateStatus.PENDING_APPROVAL.name() : approvalRequest.getResultState());
+        return respVO;
+    }
+
+    @Override
+    public FormTemplateObsoletePendingRespVO findTemplateObsoletePendingRequest(Long templateId, String versionNo,
+            Long currentUserId) {
+        FormTemplateVersionDO version = requireCurrentTenantTemplateVersion(templateId, versionNo);
+        return findTemplateObsoletePendingRequest(version, currentUserId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void withdrawTemplateObsoleteRequest(Long templateId, String versionNo, String reason, Long currentUserId) {
+        FormTemplateVersionDO version = requireCurrentTenantTemplateVersion(templateId, versionNo);
+        BusinessApprovalRequest request = requireTemplateObsoletePendingRequest(version);
+        if (!Objects.equals(request.getContext().getApplicantUserId(), currentUserId)) {
+            throw new FormCenterException(FormCenterErrorCode.BPM_TASK_PERMISSION_MISSING,
+                    "Only obsolete request applicant can withdraw: " + request.getRequestId());
+        }
+        if (request.getProcessInstanceId() == null || request.getProcessInstanceId().isBlank()) {
+            throw new FormCenterException(FormCenterErrorCode.BPM_BINDING_MISSING,
+                    "Obsolete request process instance is missing: " + request.getRequestId());
+        }
+        processInstanceApi.cancelProcessInstance(currentUserId, request.getProcessInstanceId(),
+                normalizeWithdrawReason(reason));
     }
 
     @Override
@@ -352,13 +454,30 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         FormActionInstanceDO instance = requireInstance(instanceId);
         requireStatus(instance, FormInstanceStatus.DRAFT, FormInstanceStatus.REWORKING);
         FormActionPolicyDO policy = actionPolicyMapper.selectById(instance.getPolicyId());
-        if (policy == null || policy.getBpmProcessKey() == null || policy.getBpmProcessKey().isBlank()) {
+        if (policy == null) {
+            throw new FormCenterException(FormCenterErrorCode.FORM_POLICY_NOT_FOUND,
+                    "Form policy not found: " + instance.getPolicyId());
+        }
+        FormApprovalMode approvalMode = parseApprovalModeOrDefault(policy.getApprovalMode());
+        if (approvalMode == FormApprovalMode.BPM_REQUIRED
+                && (policy.getBpmProcessKey() == null || policy.getBpmProcessKey().isBlank())) {
             throw new FormCenterException(FormCenterErrorCode.BPM_BINDING_MISSING,
                     "BPM process key is required before form action submit");
         }
         FormActionInstance domainInstance = toDomainInstance(instance, toStoredPolicy(policy));
         domainInstance.setFormData(reqVO.getFormData());
         FormControlledActionLifecycleAdapter lifecycleAdapter = runLifecyclePreflight(domainInstance);
+        if (approvalMode == FormApprovalMode.DIRECT) {
+            instance.setFormDataJson(JsonUtils.toJsonString(reqVO.getFormData()));
+            actionInstanceMapper.updateById(instance);
+            recordSnapshot(instance, FormSnapshotType.SUBMIT, instance.getFormDataJson());
+            FormEffectExecutionRespVO response = applyBusinessEffect(instance, policy);
+            FormControlledActionApprovalOutcome outcome = FormEffectStatus.APPLIED.name().equals(response.getStatus())
+                    ? FormControlledActionApprovalOutcome.EFFECTIVE
+                    : FormControlledActionApprovalOutcome.EFFECT_FAILED_PENDING;
+            notifyPendingApprovalClosed(instance, outcome, null, lifecycleAdapter);
+            return toInstanceResp(instance);
+        }
         String processInstanceId = processInstanceApi.createProcessInstance(userId,
                 buildBpmRequest(instance, policy, reqVO.getStartUserSelectAssignees()));
         try {
@@ -608,6 +727,90 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         }
     }
 
+    private BusinessApprovalRequest submitTemplateObsoleteApproval(FormTemplateVersionDO version,
+            Long applicantUserId, String reason, Map<String, List<Long>> startUserSelectAssignees) {
+        if (businessApprovalOrchestrator == null) {
+            throw new FormCenterException(FormCenterErrorCode.FORM_POLICY_NOT_FOUND,
+                    "Form template obsolete approval orchestrator is not available");
+        }
+        BusinessApprovalContext context = buildTemplateObsoleteContext(version, applicantUserId, reason,
+                startUserSelectAssignees);
+        try {
+            return businessApprovalOrchestrator.submit(context);
+        } catch (BusinessApprovalException ex) {
+            FormCenterErrorCode errorCode = ex.getErrorCode() == BusinessApprovalErrorCode.BUSINESS_APPROVAL_POLICY_NOT_FOUND
+                    ? FormCenterErrorCode.FORM_POLICY_NOT_FOUND : FormCenterErrorCode.FORM_ACTION_CONTEXT_INVALID;
+            throw new FormCenterException(errorCode,
+                    "Form template obsolete approval cannot be started: " + ex.getMessage());
+        }
+    }
+
+    private BusinessApprovalContext buildTemplateObsoleteContext(FormTemplateVersionDO version, Long applicantUserId,
+            String reason, Map<String, List<Long>> startUserSelectAssignees) {
+        return BusinessApprovalContext.builder()
+                .tenantId(version.getTenantId())
+                .dataDomain(FORM_TEMPLATE_APPROVAL_DATA_DOMAIN)
+                .systemCode(FORM_TEMPLATE_APPROVAL_SYSTEM_CODE)
+                .objectType(FORM_TEMPLATE_APPROVAL_OBJECT_TYPE)
+                .objectId(String.valueOf(version.getId()))
+                .objectVersion(version.getVersionNo())
+                .actionCode(TEMPLATE_ACTION_OBSOLETE)
+                .objectState(version.getStatus())
+                .applicantUserId(applicantUserId)
+                .reason(reason)
+                .startUserSelectAssignees(startUserSelectAssignees)
+                .build();
+    }
+
+    private FormTemplateObsoletePendingRespVO findTemplateObsoletePendingRequest(FormTemplateVersionDO version,
+            Long currentUserId) {
+        if (businessApprovalRequestStore == null) {
+            throw new FormCenterException(FormCenterErrorCode.FORM_POLICY_NOT_FOUND,
+                    "Form template obsolete approval request store is not available");
+        }
+        return businessApprovalRequestStore.findPendingByBusinessAction(
+                        buildTemplateObsoleteContext(version, currentUserId, "query pending obsolete request", null))
+                .map(request -> toTemplateObsoletePendingResp(request, currentUserId))
+                .orElse(null);
+    }
+
+    private BusinessApprovalRequest requireTemplateObsoletePendingRequest(FormTemplateVersionDO version) {
+        if (businessApprovalRequestStore == null) {
+            throw new FormCenterException(FormCenterErrorCode.FORM_POLICY_NOT_FOUND,
+                    "Form template obsolete approval request store is not available");
+        }
+        return businessApprovalRequestStore.findPendingByBusinessAction(
+                        buildTemplateObsoleteContext(version, null, "query pending obsolete request", null))
+                .orElseThrow(() -> new FormCenterException(FormCenterErrorCode.FORM_ACTION_CONTEXT_INVALID,
+                        "Pending obsolete approval request not found: " + version.getTemplateId()
+                                + "/" + version.getVersionNo()));
+    }
+
+    private FormTemplateObsoletePendingRespVO toTemplateObsoletePendingResp(BusinessApprovalRequest request,
+            Long currentUserId) {
+        FormTemplateObsoletePendingRespVO respVO = new FormTemplateObsoletePendingRespVO();
+        respVO.setApprovalRequestId(request.getRequestId());
+        respVO.setApprovalProcessInstanceId(request.getProcessInstanceId());
+        respVO.setApplicantUserId(request.getContext().getApplicantUserId());
+        respVO.setCanWithdraw(Objects.equals(request.getContext().getApplicantUserId(), currentUserId));
+        respVO.setObjectState(request.getContext().getObjectState());
+        respVO.setStatus(request.getStatus().name());
+        respVO.setReason(request.getContext().getReason());
+        return respVO;
+    }
+
+    private String normalizeObsoleteReason(String reason) {
+        if (reason == null || reason.trim().isEmpty()) {
+            throw new FormCenterException(FormCenterErrorCode.FORM_ACTION_CONTEXT_INVALID,
+                    "Template obsolete reason cannot be blank");
+        }
+        return reason.trim();
+    }
+
+    private String normalizeWithdrawReason(String reason) {
+        return reason == null || reason.trim().isEmpty() ? "申请人撤回表单模板作废申请" : reason.trim();
+    }
+
     private BpmProcessInstanceCreateReqDTO buildBpmRequest(FormActionInstanceDO instance, FormActionPolicyDO policy,
             Map<String, List<Long>> startUserSelectAssignees) {
         BpmProcessInstanceCreateReqDTO reqDTO = new BpmProcessInstanceCreateReqDTO();
@@ -669,6 +872,16 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         return version;
     }
 
+    private FormTemplateVersionDO requireCurrentTenantTemplateVersion(Long templateId, String versionNo) {
+        FormTemplateVersionDO version = requireTemplateVersion(templateId, versionNo);
+        Long currentTenantId = TenantContextHolder.getRequiredTenantId();
+        if (!Objects.equals(version.getTenantId(), currentTenantId)) {
+            throw new FormCenterException(FormCenterErrorCode.TEMPLATE_SOURCE_INVALID,
+                    "Template version not found: " + templateId + "/" + versionNo);
+        }
+        return version;
+    }
+
     private FormTemplateVersionDO requireTenantTemplateVersion(Long versionId) {
         FormTemplateVersionDO version = templateVersionMapper.selectById(versionId);
         Long currentTenantId = TenantContextHolder.getRequiredTenantId();
@@ -715,6 +928,37 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
             throw new FormCenterException(FormCenterErrorCode.FORM_ACTION_CONTEXT_INVALID,
                     "Unsupported form policy type: " + policyType);
         }
+    }
+
+    private FormApprovalMode parseApprovalModeOrDefault(String approvalMode) {
+        if (approvalMode == null || approvalMode.isBlank()) {
+            return FormApprovalMode.BPM_REQUIRED;
+        }
+        return parseApprovalMode(approvalMode);
+    }
+
+    private FormApprovalMode parseApprovalMode(String approvalMode) {
+        try {
+            return FormApprovalMode.valueOf(approvalMode);
+        } catch (IllegalArgumentException ex) {
+            throw new FormCenterException(FormCenterErrorCode.FORM_ACTION_CONTEXT_INVALID,
+                    "Unsupported form approval mode: " + approvalMode);
+        }
+    }
+
+    private String resolveSwitchBpmProcessKey(FormActionPolicyDO sourcePolicy, FormApprovalMode targetMode,
+            String requestedProcessKey) {
+        if (targetMode == FormApprovalMode.DIRECT) {
+            return requestedProcessKey == null || requestedProcessKey.isBlank()
+                    ? sourcePolicy.getBpmProcessKey() : requestedProcessKey;
+        }
+        String processKey = requestedProcessKey == null || requestedProcessKey.isBlank()
+                ? sourcePolicy.getBpmProcessKey() : requestedProcessKey;
+        if (processKey == null || processKey.isBlank()) {
+            throw new FormCenterException(FormCenterErrorCode.BPM_BINDING_MISSING,
+                    "BPM process key is required before switching form policy to BPM_REQUIRED");
+        }
+        return processKey;
     }
 
     private FormPolicySlot toPolicySlot(FormPolicySlotReqVO slotReqVO) {
@@ -783,6 +1027,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
                 .actionCode(policyDO.getActionCode())
                 .objectState(policyDO.getObjectState())
                 .policyType(FormPolicyType.valueOf(policyDO.getPolicyType()))
+                .approvalMode(parseApprovalModeOrDefault(policyDO.getApprovalMode()))
                 .bpmProcessKey(policyDO.getBpmProcessKey())
                 .effectExecutorCode(policyDO.getEffectExecutorCode())
                 .status(policyDO.getStatus())
@@ -801,6 +1046,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
                 .actionCode(policyDO.getActionCode())
                 .objectState(policyDO.getObjectState())
                 .policyType(FormPolicyType.valueOf(policyDO.getPolicyType()))
+                .approvalMode(parseApprovalModeOrDefault(policyDO.getApprovalMode()))
                 .bpmProcessKey(policyDO.getBpmProcessKey())
                 .effectExecutorCode(policyDO.getEffectExecutorCode())
                 .status(policyDO.getStatus())
@@ -1065,6 +1311,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
                 .actionCode(policy.getActionCode())
                 .objectState(policy.getObjectState())
                 .policyType(FormPolicyType.valueOf(policy.getPolicyType()))
+                .approvalMode(parseApprovalModeOrDefault(policy.getApprovalMode()))
                 .bpmProcessKey(policy.getBpmProcessKey())
                 .effectExecutorCode(policy.getEffectExecutorCode())
                 .status(policy.getStatus())
@@ -1089,15 +1336,26 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         respVO.setStatus(version.getStatus());
         respVO.setUpdatedTime(version.getUpdateTime());
         respVO.setRemark(version.getRemark());
+        respVO.setRecognizedFields(parseRecognizedFields(version.getRecognizedSchemaJson()));
+        respVO.setJimuSchemaJson(version.getJimuSchemaJson());
+        respVO.setSourceFileName(version.getSourceFileName());
         return respVO;
+    }
+
+    private List<FormRecognizedField> parseRecognizedFields(String recognizedSchemaJson) {
+        if (recognizedSchemaJson == null || recognizedSchemaJson.isBlank()) {
+            return List.of();
+        }
+        return JsonUtils.parseArray(recognizedSchemaJson, FormRecognizedField.class);
     }
 
     private FormActionResolutionRespVO toResolutionResp(FormActionResolution resolution) {
         FormActionResolutionRespVO respVO = new FormActionResolutionRespVO();
         respVO.setPolicyId(resolution.getPolicyId());
         respVO.setPolicyType(resolution.getPolicyType().name());
+        respVO.setApprovalMode(resolution.getApprovalMode().name());
         respVO.setRequiresForm(resolution.requiresForm());
-        respVO.setRequiresBpm(resolution.getBpmProcessKey() != null && !resolution.getBpmProcessKey().isBlank());
+        respVO.setRequiresBpm(resolution.requiresBpm());
         respVO.setBpmProcessKey(resolution.getBpmProcessKey());
         respVO.setSlots(resolution.getSlots());
         return respVO;
@@ -1112,6 +1370,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         respVO.setActionCode(policy.getActionCode());
         respVO.setObjectState(policy.getObjectState());
         respVO.setPolicyType(policy.getPolicyType());
+        respVO.setApprovalMode(parseApprovalModeOrDefault(policy.getApprovalMode()).name());
         respVO.setBpmProcessKey(policy.getBpmProcessKey());
         respVO.setEffectExecutorCode(policy.getEffectExecutorCode());
         respVO.setStatus(policy.getStatus());

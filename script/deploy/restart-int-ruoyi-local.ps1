@@ -383,6 +383,49 @@ SELECT CASE WHEN
 THEN 1 ELSE 0 END;
 "@
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260626_dcc_access_rule_manual_binding.sql'
+    },
+    [PSCustomObject]@{
+        Name = 'Form template obsolete BPM process seed'
+        ProbeSql = @'
+SELECT CASE WHEN
+  EXISTS (
+    SELECT 1
+    FROM `ACT_RE_PROCDEF`
+    WHERE `KEY_` = 'form-template-obsolete-v1'
+      AND `TENANT_ID_` = '122'
+      AND `SUSPENSION_STATE_` = 1
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM `bpm_process_definition_info`
+    WHERE `process_definition_id` = 'form-template-obsolete-v1:1:form-template-test'
+      AND `tenant_id` = 122
+      AND `deleted` = b'0'
+  )
+THEN 1 ELSE 0 END;
+'@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260722_form_template_obsolete_bpm_process_seed.sql'
+    },
+    [PSCustomObject]@{
+        Name = 'Form template obsolete BPM policy seed'
+        ProbeSql = @'
+SELECT CASE WHEN (
+  SELECT COUNT(*)
+  FROM `bpm_business_approval_policy`
+  WHERE `tenant_id` = 122
+    AND `data_domain` = 'FORM_CENTER'
+    AND `system_code` = 'FORM_CENTER'
+    AND `object_type` = 'FORM_TEMPLATE'
+    AND `action_code` = 'OBSOLETE'
+    AND `object_state` IN ('DRAFT', 'READY', 'REJECTED', 'PUBLISHED', 'DISABLED')
+    AND `policy_mode` = 'BPM_REQUIRED'
+    AND `process_definition_key` = 'form-template-obsolete-v1'
+    AND `effect_executor_code` = 'FORM_TEMPLATE_OBSOLETE'
+    AND `status` = 'PUBLISHED'
+    AND `deleted` = b'0'
+) = 5 THEN 1 ELSE 0 END;
+'@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260721_form_template_obsolete_bpm_policy_seed.sql'
     }
 )
 $RequiredDccDownloadEncryptionEnv = @(

@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS "bpm_form_action_policy" (
     "action_code" varchar(64) NOT NULL,
     "object_state" varchar(64) NOT NULL,
     "policy_type" varchar(32) NOT NULL,
+    "approval_mode" varchar(32) NOT NULL DEFAULT 'BPM_REQUIRED',
     "bpm_process_key" varchar(128),
     "effect_executor_code" varchar(128),
     "status" varchar(32) NOT NULL,

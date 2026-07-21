@@ -15,13 +15,25 @@ public interface FormCenterRuntimeService {
 
     void publishPolicy(Long policyId);
 
+    FormPolicyRespVO switchPolicyApprovalMode(Long policyId, FormPolicySwitchApprovalModeReqVO reqVO);
+
     void saveJimuSchema(Long templateId, String versionNo, FormCenterTemplateJimuSchemaReqVO reqVO);
 
     void publishTemplate(Long templateId, String versionNo);
 
     void disableTemplate(Long templateId, String versionNo);
 
+    void enableTemplate(Long templateId, String versionNo);
+
     void obsoleteTemplate(Long templateId, String versionNo);
+
+    FormTemplateObsoleteRespVO submitTemplateObsoleteRequest(Long templateId, String versionNo,
+            FormTemplateObsoleteReqVO reqVO, Long applicantUserId);
+
+    FormTemplateObsoletePendingRespVO findTemplateObsoletePendingRequest(Long templateId, String versionNo,
+            Long currentUserId);
+
+    void withdrawTemplateObsoleteRequest(Long templateId, String versionNo, String reason, Long currentUserId);
 
     byte[] getTemplateSourceFile(Long templateId, String versionNo);
 
