@@ -1,12 +1,15 @@
 package cn.iocoder.yudao.module.mes;
 
+import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalEffectExecutor;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeApproveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeRespVO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionBusinessApprovalEffectExecutor;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRecordChangeService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordParsedCell;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -59,5 +62,24 @@ class MesReleaseCompanionContractTest {
                 .getReturnType());
         assertNotNull(MesProRouteVersionMapper.class.getMethod("selectActiveByRouteIdForUpdate", Long.class));
         assertNotNull(MesProRouteVersionMapper.class.getMethod("updateApprovalFieldsToDraft", Long.class));
+    }
+
+    @Test
+    void parsedCellShouldExposeReviewedCellRuleContract() {
+        MesProBatchRecordParsedCell cell = MesProBatchRecordParsedCell.builder()
+                .text("☑ 通过 □ 不通过")
+                .reviewedCellRule(true)
+                .cellRuleSource("MANUAL")
+                .build();
+
+        assertEquals(true, cell.isReviewedCellRule());
+        assertEquals("MANUAL", cell.getCellRuleSource());
+    }
+
+    @Test
+    void businessApprovalExecutorShouldExposeBpmProcessDefinitionKey() throws NoSuchMethodException {
+        assertNotNull(BusinessApprovalEffectExecutor.class.getMethod("getBpmProcessDefinitionKey"));
+        assertEquals("mes-edhr-approval-v1",
+                new MesProBatchRecordExecutionBusinessApprovalEffectExecutor().getBpmProcessDefinitionKey());
     }
 }

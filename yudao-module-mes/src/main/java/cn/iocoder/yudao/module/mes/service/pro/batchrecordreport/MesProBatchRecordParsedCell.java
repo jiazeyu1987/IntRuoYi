@@ -72,4 +72,9 @@ public class MesProBatchRecordParsedCell {
 
     @Builder.Default
     private String inputType = "Input";
+
+    @Builder.Default
+    private boolean reviewedCellRule = false;
+
+    private String cellRuleSource;
 }
