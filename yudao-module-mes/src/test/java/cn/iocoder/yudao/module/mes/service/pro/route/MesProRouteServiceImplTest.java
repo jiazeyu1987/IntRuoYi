@@ -113,6 +113,8 @@ class MesProRouteServiceImplTest {
 
     @BeforeEach
     void stubCurrentRouteProcessIdentity() {
+        ReflectionTestUtils.setField(routeService, "routeOwnerPermissionService",
+                new MesProRouteOwnerPermissionServiceImpl(permissionScopeService));
         lenient().when(routeProcessService.resolveCurrentRouteProcess(
                         anyLong(), nullable(Long.class), nullable(Long.class)))
                 .thenAnswer(invocation -> MesProRouteProcessDO.builder()

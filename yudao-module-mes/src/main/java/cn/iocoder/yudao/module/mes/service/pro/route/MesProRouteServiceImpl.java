@@ -7,7 +7,6 @@ import cn.hutool.core.util.ObjUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
-import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRoutePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteRespVO;
@@ -41,9 +40,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendar
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
-import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionRuleCommand;
-import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionScopeSaveCommand;
-import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionScopeService;
 import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchService;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
@@ -95,13 +91,6 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private static final String ROUTE_VERSION_STATUS_DRAFT = "DRAFT";
     private static final String ROUTE_VERSION_STATUS_PENDING_APPROVAL = "PENDING_APPROVAL";
     private static final String ROUTE_VERSION_STATUS_READY_TO_PUBLISH = "READY_TO_PUBLISH";
-    private static final String ROUTE_PERMISSION_OBJECT_TYPE = "ROUTE";
-    private static final String PERMISSION_SUBJECT_TYPE_USER = "USER";
-    private static final String PERMISSION_DECISION_ALLOW = "ALLOW";
-    private static final String PERMISSION_STATUS_ENABLED = "ENABLED";
-    private static final int ROUTE_OWNER_PERMISSION_PRIORITY = 10;
-    private static final List<String> ROUTE_OWNER_ABILITIES = List.of(
-            "VIEW", "ROUTE_EDIT", "PERMISSION_ADMIN");
     private static final List<String> PENDING_ROUTE_VERSION_STATUSES = List.of(
             ROUTE_VERSION_STATUS_READY_TO_PUBLISH,
             ROUTE_VERSION_STATUS_PENDING_APPROVAL,
@@ -154,7 +143,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     @Resource
     private MesProRouteControlledContentAdapter platformAdapter;
     @Resource
-    private MesProEdhrPermissionScopeService permissionScopeService;
+    private MesProRouteOwnerPermissionService routeOwnerPermissionService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -168,7 +157,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         route.setStatus(CommonStatusEnum.DISABLE.getStatus());
         routeMapper.insert(route);
         createInitialRouteVersion(route);
-        bindRouteOwnerPermission(route.getId());
+        routeOwnerPermissionService.bindCurrentUserAsOwner(route.getId());
         return route.getId();
     }
 
@@ -211,7 +200,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
                 .remark(sourceRoute.getRemark())
                 .build();
         routeMapper.insert(targetRoute);
-        bindRouteOwnerPermission(targetRoute.getId());
+        routeOwnerPermissionService.bindCurrentUserAsOwner(targetRoute.getId());
 
         copyProductBindings(sourceRouteId, targetRoute.getId());
 
@@ -235,25 +224,6 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         refreshRouteVersionSnapshot(targetRoute, targetVersion.getId());
         registerActiveVersionRef(targetVersion);
         return targetRoute.getId();
-    }
-
-    private void bindRouteOwnerPermission(Long routeId) {
-        Long actorUserId = SecurityFrameworkUtils.getLoginUserId();
-        permissionScopeService.saveRules(new MesProEdhrPermissionScopeSaveCommand()
-                .setScopeName("route-" + routeId)
-                .setObjectType(ROUTE_PERMISSION_OBJECT_TYPE)
-                .setObjectId(String.valueOf(routeId))
-                .setActorUserId(actorUserId)
-                .setActorUsername(SecurityFrameworkUtils.getLoginUserNickname())
-                .setRules(ROUTE_OWNER_ABILITIES.stream()
-                        .map(ability -> new MesProEdhrPermissionRuleCommand()
-                                .setSubjectType(PERMISSION_SUBJECT_TYPE_USER)
-                                .setSubjectId(actorUserId)
-                                .setAbility(ability)
-                                .setDecision(PERMISSION_DECISION_ALLOW)
-                                .setPriority(ROUTE_OWNER_PERMISSION_PRIORITY)
-                                .setStatus(PERMISSION_STATUS_ENABLED))
-                        .toList()));
     }
 
     private void copyRouteFlowConfigs(Long sourceRouteId, Long targetRouteId, Map<Long, Long> copiedRouteProcessIds) {

@@ -29,6 +29,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteOwnerPermissionService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
@@ -95,6 +96,8 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
     private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Resource
     private MesProRouteVersionMapper routeVersionMapper;
+    @Resource
+    private MesProRouteOwnerPermissionService routeOwnerPermissionService;
 
     @Override
     public void validateUploadedWordRoute(List<MesProBatchRecordParsedTable> parsedTables) {
@@ -192,6 +195,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                     .remark("eDHR Word导入自动生成")
                     .build();
             routeMapper.insert(route);
+            routeOwnerPermissionService.bindCurrentUserAsOwner(route.getId());
         } else if (target.existing()) {
             MesProRouteVersionDO candidateRouteVersion = createCandidateRouteVersion(
                     route, sourceRouteVersion, bindings, normalizedProductNames, bindBatchRecordReports);

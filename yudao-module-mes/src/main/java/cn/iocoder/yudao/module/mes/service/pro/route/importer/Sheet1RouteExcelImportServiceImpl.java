@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteOwnerPermissionService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -43,17 +44,20 @@ public class Sheet1RouteExcelImportServiceImpl implements Sheet1RouteExcelImport
     private final MesProProcessMapper processMapper;
     private final MesProRouteProcessMapper routeProcessMapper;
     private final MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
+    private final MesProRouteOwnerPermissionService routeOwnerPermissionService;
 
     public Sheet1RouteExcelImportServiceImpl(Sheet1RouteExcelParser parser,
                                              MesProRouteMapper routeMapper,
                                              MesProProcessMapper processMapper,
                                              MesProRouteProcessMapper routeProcessMapper,
-                                             MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper) {
+                                             MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper,
+                                             MesProRouteOwnerPermissionService routeOwnerPermissionService) {
         this.parser = parser;
         this.routeMapper = routeMapper;
         this.processMapper = processMapper;
         this.routeProcessMapper = routeProcessMapper;
         this.routeProcessFlowEdgeMapper = routeProcessFlowEdgeMapper;
+        this.routeOwnerPermissionService = routeOwnerPermissionService;
     }
 
     @Override
@@ -99,6 +103,7 @@ public class Sheet1RouteExcelImportServiceImpl implements Sheet1RouteExcelImport
             route.setRemark(String.join("\n", parsedRoute.materialCodes()));
             route.setStatus(CommonStatusEnum.DISABLE.getStatus());
             routeMapper.insert(route);
+            routeOwnerPermissionService.bindCurrentUserAsOwner(route.getId());
             routeCodes.add(route.getCode());
 
             List<MesProRouteProcessDO> routeProcesses = buildRouteProcesses(route.getId(), parsedRoute, processIdByName);

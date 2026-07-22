@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.route.importer;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
@@ -10,12 +11,17 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionRuleCommand;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionScopeSaveCommand;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionScopeService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteOwnerPermissionServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.nio.charset.StandardCharsets;
@@ -42,9 +48,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -61,6 +69,8 @@ class IntGyRouteMarkdownImportServiceImplTest {
     private MesProRouteProcessMapper routeProcessMapper;
     @Mock
     private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
+    @Mock
+    private MesProEdhrPermissionScopeService permissionScopeService;
 
     private IntGyRouteMarkdownImportServiceImpl importService;
 
@@ -68,7 +78,7 @@ class IntGyRouteMarkdownImportServiceImplTest {
     void setUp() {
         importService = new IntGyRouteMarkdownImportServiceImpl(
                 new IntGyRouteMarkdownParser(), routeMapper, processMapper, routeProcessMapper,
-                routeProcessFlowEdgeMapper);
+                routeProcessFlowEdgeMapper, new MesProRouteOwnerPermissionServiceImpl(permissionScopeService));
     }
 
     @Test
@@ -93,8 +103,13 @@ class IntGyRouteMarkdownImportServiceImplTest {
             return 1;
         });
 
-        IntGyRouteMarkdownImportResult result = importService.importMarkdown(
-                markdown, CommonStatusEnum.ENABLE.getStatus(), null);
+        Long creatorUserId = 702L;
+        IntGyRouteMarkdownImportResult result;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(creatorUserId);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("intgy-importer");
+            result = importService.importMarkdown(markdown, CommonStatusEnum.ENABLE.getStatus(), null);
+        }
 
         assertEquals(2, result.getRouteCount());
         assertEquals(51, result.getRouteProcessCount());
@@ -127,6 +142,12 @@ class IntGyRouteMarkdownImportServiceImplTest {
         verify(routeProcessFlowEdgeMapper, times(49)).insert(edgeCaptor.capture());
         assertTrue(edgeCaptor.getAllValues().stream()
                 .allMatch(edge -> edge.getGraphVersion() == 1L && "NORMAL".equals(edge.getRelationType())));
+
+        ArgumentCaptor<MesProEdhrPermissionScopeSaveCommand> permissionCaptor =
+                ArgumentCaptor.forClass(MesProEdhrPermissionScopeSaveCommand.class);
+        verify(permissionScopeService, times(2)).saveRules(permissionCaptor.capture());
+        assertOwnerPermissions(permissionCaptor.getAllValues(), List.of(1001L, 1002L),
+                creatorUserId, "intgy-importer");
     }
 
     @Test
@@ -363,11 +384,37 @@ class IntGyRouteMarkdownImportServiceImplTest {
         verify(processMapper, never()).insert(any(MesProProcessDO.class));
         verify(routeProcessMapper, never()).insert(any(MesProRouteProcessDO.class));
         verify(routeProcessFlowEdgeMapper, never()).insert(any(MesProRouteProcessFlowEdgeDO.class));
+        verifyNoInteractions(permissionScopeService);
     }
 
     private void assertServiceExceptionCode(Executable executable, Integer expectedCode) {
         ServiceException serviceException = assertThrows(ServiceException.class, executable);
         assertEquals(expectedCode, serviceException.getCode());
+    }
+
+    private void assertOwnerPermissions(List<MesProEdhrPermissionScopeSaveCommand> commands,
+                                        List<Long> routeIds,
+                                        Long actorUserId,
+                                        String actorUsername) {
+        assertEquals(routeIds, commands.stream()
+                .map(command -> Long.valueOf(command.getObjectId()))
+                .toList());
+        for (int index = 0; index < commands.size(); index++) {
+            MesProEdhrPermissionScopeSaveCommand command = commands.get(index);
+            Long routeId = routeIds.get(index);
+            assertEquals("route-" + routeId, command.getScopeName());
+            assertEquals("ROUTE", command.getObjectType());
+            assertEquals(actorUserId, command.getActorUserId());
+            assertEquals(actorUsername, command.getActorUsername());
+            assertEquals(List.of("VIEW", "ROUTE_EDIT", "PERMISSION_ADMIN"),
+                    command.getRules().stream().map(MesProEdhrPermissionRuleCommand::getAbility).toList());
+            command.getRules().forEach(rule -> {
+                assertEquals("USER", rule.getSubjectType());
+                assertEquals(actorUserId, rule.getSubjectId());
+                assertEquals("ALLOW", rule.getDecision());
+                assertEquals("ENABLED", rule.getStatus());
+            });
+        }
     }
 
 }

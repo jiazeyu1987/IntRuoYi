@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalContext;
@@ -36,9 +37,13 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionRuleCommand;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionScopeSaveCommand;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionScopeService;
 import cn.iocoder.yudao.module.mes.service.pro.dccprojectgovernance.MesProDccProjectGovernanceService;
 import cn.iocoder.yudao.module.mes.service.pro.dccprojectgovernance.MesProDccProjectGovernanceServiceImpl;
 import cn.iocoder.yudao.module.mes.service.pro.dccprojectgovernance.MesProDccProjectGovernanceStatus;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteOwnerPermissionServiceImpl;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import cn.hutool.core.util.StrUtil;
@@ -47,6 +52,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
@@ -108,12 +114,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @Import({MesProBatchRecordReportServiceImpl.class, MesProBatchRecordRouteGenerationServiceImpl.class,
+        MesProRouteOwnerPermissionServiceImpl.class,
         MesProBatchRecordFormProfileRegistry.class, MesProBatchRecordLossReportNormalizer.class,
         MesProDccProjectGovernanceServiceImpl.class})
 class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
@@ -156,6 +164,8 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     private MesMdAutoCodeRecordService autoCodeRecordService;
     @MockitoBean
     private BusinessApprovalOrchestrator businessApprovalOrchestrator;
+    @MockitoBean
+    private MesProEdhrPermissionScopeService permissionScopeService;
 
     @AfterEach
     void tearDown() {
@@ -701,9 +711,15 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         seedDccProjectCode("球囊扩张压力泵", "BRP-001");
         seedDccProjectCode("球囊扩张压力泵", "BRP-002");
 
-        MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
-                file, MesProBatchRecordRecognitionRouteKeys.B, "球囊扩张压力泵", false,
-                List.of("球囊扩张压力泵"));
+        Long creatorUserId = 703L;
+        MesProBatchRecordImportResult result;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(creatorUserId);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("word-importer");
+            result = reportService.recognizeUploadedRoute(
+                    file, MesProBatchRecordRecognitionRouteKeys.B, "球囊扩张压力泵", false,
+                    List.of("球囊扩张压力泵"));
+        }
 
         assertEquals(3, result.importedCount());
         assertEquals(3, result.createdCount());
@@ -770,6 +786,24 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                   AND record_category_snapshot_hash IS NOT NULL
                   AND slot_config_snapshot_hash IS NOT NULL
                 """, result.routeId()));
+
+        ArgumentCaptor<MesProEdhrPermissionScopeSaveCommand> permissionCaptor =
+                ArgumentCaptor.forClass(MesProEdhrPermissionScopeSaveCommand.class);
+        verify(permissionScopeService).saveRules(permissionCaptor.capture());
+        MesProEdhrPermissionScopeSaveCommand permissionCommand = permissionCaptor.getValue();
+        assertEquals("route-" + result.routeId(), permissionCommand.getScopeName());
+        assertEquals("ROUTE", permissionCommand.getObjectType());
+        assertEquals(String.valueOf(result.routeId()), permissionCommand.getObjectId());
+        assertEquals(creatorUserId, permissionCommand.getActorUserId());
+        assertEquals("word-importer", permissionCommand.getActorUsername());
+        assertEquals(List.of("VIEW", "ROUTE_EDIT", "PERMISSION_ADMIN"),
+                permissionCommand.getRules().stream().map(MesProEdhrPermissionRuleCommand::getAbility).toList());
+        permissionCommand.getRules().forEach(rule -> {
+            assertEquals("USER", rule.getSubjectType());
+            assertEquals(creatorUserId, rule.getSubjectId());
+            assertEquals("ALLOW", rule.getDecision());
+            assertEquals("ENABLED", rule.getStatus());
+        });
     }
 
     @Test
