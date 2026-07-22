@@ -2117,6 +2117,49 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void replanApply_shouldUseGeneratedTaskRangeForExplanationSummaryWhenProtectedTaskIsHistorical() {
+        workOrder.setQuantity(new BigDecimal("2"));
+        scheduleOrderProcess.setPlannedQuantity(new BigDecimal("2"));
+        scheduleOrderProcess.setReportedQuantity(BigDecimal.ONE);
+        scheduleOrderProcess.setRemainingQuantity(BigDecimal.ONE);
+        MesProTaskDO protectedTask = MesProTaskDO.builder()
+                .id(961L)
+                .code("PT-PROTECTED-HISTORICAL")
+                .workOrderId(1L)
+                .workstationId(30L)
+                .routeId(20L)
+                .processId(300L)
+                .itemId(100L)
+                .quantity(BigDecimal.ONE)
+                .startTime(LocalDateTime.of(2026, 5, 13, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 13, 9, 0))
+                .status(MesProTaskStatusEnum.FINISHED.getStatus())
+                .build();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(protectedTask));
+
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(reqVO);
+        reqVO.setCalendarContextToken(preview.getCalendarContextToken());
+
+        autoScheduleService.replanApply(reqVO);
+
+        ArgumentCaptor<MesProReplanExplanationSnapshotDO> snapshotCaptor =
+                ArgumentCaptor.forClass(MesProReplanExplanationSnapshotDO.class);
+        verify(replanExplanationSnapshotMapper).insert(snapshotCaptor.capture());
+        MesProReplanExplanationRespVO explanation = JsonUtils.parseObject(
+                snapshotCaptor.getValue().getSnapshotJson(), MesProReplanExplanationRespVO.class);
+
+        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), explanation.getSummary().getStartTime());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 9, 0), explanation.getSummary().getEndTime());
+    }
+
+    @Test
     void replanApply_whenExplanationSnapshotInsertFails_shouldFailAndUseRollbackTransaction() throws Exception {
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));

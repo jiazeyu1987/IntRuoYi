@@ -675,10 +675,24 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .filter(material -> material.getShortageQty() != null
                         && material.getShortageQty().compareTo(BigDecimal.ZERO) > 0)
                 .count());
-        MesProAutoScheduleSummaryRespVO applySummary = applyRespVO.getSummary();
-        summary.setStartTime(applySummary == null ? null : applySummary.getStartTime());
-        summary.setEndTime(applySummary == null ? null : applySummary.getEndTime());
+        TimeRange generatedTaskTimeRange = buildGeneratedTaskTimeRange(computation);
+        summary.setStartTime(generatedTaskTimeRange.startTime);
+        summary.setEndTime(generatedTaskTimeRange.endTime);
         return summary;
+    }
+
+    private TimeRange buildGeneratedTaskTimeRange(ScheduleComputation computation) {
+        List<LocalDateTime> startTimes = computation.generatedTasks.stream()
+                .map(task -> task.startTime)
+                .filter(Objects::nonNull)
+                .toList();
+        List<LocalDateTime> endTimes = computation.generatedTasks.stream()
+                .map(task -> task.endTime)
+                .filter(Objects::nonNull)
+                .toList();
+        return new TimeRange(
+                startTimes.stream().min(LocalDateTime::compareTo).orElse(null),
+                endTimes.stream().max(LocalDateTime::compareTo).orElse(null));
     }
 
     private List<MesProReplanExplanationRespVO.OrderItem> buildExplanationOrders(ScheduleComputation computation) {
@@ -4750,6 +4764,16 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             return first;
         }
         return first.isAfter(second) ? first : second;
+    }
+
+    private static final class TimeRange {
+        private final LocalDateTime startTime;
+        private final LocalDateTime endTime;
+
+        private TimeRange(LocalDateTime startTime, LocalDateTime endTime) {
+            this.startTime = startTime;
+            this.endTime = endTime;
+        }
     }
 
 }
