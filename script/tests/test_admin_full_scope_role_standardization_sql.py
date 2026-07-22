@@ -105,7 +105,6 @@ def test_audit_admin_receives_system_audit_approval_and_signature_ledger_menus()
         6800,
         6818,
         990225,
-        990226,
         900220,
         900356,
         900357,
@@ -140,6 +139,17 @@ def test_audit_admin_expected_permission_temp_table_uses_system_menu_collation()
     table_ddl = sql[start:end]
 
     assert "permission VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL PRIMARY KEY" in table_ddl
+
+
+def test_project_code_assignment_audit_permission_is_not_bound_to_preferred_menu_id() -> None:
+    sql = read_sql()
+
+    start = sql.index("INSERT INTO tmp_audit_admin_expected_menu")
+    end = sql.index("DROP TEMPORARY TABLE IF EXISTS tmp_audit_admin_expected_permission", start)
+    expected_menu_block = sql[start:end]
+
+    assert "SELECT 990226" not in expected_menu_block
+    assert "SELECT 'dcc:project-code-assignment:audit:query'" in sql
 
 
 def test_migration_soft_restricts_full_scope_audit_menus_to_audit_and_super_admin() -> None:
