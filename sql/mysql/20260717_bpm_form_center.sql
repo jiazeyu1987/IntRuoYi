@@ -204,11 +204,6 @@ BEGIN
       ON `def`.`id` = `existing`.`id`
     WHERE `existing`.`deleted` <> b'0'
        OR COALESCE(`existing`.`permission`, '') <> `def`.`permission`
-       OR `existing`.`type` <> `def`.`type`
-       OR `existing`.`parent_id` <> `def`.`parent_id`
-       OR COALESCE(`existing`.`path`, '') <> `def`.`path`
-       OR COALESCE(`existing`.`component`, '') <> `def`.`component`
-       OR COALESCE(`existing`.`component_name`, '') <> `def`.`component_name`
   ) THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'Conflicting form center system_menu id or permission exists';

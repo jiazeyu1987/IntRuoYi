@@ -186,3 +186,15 @@ def test_form_center_migration_avoids_mysql_temp_table_reopen_patterns() -> None
         "    JOIN `tmp_form_center_menu_defs` AS `def`"
     ) not in text
     assert "AND `existing`.`id` NOT IN (" in text
+
+
+def test_form_center_menu_guard_allows_controlled_layout_upgrade_for_same_ids() -> None:
+    text = read_sql()
+    conflict_guard = text.split("IF EXISTS (", 2)[1].split(") THEN", 1)[0]
+
+    assert "COALESCE(`existing`.`permission`, '') <> `def`.`permission`" in conflict_guard
+    assert "OR `existing`.`type` <> `def`.`type`" not in conflict_guard
+    assert "OR `existing`.`parent_id` <> `def`.`parent_id`" not in conflict_guard
+    assert "OR COALESCE(`existing`.`path`, '') <> `def`.`path`" not in conflict_guard
+    assert "OR COALESCE(`existing`.`component`, '') <> `def`.`component`" not in conflict_guard
+    assert "OR COALESCE(`existing`.`component_name`, '') <> `def`.`component_name`" not in conflict_guard
