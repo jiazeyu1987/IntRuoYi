@@ -18,6 +18,7 @@ import java.util.Objects;
 public class FormTemplateUpgradeBusinessApprovalEffectExecutor implements BusinessApprovalEffectExecutor {
 
     public static final String EXECUTOR_CODE = "FORM_TEMPLATE_UPGRADE";
+    public static final String PROCESS_DEFINITION_KEY = "form-template-upgrade-v1";
     private static final String DATA_DOMAIN = "FORM_CENTER";
     private static final String SYSTEM_CODE = "FORM_CENTER";
     private static final String OBJECT_TYPE = "FORM_TEMPLATE";
@@ -29,6 +30,11 @@ public class FormTemplateUpgradeBusinessApprovalEffectExecutor implements Busine
     @Override
     public String getExecutorCode() {
         return EXECUTOR_CODE;
+    }
+
+    @Override
+    public String getBpmProcessDefinitionKey() {
+        return PROCESS_DEFINITION_KEY;
     }
 
     @Override

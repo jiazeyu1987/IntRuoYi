@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.QueryWrapperX;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalContext;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicy;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicyMode;
 import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicyPageReqVO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.businessapproval.BusinessApprovalPolicyDO;
 import org.apache.ibatis.annotations.Mapper;
@@ -51,6 +52,23 @@ public interface BusinessApprovalPolicyMapper extends BaseMapperX<BusinessApprov
                 .eq("object_state", objectState)
                 .eq("status", BusinessApprovalPolicy.STATUS_PUBLISHED)
                 .orderByDesc("id"));
+    }
+
+    default BusinessApprovalPolicyDO selectLatestBpmRequiredWithProcessDefinitionKey(Long tenantId, String dataDomain,
+            String systemCode, String objectType, String actionCode, String objectState) {
+        QueryWrapperX<BusinessApprovalPolicyDO> queryWrapper = new QueryWrapperX<>();
+        queryWrapper.eq("tenant_id", tenantId);
+        queryWrapper.eq("data_domain", dataDomain);
+        queryWrapper.eq("system_code", systemCode);
+        queryWrapper.eq("object_type", objectType);
+        queryWrapper.eq("action_code", actionCode);
+        queryWrapper.eq("object_state", objectState);
+        queryWrapper.eq("policy_mode", BusinessApprovalPolicyMode.BPM_REQUIRED.name());
+        queryWrapper.isNotNull("process_definition_key");
+        queryWrapper.ne("process_definition_key", "");
+        queryWrapper.orderByDesc("id");
+        queryWrapper.limitN(1);
+        return selectOne(queryWrapper);
     }
 
 }

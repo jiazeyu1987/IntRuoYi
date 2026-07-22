@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalReques
 final class RecordingExecutor implements BusinessApprovalEffectExecutor {
 
     private final String executorCode;
+    private final String bpmProcessDefinitionKey;
     private int directExecutions;
     private int pendingMarks;
     private int approvedExecutions;
@@ -16,12 +17,22 @@ final class RecordingExecutor implements BusinessApprovalEffectExecutor {
     private BusinessApprovalRequest lastPendingRequest;
 
     RecordingExecutor(String executorCode) {
+        this(executorCode, null);
+    }
+
+    RecordingExecutor(String executorCode, String bpmProcessDefinitionKey) {
         this.executorCode = executorCode;
+        this.bpmProcessDefinitionKey = bpmProcessDefinitionKey;
     }
 
     @Override
     public String getExecutorCode() {
         return executorCode;
+    }
+
+    @Override
+    public String getBpmProcessDefinitionKey() {
+        return bpmProcessDefinitionKey;
     }
 
     @Override

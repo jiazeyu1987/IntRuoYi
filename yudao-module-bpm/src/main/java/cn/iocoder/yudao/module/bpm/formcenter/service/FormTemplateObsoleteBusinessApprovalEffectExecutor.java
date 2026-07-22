@@ -19,6 +19,7 @@ import java.util.Objects;
 public class FormTemplateObsoleteBusinessApprovalEffectExecutor implements BusinessApprovalEffectExecutor {
 
     public static final String EXECUTOR_CODE = "FORM_TEMPLATE_OBSOLETE";
+    public static final String PROCESS_DEFINITION_KEY = "form-template-obsolete-v1";
     private static final String DATA_DOMAIN = "FORM_CENTER";
     private static final String SYSTEM_CODE = "FORM_CENTER";
     private static final String OBJECT_TYPE = "FORM_TEMPLATE";
@@ -30,6 +31,11 @@ public class FormTemplateObsoleteBusinessApprovalEffectExecutor implements Busin
     @Override
     public String getExecutorCode() {
         return EXECUTOR_CODE;
+    }
+
+    @Override
+    public String getBpmProcessDefinitionKey() {
+        return PROCESS_DEFINITION_KEY;
     }
 
     @Override

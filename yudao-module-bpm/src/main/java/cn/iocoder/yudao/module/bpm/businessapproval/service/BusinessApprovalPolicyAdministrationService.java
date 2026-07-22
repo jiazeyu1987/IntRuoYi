@@ -3,6 +3,10 @@ package cn.iocoder.yudao.module.bpm.businessapproval.service;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskReviewContext;
+import cn.iocoder.yudao.module.bpm.approval.service.signature.ApprovalSignatureRecordService;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalException;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicy;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicyMode;
@@ -17,6 +21,8 @@ import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Objects;
+
 @Service
 public class BusinessApprovalPolicyAdministrationService {
 
@@ -26,6 +32,8 @@ public class BusinessApprovalPolicyAdministrationService {
     private BusinessApprovalEffectExecutorRegistry executorRegistry;
     @Resource
     private AdminUserApi adminUserApi;
+    @Resource
+    private ApprovalSignatureRecordService signatureRecordService;
 
     public PageResult<BusinessApprovalPolicyRespVO> getPolicyPage(BusinessApprovalPolicyPageReqVO reqVO) {
         reqVO.setTenantId(resolveTenantId(reqVO.getTenantId()));
@@ -95,9 +103,15 @@ public class BusinessApprovalPolicyAdministrationService {
                     "Only published business approval policy can switch mode: " + policyId);
         }
         BusinessApprovalPolicyMode targetMode = parseMode(reqVO.getPolicyMode());
-        String processDefinitionKey = resolveSwitchProcessDefinitionKey(sourcePolicy, targetMode, reqVO);
+        if (StrUtil.isBlank(reqVO.getSignaturePassword())) {
+            throw new BusinessApprovalException(
+                    BusinessApprovalErrorCode.BUSINESS_APPROVAL_SIGNATURE_PASSWORD_REQUIRED,
+                    "Electronic signature password is required for business approval policy switch");
+        }
+        String signaturePassword = StrUtil.trim(reqVO.getSignaturePassword());
+        String processDefinitionKey = resolveSwitchProcessDefinitionKey(sourcePolicy, targetMode);
         executorRegistry.requireExecutor(sourcePolicy.getEffectExecutorCode());
-        validateSwitchSignature(loginUserId, reqVO.getSignaturePassword());
+        adminUserApi.validatePassword(loginUserId, signaturePassword);
 
         sourcePolicy.setStatus(BusinessApprovalPolicy.STATUS_DISABLED);
         policyMapper.updateById(sourcePolicy);
@@ -116,20 +130,27 @@ public class BusinessApprovalPolicyAdministrationService {
                 .remark(sourcePolicy.getRemark())
                 .build();
         policyMapper.insert(targetPolicy);
+        Objects.requireNonNull(signatureRecordService.recordReviewSignature(ApprovalTaskReviewContext.of(
+                loginUserId,
+                ApprovalModuleCode.BPM,
+                "BUSINESS_APPROVAL_POLICY_SWITCH",
+                String.valueOf(targetPolicy.getId()),
+                buildSwitchBusinessKey(targetPolicy),
+                null,
+                ApprovalTaskReviewResult.APPROVE,
+                targetMode.name(),
+                signaturePassword,
+                false)), "BUSINESS_APPROVAL_POLICY_SWITCH_SIGNATURE_RECORD_REQUIRED");
         return toResp(targetPolicy);
     }
 
-    private void validateSwitchSignature(Long loginUserId, String signaturePassword) {
-        if (loginUserId == null || StrUtil.isBlank(signaturePassword)) {
-            throw new BusinessApprovalException(
-                    BusinessApprovalErrorCode.BUSINESS_APPROVAL_SIGNATURE_PASSWORD_REQUIRED,
-                    "Electronic signature password is required for business approval policy switch");
-        }
-        adminUserApi.validatePassword(loginUserId, StrUtil.trim(signaturePassword));
+    private String buildSwitchBusinessKey(BusinessApprovalPolicyDO policy) {
+        return policy.getSystemCode() + ":" + policy.getObjectType() + ":"
+                + policy.getActionCode() + ":" + policy.getObjectState();
     }
 
     private String resolveSwitchProcessDefinitionKey(BusinessApprovalPolicyDO sourcePolicy,
-            BusinessApprovalPolicyMode targetMode, BusinessApprovalPolicySwitchModeReqVO reqVO) {
+            BusinessApprovalPolicyMode targetMode) {
         if (targetMode == BusinessApprovalPolicyMode.DIRECT) {
             return StrUtil.isBlank(sourcePolicy.getProcessDefinitionKey())
                     ? null : StrUtil.trim(sourcePolicy.getProcessDefinitionKey());
@@ -137,14 +158,31 @@ public class BusinessApprovalPolicyAdministrationService {
         if (targetMode == BusinessApprovalPolicyMode.SIGNATURE_REQUIRED) {
             return null;
         }
-        String processDefinitionKey = StrUtil.blankToDefault(reqVO.getProcessDefinitionKey(),
-                sourcePolicy.getProcessDefinitionKey());
+        String processDefinitionKey = StrUtil.trim(sourcePolicy.getProcessDefinitionKey());
+        if (StrUtil.isBlank(processDefinitionKey)) {
+            processDefinitionKey = resolveLatestHistoricalBpmProcessDefinitionKey(sourcePolicy);
+        }
+        if (StrUtil.isBlank(processDefinitionKey)) {
+            processDefinitionKey = executorRegistry.requireBpmProcessDefinitionKey(
+                    sourcePolicy.getEffectExecutorCode());
+        }
         if (StrUtil.isBlank(processDefinitionKey)) {
             throw new BusinessApprovalException(
                     BusinessApprovalErrorCode.BUSINESS_APPROVAL_PROCESS_DEFINITION_MISSING,
                     "BPM process definition key is required for BPM_REQUIRED policy");
         }
-        return StrUtil.trim(processDefinitionKey);
+        return processDefinitionKey;
+    }
+
+    private String resolveLatestHistoricalBpmProcessDefinitionKey(BusinessApprovalPolicyDO sourcePolicy) {
+        BusinessApprovalPolicyDO historicalPolicy = policyMapper.selectLatestBpmRequiredWithProcessDefinitionKey(
+                sourcePolicy.getTenantId(),
+                sourcePolicy.getDataDomain(),
+                sourcePolicy.getSystemCode(),
+                sourcePolicy.getObjectType(),
+                sourcePolicy.getActionCode(),
+                sourcePolicy.getObjectState());
+        return historicalPolicy == null ? null : StrUtil.trim(historicalPolicy.getProcessDefinitionKey());
     }
 
     private boolean hasOtherPublishedPolicy(BusinessApprovalPolicyDO policy) {

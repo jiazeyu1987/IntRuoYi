@@ -40,4 +40,13 @@ class BusinessApprovalEffectExecutorRegistryTest {
         assertEquals(BusinessApprovalErrorCode.BUSINESS_APPROVAL_EXECUTOR_CONFLICT, ex.getErrorCode());
     }
 
+    @Test
+    void requireBpmProcessDefinitionKeyUsesRegisteredBusinessActionContract() {
+        BusinessApprovalEffectExecutorRegistry registry = new BusinessApprovalEffectExecutorRegistry(List.of(
+                new RecordingExecutor("MES_ROUTE_VERSION_PUBLISH")));
+
+        assertEquals("mes-route-version-approval-v1",
+                registry.requireBpmProcessDefinitionKey("MES_ROUTE_VERSION_PUBLISH"));
+    }
+
 }

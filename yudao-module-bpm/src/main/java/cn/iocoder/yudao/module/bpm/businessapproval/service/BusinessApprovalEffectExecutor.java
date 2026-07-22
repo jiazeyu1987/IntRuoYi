@@ -8,6 +8,10 @@ public interface BusinessApprovalEffectExecutor {
 
     String getExecutorCode();
 
+    default String getBpmProcessDefinitionKey() {
+        return null;
+    }
+
     void precheck(BusinessApprovalContext context);
 
     BusinessApprovalEffectResult executeDirect(BusinessApprovalContext context, BusinessApprovalRequest request);

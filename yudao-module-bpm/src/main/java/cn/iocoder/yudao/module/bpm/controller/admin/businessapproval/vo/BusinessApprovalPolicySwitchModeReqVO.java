@@ -12,11 +12,7 @@ public class BusinessApprovalPolicySwitchModeReqVO {
     @NotBlank
     private String policyMode;
 
-    @Schema(description = "BPM 流程定义 key；开启审批时必填")
-    private String processDefinitionKey;
-
-    @Schema(description = "电子签名密码", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotBlank(message = "电子签名密码不能为空")
+    @Schema(description = "电子签名密码")
     private String signaturePassword;
 
 }
