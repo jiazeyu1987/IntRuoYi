@@ -174,6 +174,58 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void precheckRestartsRejectedReleaseTransactionByBatchExecutionId() {
+        MesProEdhrBatchExecutionDO batch = insertClosedBatch("E2E-REL-RETURNED-REJECTED");
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
+                .setId(batch.getId())
+                .setBatchExecutionCode("EDHRB-1784554940202"));
+        batch = batchExecutionMapper.selectById(batch.getId());
+        MesProEdhrBatchExecutionTaskDO task = insertApprovedOrdinaryTask(batch.getId(), randomLongId());
+        insertCompletedExecution(task.getExecutionId(), true);
+        Long transactionId = randomLongId();
+        releaseTransactionMapper.insert(MesProEdhrReleaseTransactionDO.builder()
+                .id(transactionId)
+                .releaseCode("EDHR-REL-RETURNED-" + transactionId)
+                .batchExecutionId(batch.getId())
+                .batchExecutionCode(batch.getBatchExecutionCode())
+                .workOrderId(batch.getWorkOrderId())
+                .workOrderCode(batch.getWorkOrderCode())
+                .batchCode(batch.getBatchCode())
+                .productId(batch.getProductId())
+                .productCode(batch.getProductCode())
+                .productName(batch.getProductName())
+                .routeId(batch.getRouteId())
+                .routeCode(batch.getRouteCode())
+                .routeName(batch.getRouteName())
+                .releaseStatus(MesProEdhrReleaseServiceImpl.STATUS_REJECTED)
+                .dhrStatus(MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS)
+                .inspectionStatus(MesProEdhrReleaseServiceImpl.CHECK_RESULT_NOT_APPLICABLE)
+                .deviationStatus(MesProEdhrReleaseServiceImpl.CHECK_RESULT_NOT_APPLICABLE)
+                .reworkStatus(MesProEdhrReleaseServiceImpl.CHECK_RESULT_NOT_APPLICABLE)
+                .scrapStatus(MesProEdhrReleaseServiceImpl.CHECK_RESULT_NOT_APPLICABLE)
+                .inventoryStatus(MesProEdhrReleaseServiceImpl.CHECK_RESULT_NOT_APPLICABLE)
+                .requiredCheckCount(6)
+                .failedCheckCount(0)
+                .blockingCheckCount(0)
+                .submittedBy(10001L)
+                .submittedAt(LocalDateTime.now())
+                .rejectedBy(10002L)
+                .rejectedAt(LocalDateTime.now())
+                .rejectReason("资料需重新确认")
+                .version(1)
+                .build());
+
+        MesProEdhrReleaseRespVO result = releaseService.precheck(new MesProEdhrReleasePrecheckReqVO()
+                .setBatchExecutionId(batch.getId()));
+
+        assertEquals(transactionId, result.getReleaseTransactionId());
+        assertEquals(MesProEdhrReleaseServiceImpl.STATUS_PRECHECK_PASSED, result.getReleaseStatus());
+        assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS, result.getDhrStatus());
+        assertEquals(0, result.getFailedCheckCount());
+        assertEquals(0, result.getBlockingCheckCount());
+    }
+
+    @Test
     void pageFiltersPendingApprovalBeforeBatchPagination() {
         MesProEdhrBatchExecutionDO pendingBatch = insertClosedBatch(910000L, "BATCH-REL-PENDING-SECOND-PAGE");
         releaseTransactionMapper.insert(MesProEdhrReleaseTransactionDO.builder()

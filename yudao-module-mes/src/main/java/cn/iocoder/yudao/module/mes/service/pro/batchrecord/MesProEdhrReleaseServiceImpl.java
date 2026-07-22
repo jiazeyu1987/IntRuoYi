@@ -431,7 +431,9 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     private void requirePrecheckEditable(MesProEdhrReleaseTransactionDO transaction) {
         if (STATUS_PRECHECK_REQUIRED.equals(transaction.getReleaseStatus())
                 || STATUS_PRECHECK_FAILED.equals(transaction.getReleaseStatus())
-                || STATUS_PRECHECK_PASSED.equals(transaction.getReleaseStatus())) {
+                || STATUS_PRECHECK_PASSED.equals(transaction.getReleaseStatus())
+                || STATUS_REJECTED.equals(transaction.getReleaseStatus())
+                || STATUS_WITHDRAWN.equals(transaction.getReleaseStatus())) {
             return;
         }
         throw exception(PRO_EDHR_RELEASE_STATUS_INVALID);
