@@ -7,6 +7,7 @@ import lombok.ToString;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.util.date.DateUtils.FORMAT_YEAR_MONTH_DAY_HOUR_MINUTE_SECOND;
 
@@ -22,6 +23,8 @@ public class MesProEdhrReleasePageReqVO extends PageParam {
     private String batchCode;
 
     private String productCode;
+
+    private List<Integer> batchExecutionStatuses;
 
     private String releaseStatus;
 

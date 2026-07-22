@@ -127,6 +127,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         List<MesProEdhrReleaseRespVO> list = page.getList().stream()
                 .map(batch -> toResp(batch, transactionByBatchId.get(batch.getId())))
                 .filter(item -> statusMatches(reqVO, item))
+                .filter(item -> batchExecutionStatusMatches(reqVO, item))
                 .toList();
         return new PageResult<>(list, page.getTotal());
     }
@@ -150,14 +151,9 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                         .eqIfPresent(MesProEdhrReleaseTransactionDO::getInspectionStatus, reqVO.getInspectionStatus())
                         .betweenIfPresent(MesProEdhrReleaseTransactionDO::getCreateTime, reqVO.getCreateTime())
                         .orderByDesc(MesProEdhrReleaseTransactionDO::getId));
-        long total = transactions.size();
         int pageNo = reqVO.getPageNo() == null ? 1 : Math.max(reqVO.getPageNo(), 1);
         int pageSize = reqVO.getPageSize() == null ? 10 : Math.max(reqVO.getPageSize(), 1);
-        List<MesProEdhrReleaseTransactionDO> pageTransactions = transactions.stream()
-                .skip((long) (pageNo - 1) * pageSize)
-                .limit(pageSize)
-                .toList();
-        List<Long> batchExecutionIds = pageTransactions.stream()
+        List<Long> batchExecutionIds = transactions.stream()
                 .map(MesProEdhrReleaseTransactionDO::getBatchExecutionId)
                 .filter(Objects::nonNull)
                 .distinct()
@@ -166,10 +162,15 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 : batchExecutionMapper.selectBatchIds(batchExecutionIds).stream()
                 .collect(Collectors.toMap(MesProEdhrBatchExecutionDO::getId,
                         Function.identity(), (left, right) -> left, LinkedHashMap::new));
-        List<MesProEdhrReleaseRespVO> list = pageTransactions.stream()
+        List<MesProEdhrReleaseRespVO> filteredList = transactions.stream()
                 .map(transaction -> toResp(requireBatchExecutionForTransaction(transaction, batchById), transaction))
+                .filter(item -> batchExecutionStatusMatches(reqVO, item))
                 .toList();
-        return new PageResult<>(list, total);
+        List<MesProEdhrReleaseRespVO> pageList = filteredList.stream()
+                .skip((long) (pageNo - 1) * pageSize)
+                .limit(pageSize)
+                .toList();
+        return new PageResult<>(pageList, (long) filteredList.size());
     }
 
     private MesProEdhrBatchExecutionDO requireBatchExecutionForTransaction(
@@ -397,6 +398,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         batchReqVO.setWorkOrderCode(reqVO.getWorkOrderCode());
         batchReqVO.setBatchCode(reqVO.getBatchCode());
         batchReqVO.setProductCode(reqVO.getProductCode());
+        batchReqVO.setStatuses(reqVO.getBatchExecutionStatuses());
         batchReqVO.setCreateTime(reqVO.getCreateTime());
         return batchReqVO;
     }
@@ -405,6 +407,12 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         return matches(reqVO.getReleaseStatus(), item.getReleaseStatus())
                 && matches(reqVO.getDhrStatus(), item.getDhrStatus())
                 && matches(reqVO.getInspectionStatus(), item.getInspectionStatus());
+    }
+
+    private boolean batchExecutionStatusMatches(MesProEdhrReleasePageReqVO reqVO, MesProEdhrReleaseRespVO item) {
+        List<Integer> expectedStatuses = reqVO.getBatchExecutionStatuses();
+        return expectedStatuses == null || expectedStatuses.isEmpty()
+                || expectedStatuses.contains(item.getBatchExecutionStatus());
     }
 
     private boolean matches(String expected, String actual) {

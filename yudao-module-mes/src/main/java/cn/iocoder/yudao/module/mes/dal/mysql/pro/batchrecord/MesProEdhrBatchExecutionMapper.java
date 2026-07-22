@@ -58,6 +58,19 @@ public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBa
                 .likeIfPresent(MesProEdhrBatchExecutionDO::getRouteCode, reqVO.getRouteCode())
                 .eqIfPresent(MesProEdhrBatchExecutionDO::getStatus, reqVO.getStatus())
                 .betweenIfPresent(MesProEdhrBatchExecutionDO::getCreateTime, reqVO.getCreateTime());
+        if (reqVO.getStatuses() != null && !reqVO.getStatuses().isEmpty()) {
+            queryWrapper.in(MesProEdhrBatchExecutionDO::getStatus, reqVO.getStatuses());
+        }
+        if (reqVO.getExcludeStatuses() != null && !reqVO.getExcludeStatuses().isEmpty()) {
+            queryWrapper.notIn(MesProEdhrBatchExecutionDO::getStatus, reqVO.getExcludeStatuses());
+        }
+        if (Boolean.TRUE.equals(reqVO.getExcludeReleased())) {
+            queryWrapper.notExists("SELECT 1 FROM mes_pro_edhr_release_transaction rt "
+                    + "WHERE rt.tenant_id = mes_pro_edhr_batch_execution.tenant_id "
+                    + "AND rt.batch_execution_id = mes_pro_edhr_batch_execution.id "
+                    + "AND rt.deleted = 0 "
+                    + "AND rt.release_status = 'RELEASED'");
+        }
         queryWrapper.notIn(MesProEdhrBatchExecutionDO::getStatus, BATCH_STATUS_VOIDED);
         QuickFilterUtils.filter(queryWrapper, reqVO.getQuickFilter(), Map.of(
                 "batchExecutionCode", QuickFilterUtils.QuickFilterField.text(MesProEdhrBatchExecutionDO::getBatchExecutionCode),
