@@ -14,8 +14,13 @@ import java.util.List;
 @Mapper
 public interface BusinessApprovalPolicyMapper extends BaseMapperX<BusinessApprovalPolicyDO> {
 
+    String LATEST_POLICY_VERSION_ID_SQL = "SELECT MAX(latest.id) FROM bpm_business_approval_policy latest "
+            + "WHERE latest.deleted = FALSE "
+            + "GROUP BY latest.tenant_id, latest.data_domain, latest.system_code, latest.object_type, "
+            + "latest.action_code, latest.object_state";
+
     default PageResult<BusinessApprovalPolicyDO> selectPage(BusinessApprovalPolicyPageReqVO reqVO) {
-        return selectPage(reqVO, new QueryWrapperX<BusinessApprovalPolicyDO>()
+        QueryWrapperX<BusinessApprovalPolicyDO> queryWrapper = new QueryWrapperX<BusinessApprovalPolicyDO>()
                 .eqIfPresent("tenant_id", reqVO.getTenantId())
                 .eqIfPresent("data_domain", reqVO.getDataDomain())
                 .eqIfPresent("system_code", reqVO.getSystemCode())
@@ -23,8 +28,11 @@ public interface BusinessApprovalPolicyMapper extends BaseMapperX<BusinessApprov
                 .eqIfPresent("action_code", reqVO.getActionCode())
                 .eqIfPresent("object_state", reqVO.getObjectState())
                 .eqIfPresent("policy_mode", reqVO.getPolicyMode())
-                .eqIfPresent("status", reqVO.getStatus())
-                .orderByDesc("id"));
+                .eqIfPresent("status", reqVO.getStatus());
+        if (reqVO.getStatus() == null) {
+            queryWrapper.inSql("id", LATEST_POLICY_VERSION_ID_SQL);
+        }
+        return selectPage(reqVO, queryWrapper.orderByDesc("id"));
     }
 
     default List<BusinessApprovalPolicyDO> selectPublishedByAction(BusinessApprovalContext context) {
