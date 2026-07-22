@@ -1450,6 +1450,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                     ResourceSnapshot capacitySnapshot = resolveCurrentRouteProcessCapacitySnapshot(routeConfig,
                             currentRouteProcess, currentResourceContext, false);
                     BigDecimal shiftCapacityTotal = normalizeQuantity(capacitySnapshot.shiftCapacityTotal());
+                    BigDecimal estimateShiftCapacity = resolveProcessWipEstimateCapacity(shiftCapacityTotal,
+                            currentResourceContext.maxShiftCapacityByProcessId().get(currentProcess.getId()));
                     String capacitySource = resolveCurrentRouteProcessCapacitySource(routeConfig, capacitySnapshot);
                     BigDecimal unfinishedDemandQuantity = sumProcessQuantity(processRows,
                             MesProScheduleOrderProcessDO::getRemainingQuantity);
@@ -1485,7 +1487,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                             .unfinishedDemandQuantity(unfinishedDemandQuantity)
                             .estimatedStartTime(estimatedStartTime)
                             .estimatedCompletionTime(estimateCompletionTime(
-                                    estimatedStartTime, unfinishedDemandQuantity, shiftCapacityTotal))
+                                    estimatedStartTime, unfinishedDemandQuantity, estimateShiftCapacity))
                             .todayFeedbackQuantity(todayFeedbackQuantityByRouteProcess
                                     .getOrDefault(key, BigDecimal.ZERO).setScale(6))
                             .scheduleOrderIds(scheduleOrderIds)
@@ -1797,6 +1799,13 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .map(this::normalizeQuantity)
                 .reduce(BigDecimal.ZERO.setScale(6), BigDecimal::add)
                 .setScale(6);
+    }
+
+    private BigDecimal resolveProcessWipEstimateCapacity(BigDecimal shiftCapacityTotal,
+                                                         BigDecimal processMaxShiftCapacity) {
+        BigDecimal currentCapacity = normalizeQuantity(shiftCapacityTotal);
+        BigDecimal maxCapacity = normalizeQuantity(processMaxShiftCapacity);
+        return currentCapacity.max(maxCapacity);
     }
 
     private LocalDate resolveProcessPlannedStartDate(List<MesProScheduleOrderProcessDO> processes) {
@@ -2653,10 +2662,16 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .map(MesProRouteProcessDO::getWorkstationId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        List<MesMdWorkstationDO> workstations = boundWorkstationIds.isEmpty()
+        List<MesMdWorkstationDO> boundWorkstations = boundWorkstationIds.isEmpty()
                 ? Collections.emptyList() : workstationMapper.selectBatchIds(boundWorkstationIds);
-        Map<Long, MesMdWorkstationDO> workstationById = workstations.stream()
-                .collect(Collectors.toMap(MesMdWorkstationDO::getId, workstation -> workstation, (a, b) -> a, LinkedHashMap::new));
+        List<MesMdWorkstationDO> processWorkstations = workstationMapper.selectListByProcessIds(
+                processIds, CommonStatusEnum.ENABLE.getStatus());
+        Map<Long, MesMdWorkstationDO> workstationById = new LinkedHashMap<>();
+        boundWorkstations.stream().filter(workstation -> workstation.getId() != null)
+                .forEach(workstation -> workstationById.putIfAbsent(workstation.getId(), workstation));
+        processWorkstations.stream().filter(workstation -> workstation.getId() != null)
+                .forEach(workstation -> workstationById.putIfAbsent(workstation.getId(), workstation));
+        List<MesMdWorkstationDO> workstations = new ArrayList<>(workstationById.values());
         workstations.forEach(workstation -> {
             Long currentProcessId = processIdentityMap.get(workstation.getProcessId());
             if (currentProcessId != null) {
@@ -2689,22 +2704,48 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
         Map<Long, ResourceSnapshot> snapshotMap = new LinkedHashMap<>();
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
-            List<MesMdWorkstationDO> boundWorkstations = Collections.emptyList();
+            List<MesMdWorkstationDO> routeBoundWorkstations = Collections.emptyList();
             if (routeProcess.getWorkstationId() != null) {
                 MesMdWorkstationDO boundWorkstation = workstationById.get(routeProcess.getWorkstationId());
                 if (boundWorkstation != null) {
                     if (!Objects.equals(boundWorkstation.getProcessId(), routeProcess.getProcessId())) {
                         throw exception(PRO_WORKSTATION_PROCESS_MISMATCH);
                     }
-                    boundWorkstations = List.of(boundWorkstation);
+                    routeBoundWorkstations = List.of(boundWorkstation);
                 }
             }
             snapshotMap.put(routeProcess.getId(), buildResourceSnapshot(routeProcess,
-                    boundWorkstations,
+                    routeBoundWorkstations,
                     machinesByWorkstationId, workersByWorkstationId, machineryMap, machineryProcessMap,
                     failFastOnMissingResource));
         }
-        return new ResourceSnapshotContext(snapshotMap);
+        return new ResourceSnapshotContext(snapshotMap,
+                buildMaxShiftCapacityByProcessId(processWorkstations, machinesByWorkstationId,
+                        workersByWorkstationId, machineryMap, machineryProcessMap));
+    }
+
+    private Map<Long, BigDecimal> buildMaxShiftCapacityByProcessId(List<MesMdWorkstationDO> processWorkstations,
+                                                                   Map<Long, List<MesMdWorkstationMachineDO>> machinesByWorkstationId,
+                                                                   Map<Long, List<MesMdWorkstationWorkerDO>> workersByWorkstationId,
+                                                                   Map<Long, MesDvMachineryDO> machineryMap,
+                                                                   Map<String, MesDvMachineryProcessDO> machineryProcessMap) {
+        Map<Long, BigDecimal> result = new LinkedHashMap<>();
+        for (MesMdWorkstationDO workstation : processWorkstations) {
+            if (workstation.getId() == null || workstation.getProcessId() == null) {
+                continue;
+            }
+            MesProRouteProcessDO syntheticRouteProcess = MesProRouteProcessDO.builder()
+                    .processId(workstation.getProcessId())
+                    .workstationId(workstation.getId())
+                    .build();
+            BigDecimal shiftCapacity = normalizeQuantity(buildResourceSnapshot(syntheticRouteProcess,
+                    List.of(workstation), machinesByWorkstationId, workersByWorkstationId,
+                    machineryMap, machineryProcessMap, false).shiftCapacityTotal);
+            if (shiftCapacity.compareTo(BigDecimal.ZERO) > 0) {
+                result.merge(workstation.getProcessId(), shiftCapacity, BigDecimal::max);
+            }
+        }
+        return result;
     }
 
     private ResourceSnapshot buildResourceSnapshot(MesProRouteProcessDO routeProcess,
@@ -2959,9 +3000,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return JsonUtils.toJsonString(payload);
     }
 
-    private record ResourceSnapshotContext(Map<Long, ResourceSnapshot> snapshotByRouteProcessId) {
+    private record ResourceSnapshotContext(Map<Long, ResourceSnapshot> snapshotByRouteProcessId,
+                                           Map<Long, BigDecimal> maxShiftCapacityByProcessId) {
         private static ResourceSnapshotContext empty() {
-            return new ResourceSnapshotContext(new HashMap<>());
+            return new ResourceSnapshotContext(new HashMap<>(), Collections.emptyMap());
         }
     }
 

@@ -218,6 +218,10 @@ class MesProScheduleOrderServiceImplTest {
                                     .build())
                             .toList();
                 });
+        org.mockito.Mockito.lenient().when(workstationMapper.selectListByProcessIds(
+                        org.mockito.ArgumentMatchers.anyCollection(),
+                        org.mockito.ArgumentMatchers.eq(CommonStatusEnum.ENABLE.getStatus())))
+                .thenReturn(List.of());
     }
 
     private Map<Long, Long> identityMap(java.util.Collection<Long> processIds) {
@@ -479,6 +483,68 @@ class MesProScheduleOrderServiceImplTest {
         MesProScheduleOrderProcessWipRespVO row = result.get(0);
         assertEquals(latestStartTime, row.getEstimatedStartTime());
         assertNull(row.getEstimatedCompletionTime());
+    }
+
+    @Test
+    void getProcessWipStatistics_shouldEstimateCompletionByProcessMaxCapacityWhenCurrentCapacityMissing() {
+        MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                .id(900361L)
+                .routeId(500361L)
+                .routeVersionId(600361L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO process = MesProScheduleOrderProcessDO.builder()
+                .id(800361L)
+                .scheduleOrderId(900361L)
+                .routeVersionId(600361L)
+                .routeProcessId(710361L)
+                .processId(700361L)
+                .processCode("P-361")
+                .processName("最大产能估算工序")
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("20"))
+                .remainingQuantity(new BigDecimal("120.000000"))
+                .shiftCapacityTotal(BigDecimal.ZERO)
+                .build();
+        MesMdWorkstationDO maxCapacityWorkstation = MesMdWorkstationDO.builder()
+                .id(510361L)
+                .code("WS-361")
+                .name("最大产能工作站")
+                .processId(700361L)
+                .singleStandardHourlyCapacity(new BigDecimal("5.000000"))
+                .shiftHours(new BigDecimal("10.000000"))
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+
+        when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(order));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900361L)))
+                .thenReturn(List.of(process));
+        stubCurrentRouteProcessDefinitions(process);
+        when(feedbackMapper.selectFinishedListByScheduleOrderProcessIdsToday(
+                Set.of(800361L), LocalDate.now())).thenReturn(List.of());
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(600361L, 710361L))
+                .thenReturn(routeConfigWithShiftCapacity(750361L, 600361L, 710361L, "0.000000", false));
+        org.mockito.Mockito.lenient().when(workstationMapper.selectListByProcessIds(
+                        List.of(700361L), CommonStatusEnum.ENABLE.getStatus()))
+                .thenReturn(List.of(maxCapacityWorkstation));
+        org.mockito.Mockito.lenient().when(workstationMachineMapper.selectListByWorkstationIds(List.of(510361L)))
+                .thenReturn(List.of());
+        org.mockito.Mockito.lenient().when(workstationWorkerMapper.selectListByWorkstationIds(List.of(510361L)))
+                .thenReturn(List.of(MesMdWorkstationWorkerDO.builder()
+                        .id(610361L)
+                        .workstationId(510361L)
+                        .quantity(1)
+                        .build()));
+        org.mockito.Mockito.lenient().when(machineryProcessMapper.selectListByMachineryIds(Set.of()))
+                .thenReturn(List.of());
+
+        List<MesProScheduleOrderProcessWipRespVO> result = scheduleOrderService.getProcessWipStatistics();
+
+        assertEquals(1, result.size());
+        MesProScheduleOrderProcessWipRespVO row = result.get(0);
+        assertEquals(BigDecimal.ZERO.setScale(6), row.getShiftCapacityTotal());
+        assertEquals(LocalDate.now().atStartOfDay().plusDays(3), row.getEstimatedCompletionTime());
     }
 
     @Test
