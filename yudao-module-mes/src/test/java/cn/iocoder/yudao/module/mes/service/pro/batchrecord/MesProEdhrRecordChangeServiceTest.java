@@ -252,6 +252,48 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void reopenBatch_qualityRejectedBatch_createsEffectiveReopenEventAndPreservesRejectEvidence() {
+        MesProEdhrBatchExecutionDO batch = insertRejectedBatchExecution();
+        MesProEdhrBatchExecutionArchiveDO archive = insertSealedBatchArchive(batch.getId());
+        when(signatureService.recordSubmitSignature(eq(0L), eq("request-pass"), any()))
+                .thenReturn(9201L);
+        when(signatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class)))
+                .thenReturn(9202L);
+
+        EdhrRecordChangeRespVO request;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            request = changeService.requestReopenBatch(new EdhrRecordChangeRequestReqVO()
+                    .setBatchExecutionId(batch.getId())
+                    .setReasonCategory("QUALITY_MISJUDGEMENT")
+                    .setReasonText("质量终态拒收经复核属于误拒收，需要按受控流程重开原记录。")
+                    .setPassword("request-pass"));
+            changeService.approveReopenBatch(new EdhrRecordChangeApproveReqVO()
+                    .setChangeEventId(request.getId())
+                    .setPassword("approve-pass")
+                    .setComment("approve quality terminal reopen"));
+        }
+
+        MesProEdhrBatchExecutionDO updatedBatch = batchExecutionMapper.selectById(batch.getId());
+        assertEquals(70, updatedBatch.getStatus());
+        assertEquals(batch.getRejectSignatureId(), updatedBatch.getRejectSignatureId());
+        assertEquals(batch.getRejectedBy(), updatedBatch.getRejectedBy());
+        assertEquals(batch.getRejectedAt(), updatedBatch.getRejectedAt());
+        assertEquals(batch.getRejectReason(), updatedBatch.getRejectReason());
+        MesProEdhrBatchExecutionArchiveDO updatedArchive = batchArchiveMapper.selectById(archive.getId());
+        assertEquals(Boolean.FALSE, updatedArchive.getArchiveValidFlag());
+        assertEquals("SUPERSEDED", updatedArchive.getArchiveValidStatus());
+        assertEquals(request.getId(), updatedArchive.getInvalidatedByChangeEventId());
+        MesProEdhrRecordChangeEventDO event = changeEventMapper.selectById(request.getId());
+        assertEquals("REOPEN", event.getChangeType());
+        assertEquals("BATCH", event.getTargetScope());
+        assertEquals("EFFECTIVE", event.getChangeStatus());
+        assertEquals("50", event.getPreviousStatus());
+        assertEquals("70", event.getNewStatus());
+        assertEquals(archive.getContentHash(), event.getPreviousArchiveHash());
+        assertEquals(archive.getContentHash(), event.getNewArchiveHash());
+    }
+
+    @Test
     void reopenBatch_archivedBatch_rejected() {
         MesProEdhrBatchExecutionDO batch = insertArchivedBatchExecution();
 
@@ -759,6 +801,31 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
         batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
                 .setId(batch.getId())
                 .setStatus(30));
+        return batchExecutionMapper.selectById(batch.getId());
+    }
+
+    private MesProEdhrBatchExecutionDO insertRejectedBatchExecution() {
+        MesProEdhrBatchExecutionDO batch = insertClosedBatchExecution();
+        MesProEdhrBatchExecutionSignatureDO signature = new MesProEdhrBatchExecutionSignatureDO()
+                .setBatchExecutionId(batch.getId())
+                .setActorId(ACTOR_ID)
+                .setActorName(String.valueOf(ACTOR_ID))
+                .setActionType("QUALITY_REJECT")
+                .setSignatureMode("PASSWORD")
+                .setPasswordVerified(Boolean.TRUE)
+                .setComment("质量复核前终态拒收。")
+                .setSignedAt(LocalDateTime.now().minusMinutes(40))
+                .setSignatureTimeMode("SERVER_TIME")
+                .setAggregateHash(HASH_64);
+        batchSignatureMapper.insert(signature);
+        LocalDateTime rejectedAt = LocalDateTime.now().minusMinutes(30);
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
+                .setId(batch.getId())
+                .setStatus(50)
+                .setRejectSignatureId(signature.getId())
+                .setRejectedBy(ACTOR_ID)
+                .setRejectedAt(rejectedAt)
+                .setRejectReason("质量复核前终态拒收。"));
         return batchExecutionMapper.selectById(batch.getId());
     }
 

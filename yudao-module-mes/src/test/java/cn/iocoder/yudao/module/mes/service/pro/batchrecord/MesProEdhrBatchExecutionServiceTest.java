@@ -17,6 +17,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionOpenOrCreateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionQualityRejectReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReexecuteReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRouteOptionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReviewTimelineRespVO;
@@ -764,6 +765,64 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(fixture.routeId(), recreated.getRouteId());
         assertEquals(0, recreated.getStatus());
         assertEquals(60, batchExecutionMapper.selectById(voidedBatch.getId()).getStatus());
+    }
+
+    @Test
+    void reexecuteRejectedBatch_createsNewAttemptAndKeepsOriginalRejected() {
+        Fixture fixture = insertRouteFixture(true, true);
+        String batchCode = "BATCH-REJECTED-REEXECUTE";
+        EdhrBatchExecutionRespVO original = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode(batchCode)
+                .setRouteId(fixture.routeId()));
+        LocalDateTime rejectedAt = LocalDateTime.of(2026, 7, 22, 10, 30);
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
+                .setId(original.getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_REJECTED)
+                .setRejectSignatureId(9901L)
+                .setRejectedBy(188L)
+                .setRejectedAt(rejectedAt)
+                .setRejectReason("质量终态拒收，确认需要同批号重做。")
+                .setAggregateHash("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"));
+
+        EdhrBatchExecutionRespVO reexecuted = batchExecutionService.reexecuteRejectedBatch(
+                new EdhrBatchExecutionReexecuteReqVO()
+                        .setSourceRejectedBatchExecutionId(original.getId())
+                        .setReason("真拒收后同生产批号重做")
+                        .setRemark("同批号新执行尝试"));
+
+        assertNotEquals(original.getId(), reexecuted.getId());
+        assertEquals(2, reexecuted.getAttemptNo());
+        assertEquals(original.getId(), reexecuted.getSourceRejectedBatchExecutionId());
+        assertEquals(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CREATED, reexecuted.getStatus());
+        assertEquals(fixture.workOrderId(), reexecuted.getWorkOrderId());
+        assertEquals(fixture.routeId(), reexecuted.getRouteId());
+        assertEquals(batchCode, reexecuted.getBatchCode());
+
+        MesProEdhrBatchExecutionDO originalAfter = batchExecutionMapper.selectById(original.getId());
+        assertEquals(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_REJECTED, originalAfter.getStatus());
+        assertEquals(9901L, originalAfter.getRejectSignatureId());
+        assertEquals(188L, originalAfter.getRejectedBy());
+        assertEquals(rejectedAt, originalAfter.getRejectedAt());
+        assertEquals("质量终态拒收，确认需要同批号重做。", originalAfter.getRejectReason());
+        assertEquals(reexecuted.getId(), originalAfter.getSupersededByBatchExecutionId());
+
+        MesProEdhrBatchExecutionDO newAttempt = batchExecutionMapper.selectById(reexecuted.getId());
+        assertEquals(2, newAttempt.getAttemptNo());
+        assertEquals(original.getId(), newAttempt.getSourceRejectedBatchExecutionId());
+        assertNotNull(newAttempt.getReexecutedByChangeEventId());
+        assertNotEquals(originalAfter.getActiveContextKey(), newAttempt.getActiveContextKey());
+        assertTrue(newAttempt.getActiveContextKey().endsWith("|attempt=2"));
+
+        MesProEdhrRecordChangeEventDO event =
+                recordChangeEventMapper.selectById(newAttempt.getReexecutedByChangeEventId());
+        assertEquals("REEXECUTE", event.getChangeType());
+        assertEquals("BATCH", event.getTargetScope());
+        assertEquals("EFFECTIVE", event.getChangeStatus());
+        assertEquals(original.getId(), event.getBatchExecutionId());
+        assertEquals(reexecuted.getId(), event.getNewExecutionId());
+        assertEquals("50", event.getPreviousStatus());
+        assertEquals("0", event.getNewStatus());
     }
 
     @Test

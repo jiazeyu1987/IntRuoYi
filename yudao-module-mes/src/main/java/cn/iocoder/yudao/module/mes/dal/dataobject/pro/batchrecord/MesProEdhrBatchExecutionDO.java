@@ -38,6 +38,14 @@ public class MesProEdhrBatchExecutionDO extends BaseDO {
 
     private String activeContextKey;
 
+    private Integer attemptNo;
+
+    private Long sourceRejectedBatchExecutionId;
+
+    private Long supersededByBatchExecutionId;
+
+    private Long reexecutedByChangeEventId;
+
     private Long productId;
 
     private String productCode;

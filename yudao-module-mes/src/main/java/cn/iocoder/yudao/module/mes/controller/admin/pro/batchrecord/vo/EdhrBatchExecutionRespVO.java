@@ -20,6 +20,14 @@ public class EdhrBatchExecutionRespVO {
 
     private String batchCode;
 
+    private Integer attemptNo;
+
+    private Long sourceRejectedBatchExecutionId;
+
+    private Long supersededByBatchExecutionId;
+
+    private Long reexecutedByChangeEventId;
+
     private Long productId;
 
     private String productCode;

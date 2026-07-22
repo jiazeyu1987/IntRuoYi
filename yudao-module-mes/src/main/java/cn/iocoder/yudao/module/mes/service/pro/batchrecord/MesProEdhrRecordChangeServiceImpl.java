@@ -62,6 +62,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
     private static final int STATUS_VOIDED = 4;
     private static final int STATUS_REOPENED = 5;
     private static final int BATCH_STATUS_CLOSED = 30;
+    private static final int BATCH_STATUS_REJECTED = 50;
     private static final int BATCH_STATUS_ARCHIVED = 40;
     private static final int BATCH_STATUS_VOIDED = 60;
     private static final int BATCH_STATUS_REOPENED = 70;
@@ -335,7 +336,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
         validateReason(reqVO.getReasonCategory(), reqVO.getReasonText());
         MesProEdhrBatchExecutionDO batch = requireBatchExecution(reqVO.getBatchExecutionId());
         requireReleaseActionUnlocked(batch.getId());
-        if (!Integer.valueOf(BATCH_STATUS_CLOSED).equals(batch.getStatus())) {
+        if (!isReopenableBatchStatus(batch.getStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
         }
         assertNoOpenBatchChange(batch.getId(), CHANGE_TYPE_REOPEN);
@@ -375,7 +376,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
         }
         requireReleaseActionUnlocked(event.getBatchExecutionId());
         MesProEdhrBatchExecutionDO batch = requireBatchExecution(event.getBatchExecutionId());
-        if (!Integer.valueOf(BATCH_STATUS_CLOSED).equals(batch.getStatus())) {
+        if (!isReopenableBatchStatus(batch.getStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
         }
 
@@ -409,6 +410,11 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                 .setPreviousArchiveHash(archive == null ? event.getPreviousArchiveHash() : archive.getContentHash())
                 .setNewArchiveHash(archive == null ? event.getNewArchiveHash() : archive.getContentHash()));
         return toResp(changeEventMapper.selectById(event.getId()));
+    }
+
+    private boolean isReopenableBatchStatus(Integer status) {
+        return Integer.valueOf(BATCH_STATUS_CLOSED).equals(status)
+                || Integer.valueOf(BATCH_STATUS_REJECTED).equals(status);
     }
 
     @Override

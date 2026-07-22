@@ -19,6 +19,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionOpenOrCreateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionQualityRejectReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReexecuteReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRouteOptionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReviewTimelineRespVO;
@@ -167,7 +168,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     public static final int BATCH_STATUS_VOIDED = 60;
 
     private static final String CHANGE_TYPE_VOID = "VOID";
+    private static final String CHANGE_TYPE_REEXECUTE = "REEXECUTE";
     private static final String CHANGE_STATUS_SUBMITTED = "SUBMITTED";
+    private static final String CHANGE_STATUS_EFFECTIVE = "EFFECTIVE";
     private static final String TARGET_SCOPE_BATCH = "BATCH";
     private static final String PENDING_VOID_ACTION_LOCK_REASON = "作废申请待处理，只能撤回作废申请";
     private static final String PENDING_RELEASE_ACTION_LOCK_REASON = "放行审批待处理，只能处理放行审批或撤回放行";
@@ -432,6 +435,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setWorkOrderId(latest.getWorkOrderId())
                 .setWorkOrderCode(latest.getWorkOrderCode())
                 .setBatchCode(latest.getBatchCode())
+                .setAttemptNo(latest.getAttemptNo())
+                .setSourceRejectedBatchExecutionId(latest.getSourceRejectedBatchExecutionId())
+                .setSupersededByBatchExecutionId(latest.getSupersededByBatchExecutionId())
+                .setReexecutedByChangeEventId(latest.getReexecutedByChangeEventId())
                 .setProductId(latest.getProductId())
                 .setProductCode(latest.getProductCode())
                 .setProductName(latest.getProductName())
@@ -541,6 +548,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setWorkOrderCode(workOrder.getCode())
                 .setBatchCode(batchCode)
                 .setActiveContextKey(buildActiveContextKey(workOrder.getId(), batchCode, route.getId()))
+                .setAttemptNo(1)
                 .setProductId(workOrder.getProductId())
                 .setProductCode(String.valueOf(workOrder.getProductId()))
                 .setProductName(workOrder.getName())
@@ -576,8 +584,133 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         return result;
     }
 
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public EdhrBatchExecutionRespVO reexecuteRejectedBatch(EdhrBatchExecutionReexecuteReqVO reqVO) {
+        if (reqVO.getSourceRejectedBatchExecutionId() == null || StrUtil.isBlank(reqVO.getReason())) {
+            throw exception(BAD_REQUEST);
+        }
+        MesProEdhrBatchExecutionDO source = validateBatchExists(reqVO.getSourceRejectedBatchExecutionId());
+        if (!Objects.equals(source.getStatus(), BATCH_STATUS_REJECTED)) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
+        }
+        requireBatchActionUnlocked(source.getId());
+        MesProWorkOrderDO workOrder = validateSelectableWorkOrder(source.getWorkOrderId());
+        MesProRouteDO route = routeMapper.selectById(source.getRouteId());
+        if (route == null) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
+        }
+        if (!CommonStatusEnum.isEnable(route.getStatus())) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
+        }
+        MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
+        if (activeRouteVersion == null) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_VERSION_REQUIRED, route.getId());
+        }
+        int attemptNo = nextAttemptNo(source);
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+        String reason = StrUtil.trim(reqVO.getReason());
+        Long actorId = currentUserId();
+        MesProEdhrRecordChangeEventDO event = MesProEdhrRecordChangeEventDO.builder()
+                .changeCode("EDHR-REEXECUTE-" + source.getId() + "-" + System.currentTimeMillis())
+                .changeType(CHANGE_TYPE_REEXECUTE)
+                .targetScope(TARGET_SCOPE_BATCH)
+                .batchExecutionId(source.getId())
+                .changeStatus(CHANGE_STATUS_EFFECTIVE)
+                .reasonCategory("QUALITY_REJECT_REEXECUTE")
+                .reasonText(reason)
+                .requestedBy(actorId)
+                .requestedAt(now)
+                .approvedBy(actorId)
+                .approvedAt(now)
+                .effectiveAt(now)
+                .previousStatus(String.valueOf(source.getStatus()))
+                .newStatus(String.valueOf(BATCH_STATUS_CREATED))
+                .previousHeadHash(source.getAggregateHash())
+                .remark(StrUtil.blankToDefault(StrUtil.trim(reqVO.getRemark()), null))
+                .build();
+        recordChangeEventMapper.insert(event);
+
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(route.getId());
+        List<BatchTaskConfig> taskConfigs = buildBatchTaskConfigs(route, routeProcesses);
+        String activeContextKey = buildActiveContextKey(workOrder.getId(), source.getBatchCode(), route.getId(), attemptNo);
+        MesProEdhrBatchExecutionDO newAttempt = new MesProEdhrBatchExecutionDO()
+                .setBatchExecutionCode("EDHRB-" + System.currentTimeMillis())
+                .setWorkOrderId(workOrder.getId())
+                .setWorkOrderCode(workOrder.getCode())
+                .setBatchCode(source.getBatchCode())
+                .setActiveContextKey(activeContextKey)
+                .setAttemptNo(attemptNo)
+                .setSourceRejectedBatchExecutionId(source.getId())
+                .setReexecutedByChangeEventId(event.getId())
+                .setProductId(workOrder.getProductId())
+                .setProductCode(String.valueOf(workOrder.getProductId()))
+                .setProductName(workOrder.getName())
+                .setRouteId(route.getId())
+                .setRouteVersionId(activeRouteVersion.getId())
+                .setRouteVersionNo(activeRouteVersion.getVersionNo())
+                .setRouteSnapshotJson(activeRouteVersion.getRouteSnapshotJson())
+                .setRouteCode(route.getCode())
+                .setRouteName(route.getName())
+                .setStatus(BATCH_STATUS_CREATED)
+                .setTaskTotal(taskConfigs.size())
+                .setTaskApprovedCount(0)
+                .setBlockedCount(0)
+                .setRemark(StrUtil.blankToDefault(StrUtil.trim(reqVO.getRemark()), null));
+        batchExecutionMapper.insert(newAttempt);
+        createDefaultDossierItems(newAttempt);
+
+        List<MesProEdhrBatchExecutionTaskDO> insertedTasks = new ArrayList<>();
+        for (BatchTaskConfig taskConfig : taskConfigs) {
+            MesProEdhrBatchExecutionTaskDO task = toTaskDO(newAttempt.getId(), taskConfig);
+            batchTaskMapper.insert(task);
+            insertedTasks.add(task);
+        }
+        freezeBatchSharedExecutions(newAttempt, insertedTasks);
+        batchExecutionMapper.updateById(newAttempt);
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
+                .setId(source.getId())
+                .setSupersededByBatchExecutionId(newAttempt.getId()));
+        recordChangeEventMapper.updateById(new MesProEdhrRecordChangeEventDO()
+                .setId(event.getId())
+                .setNewExecutionId(newAttempt.getId())
+                .setNewHeadHash(newAttempt.getAggregateHash()));
+
+        MesProEdhrBatchExecutionDO latest = batchExecutionMapper.selectById(newAttempt.getId());
+        workTaskService.createInitialFillTask(latest);
+        EdhrBatchExecutionRespVO result = toResp(latest);
+        recordOperationAudit("BATCH_EXECUTION", String.valueOf(latest.getId()), CHANGE_TYPE_REEXECUTE,
+                "质量拒收后同生产批号新执行尝试", latest.getId(), null, null, latest.getRouteId(), null,
+                null, null, "mes:pro-edhr-batch-execution:create", "ALLOW",
+                "SUCCESS", null, null, JSON.toJSONString(Map.of(
+                        "sourceRejectedBatchExecutionId", source.getId(),
+                        "attemptNo", attemptNo,
+                        "reason", reason)));
+        return result;
+    }
+
+    private int nextAttemptNo(MesProEdhrBatchExecutionDO source) {
+        int maxAttemptNo = batchExecutionMapper
+                .selectListByWorkOrderIdAndBatchCode(source.getWorkOrderId(), source.getBatchCode()).stream()
+                .filter(batch -> Objects.equals(batch.getRouteId(), source.getRouteId()))
+                .map(MesProEdhrBatchExecutionDO::getAttemptNo)
+                .map(attemptNo -> attemptNo == null ? 1 : attemptNo)
+                .max(Integer::compareTo)
+                .orElse(1);
+        return Math.max(2, maxAttemptNo + 1);
+    }
+
     private String buildActiveContextKey(Long workOrderId, String batchCode, Long routeId) {
         return workOrderId + "|" + routeId + "|" + StrUtil.trim(batchCode);
+    }
+
+    private String buildActiveContextKey(Long workOrderId, String batchCode, Long routeId, Integer attemptNo) {
+        String baseKey = buildActiveContextKey(workOrderId, batchCode, routeId);
+        if (attemptNo == null || attemptNo <= 1) {
+            return baseKey;
+        }
+        return baseKey + "|attempt=" + attemptNo;
     }
 
     private EdhrBatchExecutionRespVO openExistingBatch(MesProEdhrBatchExecutionDO existing) {
@@ -3238,6 +3371,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setWorkOrderId(latest.getWorkOrderId())
                 .setWorkOrderCode(latest.getWorkOrderCode())
                 .setBatchCode(latest.getBatchCode())
+                .setAttemptNo(latest.getAttemptNo())
+                .setSourceRejectedBatchExecutionId(latest.getSourceRejectedBatchExecutionId())
+                .setSupersededByBatchExecutionId(latest.getSupersededByBatchExecutionId())
+                .setReexecutedByChangeEventId(latest.getReexecutedByChangeEventId())
                 .setProductId(latest.getProductId())
                 .setProductCode(latest.getProductCode())
                 .setProductName(latest.getProductName())
