@@ -267,10 +267,13 @@ public class RouteSnapshotResolver {
             if (snapshotRouteProcessId == null) {
                 continue;
             }
-            MesProRouteProcessDO currentRouteProcess = routeProcessService.resolveCurrentRouteProcess(
+            MesProRouteProcessDO publishedRouteProcess = shouldResolvePublishedSnapshotRouteProcess(snapshotProcess)
+                    ? routeProcessService.resolveFrozenRouteProcess(
+                    snapshotRouteProcessId, routeId, positiveIdOrNull(snapshotProcess.getProcessId()))
+                    : routeProcessService.resolveCurrentRouteProcess(
                     snapshotRouteProcessId, routeId, positiveIdOrNull(snapshotProcess.getProcessId()));
             MesProRouteProcessDO liveRouteProcess = routeProcessById.getOrDefault(
-                    currentRouteProcess.getId(), currentRouteProcess);
+                    publishedRouteProcess.getId(), publishedRouteProcess);
             MesProRouteProcessDO alignedRouteProcess =
                     buildRouteProcessFromCurrentSnapshot(routeId, snapshotProcess, liveRouteProcess);
             alignedBySnapshotRouteProcessId.put(snapshotRouteProcessId, alignedRouteProcess);
@@ -281,6 +284,13 @@ public class RouteSnapshotResolver {
             return routeProcesses;
         }
         return sortRouteProcesses(new ArrayList<>(alignedBySnapshotRouteProcessId.values()));
+    }
+
+    private boolean shouldResolvePublishedSnapshotRouteProcess(MesProScheduleOrderProcessDO snapshotProcess) {
+        return snapshotProcess != null
+                && (snapshotProcess.getRouteScheduleConfigId() != null
+                || snapshotProcess.getCapacitySource() != null
+                || snapshotProcess.getCapacityMode() != null);
     }
 
     private boolean replaceRouteProcessWithSnapshotIfChanged(

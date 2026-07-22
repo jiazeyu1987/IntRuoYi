@@ -78,6 +78,28 @@ class RouteSnapshotResolverTest {
     }
 
     @Test
+    void resolve_shouldKeepLatestPublishedSnapshotWorkstationInsteadOfCurrentRouteWorkstation() {
+        MesProRouteProcessDO currentRoot = routeProcess(13L, 20L, 300L, 30L, 1);
+        MesProRouteProcessDO currentSecond = routeProcess(14L, 20L, 301L, 31L, 2);
+        MesProRouteProcessDO publishedRoot = routeProcess(3L, 20L, 300L, null, 1);
+        MesProRouteProcessDO publishedSecond = routeProcess(4L, 20L, 301L, null, 2);
+        MesProScheduleOrderProcessDO publishedRootSnapshot = snapshot(601L, 3L, 300L, 1, null, true);
+        MesProScheduleOrderProcessDO publishedSecondSnapshot = snapshot(602L, 4L, 301L, 2, 3L, false);
+        publishedRootSnapshot.setRouteScheduleConfigId(9001L);
+        publishedSecondSnapshot.setRouteScheduleConfigId(9002L);
+        doReturn(publishedRoot).when(routeProcessService).resolveFrozenRouteProcess(3L, 20L, 300L);
+        doReturn(publishedSecond).when(routeProcessService).resolveFrozenRouteProcess(4L, 20L, 301L);
+
+        RouteSnapshotResolver.ResolvedRoutePlan result = resolver.resolve(
+                20L, List.of(currentRoot, currentSecond), List.of(publishedRootSnapshot, publishedSecondSnapshot));
+
+        assertEquals(List.of(3L, 4L), result.routeProcesses().stream().map(MesProRouteProcessDO::getId).toList());
+        assertEquals(List.of(300L, 301L), result.routeProcesses().stream().map(MesProRouteProcessDO::getProcessId).toList());
+        assertNull(result.routeProcesses().get(0).getWorkstationId());
+        assertNull(result.routeProcesses().get(1).getWorkstationId());
+    }
+
+    @Test
     void resolve_shouldRecoverTopologyFromRouteFlowEdgesWhenSnapshotTopologyMissing() {
         MesProRouteProcessDO root = routeProcess(11L, 20L, 300L, 30L, 1);
         MesProRouteProcessDO second = routeProcess(12L, 20L, 301L, 31L, 2);

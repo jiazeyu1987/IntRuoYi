@@ -502,6 +502,8 @@ class MesProAutoScheduleServiceImplTest {
             return ids.contains(30L) ? List.of(workstation) : Collections.emptyList();
         });
         lenient().when(scheduleOrderService.preflight(any())).thenReturn(passPreflightResp());
+        lenient().when(scheduleOrderService.calculateProcessProgressMetrics(anyLong(), anyList()))
+                .thenReturn(Collections.emptyMap());
     }
 
     private Map<Long, Long> identityMap(java.util.Collection<Long> processIds) {
@@ -845,6 +847,72 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(new BigDecimal("20"), generatedTasks.get(1).getQuantity());
         assertEquals(LocalDateTime.of(2026, 5, 15, 8, 0), generatedTasks.get(1).getStartDate());
         assertNull(generatedTasks.get(1).getWorkstation());
+    }
+
+    @Test
+    void replanPreview_shouldKeepLatestPublishedUnboundRouteProcessWhenCurrentRouteIsBoundToWorkstation() {
+        workOrder.setQuantity(new BigDecimal("50"));
+        routeProduct.setQuantity(50);
+        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
+                .id(13L)
+                .routeId(20L)
+                .processId(300L)
+                .workstationId(30L)
+                .sort(1)
+                .prepareTime(0)
+                .waitTime(0)
+                .build();
+        MesProRouteProcessDO publishedRouteProcess = MesProRouteProcessDO.builder()
+                .id(3L)
+                .routeId(20L)
+                .processId(300L)
+                .workstationId(null)
+                .sort(1)
+                .prepareTime(0)
+                .waitTime(0)
+                .build();
+        scheduleOrderProcess.setEnabled(Boolean.TRUE);
+        scheduleOrderProcess.setPlannedQuantity(new BigDecimal("50"));
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("50"));
+        scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
+        scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
+        scheduleOrderProcess.setShiftHours(new BigDecimal("8"));
+        scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("8"));
+        workstation.setShiftHours(new BigDecimal("8"));
+        shift.setSort(1);
+        shift.setStartTime("08:00");
+        shift.setEndTime("16:00");
+        capacityPlan.setCapacityMinutes(480);
+        when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(currentRouteProcess));
+        doReturn(publishedRouteProcess).when(routeProcessService).resolveFrozenRouteProcess(3L, 20L, null);
+        doReturn(publishedRouteProcess).when(routeProcessService).resolveFrozenRouteProcess(3L, 20L, 300L);
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(700L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(9006L)
+                        .routeVersionId(700L)
+                        .routeProcessId(3L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                        .hourlyCapacity(new BigDecimal("12.5"))
+                        .nightShiftEnabled(Boolean.FALSE)
+                        .build()));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        List<GanttDataRespVO> generatedTasks = preview.getTasks().stream()
+                .filter(task -> Objects.equals(MesBizTypeConstants.PRO_TASK, task.getType()))
+                .toList();
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
+        assertEquals(1, generatedTasks.size());
+        assertEquals(new BigDecimal("50"), generatedTasks.get(0).getQuantity());
+        assertNull(generatedTasks.get(0).getWorkstation());
     }
 
     @Test

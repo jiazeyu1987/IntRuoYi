@@ -101,6 +101,7 @@ import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowContextMatch
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
+import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService.ProcessProgressMetrics;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import jakarta.annotation.Resource;
@@ -165,6 +166,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final String OPERATION_REPLAN_APPLY = "REPLAN_APPLY";
     private static final String REPLAN_TRIGGER_MANUAL = "MANUAL";
     private static final String REPLAN_TRIGGER_NIGHTLY = "NIGHTLY";
+    private static final BigDecimal DEFAULT_PRODUCTION_QUANTITY_FACTOR = new BigDecimal("1.000000");
 
     @Resource
     private MesProWorkOrderService workOrderService;
@@ -1078,9 +1080,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
         Map<Long, MesProRouteProcessDO> latestRouteProcessById =
                 buildRouteProcessById(latestRouteProcessByConfigRouteProcessId.values());
+        Map<Long, MesProRouteFlowProcessConfigDO> scheduleRouteFlowConfigByRouteProcessId =
+                resolveScheduleRouteFlowConfigByRouteProcessId(scheduleOrder.getRouteId());
         Map<Long, LatestPublishedCapacitySnapshot> capacitySnapshotByRouteProcessId =
                 buildLatestPublishedCapacitySnapshotByRouteProcessId(configByRouteProcessId,
                         latestRouteProcessById, buildScheduleOrderProcessByRouteProcessId(processes));
+        Set<Long> changedProcessIds = new LinkedHashSet<>();
         for (MesProScheduleOrderProcessDO process : processes) {
             if (process == null || process.getRouteProcessId() == null) {
                 continue;
@@ -1091,8 +1096,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             }
             LatestPublishedCapacitySnapshot capacitySnapshot =
                     capacitySnapshotByRouteProcessId.get(process.getRouteProcessId());
+            MesProRouteProcessDO latestRouteProcess = latestRouteProcessById.get(process.getRouteProcessId());
+            BigDecimal productionQuantityFactor = resolveProductionQuantityFactor(latestRouteProcess,
+                    scheduleRouteFlowConfigByRouteProcessId.get(process.getRouteProcessId()));
+            BigDecimal plannedQuantity = calculateLatestPlannedQuantity(scheduleOrder, productionQuantityFactor);
             boolean changed = isRouteScheduleSnapshotChanged(process, config)
-                    || isRouteScheduleCapacitySnapshotChanged(process, capacitySnapshot);
+                    || isRouteScheduleCapacitySnapshotChanged(process, capacitySnapshot)
+                    || isRouteScheduleQuantitySnapshotChanged(process, productionQuantityFactor, plannedQuantity);
             process.setRouteVersionId(routeVersionId);
             process.setRouteScheduleConfigId(config.getId());
             process.setCapacityMode(config.getCapacityMode());
@@ -1100,12 +1110,114 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             process.setInfiniteDurationBaseMinutes(config.getInfiniteDurationBaseMinutes());
             process.setNightShiftEnabled(Boolean.TRUE.equals(config.getNightShiftEnabled()));
             process.setCalendarRuleId(config.getCalendarRuleId());
+            process.setProductionQuantityFactor(productionQuantityFactor);
+            process.setPlannedQuantity(plannedQuantity);
             applyLatestPublishedCapacitySnapshot(process, capacitySnapshot);
-            if (persistRouteConfigSnapshot && changed) {
-                persistRouteScheduleConfigSnapshot(process);
+            if (changed && process.getId() != null) {
+                changedProcessIds.add(process.getId());
+            }
+        }
+        refreshScheduleOrderProcessProgress(scheduleOrder, processes, changedProcessIds);
+        if (persistRouteConfigSnapshot && CollUtil.isNotEmpty(changedProcessIds)) {
+            for (MesProScheduleOrderProcessDO process : processes) {
+                if (process != null && changedProcessIds.contains(process.getId())) {
+                    persistRouteScheduleConfigSnapshot(process);
+                }
             }
         }
         return processes;
+    }
+
+    private Map<Long, MesProRouteFlowProcessConfigDO> resolveScheduleRouteFlowConfigByRouteProcessId(Long routeId) {
+        String useType = MesProRouteFlowConfigTypeEnum.SCHEDULE.getType();
+        MesProRouteFlowConfigDO flowConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(routeId, useType);
+        if (!MesProRouteFlowContextMatcher.isEnabledFlowContext(flowConfig, routeId, useType)) {
+            return Collections.emptyMap();
+        }
+        List<MesProRouteFlowProcessConfigDO> configs = routeFlowProcessConfigMapper
+                .selectListByRouteIdAndUseType(routeId, useType);
+        if (CollUtil.isEmpty(configs)) {
+            return Collections.emptyMap();
+        }
+        return configs.stream()
+                .filter(config -> MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
+                        flowConfig, config, routeId, useType))
+                .filter(config -> config.getRouteProcessId() != null)
+                .collect(Collectors.toMap(MesProRouteFlowProcessConfigDO::getRouteProcessId, config -> config,
+                        (left, right) -> left, LinkedHashMap::new));
+    }
+
+    private BigDecimal resolveProductionQuantityFactor(MesProRouteProcessDO routeProcess,
+                                                       MesProRouteFlowProcessConfigDO scheduleRouteFlowConfig) {
+        if (scheduleRouteFlowConfig == null || scheduleRouteFlowConfig.getProductionQuantityFactor() == null) {
+            return DEFAULT_PRODUCTION_QUANTITY_FACTOR;
+        }
+        BigDecimal factor = scheduleRouteFlowConfig.getProductionQuantityFactor();
+        if (factor.compareTo(BigDecimal.ZERO) <= 0) {
+            Long routeProcessId = routeProcess == null ? scheduleRouteFlowConfig.getRouteProcessId() : routeProcess.getId();
+            throw exception(PRO_ROUTE_FLOW_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID, routeProcessId);
+        }
+        return factor.setScale(6, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal calculateLatestPlannedQuantity(MesProScheduleOrderDO scheduleOrder,
+                                                      BigDecimal productionQuantityFactor) {
+        BigDecimal baseQuantity = normalizeProcessQuantity(scheduleOrder == null ? null : scheduleOrder.getQuantity());
+        return baseQuantity.multiply(productionQuantityFactor == null
+                        ? DEFAULT_PRODUCTION_QUANTITY_FACTOR
+                        : productionQuantityFactor)
+                .setScale(6, RoundingMode.HALF_UP);
+    }
+
+    private void refreshScheduleOrderProcessProgress(MesProScheduleOrderDO scheduleOrder,
+                                                     List<MesProScheduleOrderProcessDO> processes,
+                                                     Set<Long> changedProcessIds) {
+        if (scheduleOrder == null || scheduleOrder.getId() == null || CollUtil.isEmpty(processes)) {
+            return;
+        }
+        Map<Long, ProcessProgressMetrics> metricsByProcessId = Objects.requireNonNull(
+                scheduleOrderService.calculateProcessProgressMetrics(scheduleOrder.getId(), processes),
+                "process progress metrics must not be null");
+        if (metricsByProcessId.isEmpty()) {
+            return;
+        }
+        for (MesProScheduleOrderProcessDO process : processes) {
+            if (process == null || process.getId() == null) {
+                continue;
+            }
+            ProcessProgressMetrics metrics = metricsByProcessId.get(process.getId());
+            if (metrics == null) {
+                continue;
+            }
+            if (isRouteScheduleProgressSnapshotChanged(process, metrics)) {
+                changedProcessIds.add(process.getId());
+            }
+            process.setReportedQuantity(metrics.reportedQuantity());
+            process.setRemainingQuantity(metrics.remainingQuantity());
+            process.setProgressPercent(metrics.progressPercent());
+        }
+    }
+
+    private boolean isRouteScheduleQuantitySnapshotChanged(MesProScheduleOrderProcessDO process,
+                                                           BigDecimal productionQuantityFactor,
+                                                           BigDecimal plannedQuantity) {
+        return !processQuantityEquals(process.getProductionQuantityFactor(), productionQuantityFactor)
+                || !processQuantityEquals(process.getPlannedQuantity(), plannedQuantity);
+    }
+
+    private boolean isRouteScheduleProgressSnapshotChanged(MesProScheduleOrderProcessDO process,
+                                                           ProcessProgressMetrics metrics) {
+        return !processQuantityEquals(process.getReportedQuantity(), metrics.reportedQuantity())
+                || !processQuantityEquals(process.getRemainingQuantity(), metrics.remainingQuantity())
+                || !processQuantityEquals(process.getProgressPercent(), metrics.progressPercent());
+    }
+
+    private boolean processQuantityEquals(BigDecimal left, BigDecimal right) {
+        return normalizeProcessQuantity(left).compareTo(normalizeProcessQuantity(right)) == 0;
+    }
+
+    private BigDecimal normalizeProcessQuantity(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO.setScale(6) : value.setScale(6, RoundingMode.HALF_UP);
     }
 
     private Map<Long, MesProRouteProcessDO> buildRouteProcessById(Collection<MesProRouteProcessDO> routeProcesses) {
@@ -1522,7 +1634,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         updateObj.setInfiniteDurationBaseMinutes(process.getInfiniteDurationBaseMinutes());
         updateObj.setShiftHours(process.getShiftHours());
         updateObj.setShiftCapacityTotal(process.getShiftCapacityTotal());
+        updateObj.setProductionQuantityFactor(process.getProductionQuantityFactor());
         updateObj.setResourceSnapshotJson(process.getResourceSnapshotJson());
+        updateObj.setPlannedQuantity(process.getPlannedQuantity());
+        updateObj.setReportedQuantity(process.getReportedQuantity());
+        updateObj.setRemainingQuantity(process.getRemainingQuantity());
+        updateObj.setProgressPercent(process.getProgressPercent());
         updateObj.setNightShiftEnabled(process.getNightShiftEnabled());
         updateObj.setCalendarRuleId(process.getCalendarRuleId());
         scheduleOrderProcessMapper.updateById(updateObj);
@@ -2718,7 +2835,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                             processScheduleQuantity, null, protectedTask.getStartTime(), protectedTask.getEndTime()));
                 } else {
                     candidate.analysis.getProcesses().add(buildProcessAnalysis(routeProcess, processCandidate.pool,
-                            protectedTask.getQuantity(), null, protectedTask.getStartTime(), protectedTask.getEndTime()));
+                            BigDecimal.ZERO, null, protectedTask.getStartTime(), protectedTask.getEndTime()));
                     rememberRouteProcessEndTime(routeProcessEndTimeMap, routeProcess, scheduleOrderProcess,
                             protectedTask.getEndTime());
                     continue;
