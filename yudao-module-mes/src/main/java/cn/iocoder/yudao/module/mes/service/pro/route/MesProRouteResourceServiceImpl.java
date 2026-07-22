@@ -189,7 +189,7 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
         row.setResourceType(RESOURCE_TYPE_WORKER);
         row.setWorkstationWorkerId(worker == null ? null : worker.getId());
         row.setPostId(worker == null ? null : worker.getPostId());
-        row.setWorkerQuantity(workerQuantity);
+        row.setWorkerQuantity(workerQuantity == null || workerQuantity <= 0 ? 0 : workerQuantity);
         row.setSingleStandardHourlyCapacity(workstation.getSingleStandardHourlyCapacity());
         row.setBudgetHourlyCapacity(hourlyCapacity);
         row.setBudgetDailyCapacity(calculateDailyCapacity(hourlyCapacity, workstation.getShiftHours()));

@@ -424,8 +424,6 @@ class MesProRouteScheduleConfigServiceTest {
     @Test
     void getResourcePreview_shouldAcceptWorkstationProcessAliasAndUseCanonicalMachineCapacity() {
         when(routeProcessService.getRouteProcess(200L)).thenReturn(process());
-        when(routeProcessService.getProcessIdentityMap(List.of(300L)))
-                .thenReturn(Map.of(300L, 300L, 301L, 300L));
         when(workstationService.getWorkstation(800L))
                 .thenReturn(MesMdWorkstationDO.builder()
                         .id(800L)
