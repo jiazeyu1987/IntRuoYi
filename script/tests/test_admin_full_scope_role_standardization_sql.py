@@ -132,6 +132,16 @@ def test_audit_admin_receives_system_audit_approval_and_signature_ledger_menus()
         assert permission in sql
 
 
+def test_audit_admin_expected_permission_temp_table_uses_system_menu_collation() -> None:
+    sql = read_sql()
+
+    start = sql.index("CREATE TEMPORARY TABLE tmp_audit_admin_expected_permission")
+    end = sql.index("INSERT INTO tmp_audit_admin_expected_permission", start)
+    table_ddl = sql[start:end]
+
+    assert "permission VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL PRIMARY KEY" in table_ddl
+
+
 def test_migration_soft_restricts_full_scope_audit_menus_to_audit_and_super_admin() -> None:
     sql = read_sql()
     upper_sql = sql.upper()

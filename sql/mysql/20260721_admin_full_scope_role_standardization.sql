@@ -134,7 +134,7 @@ BEGIN
 
   DROP TEMPORARY TABLE IF EXISTS tmp_audit_admin_expected_permission;
   CREATE TEMPORARY TABLE tmp_audit_admin_expected_permission (
-    permission VARCHAR(128) NOT NULL PRIMARY KEY
+    permission VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL PRIMARY KEY
   ) ENGINE=Memory;
 
   INSERT INTO tmp_audit_admin_expected_permission(permission)
