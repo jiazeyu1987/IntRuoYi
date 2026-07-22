@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalEffect
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequest;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordApprovalSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordApprovalSnapshotMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import org.flowable.task.api.Task;
@@ -21,6 +22,7 @@ import java.util.Map;
 
 import static java.util.Map.entry;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -85,6 +87,7 @@ class MesProBatchRecordExecutionBusinessApprovalEffectExecutorTest {
         assertEquals("mes-edhr-approval-v1", snapshotCaptor.getValue().getProcessDefinitionKey());
         assertEquals("process-9001", snapshotCaptor.getValue().getProcessInstanceId());
         assertEquals("SUBMITTED", snapshotCaptor.getValue().getApprovalStatus());
+        assertEquals("task-9001", snapshotCaptor.getValue().getCurrentBpmTaskId());
         assertEquals(1301L, snapshotCaptor.getValue().getSubmitSignatureId());
         ArgumentCaptor<MesProBatchRecordExecutionDO> executionCaptor =
                 ArgumentCaptor.forClass(MesProBatchRecordExecutionDO.class);
@@ -120,6 +123,53 @@ class MesProBatchRecordExecutionBusinessApprovalEffectExecutorTest {
                 executionCaptor.getValue().getStatus());
         verify(workTaskService, never()).createReviewTasks(any(), any(), any());
         verify(workTaskService).completeFillAndCreateNextFillAfterOrdinarySubmit(8001L, 9001L);
+    }
+
+    @Test
+    void executeApprovedClosesSnapshotExecutionAndReviewTask() {
+        when(executionMapper.selectByIdForUpdate(9001L)).thenReturn(new MesProBatchRecordExecutionDO()
+                .setId(9001L)
+                .setStatus(MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_SUBMITTED)
+                .setProcessInstanceId("process-9001"));
+        when(approvalSnapshotMapper.selectByExecutionId(9001L)).thenReturn(MesProBatchRecordApprovalSnapshotDO.builder()
+                .id(7001L)
+                .executionId(9001L)
+                .processInstanceId("process-9001")
+                .approvalStatus("SUBMITTED")
+                .currentBpmTaskId("task-9001")
+                .build());
+        when(executionMapper.updateById(any(MesProBatchRecordExecutionDO.class))).thenReturn(1);
+        when(approvalSnapshotMapper.approveAndClearCurrentBpmTask(any(MesProBatchRecordApprovalSnapshotDO.class)))
+                .thenReturn(1);
+        MesProEdhrWorkTaskDO reviewTask = new MesProEdhrWorkTaskDO()
+                .setId(8002L)
+                .setExecutionId(9001L)
+                .setBpmTaskId("task-9001");
+        when(workTaskService.getActiveReviewTaskByBpmTaskId(9001L, "task-9001")).thenReturn(reviewTask);
+        when(workTaskService.completeOneReviewTask(8002L, 9001L)).thenReturn(reviewTask);
+
+        BusinessApprovalEffectResult result = executor.executeApproved(context(), request("process-9001"), 88L);
+
+        assertEquals("APPROVED", result.getResultState());
+        ArgumentCaptor<MesProBatchRecordApprovalSnapshotDO> snapshotCaptor =
+                ArgumentCaptor.forClass(MesProBatchRecordApprovalSnapshotDO.class);
+        verify(approvalSnapshotMapper).approveAndClearCurrentBpmTask(snapshotCaptor.capture());
+        assertEquals(7001L, snapshotCaptor.getValue().getId());
+        assertEquals("APPROVED", snapshotCaptor.getValue().getApprovalStatus());
+        assertEquals(88L, snapshotCaptor.getValue().getApprovedBy());
+        assertNotNull(snapshotCaptor.getValue().getApprovedAt());
+        assertNotNull(snapshotCaptor.getValue().getClosedAt());
+        ArgumentCaptor<MesProBatchRecordExecutionDO> executionCaptor =
+                ArgumentCaptor.forClass(MesProBatchRecordExecutionDO.class);
+        verify(executionMapper).updateById(executionCaptor.capture());
+        assertEquals(MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_APPROVED,
+                executionCaptor.getValue().getStatus());
+        assertEquals(88L, executionCaptor.getValue().getApprovedBy());
+        assertNotNull(executionCaptor.getValue().getApprovedAt());
+        assertNotNull(executionCaptor.getValue().getClosedAt());
+        verify(executionMapper).clearActiveContextKey(9001L);
+        verify(workTaskService).completeOneReviewTask(8002L, 9001L);
+        verify(workTaskService).createNextFillAfterReview(reviewTask);
     }
 
     private BusinessApprovalContext context() {

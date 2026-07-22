@@ -13,11 +13,13 @@ import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalErro
 import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordApprovalSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordApprovalSnapshotMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import jakarta.annotation.Resource;
 import org.flowable.task.api.Task;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -27,10 +29,15 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_CONTEXT_MISMATCH;
+
 @Component
+@Transactional(rollbackFor = Exception.class)
 public class MesProBatchRecordExecutionBusinessApprovalEffectExecutor implements BusinessApprovalEffectExecutor {
 
     public static final String EXECUTOR_CODE = "EDHR_BATCH_EXECUTION_SUBMIT_REVIEW";
+    public static final String PROCESS_DEFINITION_KEY = "mes-edhr-approval-v1";
 
     private static final String OBJECT_TYPE = "EDHR_BATCH_EXECUTION";
     private static final String ACTION_CODE = "SUBMIT_REVIEW";
@@ -53,6 +60,11 @@ public class MesProBatchRecordExecutionBusinessApprovalEffectExecutor implements
     @Override
     public String getExecutorCode() {
         return EXECUTOR_CODE;
+    }
+
+    @Override
+    public String getBpmProcessDefinitionKey() {
+        return PROCESS_DEFINITION_KEY;
     }
 
     @Override
@@ -127,6 +139,7 @@ public class MesProBatchRecordExecutionBusinessApprovalEffectExecutor implements
 
         List<MesProEdhrReviewTaskCreateCommand> reviewTaskCommands = buildReviewTaskCreateCommands(
                 processInstanceId, taskDefinitionKey, requireString(variables, "edhrReviewSignatureCells"));
+        String currentBpmTaskId = requireSingleBpmTaskId(reviewTaskCommands, processInstanceId, taskDefinitionKey);
         executionSignatureService.attachSubmitSignatureProcessInstance(submitSignatureId, executionId, processInstanceId);
         executionSignatureService.bindSignatureFieldAuditEvidence(submitSignatureId, executionId,
                 requireLong(variables, "fieldAuditRevision"),
@@ -139,7 +152,7 @@ public class MesProBatchRecordExecutionBusinessApprovalEffectExecutor implements
                 .approvalStatus(STATUS_SUBMITTED)
                 .snapshotJson(requireString(variables, "approvalSnapshotJson"))
                 .snapshotHash(requireString(variables, "approvalSnapshotHash"))
-                .currentBpmTaskId(null)
+                .currentBpmTaskId(currentBpmTaskId)
                 .currentTaskDefinitionKey(taskDefinitionKey)
                 .submitSignatureId(submitSignatureId)
                 .submittedBy(submittedBy)
@@ -162,6 +175,43 @@ public class MesProBatchRecordExecutionBusinessApprovalEffectExecutor implements
                                                         BusinessApprovalRequest request,
                                                         Long actorUserId) {
         requireSubmitReviewContext(context);
+        MesProBatchRecordExecutionDO execution = requireExecutionWithStatus(context,
+                MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_SUBMITTED);
+        Long executionId = execution.getId();
+        String processInstanceId = requireProcessInstanceId(request);
+        if (!StrUtil.equals(processInstanceId, execution.getProcessInstanceId())) {
+            throw contextInvalid("MES batch record execution process instance mismatched: executionId="
+                    + executionId + ", requestProcessInstanceId=" + processInstanceId
+                    + ", executionProcessInstanceId=" + execution.getProcessInstanceId());
+        }
+        MesProBatchRecordApprovalSnapshotDO snapshot = requireSubmittedSnapshot(executionId, processInstanceId);
+        String currentBpmTaskId = requireSnapshotBpmTaskId(snapshot, executionId);
+        MesProEdhrWorkTaskDO reviewTask = workTaskService.getActiveReviewTaskByBpmTaskId(executionId,
+                currentBpmTaskId);
+        if (reviewTask == null) {
+            throw reviewTaskContextInvalid("executionId=" + executionId
+                    + ", bpmTaskId=" + currentBpmTaskId + ", reviewTask=missing");
+        }
+        Long approverUserId = requireActorUserId(actorUserId);
+        MesProEdhrWorkTaskDO completedReviewTask = workTaskService.completeOneReviewTask(reviewTask.getId(),
+                executionId);
+        LocalDateTime now = LocalDateTime.now();
+        requireUpdated(approvalSnapshotMapper.approveAndClearCurrentBpmTask(new MesProBatchRecordApprovalSnapshotDO()
+                        .setId(snapshot.getId())
+                        .setApprovalStatus(STATUS_APPROVED)
+                        .setApprovedBy(approverUserId)
+                        .setApprovedAt(now)
+                        .setClosedAt(now)),
+                "approve batch record execution snapshot");
+        requireUpdated(executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                        .setId(executionId)
+                        .setStatus(MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_APPROVED)
+                        .setApprovedBy(approverUserId)
+                        .setApprovedAt(now)
+                        .setClosedAt(now)),
+                "approve batch record execution");
+        executionMapper.clearActiveContextKey(executionId);
+        workTaskService.createNextFillAfterReview(completedReviewTask);
         return BusinessApprovalEffectResult.completed(STATUS_APPROVED);
     }
 
@@ -189,11 +239,15 @@ public class MesProBatchRecordExecutionBusinessApprovalEffectExecutor implements
         List<Task> tasks = bpmTaskService.getRunningTaskListByProcessInstanceId(processInstanceId, null,
                 taskDefinitionKey);
         if (tasks == null || tasks.isEmpty()) {
-            throw contextInvalid("MES batch record execution BPM review task is missing: " + processInstanceId);
+            throw reviewTaskContextInvalid("processInstanceId=" + processInstanceId
+                    + ", taskDefinitionKey=" + taskDefinitionKey
+                    + ", tasks=empty");
         }
         JSONArray assignments = JSON.parseArray(assignmentsJson);
         if (assignments == null || assignments.isEmpty()) {
-            throw contextInvalid("MES batch record execution review assignments are missing");
+            throw reviewTaskContextInvalid("processInstanceId=" + processInstanceId
+                    + ", taskDefinitionKey=" + taskDefinitionKey
+                    + ", assignments=empty");
         }
         List<MesProEdhrReviewTaskCreateCommand> commands = new ArrayList<>();
         for (int i = 0; i < assignments.size(); i++) {
@@ -206,8 +260,10 @@ public class MesProBatchRecordExecutionBusinessApprovalEffectExecutor implements
                     })
                     .toList();
             if (matchedTasks.isEmpty()) {
-                throw contextInvalid("MES batch record execution BPM review task assignee mismatched: "
-                        + assignment.getString("signatureCellKey"));
+                throw reviewTaskContextInvalid("processInstanceId=" + processInstanceId
+                        + ", taskDefinitionKey=" + taskDefinitionKey
+                        + ", signatureCellKey=" + assignment.getString("signatureCellKey")
+                        + ", assignee=mismatched");
             }
             for (Task task : matchedTasks) {
                 Long assigneeUserId = resolveBpmTaskAssigneeUserId(task);
@@ -228,6 +284,22 @@ public class MesProBatchRecordExecutionBusinessApprovalEffectExecutor implements
             }
         }
         return commands;
+    }
+
+    private String requireSingleBpmTaskId(List<MesProEdhrReviewTaskCreateCommand> commands,
+                                          String processInstanceId,
+                                          String taskDefinitionKey) {
+        List<String> taskIds = commands.stream()
+                .map(MesProEdhrReviewTaskCreateCommand::getBpmTaskId)
+                .filter(StrUtil::isNotBlank)
+                .distinct()
+                .toList();
+        if (taskIds.size() != 1) {
+            throw reviewTaskContextInvalid("processInstanceId=" + processInstanceId
+                    + ", taskDefinitionKey=" + taskDefinitionKey
+                    + ", currentBpmTaskId=" + taskIds);
+        }
+        return taskIds.get(0);
     }
 
     private List<Long> reviewTaskUserIds(JSONObject assignment) {
@@ -324,6 +396,26 @@ public class MesProBatchRecordExecutionBusinessApprovalEffectExecutor implements
         return StrUtil.trim(processInstanceId);
     }
 
+    private MesProBatchRecordApprovalSnapshotDO requireSubmittedSnapshot(Long executionId,
+                                                                         String processInstanceId) {
+        MesProBatchRecordApprovalSnapshotDO snapshot = approvalSnapshotMapper.selectByExecutionId(executionId);
+        if (snapshot == null
+                || !STATUS_SUBMITTED.equals(snapshot.getApprovalStatus())
+                || !StrUtil.equals(processInstanceId, snapshot.getProcessInstanceId())) {
+            throw contextInvalid("MES batch record execution approval snapshot is invalid: executionId="
+                    + executionId + ", processInstanceId=" + processInstanceId);
+        }
+        return snapshot;
+    }
+
+    private String requireSnapshotBpmTaskId(MesProBatchRecordApprovalSnapshotDO snapshot, Long executionId) {
+        String bpmTaskId = snapshot == null ? null : snapshot.getCurrentBpmTaskId();
+        if (StrUtil.isBlank(bpmTaskId)) {
+            throw reviewTaskContextInvalid("executionId=" + executionId + ", currentBpmTaskId=missing");
+        }
+        return StrUtil.trim(bpmTaskId);
+    }
+
     private Long requireActorUserId(Long actorUserId) {
         if (actorUserId == null) {
             throw contextInvalid("MES batch record execution actor user is required");
@@ -378,5 +470,9 @@ public class MesProBatchRecordExecutionBusinessApprovalEffectExecutor implements
 
     private BusinessApprovalException contextInvalid(String message) {
         return new BusinessApprovalException(BusinessApprovalErrorCode.BUSINESS_APPROVAL_CONTEXT_INVALID, message);
+    }
+
+    private RuntimeException reviewTaskContextInvalid(String message) {
+        return exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_CONTEXT_MISMATCH, message);
     }
 }

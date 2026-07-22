@@ -168,7 +168,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         FormPolicyType policyType = parsePolicyType(reqVO.getPolicyType());
         List<FormPolicySlot> slots = reqVO.getSlots().stream().map(this::toPolicySlot).toList();
-        validatePolicySlots(slots);
+        validatePolicySlots(policyType, slots);
 
         FormActionPolicyDO insertObj = FormActionPolicyDO.builder()
                 .tenantId(tenantId)
@@ -204,7 +204,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
                     "Effect executor code is required before publishing form policy");
         }
         List<FormPolicySlot> slots = parsePolicySlots(policy.getSlotsJson());
-        validatePolicySlots(slots);
+        validatePolicySlots(parsePolicyType(policy.getPolicyType()), slots);
         for (FormPolicySlot slot : slots) {
             FormTemplateVersionDO version = requireLatestPublishedTemplateVersion(policy.getTenantId(), slot);
             if (!FormTemplateStatus.PUBLISHED.name().equals(version.getStatus())) {
@@ -232,7 +232,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
                     "Effect executor code is required before switching form policy approval mode");
         }
         List<FormPolicySlot> slots = parsePolicySlots(sourcePolicy.getSlotsJson());
-        validatePolicySlots(slots);
+        validatePolicySlots(parsePolicyType(sourcePolicy.getPolicyType()), slots);
 
         sourcePolicy.setStatus("DISABLED");
         actionPolicyMapper.updateById(sourcePolicy);
@@ -980,7 +980,10 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         return JsonUtils.parseArray(slotsJson, FormPolicySlot.class);
     }
 
-    private void validatePolicySlots(List<FormPolicySlot> slots) {
+    private void validatePolicySlots(FormPolicyType policyType, List<FormPolicySlot> slots) {
+        if (policyType == FormPolicyType.NONE && slots.isEmpty()) {
+            return;
+        }
         if (slots.isEmpty()) {
             throw new FormCenterException(FormCenterErrorCode.FORM_TEMPLATE_SLOT_CONFLICT,
                     "Form policy must bind at least one template slot");

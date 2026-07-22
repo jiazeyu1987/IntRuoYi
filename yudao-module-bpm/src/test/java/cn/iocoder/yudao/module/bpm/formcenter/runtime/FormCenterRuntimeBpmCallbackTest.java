@@ -569,6 +569,34 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void switchPolicyApprovalModeAllowsNonePolicyWithoutTemplateSlots() {
+        TenantContextHolder.setTenantId(122L);
+        FormActionPolicyDO sourcePolicy = policy();
+        sourcePolicy.setPolicyType(FormPolicyType.NONE.name());
+        sourcePolicy.setApprovalMode("BPM_REQUIRED");
+        sourcePolicy.setSlotsJson("[]");
+        sourcePolicy.setBpmProcessKey("mes-edhr-batch-execution-void-v1");
+        sourcePolicy.setEffectExecutorCode("EDHR_BATCH_VOID");
+        when(actionPolicyMapper.selectById(20L)).thenReturn(sourcePolicy);
+
+        FormPolicySwitchApprovalModeReqVO reqVO = new FormPolicySwitchApprovalModeReqVO();
+        reqVO.setApprovalMode("DIRECT");
+
+        FormPolicyRespVO response = runtimeService.switchPolicyApprovalMode(20L, reqVO);
+
+        assertEquals("DISABLED", sourcePolicy.getStatus());
+        ArgumentCaptor<FormActionPolicyDO> policyCaptor = ArgumentCaptor.forClass(FormActionPolicyDO.class);
+        verify(actionPolicyMapper).insert(policyCaptor.capture());
+        FormActionPolicyDO inserted = policyCaptor.getValue();
+        assertEquals(FormPolicyType.NONE.name(), inserted.getPolicyType());
+        assertEquals("[]", inserted.getSlotsJson());
+        assertEquals("DIRECT", inserted.getApprovalMode());
+        assertEquals("mes-edhr-batch-execution-void-v1", inserted.getBpmProcessKey());
+        assertEquals("EDHR_BATCH_VOID", inserted.getEffectExecutorCode());
+        assertEquals("DIRECT", response.getApprovalMode());
+    }
+
+    @Test
     void publishPolicyAllowsDirectModeWithoutBpmProcessKey() {
         TenantContextHolder.setTenantId(122L);
         FormActionPolicyDO policy = policy();
