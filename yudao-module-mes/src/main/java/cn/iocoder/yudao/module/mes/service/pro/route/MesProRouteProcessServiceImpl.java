@@ -66,7 +66,7 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         routeService.validateRouteNotEnable(createReqVO.getRouteId());
         // 1.1 校验工艺路线、工序存在
         validateRouteAndProcessExists(createReqVO.getRouteId(), createReqVO.getProcessId());
-        // 1.2 校验显式绑定工作站存在且启用；路线工序允许复用其它工序已绑定工作站
+        // 1.2 校验绑定工作站属于当前工序
         validateBoundWorkstation(createReqVO.getProcessId(), createReqVO.getWorkstationId());
         // 1.3 校验唯一性
         validateSortUnique(null, createReqVO.getRouteId(), createReqVO.getSort());
@@ -91,7 +91,7 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         validateRouteProcessExists(updateReqVO.getId());
         // 1.2 校验工艺路线、工序存在
         validateRouteAndProcessExists(updateReqVO.getRouteId(), updateReqVO.getProcessId());
-        // 1.3 校验显式绑定工作站存在且启用；路线工序允许复用其它工序已绑定工作站
+        // 1.3 校验绑定工作站属于当前工序
         validateBoundWorkstation(updateReqVO.getProcessId(), updateReqVO.getWorkstationId());
         // 1.4 校验唯一性
         validateSortUnique(updateReqVO.getId(), updateReqVO.getRouteId(), updateReqVO.getSort());
@@ -141,7 +141,10 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         if (workstationId == null) {
             return;
         }
-        workstationService.validateWorkstationExistsAndEnable(workstationId);
+        MesMdWorkstationDO workstation = workstationService.validateWorkstationExistsAndEnable(workstationId);
+        if (!Objects.equals(workstation.getProcessId(), processId)) {
+            throw exception(PRO_WORKSTATION_PROCESS_MISMATCH);
+        }
     }
 
     private void validateSortUnique(Long id, Long routeId, Integer sort) {
