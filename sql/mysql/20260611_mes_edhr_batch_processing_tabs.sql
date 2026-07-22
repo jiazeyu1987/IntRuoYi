@@ -31,7 +31,12 @@ BEGIN
     FROM `system_menu`
     WHERE `id` = 900220
       AND `deleted` = b'0'
-      AND (`name` <> 'eDHR批处理' OR `parent_id` <> 5100)
+      AND (
+        `name` NOT IN ('eDHR批处理', 'eDHR批记录')
+        OR `permission` <> 'mes:pro-edhr-batch-processing:query'
+        OR `parent_id` <> 5100
+        OR `path` <> 'edhr-batch-processing'
+      )
   ) THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'Menu id 900220 is already used by another menu; cannot create eDHR batch processing menu';
@@ -52,7 +57,7 @@ BEGIN
     `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`,
     `creator`, `create_time`, `updater`, `update_time`, `deleted`
   ) VALUES (
-    900220, 'eDHR批处理', 'mes:pro-edhr-batch-processing:query', 1, 1, 5100,
+    900220, 'eDHR批记录', 'mes:pro-edhr-batch-processing:query', 1, 1, 5100,
     'edhr-batch-processing', 'ep:document-copy', '', '', 0, b'1', b'1', b'1',
     '1', NOW(), '1', NOW(), b'0'
   )

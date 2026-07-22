@@ -16,7 +16,7 @@ def test_mes_edhr_batch_processing_tabs_sql_declares_group_and_children() -> Non
         "SET NAMES utf8mb4;",
         "ensure_mes_edhr_batch_processing_tabs",
         "SIGNAL SQLSTATE '45000'",
-        "900220, 'eDHR批处理', 'mes:pro-edhr-batch-processing:query'",
+        "900220, 'eDHR批记录', 'mes:pro-edhr-batch-processing:query'",
         "`name` = '电子批记录'",
         "`name` = 'eDHR审批'",
         "`name` = 'eDHR追踪'",
@@ -58,6 +58,16 @@ def test_mes_edhr_batch_processing_tabs_sql_rejects_uncontrolled_visibility() ->
     assert "Missing MES system parent menu 5100" in text
     assert "Missing eDHR batch processing target menus" in text
     assert "Invalid system_tenant_package.menu_ids JSON" in text
+
+
+def test_mes_edhr_batch_processing_tabs_sql_accepts_renamed_parent_menu() -> None:
+    assert BATCH_TABS_SQL.exists(), "missing eDHR batch processing tabs migration"
+    text = BATCH_TABS_SQL.read_text(encoding="utf-8")
+
+    assert "`permission` <> 'mes:pro-edhr-batch-processing:query'" in text
+    assert "`path` <> 'edhr-batch-processing'" in text
+    assert "`name` NOT IN ('eDHR批处理', 'eDHR批记录')" in text
+    assert "`name` <> 'eDHR批处理' OR `parent_id` <> 5100" not in text
 
 
 def test_mes_edhr_execution_list_retire_migration_replaces_old_menu_contract() -> None:
