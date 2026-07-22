@@ -12,14 +12,15 @@ SQL_FILES = [
     Path("ruoyi-vue-pro/sql/mysql/20260629_dcc_subtab_four_char_rename.sql"),
     Path("ruoyi-vue-pro/sql/mysql/20260714_dcc_personal_file_decommission.sql"),
     Path("ruoyi-vue-pro/sql/mysql/20260714_dcc_route_upload_approval_rename.sql"),
+    Path("ruoyi-vue-pro/sql/mysql/20260722_dcc_upload_browser_label_rename.sql"),
 ]
 
 EXPECTED_NAMES = [
     "文档目录",
     "文控权限",
     "上传审批",
-    "文件提交",
-    "文件查阅",
+    "文件上传",
+    "受控浏览",
     "我的培训",
     "模板配置",
     "文件审计",
@@ -29,6 +30,8 @@ REMOVED_NAMES = [
     "DCC目录管理",
     "DCC审批路线",
     "流程路线",
+    "文件提交",
+    "文件查阅",
     "DCC受控上传",
     "DCC受控浏览",
     "个人文件",
@@ -53,3 +56,20 @@ def test_dcc_menu_sql_uses_four_char_names():
       assert name not in merged, f"DCC 菜单 SQL 不应继续保留旧名称：{name}"
 
     assert len(set(EXPECTED_NAMES)) == len(EXPECTED_NAMES), "DCC 菜单四字名称必须互不重名"
+
+
+def test_dcc_upload_browser_label_rename_sql_targets_stable_menu_keys():
+    sql = read_text(Path("ruoyi-vue-pro/sql/mysql/20260722_dcc_upload_browser_label_rename.sql"))
+    first_line = sql.splitlines()[0]
+
+    assert first_line == (
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260513_dcc_base_schema; type=menu; riskLevel=low"
+    )
+    assert "SET NAMES utf8mb4;" in sql
+    assert "`id` = 6806" in sql
+    assert "`path` = 'controlled-file/upload'" in sql
+    assert "`permission` = 'dcc:controlled-file:submit'" in sql
+    assert "`id` = 6807" in sql
+    assert "`path` = 'controlled-file/browser'" in sql
+    assert "`permission` = 'dcc:controlled-file:query'" in sql

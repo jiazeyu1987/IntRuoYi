@@ -30,14 +30,14 @@ WHERE `path` = 'controlled-file/training'
   AND `deleted` = b'0';
 
 UPDATE `system_menu`
-SET `name` = '文件提交',
+SET `name` = '文件上传',
     `updater` = '1',
     `update_time` = NOW()
 WHERE `path` = 'controlled-file/upload'
   AND `deleted` = b'0';
 
 UPDATE `system_menu`
-SET `name` = '文件查阅',
+SET `name` = '受控浏览',
     `updater` = '1',
     `update_time` = NOW()
 WHERE `path` = 'controlled-file/browser'

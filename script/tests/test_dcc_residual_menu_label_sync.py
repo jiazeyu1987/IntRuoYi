@@ -18,8 +18,10 @@ def test_dcc_governance_sql_uses_current_distribution_training_labels() -> None:
 
 def test_dcc_navigation_and_print_template_scripts_use_current_labels() -> None:
     navigation = read_repo_text("script/e2e/dcc_screenshot_navigation_e2e.py")
-    assert "文件提交" in navigation
-    assert "文件查阅" in navigation
+    assert "文件上传" in navigation
+    assert "受控浏览" in navigation
+    assert "文件提交" not in navigation
+    assert "文件查阅" not in navigation
     assert "个人文件" not in navigation
     assert "DCC受控上传" not in navigation
     assert "DCC受控浏览" not in navigation
