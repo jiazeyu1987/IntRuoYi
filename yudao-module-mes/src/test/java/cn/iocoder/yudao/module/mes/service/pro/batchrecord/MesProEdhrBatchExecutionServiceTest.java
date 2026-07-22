@@ -3451,7 +3451,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
 
         assertEquals(PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED.getCode(), exception.getCode());
         assertTrue(exception.getMessage().contains("第一工序: 未打开电子批记录"));
-        assertTrue(exception.getMessage().contains("成品检卷宗项"));
+        assertFalse(exception.getMessage().contains("成品检卷宗项"));
         MesProEdhrBatchExecutionDO after = batchExecutionMapper.selectById(created.getId());
         assertEquals(before.getStatus(), after.getStatus());
         assertEquals(before.getClosedAt(), after.getClosedAt());
@@ -3459,7 +3459,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void closeCreatesArchiveWorkTaskAfterBatchClosed() {
+    void closeCreatesArchiveWorkTaskAfterBatchClosedWhenFinalInspectionDossierPending() {
         Fixture fixture = insertRouteFixture(true, true);
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
                 .setWorkOrderId(fixture.workOrderId())
@@ -3468,7 +3468,6 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         bindApprovedExecution(routeTask(batch, 0).getId(), 7011L, true, true, true);
         bindApprovedExecution(routeTask(batch, 1).getId(), 7012L, true, true, true);
         skipAllSpecialNodes(batch);
-        completeFinalInspectionDossier(batch.getId());
         markBatchOwner(batch.getId(), 0L);
 
         LocalDateTime selectedSignedAt = LocalDateTime.of(2026, 6, 15, 15, 30);

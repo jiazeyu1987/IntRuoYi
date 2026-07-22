@@ -272,13 +272,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             MesProEdhrDossierConstants.ITEM_NAME_FINAL_INSPECTION;
     private static final String DOSSIER_ITEM_STATUS_PENDING =
             MesProEdhrDossierConstants.ITEM_STATUS_PENDING;
-    public static final String DOSSIER_ITEM_STATUS_COMPLETED =
-            MesProEdhrDossierConstants.ITEM_STATUS_COMPLETED;
-    private static final String DOSSIER_SOURCE_DOC_TYPE_OQC =
-            MesProEdhrDossierConstants.SOURCE_DOC_TYPE_OQC;
-    private static final Set<String> FINAL_INSPECTION_PASS_RESULTS =
-            MesProEdhrDossierConstants.FINAL_INSPECTION_PASS_RESULTS;
-
     @Resource
     private MesProEdhrBatchExecutionMapper batchExecutionMapper;
     @Resource
@@ -3091,36 +3084,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                             execution.getExecutionSnapshotJson(), attachments)
                     .forEach(blocker -> blockers.add(task.getProcessName() + ": " + blocker));
         }
-        blockers.addAll(collectFinalInspectionDossierBlockers(batchExecutionId));
         return blockers;
-    }
-
-    private List<String> collectFinalInspectionDossierBlockers(Long batchExecutionId) {
-        MesProEdhrBatchDossierItemDO finalInspection =
-                dossierItemMapper.selectRequiredFinalInspection(batchExecutionId);
-        if (finalInspection == null) {
-            return List.of("成品检卷宗项缺失");
-        }
-        if (!DOSSIER_ITEM_STATUS_COMPLETED.equals(finalInspection.getItemStatus())) {
-            return List.of("成品检卷宗项未完成: "
-                    + StrUtil.blankToDefault(finalInspection.getBlockerMessage(), finalInspection.getItemStatus()));
-        }
-        if (!DOSSIER_SOURCE_DOC_TYPE_OQC.equals(finalInspection.getSourceDocType())
-                || finalInspection.getSourceDocId() == null
-                || StrUtil.isBlank(finalInspection.getSourceDocCode())) {
-            return List.of("成品检卷宗项缺少OQC来源单据");
-        }
-        if (StrUtil.isBlank(finalInspection.getSourceDocHash())) {
-            return List.of("成品检卷宗项缺少受控hash");
-        }
-        if (!FINAL_INSPECTION_PASS_RESULTS.contains(finalInspection.getSourceDocResult())) {
-            return List.of("成品检卷宗项检验结果未合格: "
-                    + StrUtil.blankToDefault(finalInspection.getSourceDocResult(), "EMPTY"));
-        }
-        if (finalInspection.getCompletedAt() == null || finalInspection.getVerifiedAt() == null) {
-            return List.of("成品检卷宗项缺少完成或校验时间");
-        }
-        return List.of();
     }
 
     private int mapExecutionStatus(MesProBatchRecordExecutionDO execution) {
