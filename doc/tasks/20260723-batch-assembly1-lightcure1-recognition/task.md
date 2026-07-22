@@ -1,0 +1,52 @@
+# 20260723 组装Ⅰ与光固Ⅰ批记录识别差异优化
+
+## Task Goal
+
+在 `20260723_batch` 独立 worktree 中，对比识别后的组装Ⅰ、光固Ⅰ表单与 `C:\Users\BJB110\Desktop\文档\批记录压力泵.doc` 中原始组装Ⅰ、光固Ⅰ表单的每个单元格，找出差异最大的单元格，优化批记录 Word 识别算法，直到组装Ⅰ与光固Ⅰ的识别结果与原 Word 基本无差异。
+
+## Milestones
+
+- [ ] M1：建立任务文档、经验门禁、BDD/TDD 记录与 worktree 边界。
+- [ ] M2：创建或识别 `20260723_batch` worktree，并确认后端/前端参与仓库、分支和运行端口。
+- [ ] M3：建立可重复的 Word 原表与识别结果单元格对比工具，覆盖组装Ⅰ、光固Ⅰ。
+- [ ] M4：运行当前算法基线对比，按单元格定位差异最大的区域与根因。
+- [ ] M5：先补 RED 契约测试，复现差异最大的通用识别问题。
+- [ ] M6：优化识别算法，不写单表硬编码补丁。
+- [ ] M7：重复对比组装Ⅰ、光固Ⅰ，直到剩余差异收敛到可解释的低风险差异。
+- [ ] M8：运行目标单测/契约测试、必要构建检查和识别对比报告，记录证据。
+
+## Expected Verification
+
+- 生成或更新单元格级对比报告，包含组装Ⅰ、光固Ⅰ每个单元格的原 Word 内容、识别内容、行列/合并/控件差异与差异评分。
+- 明确列出修复前差异最大的单元格及根因。
+- 新增或更新自动化测试能在修复前 RED、修复后 GREEN。
+- 修复后组装Ⅰ、光固Ⅰ识别对比报告显示关键单元格文本、合并、checkbox/输入框等结构基本一致。
+- 不引入 fallback、mock、针对单个表单名称或单个坐标的临时补丁。
+
+## Current Status
+
+in_progress
+
+## 经验门禁
+
+- PowerShell / Windows shell：已读取 `docs/powershell-memory.md`；后续中文路径、Word 文件、JSON/Markdown 报告和命令输出必须显式 UTF-8，不使用 `&&`。
+- Worktree：已读取 `docs/worktree-memory.md` 与 worktree 技能；必须在 `20260723_batch` 独立 worktree 内进行开发，记录 worktree 路径、分支、参与仓库和端口归属；不得在主工作区进行生产代码修改。
+- BDD/TDD：实现前必须记录 BDD 与 RED；生产代码修改必须有对应测试或契约验证。
+- No fallback：不得用静默降级、mock 成功、单表坐标硬编码或特例表单补丁掩盖识别问题。
+- 真实文件证据：必须以 `C:\Users\BJB110\Desktop\文档\批记录压力泵.doc` 和当前识别产物/运行结果为准，不凭截图或记忆判断完成。
+
+## 设计约束检查
+
+- `是否引入 fallback/降级/吞异常`：否。
+- `是否从根因和长期维护角度解决`：是，目标是通用 Word 表格识别算法优化。
+- `是否存在临时补丁或绕过`：否。
+
+## Evidence
+
+- 2026-07-23：完成只读 UTF-8 bootstrap，读取 `docs/experience-index.md`、`docs/powershell-memory.md`、`docs/worktree-memory.md` 和 worktree 技能，确认本任务命中 PowerShell、worktree、BDD/TDD、no-fallback 与真实文件证据门禁。
+
+- 2026-07-23：创建后端 worktree `D:\ProjectPackage\Int\IntRuoyiWorktrees\20260723_batch\m`，分支 `codex/20260723_batch`，基于 `int_main` 提交 `63edb0502c`。本任务当前只确认需要修改后端识别算法，未创建前端 worktree。
+
+- 2026-07-23：用户新增通用交互要求：辅助模式中互斥的 checkbox 结果项应呈现为一个选项组，例如 `检测结果：○ 符合要求  ○ 不符合要求`，不得继续作为难以理解的独立 checkbox 填写项。
+
+- 2026-07-23：已实现互斥 checkbox 选项组通用化；后端输出 `STRING` + `radio-group` + `selectionMode=single` + `options`，前端辅助模式渲染为单行选项组并保持字段审计草稿链路。

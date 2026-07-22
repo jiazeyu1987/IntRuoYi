@@ -569,3 +569,8 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - RED：`mvn.cmd -pl yudao-module-mes -Dtest=MesProBatchRecordCellRuleSupportTest test` 因 `applyAutomaticSuggestions(...)` 缺失失败。
 - 修复：在报表 JSON 保存前自动应用通用单元格规则建议；按邻近标签/单位识别文本、数字、日期、日期时间、勾选，并为数量、温度、压力、比例、重量、时长、描述等生成初始约束；保留人工已确认规则。
 - 验证：`MesProBatchRecordCellRuleSupportTest`、`MesProBatchRecordJimuReportGatewayImplTest`、`MesProBatchRecordGenericDetailFormNormalizerTest`、`MesProBatchRecordRouteERecognizerTest` 和 `MesProBatchRecordReportJsonBuilderTest` 3 个相关方法均 PASS；全量 `MesProBatchRecordReportJsonBuilderTest` 因长时间未完成被停止，未作为通过证据。
+# 2026-07-23 批记录 checkbox 选项组通用化
+
+- 用户需求：辅助模式中 `检测结果` 下 `符合要求 / 不符合要求` 这类互斥 checkbox 应实现为一个选项组，示例为 `检测结果：○ 符合要求  ○ 不符合要求`。
+- 执行意图：在 `20260723_batch` 独立 worktree 内补充后端识别契约，使互斥 checkbox 文本输出可被前端渲染为选项组，不做单表或单坐标特例。
+- 2026-07-23 用户要求：将互斥 checkbox 实现为选项组 `检测结果：○ 符合要求  ○ 不符合要求`；已在后端识别契约中通用化，并用 Maven 目标测试验证。

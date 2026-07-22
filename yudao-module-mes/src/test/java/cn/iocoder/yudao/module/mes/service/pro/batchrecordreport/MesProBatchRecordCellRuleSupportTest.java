@@ -346,19 +346,29 @@ class MesProBatchRecordCellRuleSupportTest {
         List<BatchRecordReportCellRuleVO> suggestions = MesProBatchRecordCellRuleSupport.buildSuggestions(root);
 
         BatchRecordReportCellRuleVO resultRule = findRule(suggestions, 1, 1);
-        assertEquals("BOOLEAN", resultRule.getValueType());
-        assertEquals("checkbox", resultRule.getComponentFlag());
-        assertEquals("符合要求 不符合要求", resultRule.getLabel());
+        assertEquals("STRING", resultRule.getValueType());
+        assertEquals("radio-group", resultRule.getComponentFlag());
+        assertEquals("结果", resultRule.getLabel());
+        assertEquals("single", resultRule.getConstraints().get("selectionMode"));
+        assertEquals(List.of(
+                Map.of("label", "符合要求", "value", "符合要求"),
+                Map.of("label", "不符合要求", "value", "不符合要求")),
+                resultRule.getConstraints().get("options"));
 
         int appliedCount = MesProBatchRecordCellRuleSupport.applyAutomaticSuggestions(root, "REPORT-CHECK");
         assertEquals(1, appliedCount);
         JSONObject resultCell = MesProBatchRecordCellRuleSupport.requireCell(root, 1, 1);
-        assertEquals("checkbox", resultCell
+        assertEquals("radio-group", resultCell
                 .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
                 .getString("componentFlag"));
-        assertEquals(Boolean.FALSE, resultCell
+        assertEquals("", resultCell
                 .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
                 .get("defaultValue"));
+        assertEquals("符合要求", resultCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
+                .getJSONArray("options")
+                .getJSONObject(0)
+                .getString("label"));
         assertEquals(false, resultCell
                 .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY)
                 .getBoolean("reviewed"));
@@ -498,15 +508,17 @@ class MesProBatchRecordCellRuleSupportTest {
         assertEquals(false, pressureRule.getBoolean("reviewed"));
 
         JSONObject yesNoCell = MesProBatchRecordCellRuleSupport.requireCell(root, 1, 1);
-        assertEquals("checkbox", yesNoCell
-                .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
-                .getString("componentFlag"));
-        assertEquals("是 否", yesNoCell
-                .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY)
-                .getString("label"));
-        assertEquals(false, yesNoCell
-                .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY)
-                .getBoolean("reviewed"));
+        JSONObject yesNoFillForm = yesNoCell.getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY);
+        JSONObject yesNoRule = yesNoCell.getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY);
+        assertEquals("radio-group", yesNoFillForm.getString("componentFlag"));
+        assertEquals("", yesNoFillForm.get("defaultValue"));
+        assertEquals("结果", yesNoRule.getString("label"));
+        assertEquals("single", yesNoRule.getJSONObject("constraints").getString("selectionMode"));
+        assertEquals("是", yesNoRule.getJSONObject("constraints")
+                .getJSONArray("options").getJSONObject(0).getString("label"));
+        assertEquals("否", yesNoRule.getJSONObject("constraints")
+                .getJSONArray("options").getJSONObject(1).getString("label"));
+        assertEquals(false, yesNoRule.getBoolean("reviewed"));
 
         assertTrue(!MesProBatchRecordCellRuleSupport.requireCell(root, 0, 2)
                 .containsKey(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY));
@@ -725,8 +737,9 @@ class MesProBatchRecordCellRuleSupportTest {
         assertEquals(0, inspectionQuantity.getConstraints().get("scale"));
 
         BatchRecordReportCellRuleVO inspectionResult = findRule(suggestions, 1, 1);
-        assertEquals("BOOLEAN", inspectionResult.getValueType());
-        assertEquals("checkbox", inspectionResult.getComponentFlag());
+        assertEquals("STRING", inspectionResult.getValueType());
+        assertEquals("radio-group", inspectionResult.getComponentFlag());
+        assertEquals("检测结果", inspectionResult.getLabel());
 
         BatchRecordReportCellRuleVO reviewReportCode = findRule(suggestions, 1, 3);
         assertEquals("STRING", reviewReportCode.getValueType());

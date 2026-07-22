@@ -25,6 +25,7 @@ public final class MesProBatchRecordCellRuleSupport {
     private static final Set<String> SUPPORTED_VALUE_TYPES = Set.of(
             "STRING", "NUMBER", "DATE", "DATETIME", "BOOLEAN", "SIGNATURE");
     private static final Set<String> SIGNATURE_ACTION_TYPES = Set.of("FORM_REVIEW", "SUBMIT", "APPROVE");
+    private static final Set<String> SINGLE_CHOICE_COMPONENT_FLAGS = Set.of("radio-group", "option-group", "single-choice");
     private static final Pattern UNIT_PATTERN = Pattern.compile("[（(]([A-Za-z%℃°μΩ/\\u4e00-\\u9fa5]{1,12})[）)]");
     private static final List<String> KNOWN_UNITS = List.of(
             "℃", "°C", "kg", "g", "mg", "μg", "L", "mL", "ml", "mm", "cm", "m",
@@ -243,7 +244,8 @@ public final class MesProBatchRecordCellRuleSupport {
         for (int index = 0; index < markerIndexes.size(); index++) {
             int start = markerIndexes.get(index);
             int end = index + 1 < markerIndexes.size() ? markerIndexes.get(index + 1) : normalized.length();
-            String label = normalized.substring(start, end).trim();
+            String label = normalizeCheckboxChoiceLabel(normalized.substring(start, end));
+            label = stripChoiceLabelFillBlank(label);
             if (!label.isBlank()) {
                 labels.add(label);
             }
@@ -256,6 +258,19 @@ public final class MesProBatchRecordCellRuleSupport {
     }
 
     static BatchRecordReportCellRuleVO buildAutoCheckboxRule(Integer rowIndex, Integer columnIndex, String text) {
+        return buildAutoCheckboxRule(rowIndex, columnIndex, text, null);
+    }
+
+    private static BatchRecordReportCellRuleVO buildAutoCheckboxRule(Integer rowIndex, Integer columnIndex,
+                                                                     String text, String groupLabel) {
+        List<String> choiceLabels = splitUncheckedCheckboxChoiceLabels(text);
+        if (choiceLabels.size() > 1) {
+            String label = StrUtil.blankToDefault(StrUtil.trim(groupLabel), normalizeCheckboxChoiceLabel(text));
+            BatchRecordReportCellRuleVO rule = baseSuggestion(rowIndex, columnIndex, "STRING", "radio-group",
+                    label, null, 0.92, false);
+            rule.setConstraints(singleChoiceConstraints(choiceLabels));
+            return rule;
+        }
         return baseSuggestion(rowIndex, columnIndex, "BOOLEAN", "checkbox",
                 normalizeCheckboxChoiceLabel(text), null, 0.92, false);
     }
@@ -574,9 +589,7 @@ public final class MesProBatchRecordCellRuleSupport {
         JSONObject fillForm = cell.getJSONObject("fillForm");
         String existingComponent = fillForm == null ? null : fillForm.getString("componentFlag");
         String ownText = cellText(cell);
-        String label = isCheckboxChoiceText(ownText)
-                ? normalizeCheckboxChoiceLabel(ownText)
-                : resolveNeighborLabel(rows, rowIndex, columnIndex);
+        String label = resolveSuggestedLabel(rows, rowIndex, columnIndex, ownText);
         if (hasValidSignatureMarker(cell)) {
             return baseSuggestion(rowIndex, columnIndex, "SIGNATURE", "signature", label, null, 0.99, false);
         }
@@ -586,7 +599,7 @@ public final class MesProBatchRecordCellRuleSupport {
                 return baseSuggestion(rowIndex, columnIndex, "STRING", defaultComponentFlag("STRING", existingComponent),
                         signatureDateHeader, null, 0.38, false);
             }
-            return buildAutoCheckboxRule(rowIndex, columnIndex, ownText);
+            return buildAutoCheckboxRule(rowIndex, columnIndex, ownText, label);
         }
         String compactLabel = compact(label);
         String unit = resolveUnit(label);
@@ -621,6 +634,21 @@ public final class MesProBatchRecordCellRuleSupport {
         }
         return baseSuggestion(rowIndex, columnIndex, "STRING", defaultComponentFlag("STRING", existingComponent),
                 label, null, 0.4, false);
+    }
+
+    private static String resolveSuggestedLabel(JSONObject rows, Integer rowIndex, Integer columnIndex, String ownText) {
+        if (!isCheckboxChoiceText(ownText)) {
+            return resolveNeighborLabel(rows, rowIndex, columnIndex);
+        }
+        if (!hasMultipleUncheckedCheckboxChoiceLabels(ownText)) {
+            return normalizeCheckboxChoiceLabel(ownText);
+        }
+        String upperLabel = resolveUpperLabel(rows, rowIndex, columnIndex);
+        if (StrUtil.isNotBlank(upperLabel) && !containsAny(upperLabel, "□", "☐", "☑", "☒")) {
+            return upperLabel;
+        }
+        String leftLabel = resolveLeftLabel(rows, rowIndex, columnIndex);
+        return StrUtil.isNotBlank(leftLabel) ? leftLabel : resolveNeighborLabel(rows, rowIndex, columnIndex);
     }
 
     private static BatchRecordReportCellRuleVO baseSuggestion(Integer rowIndex, Integer columnIndex, String valueType,
@@ -692,6 +720,19 @@ public final class MesProBatchRecordCellRuleSupport {
             }
             if (fillForm.get("defaultValue") == null || "".equals(fillForm.get("defaultValue"))) {
                 fillForm.put("defaultValue", Boolean.FALSE);
+            }
+            return;
+        }
+        if (isSingleChoiceComponentFlag(componentFlag)) {
+            Object options = rule.getConstraints() == null ? null : rule.getConstraints().get("options");
+            if (options != null) {
+                fillForm.put("options", options);
+            }
+            if (fillForm.get("value") == null || fillForm.get("value") instanceof Boolean) {
+                fillForm.put("value", "");
+            }
+            if (fillForm.get("defaultValue") == null || fillForm.get("defaultValue") instanceof Boolean) {
+                fillForm.put("defaultValue", "");
             }
             return;
         }
@@ -916,6 +957,7 @@ public final class MesProBatchRecordCellRuleSupport {
         if ("STRING".equals(valueType)) {
             validateIntegerConstraint(constraints, "minLength");
             validateIntegerConstraint(constraints, "maxLength");
+            validateStringOptionGroupConstraints(constraints);
             return;
         }
         if ("DATE".equals(valueType) || "DATETIME".equals(valueType)) {
@@ -941,6 +983,70 @@ public final class MesProBatchRecordCellRuleSupport {
         if (!(value instanceof Number) || ((Number) value).intValue() < 0) {
             throw new IllegalArgumentException(key + " must be non-negative integer");
         }
+    }
+
+    private static boolean isSingleChoiceComponentFlag(String componentFlag) {
+        return SINGLE_CHOICE_COMPONENT_FLAGS.contains(StrUtil.blankToDefault(componentFlag, "").trim()
+                .toLowerCase(Locale.ROOT));
+    }
+
+    private static String stripChoiceLabelFillBlank(String label) {
+        return StrUtil.blankToDefault(label, "")
+                .replaceAll("[_＿]+$", "")
+                .replaceAll("\\s+", " ")
+                .trim();
+    }
+
+    private static Map<String, Object> singleChoiceConstraints(List<String> choiceLabels) {
+        List<Map<String, Object>> options = new ArrayList<>();
+        for (String choiceLabel : choiceLabels) {
+            String label = stripChoiceLabelFillBlank(choiceLabel);
+            if (StrUtil.isBlank(label) || options.stream().anyMatch(option -> label.equals(option.get("value")))) {
+                continue;
+            }
+            Map<String, Object> option = new LinkedHashMap<>();
+            option.put("label", label);
+            option.put("value", label);
+            options.add(option);
+        }
+        Map<String, Object> constraints = new LinkedHashMap<>();
+        constraints.put("selectionMode", "single");
+        constraints.put("options", options);
+        return constraints;
+    }
+
+    private static void validateStringOptionGroupConstraints(Map<String, Object> constraints) {
+        Object selectionMode = constraints.get("selectionMode");
+        Object rawOptions = constraints.get("options");
+        if (selectionMode == null && rawOptions == null) {
+            return;
+        }
+        if (!"single".equals(String.valueOf(selectionMode))) {
+            throw new IllegalArgumentException("STRING option group selectionMode must be single");
+        }
+        if (!(rawOptions instanceof Iterable<?> options)) {
+            throw new IllegalArgumentException("STRING option group options must be array");
+        }
+        int count = 0;
+        for (Object option : options) {
+            Object label = readOptionValue(option, "label");
+            Object value = readOptionValue(option, "value");
+            if (label == null || value == null || StrUtil.isBlank(String.valueOf(label))
+                    || StrUtil.isBlank(String.valueOf(value))) {
+                throw new IllegalArgumentException("STRING option group option label/value must not be blank");
+            }
+            count++;
+        }
+        if (count < 2) {
+            throw new IllegalArgumentException("STRING option group options must contain at least two items");
+        }
+    }
+
+    private static Object readOptionValue(Object option, String key) {
+        if (option instanceof Map<?, ?> map) {
+            return map.get(key);
+        }
+        return option;
     }
 
     private static JSONObject mapToJson(Map<String, Object> map) {
