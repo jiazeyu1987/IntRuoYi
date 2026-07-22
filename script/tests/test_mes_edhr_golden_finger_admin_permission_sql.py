@@ -49,6 +49,13 @@ def test_migration_creates_double_key_role_and_permission_binding() -> None:
     assert "menu_id = v_golden_finger_menu_id" in sql
 
 
+def test_system_menu_insert_uses_release_preflight_literal_id() -> None:
+    sql = read_sql()
+
+    assert "VALUES (\n      900399, '批记录金手指管理员'" in sql
+    assert "VALUES (\n      v_preferred_menu_id, '批记录金手指管理员'" not in sql
+
+
 def test_migration_assigns_tenant_one_admin_without_destructive_table_changes() -> None:
     sql = read_sql()
     upper_sql = sql.upper()

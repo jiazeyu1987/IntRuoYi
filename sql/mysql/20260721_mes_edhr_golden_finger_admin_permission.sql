@@ -89,7 +89,7 @@ BEGIN
       status, visible, keep_alive, always_show, creator, create_time, updater, update_time, deleted
     )
     VALUES (
-      v_preferred_menu_id, '批记录金手指管理员', 'mes:pro-batch-record-execution:golden-finger',
+      900399, '批记录金手指管理员', 'mes:pro-batch-record-execution:golden-finger',
       3, 399, v_parent_menu_id, '', '', '', '',
       0, b'1', b'1', b'1', '20260721-edhr-golden-finger', NOW(),
       '20260721-edhr-golden-finger', NOW(), b'0'
