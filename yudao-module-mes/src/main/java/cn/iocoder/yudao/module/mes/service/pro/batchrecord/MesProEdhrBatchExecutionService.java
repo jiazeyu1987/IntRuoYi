@@ -46,6 +46,8 @@ public interface MesProEdhrBatchExecutionService {
     MesProEdhrSpecialNodeAttachmentPrepareUploadResult prepareSpecialNodeAttachmentUpload(
             MesProEdhrSpecialNodeAttachmentPrepareUploadCommand command);
 
+    void deletePendingSpecialNodeAttachment(Long taskId, MesProEdhrSpecialNodeAttachment attachment);
+
     EdhrBatchExecutionRespVO syncStatus(Long id);
 
     EdhrBatchExecutionReviewTimelineRespVO getReviewTimeline(Long id);

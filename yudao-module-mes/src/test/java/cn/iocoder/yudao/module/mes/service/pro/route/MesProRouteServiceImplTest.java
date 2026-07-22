@@ -585,6 +585,33 @@ class MesProRouteServiceImplTest {
     }
 
     @Test
+    void updateRouteStatus_shouldIgnoreNullKeyFlagWhenAnotherProcessIsKey() {
+        Long routeId = 1003L;
+
+        MesProRouteDO route = MesProRouteDO.builder()
+                .id(routeId)
+                .status(CommonStatusEnum.DISABLE.getStatus())
+                .build();
+        MesProRouteProcessDO normalProcess = MesProRouteProcessDO.builder()
+                .id(3003L)
+                .routeId(routeId)
+                .keyFlag(null)
+                .build();
+        MesProRouteProcessDO keyProcess = MesProRouteProcessDO.builder()
+                .id(3004L)
+                .routeId(routeId)
+                .keyFlag(true)
+                .build();
+
+        when(routeMapper.selectById(routeId)).thenReturn(route);
+        when(routeProcessService.getRouteProcessListByRouteId(routeId)).thenReturn(List.of(normalProcess, keyProcess));
+
+        assertDoesNotThrow(() -> routeService.updateRouteStatus(routeId, CommonStatusEnum.ENABLE.getStatus()));
+
+        verify(routeMapper).updateById(any(MesProRouteDO.class));
+    }
+
+    @Test
     void ensureDefaultScheduleArtifacts_shouldCreateDefaultUseConfigAndScheduleConfig() {
         Long routeId = 2001L;
         Long routeProcessId = 3001L;

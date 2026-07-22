@@ -104,6 +104,8 @@ public class EdhrBatchExecutionTaskRespVO {
 
     private String specialPayloadJson;
 
+    private List<EdhrBatchExecutionSpecialNodeAttachmentVO> pendingSpecialNodeAttachments;
+
     private List<FillableUser> fillableUsers;
 
     @Data

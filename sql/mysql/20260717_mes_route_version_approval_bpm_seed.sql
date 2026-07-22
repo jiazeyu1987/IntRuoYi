@@ -179,8 +179,8 @@ SET @route_version_approval_bpmn_tenant_122 = CONCAT('<?xml version="1.0" encodi
     <sequenceFlow id="flow_start_approve" sourceRef="StartEvent" targetRef="routeVersionApprove" />
     <userTask id="routeVersionApprove" name="工艺路线版本 ${routeVersionId} ${versionNo}">
       <extensionElements>
-        <flowable:candidateStrategy>10</flowable:candidateStrategy>
-        <flowable:candidateParam>', @route_version_admin_role_id_tenant_122, '</flowable:candidateParam>
+        <flowable:candidateStrategy>30</flowable:candidateStrategy>
+        <flowable:candidateParam>', @route_version_admin_user_id_tenant_122, '</flowable:candidateParam>
       </extensionElements>
     </userTask>
     <sequenceFlow id="flow_approve_end" sourceRef="routeVersionApprove" targetRef="EndEvent" />
@@ -313,7 +313,12 @@ SET b.BYTES_ = CONVERT(seed.bpmn_xml USING BINARY),
     b.REV_ = COALESCE(b.REV_, 0) + 1
 WHERE LOCATE('submittedBy', CONVERT(b.BYTES_ USING utf8mb4)) > 0
    OR LOCATE('candidateStrategy', CONVERT(b.BYTES_ USING utf8mb4)) = 0
-   OR LOCATE('BPMNDiagram', CONVERT(b.BYTES_ USING utf8mb4)) = 0;
+   OR LOCATE('BPMNDiagram', CONVERT(b.BYTES_ USING utf8mb4)) = 0
+   OR (
+       b.ID_ IN ('rv-approval-model-src-tenant-122', 'rv-approval-bpmn-tenant-122')
+       AND LOCATE('<flowable:candidateStrategy>10</flowable:candidateStrategy>', CONVERT(b.BYTES_ USING utf8mb4)) > 0
+       AND LOCATE(CAST(@route_version_admin_role_id_tenant_122 AS CHAR), CONVERT(b.BYTES_ USING utf8mb4)) > 0
+   );
 
 UPDATE act_re_model m
 JOIN (

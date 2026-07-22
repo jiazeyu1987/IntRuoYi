@@ -221,6 +221,45 @@ class SchedulePlannerTest {
     }
 
     @Test
+    void allocateFiniteProcessPlans_shouldContinueAfterPartialDailyCapacityForLargeRouteProcessOrder() {
+        SchedulePlanner planner = new SchedulePlanner();
+        CapacityWindowAllocator allocator = new CapacityWindowAllocator();
+        MesProScheduleOrderProcessDO scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
+                .id(30L)
+                .processId(922919L)
+                .shiftHours(new BigDecimal("10.50"))
+                .shiftCapacityTotal(new BigDecimal("270.000003"))
+                .nightShiftEnabled(Boolean.FALSE)
+                .build();
+        LocalDateTime availableFrom = LocalDateTime.of(2026, 7, 23, 8, 30);
+        int requiredMinutes = 2334;
+        List<CapacityWindowAllocator.ShiftWindow> windows = allocator.buildRouteProcessShiftWindows(
+                scheduleOrderProcess, availableFrom, 2520,
+                date -> date.getDayOfWeek().getValue() == 7
+                        ? MesProScheduleCalendarRuleSupport.DATE_SHIFT_REST
+                        : MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY);
+        SchedulePlanner.DailyProcessCapacityLedger ledger = new SchedulePlanner.DailyProcessCapacityLedger();
+        ledger.reserve(null, 922919L, LocalDate.of(2026, 7, 23),
+                scheduleOrderProcess, new BigDecimal("112"));
+
+        List<SchedulePlanner.PlannedTask> plans = planner.allocateFiniteProcessPlans(
+                availableFrom, requiredMinutes, windows,
+                MesProWorkOrderTestData.workOrder(10L, "881MO093613"),
+                MesProRouteProductDO.builder().routeId(20L).build(),
+                MesProRouteProcessDO.builder().id(926634L).routeId(20L).processId(922919L).build(),
+                routeProcessPool(922919L, "外管拉伸2", new BigDecimal("25.714286")),
+                null, "棘突球囊扩张导管", scheduleOrderProcess,
+                new BigDecimal("1000"), ledger);
+
+        assertFalse(plans.isEmpty());
+        assertEquals(new BigDecimal("1000"), plans.stream()
+                .map(plan -> plan.quantity)
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertEquals(new BigDecimal("158"), plans.get(0).quantity);
+        assertEquals(LocalDate.of(2026, 7, 28), plans.get(plans.size() - 1).endTime.toLocalDate());
+    }
+
+    @Test
     void orderWorkOrdersByScheduleOrder_shouldFollowSortedScheduleOrderScope() {
         SchedulePlanner planner = new SchedulePlanner();
         MesProWorkOrderDO first = MesProWorkOrderTestData.workOrder(100L, "MO-100");
@@ -600,6 +639,14 @@ class SchedulePlannerTest {
     private SchedulePlanner.ProcessResourcePool planningPool() {
         SchedulePlanner.ProcessResourcePool pool = new SchedulePlanner.ProcessResourcePool(60L, 300L, "组装");
         pool.primaryWorkstationId = 50L;
+        return pool;
+    }
+
+    private SchedulePlanner.ProcessResourcePool routeProcessPool(Long processId, String processName,
+                                                                 BigDecimal effectiveHourlyCapacity) {
+        SchedulePlanner.ProcessResourcePool pool =
+                new SchedulePlanner.ProcessResourcePool(null, processId, processName);
+        pool.effectiveHourlyCapacity = effectiveHourlyCapacity;
         return pool;
     }
 

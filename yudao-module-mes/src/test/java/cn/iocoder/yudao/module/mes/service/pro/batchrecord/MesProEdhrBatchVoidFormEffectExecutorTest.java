@@ -116,6 +116,25 @@ class MesProEdhrBatchVoidFormEffectExecutorTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void executeBatchVoidDirectModeCreatesAndAppliesDomainChangeWithoutBpmProcess() {
+        FormActionInstance instance = voidInstance();
+        instance.setBpmBinding(null);
+        when(recordChangeService.executeDirectPlatformVoidBatchExecution(any(), eq(99L)))
+                .thenReturn(new EdhrRecordChangeRespVO().setId(802L));
+
+        FormBusinessEffectResult result = executor.execute(instance, "IDEM-EDHR-VOID-1");
+
+        assertTrue(result.isSuccess());
+        assertEquals("802", result.getResultRef());
+        ArgumentCaptor<EdhrRecordChangeRequestReqVO> reqCaptor =
+                ArgumentCaptor.forClass(EdhrRecordChangeRequestReqVO.class);
+        verify(recordChangeService).executeDirectPlatformVoidBatchExecution(reqCaptor.capture(), eq(99L));
+        assertEquals(600L, reqCaptor.getValue().getBatchExecutionId());
+        assertEquals("QUALITY", reqCaptor.getValue().getReasonCategory());
+        verify(recordChangeService, never()).handleVoidBatchExecutionApprovalCallback(any(), any(), any(), any(), any());
+    }
+
+    @Test
     void executeBatchVoidDomainFailureBecomesQueryableEffectFailure() {
         doThrow(new IllegalStateException("void domain effect failed"))
                 .when(recordChangeService).handleVoidBatchExecutionApprovalCallback(

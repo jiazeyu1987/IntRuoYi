@@ -23,6 +23,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProSchedu
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.enums.MesBizTypeConstants;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityMetrics;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.CapacityWindowAllocator.ScheduleWindowResult;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.CapacityWindowAllocator.ShiftWindow;
@@ -632,7 +633,7 @@ public class SchedulePlanner {
                 continue;
             }
             int usableMinutes = Math.toIntExact(Duration.between(segmentStart, window.usableEnd).toMinutes());
-            int availableMinutes = Math.min(usableMinutes, remainingMinutes);
+            int availableMinutes = usableMinutes;
             if (availableMinutes <= 0) {
                 continue;
             }
@@ -643,15 +644,17 @@ public class SchedulePlanner {
             } else {
                 remainingDailyCapacity = remainingDailyCapacity.setScale(0, RoundingMode.FLOOR);
             }
-            BigDecimal maxQuantityByWindow = maxQuantityForMinutes(totalQuantity, availableMinutes, requiredMinutes);
+            BigDecimal maxQuantityByWindow = maxCapacityLimitedQuantityForWindow(scheduleOrderProcess, pool,
+                    totalQuantity, availableMinutes, requiredMinutes);
             BigDecimal segmentQuantity = minQuantity(remainingQuantity, remainingDailyCapacity, maxQuantityByWindow);
+            segmentQuantity = fitCapacityLimitedQuantityWithinWindow(scheduleOrderProcess, pool, totalQuantity,
+                    segmentQuantity, availableMinutes, requiredMinutes);
             if (segmentQuantity.compareTo(BigDecimal.ZERO) <= 0) {
                 cursor = window.usableEnd;
                 continue;
             }
-            int segmentMinutes = segmentQuantity.compareTo(remainingQuantity) == 0
-                    ? Math.min(remainingMinutes, availableMinutes)
-                    : minutesForQuantity(totalQuantity, segmentQuantity, requiredMinutes);
+            int segmentMinutes = minutesForCapacityLimitedQuantity(scheduleOrderProcess, pool, totalQuantity,
+                    segmentQuantity, requiredMinutes);
             if (segmentMinutes <= 0 || segmentMinutes > availableMinutes) {
                 return Collections.emptyList();
             }
@@ -661,7 +664,7 @@ public class SchedulePlanner {
             capacityLedger.reserve(lineId, routeProcess.getProcessId(), window.calendarDate,
                     scheduleOrderProcess, segmentQuantity);
             remainingQuantity = remainingQuantity.subtract(segmentQuantity);
-            remainingMinutes -= segmentMinutes;
+            remainingMinutes = Math.max(0, remainingMinutes - segmentMinutes);
             cursor = segmentEnd;
             if (remainingQuantity.compareTo(BigDecimal.ZERO) <= 0) {
                 break;
@@ -687,6 +690,145 @@ public class SchedulePlanner {
             }
         }
         return result == null ? BigDecimal.ZERO : result;
+    }
+
+    private BigDecimal fitCapacityLimitedQuantityWithinWindow(MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                              ProcessResourcePool pool,
+                                                              BigDecimal totalQuantity,
+                                                              BigDecimal quantity,
+                                                              int availableMinutes,
+                                                              int requiredMinutes) {
+        if (quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0 || availableMinutes <= 0) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal fittedQuantity = quantity.setScale(0, RoundingMode.FLOOR);
+        while (fittedQuantity.compareTo(BigDecimal.ZERO) > 0
+                && minutesForCapacityLimitedQuantity(scheduleOrderProcess, pool, totalQuantity,
+                fittedQuantity, requiredMinutes) > availableMinutes) {
+            fittedQuantity = fittedQuantity.subtract(BigDecimal.ONE);
+        }
+        return fittedQuantity;
+    }
+
+    private BigDecimal maxCapacityLimitedQuantityForWindow(MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                           ProcessResourcePool pool,
+                                                           BigDecimal totalQuantity,
+                                                           int availableMinutes,
+                                                           int requiredMinutes) {
+        if (availableMinutes <= 0) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal hourlyCapacity = resolveFiniteHourlyCapacity(scheduleOrderProcess, pool);
+        if (hourlyCapacity != null && hourlyCapacity.compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal quantity = hourlyCapacity
+                    .multiply(BigDecimal.valueOf(availableMinutes))
+                    .divide(BigDecimal.valueOf(60), 0, RoundingMode.FLOOR);
+            if (quantity.compareTo(BigDecimal.ZERO) <= 0
+                    && minutesForHourlyCapacityQuantity(hourlyCapacity, BigDecimal.ONE) <= availableMinutes) {
+                return BigDecimal.ONE;
+            }
+            return totalQuantity == null ? quantity : quantity.min(totalQuantity);
+        }
+        BigDecimal dailyCapacity = resolveWholeUnitDailyCapacity(scheduleOrderProcess);
+        int dailyWindowMinutes = resolveDailyWindowMinutes(scheduleOrderProcess);
+        if (dailyCapacity != null && dailyCapacity.compareTo(BigDecimal.ZERO) > 0 && dailyWindowMinutes > 0) {
+            BigDecimal quantity = dailyCapacity
+                    .multiply(BigDecimal.valueOf(availableMinutes))
+                    .divide(BigDecimal.valueOf(dailyWindowMinutes), 0, RoundingMode.FLOOR);
+            if (quantity.compareTo(BigDecimal.ZERO) <= 0
+                    && minutesForDailyCapacityQuantity(dailyCapacity, dailyWindowMinutes, BigDecimal.ONE) <= availableMinutes) {
+                return BigDecimal.ONE;
+            }
+            return totalQuantity == null ? quantity : quantity.min(totalQuantity);
+        }
+        return maxQuantityForMinutes(totalQuantity, availableMinutes, requiredMinutes);
+    }
+
+    private int minutesForCapacityLimitedQuantity(MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                  ProcessResourcePool pool,
+                                                  BigDecimal totalQuantity,
+                                                  BigDecimal quantity,
+                                                  int requiredMinutes) {
+        if (isInfiniteFormulaCapacity(scheduleOrderProcess)) {
+            return minutesForQuantity(totalQuantity, quantity, requiredMinutes);
+        }
+        BigDecimal hourlyCapacity = resolveFiniteHourlyCapacity(scheduleOrderProcess, pool);
+        if (hourlyCapacity != null && hourlyCapacity.compareTo(BigDecimal.ZERO) > 0) {
+            return minutesForHourlyCapacityQuantity(hourlyCapacity, quantity);
+        }
+        BigDecimal dailyCapacity = resolveWholeUnitDailyCapacity(scheduleOrderProcess);
+        int dailyWindowMinutes = resolveDailyWindowMinutes(scheduleOrderProcess);
+        if (dailyCapacity != null && dailyCapacity.compareTo(BigDecimal.ZERO) > 0 && dailyWindowMinutes > 0) {
+            return minutesForDailyCapacityQuantity(dailyCapacity, dailyWindowMinutes, quantity);
+        }
+        return minutesForQuantity(totalQuantity, quantity, requiredMinutes);
+    }
+
+    private BigDecimal resolveFiniteHourlyCapacity(MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                   ProcessResourcePool pool) {
+        if (isInfiniteFormulaCapacity(scheduleOrderProcess)) {
+            return null;
+        }
+        if (scheduleOrderProcess != null
+                && scheduleOrderProcess.getHourlyCapacityTotal() != null
+                && scheduleOrderProcess.getHourlyCapacityTotal().compareTo(BigDecimal.ZERO) > 0) {
+            return scheduleOrderProcess.getHourlyCapacityTotal();
+        }
+        if (pool == null || pool.effectiveHourlyCapacity == null
+                || pool.effectiveHourlyCapacity.compareTo(BigDecimal.ZERO) <= 0) {
+            return null;
+        }
+        return pool.effectiveHourlyCapacity;
+    }
+
+    private boolean isInfiniteFormulaCapacity(MesProScheduleOrderProcessDO scheduleOrderProcess) {
+        return scheduleOrderProcess != null
+                && MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(scheduleOrderProcess.getCapacityMode());
+    }
+
+    private BigDecimal resolveWholeUnitDailyCapacity(MesProScheduleOrderProcessDO scheduleOrderProcess) {
+        if (scheduleOrderProcess == null || scheduleOrderProcess.getShiftCapacityTotal() == null
+                || scheduleOrderProcess.getShiftCapacityTotal().compareTo(BigDecimal.ZERO) <= 0) {
+            return null;
+        }
+        BigDecimal wholeUnitCapacity = scheduleOrderProcess.getShiftCapacityTotal()
+                .setScale(0, RoundingMode.FLOOR);
+        return wholeUnitCapacity.compareTo(BigDecimal.ZERO) > 0 ? wholeUnitCapacity : null;
+    }
+
+    private int resolveDailyWindowMinutes(MesProScheduleOrderProcessDO scheduleOrderProcess) {
+        if (scheduleOrderProcess == null || scheduleOrderProcess.getShiftHours() == null
+                || scheduleOrderProcess.getShiftHours().compareTo(BigDecimal.ZERO) <= 0) {
+            return 0;
+        }
+        return scheduleOrderProcess.getShiftHours()
+                .multiply(BigDecimal.valueOf(60))
+                .setScale(0, RoundingMode.HALF_UP)
+                .intValue();
+    }
+
+    private int minutesForHourlyCapacityQuantity(BigDecimal hourlyCapacity, BigDecimal quantity) {
+        if (hourlyCapacity == null || hourlyCapacity.compareTo(BigDecimal.ZERO) <= 0
+                || quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0) {
+            return 0;
+        }
+        return Math.max(1, quantity
+                .multiply(BigDecimal.valueOf(60))
+                .divide(hourlyCapacity, 0, RoundingMode.CEILING)
+                .intValue());
+    }
+
+    private int minutesForDailyCapacityQuantity(BigDecimal dailyCapacity, int dailyWindowMinutes,
+                                                BigDecimal quantity) {
+        if (dailyCapacity == null || dailyCapacity.compareTo(BigDecimal.ZERO) <= 0
+                || dailyWindowMinutes <= 0
+                || quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0) {
+            return 0;
+        }
+        return Math.max(1, quantity
+                .multiply(BigDecimal.valueOf(dailyWindowMinutes))
+                .divide(dailyCapacity, 0, RoundingMode.CEILING)
+                .intValue());
     }
 
     private BigDecimal maxQuantityForMinutes(BigDecimal totalQuantity, int availableMinutes, int requiredMinutes) {

@@ -28,6 +28,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordFormSlotType;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import jakarta.annotation.Resource;
@@ -56,6 +57,20 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
     private static final String SCHEDULE_USE_CONFIGS_KEY = "scheduleUseConfigs";
     private static final String BATCH_USE_TYPE = "BATCH";
     private static final String SCHEDULE_USE_TYPE = "SCHEDULE";
+    private static final String INSTANCE_SCOPE_PROCESS = "PROCESS";
+    private static final String INSTANCE_SCOPE_BATCH_SHARED = "BATCH_SHARED";
+    private static final String SLOT_TYPE_MAIN = "MAIN";
+    private static final String SLOT_TYPE_PROCESS_INSPECTION = "PROCESS_INSPECTION";
+    private static final String SLOT_TYPE_PARAMETER_RECORD = "PARAMETER_RECORD";
+    private static final String RECORD_CATEGORY_BATCH = "BATCH_RECORD";
+    private static final String RECORD_CATEGORY_INTERNAL = "INTERNAL_RECORD";
+    private static final String VALIDATION_PROFILE_BATCH = "CONTROLLED_BATCH";
+    private static final String VALIDATION_PROFILE_INTERNAL = "INTERNAL_TRACE";
+    private static final String REQUIRED_POLICY_REQUIRED = "REQUIRED";
+    private static final String ARCHIVE_VISIBILITY_FINAL_DHR = "FINAL_DHR";
+    private static final String OWNER_ROLE_PRODUCTION = "PRODUCTION";
+    private static final String OWNER_ROLE_QUALITY = "QUALITY";
+    private static final String OWNER_ROLE_EQUIPMENT = "EQUIPMENT";
 
     @Resource
     private MesProRouteMapper routeMapper;
@@ -157,6 +172,8 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
                             .routeId(routeId)
                             .processId(process.getId())
                             .sort(sort)
+                            .keyFlag(node.getBoolean("keyFlag"))
+                            .checkFlag(node.getBoolean("checkFlag"))
                             .build();
                     routeProcessMapper.insert(routeProcess);
                     routeProcess = requireProjectedRouteProcessId(routeId, sort, routeProcess);
@@ -421,6 +438,13 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
             return;
         }
         for (JSONObject report : resolveProjectedBatchRecordReports(config)) {
+            String formSlotType = resolveProjectedFormSlotType(report);
+            String instanceScope = resolveProjectedInstanceScope(report);
+            String recordCategory = resolveProjectedRecordCategory(report, formSlotType);
+            String validationProfile = resolveProjectedValidationProfile(report, recordCategory);
+            String requiredPolicy = resolveProjectedRequiredPolicy(report);
+            String ownerRoleKey = resolveProjectedOwnerRoleKey(report, formSlotType);
+            String archiveVisibility = resolveProjectedArchiveVisibility(report);
             routeFlowProcessBatchRecordMapper.insert(MesProRouteFlowProcessBatchRecordDO.builder()
                     .routeFlowProcessConfigId(processConfig.getId())
                     .routeId(routeId)
@@ -429,18 +453,18 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
                     .batchRecordReportId(resolveProjectedReportId(report))
                     .batchRecordDefinitionId(report.getLong("batchRecordDefinitionId"))
                     .batchRecordVersionId(report.getLong("batchRecordVersionId"))
-                    .formSlotType(report.getString("formSlotType"))
-                    .instanceScope(report.getString("instanceScope"))
+                    .formSlotType(formSlotType)
+                    .instanceScope(instanceScope)
                     .sharedFormKey(StrUtil.blankToDefault(StrUtil.trim(report.getString("sharedFormKey")), null))
                     .fillableScopeJson(StrUtil.blankToDefault(StrUtil.trim(report.getString("fillableScopeJson")), null))
-                    .recordCategory(report.getString("recordCategory"))
-                    .validationProfile(report.getString("validationProfile"))
+                    .recordCategory(recordCategory)
+                    .validationProfile(validationProfile)
                     .permissionScopeId(report.getLong("permissionScopeId"))
                     .recordCategorySnapshotHash(report.getString("recordCategorySnapshotHash"))
-                    .requiredPolicy(report.getString("requiredPolicy"))
+                    .requiredPolicy(requiredPolicy)
                     .requiredConditionJson(report.getString("requiredConditionJson"))
-                    .ownerRoleKey(report.getString("ownerRoleKey"))
-                    .archiveVisibility(report.getString("archiveVisibility"))
+                    .ownerRoleKey(ownerRoleKey)
+                    .archiveVisibility(archiveVisibility)
                     .slotConfigSnapshotHash(report.getString("slotConfigSnapshotHash"))
                     .reportSort(report.getInteger("reportSort"))
                     .remark(report.getString("remark"))
@@ -497,6 +521,79 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
             throw new IllegalArgumentException("batch record report id is required");
         }
         return reportId;
+    }
+
+    private String resolveProjectedFormSlotType(JSONObject report) {
+        String formSlotType = MesProBatchRecordFormSlotType.normalize(report.getString("formSlotType"));
+        if (StrUtil.isBlank(formSlotType)) {
+            throw new IllegalArgumentException("batch record form slot type is invalid");
+        }
+        return formSlotType;
+    }
+
+    private String resolveProjectedInstanceScope(JSONObject report) {
+        return StrUtil.blankToDefault(StrUtil.trim(report.getString("instanceScope")), INSTANCE_SCOPE_PROCESS);
+    }
+
+    private String resolveProjectedRecordCategory(JSONObject report, String formSlotType) {
+        String recordCategory = StrUtil.trim(report.getString("recordCategory"));
+        if (StrUtil.isBlank(recordCategory)
+                || isExtraSlot(formSlotType)
+                && RECORD_CATEGORY_BATCH.equals(recordCategory)
+                && (StrUtil.isBlank(report.getString("ownerRoleKey"))
+                        || OWNER_ROLE_PRODUCTION.equals(report.getString("ownerRoleKey")))) {
+            return defaultRecordCategory(formSlotType);
+        }
+        return recordCategory;
+    }
+
+    private String resolveProjectedValidationProfile(JSONObject report, String recordCategory) {
+        String profile = StrUtil.trim(report.getString("validationProfile"));
+        String expectedProfile = defaultValidationProfile(recordCategory);
+        if (StrUtil.isBlank(profile)
+                || RECORD_CATEGORY_INTERNAL.equals(recordCategory) && VALIDATION_PROFILE_BATCH.equals(profile)) {
+            return expectedProfile;
+        }
+        return profile;
+    }
+
+    private String resolveProjectedRequiredPolicy(JSONObject report) {
+        return StrUtil.blankToDefault(StrUtil.trim(report.getString("requiredPolicy")), REQUIRED_POLICY_REQUIRED);
+    }
+
+    private String resolveProjectedOwnerRoleKey(JSONObject report, String formSlotType) {
+        String roleKey = StrUtil.trim(report.getString("ownerRoleKey"));
+        if (StrUtil.isBlank(roleKey) || isExtraSlot(formSlotType) && OWNER_ROLE_PRODUCTION.equals(roleKey)) {
+            return defaultOwnerRoleKey(formSlotType);
+        }
+        return roleKey;
+    }
+
+    private String resolveProjectedArchiveVisibility(JSONObject report) {
+        return StrUtil.blankToDefault(StrUtil.trim(report.getString("archiveVisibility")),
+                ARCHIVE_VISIBILITY_FINAL_DHR);
+    }
+
+    private String defaultRecordCategory(String formSlotType) {
+        return isExtraSlot(formSlotType) ? RECORD_CATEGORY_INTERNAL : RECORD_CATEGORY_BATCH;
+    }
+
+    private String defaultValidationProfile(String recordCategory) {
+        return RECORD_CATEGORY_INTERNAL.equals(recordCategory) ? VALIDATION_PROFILE_INTERNAL : VALIDATION_PROFILE_BATCH;
+    }
+
+    private String defaultOwnerRoleKey(String formSlotType) {
+        if (SLOT_TYPE_PROCESS_INSPECTION.equals(formSlotType)) {
+            return OWNER_ROLE_QUALITY;
+        }
+        if (SLOT_TYPE_PARAMETER_RECORD.equals(formSlotType)) {
+            return OWNER_ROLE_EQUIPMENT;
+        }
+        return OWNER_ROLE_PRODUCTION;
+    }
+
+    private boolean isExtraSlot(String formSlotType) {
+        return !SLOT_TYPE_MAIN.equals(formSlotType);
     }
 
     private MesProRouteProcessDO requireConfigRouteProcess(JSONObject config,

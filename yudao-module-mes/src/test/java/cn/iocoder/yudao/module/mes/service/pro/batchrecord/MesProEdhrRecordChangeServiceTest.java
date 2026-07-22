@@ -352,6 +352,37 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void voidBatchExecution_directPlatformExecutionVoidsBatchWithoutBpmProcess() {
+        MesProEdhrBatchExecutionDO batch = insertClosedBatchExecution();
+        MesProEdhrBatchExecutionArchiveDO archive = insertSealedBatchArchive(batch.getId());
+
+        EdhrRecordChangeRespVO response = changeService.executeDirectPlatformVoidBatchExecution(
+                new EdhrRecordChangeRequestReqVO()
+                        .setBatchExecutionId(batch.getId())
+                        .setReasonCategory("ORDER_CANCELLED")
+                        .setReasonText("关闭后的批次执行按 DIRECT 策略作废。")
+                        .setPassword("request-pass")
+                        .setComment("direct void"),
+                ACTOR_ID);
+
+        MesProEdhrBatchExecutionDO updatedBatch = batchExecutionMapper.selectById(batch.getId());
+        assertEquals(60, updatedBatch.getStatus());
+        MesProEdhrBatchExecutionArchiveDO updatedArchive = batchArchiveMapper.selectById(archive.getId());
+        assertEquals(Boolean.FALSE, updatedArchive.getArchiveValidFlag());
+        assertEquals("VOIDED", updatedArchive.getArchiveValidStatus());
+        assertEquals(response.getId(), updatedArchive.getInvalidatedByChangeEventId());
+        MesProEdhrRecordChangeEventDO event = changeEventMapper.selectById(response.getId());
+        assertEquals("EFFECTIVE", event.getChangeStatus());
+        assertNull(event.getBpmProcessInstanceId());
+        assertEquals(ACTOR_ID, event.getRequestedBy());
+        assertEquals(ACTOR_ID, event.getApprovedBy());
+        assertNotNull(event.getRequestSignatureId());
+        assertNotNull(event.getEffectiveAt());
+        verify(processInstanceApi, never()).createProcessInstance(any(), any());
+        verify(adminUserApi).validatePassword(ACTOR_ID, "request-pass");
+    }
+
+    @Test
     void voidBatchExecution_formCenterApprovedCallbackDoesNotPersistIdempotencyKeyAsBpmTaskId() {
         MesProEdhrBatchExecutionDO batch = insertClosedBatchExecution();
         when(processInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))

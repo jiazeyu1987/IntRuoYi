@@ -907,7 +907,7 @@ public class BpmProcessInstanceServiceImpl implements BpmProcessInstanceService 
 
         // 2. 取消流程
         updateProcessInstanceCancel(cancelReqVO.getId(),
-                BpmReasonEnum.CANCEL_PROCESS_INSTANCE_BY_START_USER.format(cancelReqVO.getReason()));
+                BpmReasonEnum.CANCEL_PROCESS_INSTANCE_BY_START_USER.format(cancelReqVO.getReason()), userId);
     }
 
     @Override
@@ -922,20 +922,25 @@ public class BpmProcessInstanceServiceImpl implements BpmProcessInstanceService 
         // 2. 取消流程
         AdminUserRespDTO user = adminUserApi.getUser(userId);
         updateProcessInstanceCancel(cancelReqVO.getId(),
-                BpmReasonEnum.CANCEL_PROCESS_INSTANCE_BY_ADMIN.format(user.getNickname(), cancelReqVO.getReason()));
+                BpmReasonEnum.CANCEL_PROCESS_INSTANCE_BY_ADMIN.format(user.getNickname(), cancelReqVO.getReason()),
+                userId);
     }
 
-    private void updateProcessInstanceCancel(String id, String reason) {
+    private void updateProcessInstanceCancel(String id, String reason, Long actorUserId) {
+        Assert.notNull(actorUserId, "取消流程操作者不能为空");
         // 1. 更新流程实例 status
         runtimeService.setVariable(id, BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_STATUS,
                 BpmProcessInstanceStatusEnum.CANCEL.getStatus());
         runtimeService.setVariable(id, BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_REASON, reason);
+        runtimeService.setVariable(id, BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_LAST_APPROVER_USER_ID,
+                actorUserId);
 
         // 2. 取消所有子流程
         List<ProcessInstance> childProcessInstances = runtimeService.createProcessInstanceQuery()
                 .superProcessInstanceId(id).list();
         childProcessInstances.forEach(processInstance -> updateProcessInstanceCancel(
-                processInstance.getProcessInstanceId(), BpmReasonEnum.CANCEL_CHILD_PROCESS_INSTANCE_BY_MAIN_PROCESS.getReason()));
+                processInstance.getProcessInstanceId(), BpmReasonEnum.CANCEL_CHILD_PROCESS_INSTANCE_BY_MAIN_PROCESS.getReason(),
+                actorUserId));
 
         // 3. 结束流程
         taskService.moveTaskToEnd(id, reason);

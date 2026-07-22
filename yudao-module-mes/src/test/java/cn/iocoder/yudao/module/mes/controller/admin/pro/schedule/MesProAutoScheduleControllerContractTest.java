@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.schedule;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleApplyRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleDependencyReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProLatestScheduleApplyRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.GanttLinkRespVO;
@@ -148,6 +149,27 @@ class MesProAutoScheduleControllerContractTest {
         assertArrayEquals(new String[]{"/replan/explanation/latest"}, method.getAnnotation(GetMapping.class).value());
         assertEquals("@ss.hasPermission('mes:pro-scheduler-workbench:query')",
                 method.getAnnotation(PreAuthorize.class).value());
+    }
+
+    @Test
+    void latestSuccessfulScheduleApply_shouldUseScheduleOrderQueryPermissionAndReturnServiceResult() throws Exception {
+        Method method = MesProAutoScheduleController.class.getDeclaredMethod("getLatestSuccessfulScheduleApply");
+
+        assertArrayEquals(new String[]{"/apply/latest-success"}, method.getAnnotation(GetMapping.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-schedule-order:query')",
+                method.getAnnotation(PreAuthorize.class).value());
+
+        MesProLatestScheduleApplyRespVO latest = new MesProLatestScheduleApplyRespVO();
+        latest.setHasData(true);
+        latest.setAppliedAt(LocalDateTime.of(2026, 7, 21, 9, 30));
+        latest.setOperationType("AUTO_APPLY");
+        when(autoScheduleService.getLatestSuccessfulScheduleApply()).thenReturn(latest);
+
+        CommonResult<MesProLatestScheduleApplyRespVO> response = controller.getLatestSuccessfulScheduleApply();
+
+        assertEquals(0, response.getCode());
+        assertEquals(latest, response.getData());
+        verify(autoScheduleService).getLatestSuccessfulScheduleApply();
     }
 
     private MesProAutoSchedulePreviewReqVO buildPreviewReq() {

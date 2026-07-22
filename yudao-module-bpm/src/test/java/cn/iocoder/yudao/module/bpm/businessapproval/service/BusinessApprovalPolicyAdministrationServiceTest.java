@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.Business
 import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicySwitchModeReqVO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.businessapproval.BusinessApprovalPolicyDO;
 import cn.iocoder.yudao.module.bpm.dal.mysql.businessapproval.BusinessApprovalPolicyMapper;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +24,9 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 
 @Import({
         BusinessApprovalPolicyAdministrationService.class,
@@ -40,9 +44,13 @@ class BusinessApprovalPolicyAdministrationServiceTest extends BaseDbUnitTest {
     @Resource
     private BusinessApprovalPolicyMapper policyMapper;
 
+    @Resource
+    private AdminUserApi adminUserApi;
+
     @BeforeEach
     void setUp() {
         TenantContextHolder.setTenantId(122L);
+        reset(adminUserApi);
     }
 
     @AfterEach
@@ -152,7 +160,7 @@ class BusinessApprovalPolicyAdministrationServiceTest extends BaseDbUnitTest {
                 bpmRequiredReq("mes-route-version-approval-v1"));
         policyService.publishPolicy(published.getId());
 
-        BusinessApprovalPolicyRespVO switched = policyService.switchPolicyMode(published.getId(),
+        BusinessApprovalPolicyRespVO switched = policyService.switchPolicyMode(100L, published.getId(),
                 switchModeReq(BusinessApprovalPolicyMode.DIRECT, null));
 
         BusinessApprovalPolicyDO oldPolicy = policyMapper.selectById(published.getId());
@@ -165,6 +173,7 @@ class BusinessApprovalPolicyAdministrationServiceTest extends BaseDbUnitTest {
         BusinessApprovalPolicyResolution resolution =
                 resolveService.resolve(BusinessApprovalPolicyResolveServiceTest.baseContext().build());
         assertEquals(BusinessApprovalPolicyMode.DIRECT, resolution.getMode());
+        verify(adminUserApi).validatePassword(100L, "signature-pass");
     }
 
     @Test
@@ -173,7 +182,7 @@ class BusinessApprovalPolicyAdministrationServiceTest extends BaseDbUnitTest {
         policyService.publishPolicy(published.getId());
 
         BusinessApprovalException ex = assertThrows(BusinessApprovalException.class,
-                () -> policyService.switchPolicyMode(published.getId(),
+                () -> policyService.switchPolicyMode(100L, published.getId(),
                         switchModeReq(BusinessApprovalPolicyMode.BPM_REQUIRED, null)));
 
         assertEquals(BusinessApprovalErrorCode.BUSINESS_APPROVAL_PROCESS_DEFINITION_MISSING, ex.getErrorCode());
@@ -187,7 +196,7 @@ class BusinessApprovalPolicyAdministrationServiceTest extends BaseDbUnitTest {
         BusinessApprovalPolicyRespVO published = policyService.savePolicy(directReq());
         policyService.publishPolicy(published.getId());
 
-        BusinessApprovalPolicyRespVO switched = policyService.switchPolicyMode(published.getId(),
+        BusinessApprovalPolicyRespVO switched = policyService.switchPolicyMode(100L, published.getId(),
                 switchModeReq(BusinessApprovalPolicyMode.SIGNATURE_REQUIRED, null));
 
         BusinessApprovalPolicyDO oldPolicy = policyMapper.selectById(published.getId());
@@ -196,6 +205,22 @@ class BusinessApprovalPolicyAdministrationServiceTest extends BaseDbUnitTest {
         assertEquals(BusinessApprovalPolicy.STATUS_PUBLISHED, newPolicy.getStatus());
         assertEquals(BusinessApprovalPolicyMode.SIGNATURE_REQUIRED.name(), newPolicy.getPolicyMode());
         assertEquals(null, newPolicy.getProcessDefinitionKey());
+        verify(adminUserApi).validatePassword(100L, "signature-pass");
+    }
+
+    @Test
+    void switchPublishedPolicyRequiresElectronicSignaturePasswordAndKeepsOldPolicyPublished() {
+        BusinessApprovalPolicyRespVO published = policyService.savePolicy(directReq());
+        policyService.publishPolicy(published.getId());
+
+        BusinessApprovalException ex = assertThrows(BusinessApprovalException.class,
+                () -> policyService.switchPolicyMode(100L, published.getId(),
+                        switchModeReq(BusinessApprovalPolicyMode.SIGNATURE_REQUIRED, null, " ")));
+
+        assertEquals(BusinessApprovalErrorCode.BUSINESS_APPROVAL_SIGNATURE_PASSWORD_REQUIRED, ex.getErrorCode());
+        BusinessApprovalPolicyDO oldPolicy = policyMapper.selectById(published.getId());
+        assertEquals(BusinessApprovalPolicy.STATUS_PUBLISHED, oldPolicy.getStatus());
+        assertEquals(BusinessApprovalPolicyMode.DIRECT.name(), oldPolicy.getPolicyMode());
     }
 
     private BusinessApprovalPolicySaveReqVO directReq() {
@@ -221,9 +246,15 @@ class BusinessApprovalPolicyAdministrationServiceTest extends BaseDbUnitTest {
 
     private BusinessApprovalPolicySwitchModeReqVO switchModeReq(BusinessApprovalPolicyMode mode,
             String processDefinitionKey) {
+        return switchModeReq(mode, processDefinitionKey, "signature-pass");
+    }
+
+    private BusinessApprovalPolicySwitchModeReqVO switchModeReq(BusinessApprovalPolicyMode mode,
+            String processDefinitionKey, String signaturePassword) {
         BusinessApprovalPolicySwitchModeReqVO reqVO = new BusinessApprovalPolicySwitchModeReqVO();
         reqVO.setPolicyMode(mode.name());
         reqVO.setProcessDefinitionKey(processDefinitionKey);
+        reqVO.setSignaturePassword(signaturePassword);
         return reqVO;
     }
 
@@ -246,6 +277,11 @@ class BusinessApprovalPolicyAdministrationServiceTest extends BaseDbUnitTest {
         BusinessApprovalEffectExecutorRegistry businessApprovalEffectExecutorRegistry() {
             return new BusinessApprovalEffectExecutorRegistry(List.of(
                     new RecordingExecutor("MES_ROUTE_VERSION_PUBLISH")));
+        }
+
+        @Bean
+        AdminUserApi adminUserApi() {
+            return mock(AdminUserApi.class);
         }
 
     }

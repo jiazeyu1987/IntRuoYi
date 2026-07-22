@@ -12,9 +12,14 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
 import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalContext;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequest;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequestStatus;
+import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalOrchestrator;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskApproveReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskPageReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskRejectReqVO;
+import cn.iocoder.yudao.module.bpm.framework.flowable.core.enums.BpmnVariableConstants;
 import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordDomainTraceDetailRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionApproveReqVO;
@@ -102,6 +107,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -117,6 +123,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_CONTEXT_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_MISSING;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_PROCESS_DEFINITION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CELL_RULE_UNREVIEWED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT;
@@ -210,6 +217,8 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     @MockitoBean
     private BpmProcessInstanceApi processInstanceApi;
     @MockitoBean
+    private BusinessApprovalOrchestrator businessApprovalOrchestrator;
+    @MockitoBean
     private BpmTaskService bpmTaskService;
     @MockitoBean
     private MesProBatchRecordDomainTraceService domainTraceService;
@@ -270,6 +279,65 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         lenient().when(workTaskService.createApproveTaskAfterReview(any()))
                 .thenReturn(new MesProEdhrWorkTaskDO().setId(6201L));
         lenient().when(adminUserApi.getUserListByPostIds(any())).thenReturn(List.of(enabledReviewUser()));
+        lenient().when(businessApprovalOrchestrator.submit(any(BusinessApprovalContext.class)))
+                .thenAnswer(invocation -> submitThroughPlatformApprovalHarness(invocation.getArgument(0)));
+    }
+
+    private BusinessApprovalRequest submitThroughPlatformApprovalHarness(BusinessApprovalContext context) {
+        BpmProcessInstanceCreateReqDTO reqDTO = new BpmProcessInstanceCreateReqDTO();
+        reqDTO.setProcessDefinitionKey(String.valueOf(context.getVariables().get("processDefinitionKey")));
+        reqDTO.setBusinessKey(String.valueOf(context.getVariables().get("executionBusinessKey")));
+        reqDTO.setVariables(buildBusinessApprovalBpmVariables(context, 91001L));
+        reqDTO.setStartUserSelectAssignees(context.getStartUserSelectAssignees());
+        String processInstanceId = processInstanceApi.createProcessInstance(context.getApplicantUserId(), reqDTO);
+        if (processInstanceId == null || processInstanceId.isBlank()) {
+            throw new ServiceException(PRO_BATCH_RECORD_EXECUTION_APPROVAL_PROCESS_DEFINITION_NOT_EXISTS);
+        }
+        BusinessApprovalRequest request = BusinessApprovalRequest.builder()
+                .requestId(91001L)
+                .context(context)
+                .status(BusinessApprovalRequestStatus.PENDING_BPM)
+                .processInstanceId(processInstanceId)
+                .build();
+        MesProBatchRecordExecutionBusinessApprovalEffectExecutor effectExecutor =
+                new MesProBatchRecordExecutionBusinessApprovalEffectExecutor();
+        ReflectionTestUtils.setField(effectExecutor, "executionMapper", executionMapper);
+        ReflectionTestUtils.setField(effectExecutor, "approvalSnapshotMapper", approvalSnapshotMapper);
+        ReflectionTestUtils.setField(effectExecutor, "executionSignatureService", executionSignatureService);
+        ReflectionTestUtils.setField(effectExecutor, "workTaskService", workTaskService);
+        ReflectionTestUtils.setField(effectExecutor, "bpmTaskService", bpmTaskService);
+        try {
+            effectExecutor.markPending(context, request);
+        } catch (RuntimeException ex) {
+            processInstanceApi.cancelProcessInstance(context.getApplicantUserId(), processInstanceId,
+                    "eDHR submit compensation: executionId=" + context.getObjectId());
+            throw ex;
+        }
+        return request;
+    }
+
+    private Map<String, Object> buildBusinessApprovalBpmVariables(BusinessApprovalContext context, Long requestId) {
+        Map<String, Object> variables = new LinkedHashMap<>();
+        variables.put("tenantId", context.getTenantId());
+        variables.put("businessType", context.getSystemCode() + "_" + context.getObjectType() + "_" + context.getActionCode());
+        variables.put("approvalRequestId", requestId);
+        variables.put("dataDomain", context.getDataDomain());
+        variables.put("systemCode", context.getSystemCode());
+        variables.put("objectType", context.getObjectType());
+        variables.put("objectId", context.getObjectId());
+        variables.put("objectVersion", context.getObjectVersion());
+        variables.put("actionCode", context.getActionCode());
+        variables.put("objectState", context.getObjectState());
+        variables.put("businessKey", context.getObjectType() + ":" + context.getObjectId() + ":" + context.getActionCode());
+        variables.put("reason", context.getReason());
+        if (context.getVariables() != null && !context.getVariables().isEmpty()) {
+            context.getVariables().forEach(variables::putIfAbsent);
+        }
+        if (context.getStartUserSelectAssignees() != null && !context.getStartUserSelectAssignees().isEmpty()) {
+            variables.put(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_START_USER_SELECT_ASSIGNEES,
+                    context.getStartUserSelectAssignees());
+        }
+        return variables;
     }
 
     @Test
@@ -589,6 +657,56 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("R1C1", reviewTaskCommand.getSignatureCellKey());
         assertEquals(88L, reviewTaskCommand.getAssigneeUserId());
         assertEquals("task-submit-bpm", reviewTaskCommand.getBpmTaskId());
+    }
+
+    @Test
+    void submitBatchRecordExecution_submitsThroughBusinessApprovalOrchestratorWithDomainVariables() {
+        MesProBatchRecordExecutionDO execution = attachReviewSignatureSnapshot(
+                insertExecution(0, "BRE-SUBMIT-PLATFORM", "BATCH-SUBMIT-PLATFORM"));
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批"))
+                .thenReturn(1301L);
+        when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("legacy-direct-process");
+        when(businessApprovalOrchestrator.submit(any(BusinessApprovalContext.class)))
+                .thenReturn(BusinessApprovalRequest.builder()
+                        .requestId(91001L)
+                        .status(BusinessApprovalRequestStatus.PENDING_BPM)
+                        .processInstanceId("process-submit-platform")
+                        .build());
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                    .setId(execution.getId())
+                    .setWorkTaskId(8001L)
+                    .setPassword("secret")
+                    .setComment("提交审批")
+                    .setReviewAssigneeSelections(List.of(new MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection()
+                            .setSignatureCellKey("R1C1")
+                            .setSelectedUserId(88L))));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        ArgumentCaptor<BusinessApprovalContext> contextCaptor = ArgumentCaptor.forClass(BusinessApprovalContext.class);
+        verify(businessApprovalOrchestrator).submit(contextCaptor.capture());
+        BusinessApprovalContext context = contextCaptor.getValue();
+        assertEquals(122L, context.getTenantId());
+        assertEquals("MES", context.getDataDomain());
+        assertEquals("MES", context.getSystemCode());
+        assertEquals("EDHR_BATCH_EXECUTION", context.getObjectType());
+        assertEquals(String.valueOf(execution.getId()), context.getObjectId());
+        assertEquals("SUBMIT_REVIEW", context.getActionCode());
+        assertEquals("DRAFT", context.getObjectState());
+        assertEquals(99L, context.getApplicantUserId());
+        assertEquals(List.of(88L), context.getStartUserSelectAssignees().get("approveNode"));
+        assertEquals(execution.getId(), context.getVariables().get("edhrExecutionId"));
+        assertEquals(execution.getExecutionCode(), context.getVariables().get("edhrExecutionCode"));
+        assertEquals(DOMAIN_TRACE_HASH, context.getVariables().get("domainTraceHash"));
+        assertTrue(String.valueOf(context.getVariables().get("edhrReviewSignatureCells")).contains("R1C1"));
+        assertNotNull(context.getVariables().get("approvalSnapshotHash"));
+        verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
     }
 
     @Test

@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.listener;
 import cn.iocoder.yudao.module.bpm.api.event.BpmProcessInstanceStatusEvent;
 import cn.iocoder.yudao.module.bpm.api.event.BpmProcessInstanceStatusEventListener;
 import cn.iocoder.yudao.module.bpm.enums.task.BpmProcessInstanceStatusEnum;
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportServiceImpl;
 import jakarta.annotation.Resource;
@@ -10,6 +11,8 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class MesProBatchRecordVersionApprovalStatusListener extends BpmProcessInstanceStatusEventListener {
+
+    private static final String BUSINESS_APPROVAL_BUSINESS_KEY_PREFIX = "BUSINESS_APPROVAL:";
 
     @Resource
     private MesProBatchRecordReportService batchRecordReportService;
@@ -21,6 +24,9 @@ public class MesProBatchRecordVersionApprovalStatusListener extends BpmProcessIn
 
     @Override
     protected void onEvent(BpmProcessInstanceStatusEvent event) {
+        if (StrUtil.startWith(event.getBusinessKey(), BUSINESS_APPROVAL_BUSINESS_KEY_PREFIX)) {
+            return;
+        }
         if (BpmProcessInstanceStatusEnum.APPROVE.getStatus().equals(event.getStatus())) {
             handleFinalStatus(event, "APPROVED", null);
             return;

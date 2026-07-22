@@ -40,9 +40,9 @@ BEGIN
   IF (
     SELECT COUNT(*)
     FROM `system_menu`
-    WHERE `id` IN (900002, 900023, 900024, 900025, 900026, 900033)
+    WHERE `id` IN (900002, 900024, 900025, 900026, 900033)
       AND `deleted` = b'0'
-  ) <> 6 THEN
+  ) <> 5 THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'Missing eDHR batch processing target menus; cannot regroup eDHR batch processing tabs';
   END IF;
@@ -94,29 +94,10 @@ BEGIN
   WHERE `id` = 900002;
 
   UPDATE `system_menu`
-  SET `name` = 'eDHR执行列表',
-      `permission` = 'mes:pro-batch-record-execution:query',
-      `type` = 2,
-      `sort` = 1,
-      `parent_id` = 900220,
-      `path` = '/mes/pro/feedback/edhr-execution',
-      `icon` = 'ep:list',
-      `component` = 'mes/pro/edhr/ExecutionListPage',
-      `component_name` = 'MesProFeedbackEdhrExecutionListPage',
-      `status` = 0,
-      `visible` = b'1',
-      `keep_alive` = b'1',
-      `always_show` = b'1',
-      `deleted` = b'0',
-      `updater` = '1',
-      `update_time` = NOW()
-  WHERE `id` = 900023;
-
-  UPDATE `system_menu`
   SET `name` = 'eDHR审批',
       `permission` = 'mes:pro-batch-record-execution:approve',
       `type` = 2,
-      `sort` = 2,
+      `sort` = 1,
       `parent_id` = 900220,
       `path` = '/mes/pro/feedback/edhr-approval',
       `icon` = 'ep:stamp',
@@ -135,7 +116,7 @@ BEGIN
   SET `name` = 'eDHR追踪',
       `permission` = 'mes:pro-batch-record-execution:track',
       `type` = 2,
-      `sort` = 3,
+      `sort` = 2,
       `parent_id` = 900220,
       `path` = '/mes/pro/feedback/edhr-tracking',
       `icon` = 'ep:position',
@@ -154,7 +135,7 @@ BEGIN
   SET `name` = 'eDHR签名记录',
       `permission` = 'mes:pro-batch-record-execution:signature-query',
       `type` = 2,
-      `sort` = 4,
+      `sort` = 3,
       `parent_id` = 900220,
       `path` = '/mes/pro/feedback/edhr-signatures',
       `icon` = 'ep:edit-pen',
@@ -173,7 +154,7 @@ BEGIN
   SET `name` = 'eDHR批次执行',
       `permission` = 'mes:pro-edhr-batch-execution:query',
       `type` = 2,
-      `sort` = 5,
+      `sort` = 4,
       `parent_id` = 900220,
       `path` = '/mes/pro/feedback/edhr-batch-execution',
       `icon` = 'ep:document-checked',
@@ -191,7 +172,7 @@ BEGIN
   IF EXISTS (
     SELECT 1
     FROM `system_menu`
-    WHERE `id` IN (900002, 900023, 900024, 900025, 900026, 900033)
+    WHERE `id` IN (900002, 900024, 900025, 900026, 900033)
       AND `deleted` = b'0'
       AND `permission` = ''
   ) THEN
@@ -207,7 +188,6 @@ BEGIN
     AND JSON_VALID(`package`.`menu_ids`)
     AND (
       JSON_CONTAINS(CAST(`package`.`menu_ids` AS JSON), CAST('900002' AS JSON), '$')
-      OR JSON_CONTAINS(CAST(`package`.`menu_ids` AS JSON), CAST('900023' AS JSON), '$')
       OR JSON_CONTAINS(CAST(`package`.`menu_ids` AS JSON), CAST('900024' AS JSON), '$')
       OR JSON_CONTAINS(CAST(`package`.`menu_ids` AS JSON), CAST('900025' AS JSON), '$')
       OR JSON_CONTAINS(CAST(`package`.`menu_ids` AS JSON), CAST('900026' AS JSON), '$')
@@ -218,10 +198,10 @@ BEGIN
   CREATE TEMPORARY TABLE `tmp_mes_edhr_batch_processing_menu_ids` AS
   SELECT `id`
   FROM `system_menu`
-  WHERE `id` IN (900220, 900002, 900023, 900024, 900025, 900026, 900033)
+  WHERE `id` IN (900220, 900002, 900024, 900025, 900026, 900033)
     AND `deleted` = b'0';
 
-  IF (SELECT COUNT(*) FROM `tmp_mes_edhr_batch_processing_menu_ids`) <> 7 THEN
+  IF (SELECT COUNT(*) FROM `tmp_mes_edhr_batch_processing_menu_ids`) <> 6 THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'Missing eDHR batch processing menu rows; cannot merge tenant package menu_ids';
   END IF;
@@ -292,7 +272,7 @@ BEGIN
     ON tp.`id` = t.`package_id`
    AND tp.`deleted` = b'0'
    AND JSON_VALID(tp.`menu_ids`)
-  JOIN `system_menu` m ON m.`id` IN (900220, 900002, 900023, 900024, 900025, 900026, 900033)
+  JOIN `system_menu` m ON m.`id` IN (900220, 900002, 900024, 900025, 900026, 900033)
    AND m.`deleted` = b'0'
   WHERE r.`deleted` = b'0'
     AND r.`code` = 'tenant_admin'

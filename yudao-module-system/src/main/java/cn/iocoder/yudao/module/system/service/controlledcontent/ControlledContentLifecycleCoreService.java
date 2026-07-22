@@ -169,6 +169,16 @@ public class ControlledContentLifecycleCoreService {
         return versionRefMapper.selectActive(key.getTenantId(), key.getContentType().name(), key.getContentKey());
     }
 
+    @Transactional(readOnly = true)
+    public ControlledContentVersionRefDO getVersionRef(ControlledContentKey key, Long nativeVersionId) {
+        requireKey(key);
+        if (nativeVersionId == null) {
+            throw new IllegalArgumentException("nativeVersionId must not be null");
+        }
+        return versionRefMapper.selectByNativeVersion(key.getTenantId(), key.getContentType().name(),
+                key.getContentKey(), nativeVersionId);
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public ControlledContentVersionRefDO transitionVersionRef(ControlledContentKey key, Long nativeVersionId,
                                                              ControlledContentCanonicalStatus toStatus,

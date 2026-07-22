@@ -27,7 +27,7 @@ public class MesProRouteVersionBusinessApprovalSubmitServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public MesProRouteVersionDO publishCandidate(Long routeVersionId) {
+    public MesProRouteVersionDO submitAndPublishCandidate(Long routeVersionId) {
         MesProRouteVersionDO candidate = workflowService.getVersion(routeVersionId);
         businessApprovalOrchestrator.submit(buildPublishContext(candidate, requireApplicantUserId()));
         return workflowService.getVersion(routeVersionId);

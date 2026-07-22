@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.Business
 import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicySwitchModeReqVO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.businessapproval.BusinessApprovalPolicyDO;
 import cn.iocoder.yudao.module.bpm.dal.mysql.businessapproval.BusinessApprovalPolicyMapper;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +24,8 @@ public class BusinessApprovalPolicyAdministrationService {
     private BusinessApprovalPolicyMapper policyMapper;
     @Resource
     private BusinessApprovalEffectExecutorRegistry executorRegistry;
+    @Resource
+    private AdminUserApi adminUserApi;
 
     public PageResult<BusinessApprovalPolicyRespVO> getPolicyPage(BusinessApprovalPolicyPageReqVO reqVO) {
         reqVO.setTenantId(resolveTenantId(reqVO.getTenantId()));
@@ -84,7 +87,8 @@ public class BusinessApprovalPolicyAdministrationService {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public BusinessApprovalPolicyRespVO switchPolicyMode(Long policyId, BusinessApprovalPolicySwitchModeReqVO reqVO) {
+    public BusinessApprovalPolicyRespVO switchPolicyMode(Long loginUserId, Long policyId,
+            BusinessApprovalPolicySwitchModeReqVO reqVO) {
         BusinessApprovalPolicyDO sourcePolicy = requirePolicy(policyId);
         if (!BusinessApprovalPolicy.STATUS_PUBLISHED.equals(sourcePolicy.getStatus())) {
             throw new BusinessApprovalException(BusinessApprovalErrorCode.BUSINESS_APPROVAL_POLICY_STATUS_INVALID,
@@ -93,6 +97,7 @@ public class BusinessApprovalPolicyAdministrationService {
         BusinessApprovalPolicyMode targetMode = parseMode(reqVO.getPolicyMode());
         String processDefinitionKey = resolveSwitchProcessDefinitionKey(sourcePolicy, targetMode, reqVO);
         executorRegistry.requireExecutor(sourcePolicy.getEffectExecutorCode());
+        validateSwitchSignature(loginUserId, reqVO.getSignaturePassword());
 
         sourcePolicy.setStatus(BusinessApprovalPolicy.STATUS_DISABLED);
         policyMapper.updateById(sourcePolicy);
@@ -112,6 +117,15 @@ public class BusinessApprovalPolicyAdministrationService {
                 .build();
         policyMapper.insert(targetPolicy);
         return toResp(targetPolicy);
+    }
+
+    private void validateSwitchSignature(Long loginUserId, String signaturePassword) {
+        if (loginUserId == null || StrUtil.isBlank(signaturePassword)) {
+            throw new BusinessApprovalException(
+                    BusinessApprovalErrorCode.BUSINESS_APPROVAL_SIGNATURE_PASSWORD_REQUIRED,
+                    "Electronic signature password is required for business approval policy switch");
+        }
+        adminUserApi.validatePassword(loginUserId, StrUtil.trim(signaturePassword));
     }
 
     private String resolveSwitchProcessDefinitionKey(BusinessApprovalPolicyDO sourcePolicy,

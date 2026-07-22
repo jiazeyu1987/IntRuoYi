@@ -44,23 +44,22 @@ class MesProRouteVersionBusinessApprovalSubmitServiceTest {
     }
 
     @Test
-    void publishCandidateBuildsPlatformApprovalContextAndReturnsCurrentVersion() {
-        MesProRouteVersionDO ready = readyCandidate();
-        MesProRouteVersionDO active = readyCandidate();
-        active.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE);
-        active.setActive(Boolean.TRUE);
-        when(workflowService.getVersion(1002L)).thenReturn(ready, active);
+    void submitAndPublishCandidateSubmitsApprovalWithoutElectronicSignaturePassword() {
+        MesProRouteVersionDO draft = draftCandidate();
+        MesProRouteVersionDO pending = draftCandidate();
+        pending.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL);
+        when(workflowService.getVersion(1002L)).thenReturn(draft, pending);
         when(businessApprovalOrchestrator.submit(any(BusinessApprovalContext.class)))
                 .thenReturn(BusinessApprovalRequest.builder()
                         .requestId(3001L)
-                        .status(BusinessApprovalRequestStatus.DIRECT_EXECUTED)
+                        .status(BusinessApprovalRequestStatus.PENDING_BPM)
                         .build());
         TenantContextHolder.setTenantId(122L);
 
         MesProRouteVersionDO result;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(501L);
-            result = service.publishCandidate(1002L);
+            result = service.submitAndPublishCandidate(1002L);
         }
 
         ArgumentCaptor<BusinessApprovalContext> contextCaptor =
@@ -74,9 +73,9 @@ class MesProRouteVersionBusinessApprovalSubmitServiceTest {
         assertEquals("1002", context.getObjectId());
         assertEquals("V2", context.getObjectVersion());
         assertEquals("PUBLISH", context.getActionCode());
-        assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH, context.getObjectState());
+        assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT, context.getObjectState());
         assertEquals(501L, context.getApplicantUserId());
-        assertSame(active, result);
+        assertSame(pending, result);
 
         InOrder order = inOrder(workflowService, businessApprovalOrchestrator);
         order.verify(workflowService).getVersion(1002L);
@@ -85,28 +84,28 @@ class MesProRouteVersionBusinessApprovalSubmitServiceTest {
     }
 
     @Test
-    void publishCandidateFailsFastWhenApplicantMissing() {
-        when(workflowService.getVersion(1002L)).thenReturn(readyCandidate());
+    void submitAndPublishCandidateFailsFastWhenApplicantMissing() {
+        when(workflowService.getVersion(1002L)).thenReturn(draftCandidate());
         TenantContextHolder.setTenantId(122L);
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(null);
 
             IllegalStateException ex = assertThrows(IllegalStateException.class,
-                    () -> service.publishCandidate(1002L));
+                    () -> service.submitAndPublishCandidate(1002L));
 
             assertEquals("route version publish applicant is required", ex.getMessage());
         }
-        verify(businessApprovalOrchestrator, never()).submit(any(BusinessApprovalContext.class));
+        verify(businessApprovalOrchestrator, never()).submit(any(BusinessApprovalContext.class), any());
     }
 
-    private MesProRouteVersionDO readyCandidate() {
+    private MesProRouteVersionDO draftCandidate() {
         return MesProRouteVersionDO.builder()
                 .id(1002L)
                 .routeId(9001L)
                 .versionNo("V2")
                 .active(Boolean.FALSE)
-                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
                 .sourceRouteVersionId(1001L)
                 .build();
     }

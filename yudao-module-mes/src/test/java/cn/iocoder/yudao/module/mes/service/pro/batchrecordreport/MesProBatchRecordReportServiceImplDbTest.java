@@ -5,8 +5,12 @@ import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
-import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
-import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalContext;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalException;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequest;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequestStatus;
+import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalErrorCode;
+import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalOrchestrator;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRuleVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesRespVO;
@@ -88,7 +92,6 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBa
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_BIND_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_NAME_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_SCOPE_INVALID;
-import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_PROCESS_NOT_STARTED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_CURRENT_CHANGED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_MIGRATION_BLOCKED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_PENDING_APPROVAL_EXISTS;
@@ -152,7 +155,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     @MockitoBean
     private MesMdAutoCodeRecordService autoCodeRecordService;
     @MockitoBean
-    private BpmProcessInstanceApi bpmProcessInstanceApi;
+    private BusinessApprovalOrchestrator businessApprovalOrchestrator;
 
     @AfterEach
     void tearDown() {
@@ -183,8 +186,25 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         when(autoCodeRecordService.generateAutoCode(eq(MesMdAutoCodeRuleCodeEnum.PRO_ROUTE_CODE.getCode())))
                 .thenAnswer(invocation -> "ROUTE-IMPORT-" + routeCodeCounter.incrementAndGet());
         AtomicInteger processInstanceCounter = new AtomicInteger();
-        when(bpmProcessInstanceApi.createProcessInstance(any(), any()))
-                .thenAnswer(invocation -> "batch-version-process-" + processInstanceCounter.incrementAndGet());
+        when(businessApprovalOrchestrator.submit(any(BusinessApprovalContext.class)))
+                .thenAnswer(invocation -> {
+                    BusinessApprovalContext context = invocation.getArgument(0);
+                    long requestId = processInstanceCounter.incrementAndGet();
+                    String processInstanceId = "batch-version-process-" + requestId;
+                    MesProBatchRecordVersionDO update = new MesProBatchRecordVersionDO();
+                    update.setId(Long.valueOf(context.getObjectId()));
+                    update.setStatus("PENDING_APPROVAL");
+                    update.setSubmittedBy(context.getApplicantUserId());
+                    update.setSubmittedAt(LocalDateTime.now());
+                    update.setApprovalInstanceId(processInstanceId);
+                    versionMapper.updateById(update);
+                    return BusinessApprovalRequest.builder()
+                        .requestId(requestId)
+                        .status(BusinessApprovalRequestStatus.PENDING_BPM)
+                        .processInstanceId(processInstanceId)
+                        .context(context)
+                        .build();
+                });
     }
 
     @Test
@@ -2477,15 +2497,14 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals("PENDING_APPROVAL", submitted.versionStatus());
         assertNotNull(submitted.approvalInstanceId());
         assertEquals(currentVersion.getId(), definitionMapper.selectById(definition.getId()).getCurrentVersionId());
-        ArgumentCaptor<BpmProcessInstanceCreateReqDTO> processCaptor =
-                ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
-        verify(bpmProcessInstanceApi).createProcessInstance(eq(101L), processCaptor.capture());
-        BpmProcessInstanceCreateReqDTO processReq = processCaptor.getValue();
-        assertEquals(MesProBatchRecordReportServiceImpl.BATCH_RECORD_VERSION_APPROVAL_PROCESS_DEFINITION_KEY,
-                processReq.getProcessDefinitionKey());
-        assertEquals(String.valueOf(pendingVersion.getId()), processReq.getBusinessKey());
-        assertEquals(true, processReq.getVariables().get("allowSubmitterApproval"));
-        assertEquals(pendingVersion.getId(), processReq.getVariables().get("batchRecordVersionId"));
+        ArgumentCaptor<BusinessApprovalContext> contextCaptor =
+                ArgumentCaptor.forClass(BusinessApprovalContext.class);
+        verify(businessApprovalOrchestrator).submit(contextCaptor.capture());
+        BusinessApprovalContext context = contextCaptor.getValue();
+        assertEquals("BATCH_RECORD_VERSION", context.getObjectType());
+        assertEquals(String.valueOf(pendingVersion.getId()), context.getObjectId());
+        assertEquals("PUBLISH", context.getActionCode());
+        assertEquals("PRECHECK_PASSED", context.getObjectState());
 
         MesProBatchRecordVersionApprovalResult approved =
                 reportService.handleBatchRecordVersionApprovalCallback(
@@ -2506,6 +2525,34 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 SELECT COUNT(*) FROM mes_pro_batch_record_version_approval_event
                 WHERE approval_instance_id = ? AND approval_event_id = ?
                 """, submitted.approvalInstanceId(), "event-self"));
+    }
+
+    @Test
+    void batchRecordVersionApproval_submitsThroughBusinessApprovalOrchestrator() {
+        TenantContextHolder.setTenantId(122L);
+        MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("平台审批批记录");
+        MesProBatchRecordVersionDO currentVersion = insertVersion(definition.getId(), "V1.0", "APPROVED", null,
+                "old.doc", "old-platform-sha256", 10001L, null);
+        definition.setCurrentVersionId(currentVersion.getId());
+        definitionMapper.updateById(definition);
+        MesProBatchRecordVersionDO pendingVersion = insertVersion(definition.getId(), "V2.0", "PRECHECK_PASSED",
+                currentVersion.getId(), "new.doc", "new-platform-sha256", 20001L, 10001L);
+
+        reportService.submitBatchRecordVersionApproval(pendingVersion.getId(), 101L);
+
+        ArgumentCaptor<BusinessApprovalContext> contextCaptor =
+                ArgumentCaptor.forClass(BusinessApprovalContext.class);
+        verify(businessApprovalOrchestrator).submit(contextCaptor.capture());
+        BusinessApprovalContext context = contextCaptor.getValue();
+        assertEquals(122L, context.getTenantId());
+        assertEquals("MES", context.getDataDomain());
+        assertEquals("MES", context.getSystemCode());
+        assertEquals("BATCH_RECORD_VERSION", context.getObjectType());
+        assertEquals(String.valueOf(pendingVersion.getId()), context.getObjectId());
+        assertEquals("V2.0", context.getObjectVersion());
+        assertEquals("PUBLISH", context.getActionCode());
+        assertEquals("PRECHECK_PASSED", context.getObjectState());
+        assertEquals(101L, context.getApplicantUserId());
     }
 
     @Test
@@ -2555,15 +2602,17 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
     @Test
     void batchRecordVersionApproval_failsFastWhenBpmProcessDoesNotStart() {
-        when(bpmProcessInstanceApi.createProcessInstance(any(), any())).thenReturn(" ");
+        when(businessApprovalOrchestrator.submit(any(BusinessApprovalContext.class)))
+                .thenThrow(new BusinessApprovalException(BusinessApprovalErrorCode.BUSINESS_APPROVAL_PROCESS_NOT_STARTED,
+                        "BPM process instance was not started"));
         MesProBatchRecordDefinitionDO definition = insertVersionedDefinition("BPM 未启动批记录");
         MesProBatchRecordVersionDO pendingVersion = insertVersion(definition.getId(), "V2.0", "PRECHECK_PASSED",
                 null, "new.doc", "new-sha256", 20001L, null);
 
-        ServiceException exception = assertThrows(ServiceException.class,
+        BusinessApprovalException exception = assertThrows(BusinessApprovalException.class,
                 () -> reportService.submitBatchRecordVersionApproval(pendingVersion.getId(), 901L));
 
-        assertEquals(PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_PROCESS_NOT_STARTED.getCode(), exception.getCode());
+        assertEquals(BusinessApprovalErrorCode.BUSINESS_APPROVAL_PROCESS_NOT_STARTED, exception.getErrorCode());
         MesProBatchRecordVersionDO unchanged = versionMapper.selectById(pendingVersion.getId());
         assertEquals("PRECHECK_PASSED", unchanged.getStatus());
         assertNull(unchanged.getApprovalInstanceId());

@@ -2609,6 +2609,70 @@ class MesProScheduleCalendarServiceImplTest {
     }
 
     @Test
+    void getDayDetail_shouldUseRouteProcessCapacityWhenTaskHasNoProductionLine() {
+        stubRuleAndSimulation();
+        MesProTaskDO routeProcessTask = MesProTaskDO.builder()
+                .id(120L)
+                .code("PT-ROUTE-CAPACITY")
+                .workOrderId(220L)
+                .routeId(920L)
+                .processId(420L)
+                .itemId(520L)
+                .quantity(new BigDecimal("420"))
+                .startTime(LocalDateTime.of(2026, 7, 23, 8, 0))
+                .endTime(LocalDateTime.of(2026, 7, 23, 18, 30))
+                .build();
+        routeProcessTask.setUpdateTime(LocalDateTime.of(2026, 7, 23, 8, 30));
+        when(taskMapper.selectListByStartTimeRange(isNull(), any())).thenReturn(List.of(routeProcessTask));
+        when(taskMapper.selectCurrentScheduleCount()).thenReturn(1L);
+        when(taskMapper.selectLatestUpdatedTask()).thenReturn(routeProcessTask);
+        when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(220L,
+                MesProWorkOrderDO.builder().id(220L).code("WO-ROUTE-CAPACITY")
+                        .productId(520L).quantity(new BigDecimal("420")).build()));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(220L, Map.of(521L, BigDecimal.ONE))));
+        when(processService.getProcessMap(anyCollection())).thenReturn(Map.of(420L,
+                MesProProcessDO.builder().id(420L).name("Route Leak Test").build()));
+        when(routeService.getRouteMapIgnoreDeleted(anyCollection())).thenReturn(Map.of(920L,
+                MesProRouteDO.builder().id(920L).code("ROUTE-920").name("Route 920").build()));
+        when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(
+                520L, new MesMdItemDO().setId(520L).setCode("ITEM-ROUTE-CAPACITY").setName("Route Capacity Item"),
+                521L, new MesMdItemDO().setId(521L).setCode("MAT-ROUTE-CAPACITY").setName("Route Capacity Material")));
+        when(taskScheduleExtMapper.selectListByTaskIds(anyCollection())).thenReturn(List.of(
+                MesProTaskScheduleExtDO.builder()
+                        .taskId(120L)
+                        .scheduleOrderId(1220L)
+                        .scheduleOrderProcessId(3020L)
+                        .scheduleSource("AUTO")
+                        .locked(false)
+                        .riskStatus("NONE")
+                        .build()));
+        when(scheduleOrderProcessMapper.selectByIds(anyCollection())).thenReturn(List.of(
+                MesProScheduleOrderProcessDO.builder()
+                        .id(3020L)
+                        .scheduleOrderId(1220L)
+                        .processId(420L)
+                        .processName("Route Leak Test")
+                        .sort(1)
+                        .capacitySource("ROUTE_PROCESS")
+                        .shiftCapacityTotal(new BigDecimal("420"))
+                        .build()));
+        when(scheduleIssueMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyList());
+
+        var resp = service.getDayDetail("2026-07-23");
+
+        assertEquals(1, resp.getProcessCapacitySummary().getItems().size());
+        var summary = resp.getProcessCapacitySummary().getItems().get(0);
+        assertEquals(420L, summary.getProcessId());
+        assertEquals("Route Leak Test", summary.getProcessName());
+        assertEquals(0, new BigDecimal("420").compareTo(summary.getMaxCapacity()));
+        assertEquals(0, new BigDecimal("420").compareTo(summary.getScheduledQuantity()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(summary.getRemainingCapacity()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(summary.getOverCapacity()));
+        assertEquals(0, new BigDecimal("100.000000").compareTo(summary.getUtilizationRate()));
+    }
+
+    @Test
     void getDayDetail_shouldExposeProcessCapacityOverrun() {
         stubRuleAndSimulation();
         MesProTaskDO overrunTask = MesProTaskDO.builder()

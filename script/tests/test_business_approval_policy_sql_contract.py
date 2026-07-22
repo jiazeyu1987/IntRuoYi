@@ -14,6 +14,7 @@ def main():
         "`policy_mode`",
         "BPM_REQUIRED",
         "DIRECT",
+        "SIGNATURE_REQUIRED",
         "`effect_executor_code`",
         "`process_definition_key`",
         "`request_status`",

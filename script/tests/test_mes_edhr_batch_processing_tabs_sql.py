@@ -4,13 +4,13 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BATCH_TABS_SQL = REPO_ROOT / "sql" / "mysql" / "20260611_mes_edhr_batch_processing_tabs.sql"
-HIDE_EXECUTION_LIST_SQL = REPO_ROOT / "sql" / "mysql" / "20260611_mes_edhr_execution_list_hide_menu.sql"
+RETIRE_EXECUTION_LIST_SQL = REPO_ROOT / "sql" / "mysql" / "20260721_mes_edhr_execution_list_retire.sql"
 
 
 def test_mes_edhr_batch_processing_tabs_sql_declares_group_and_children() -> None:
     assert BATCH_TABS_SQL.exists(), "missing eDHR batch processing tabs migration"
-    assert HIDE_EXECUTION_LIST_SQL.exists(), "missing eDHR execution list hide menu migration"
-    text = BATCH_TABS_SQL.read_text(encoding="utf-8") + "\n" + HIDE_EXECUTION_LIST_SQL.read_text(encoding="utf-8")
+    assert RETIRE_EXECUTION_LIST_SQL.exists(), "missing eDHR execution list retire migration"
+    text = BATCH_TABS_SQL.read_text(encoding="utf-8") + "\n" + RETIRE_EXECUTION_LIST_SQL.read_text(encoding="utf-8")
 
     required_snippets = [
         "SET NAMES utf8mb4;",
@@ -28,7 +28,7 @@ def test_mes_edhr_batch_processing_tabs_sql_declares_group_and_children() -> Non
         "`path` = '/mes/pro/feedback/edhr-signatures'",
         "`path` = '/mes/pro/feedback/edhr-batch-execution'",
         "CREATE TEMPORARY TABLE `tmp_mes_edhr_batch_processing_target_packages`",
-        "JOIN `system_menu` m ON m.`id` IN (900220, 900002, 900023, 900024, 900025, 900026, 900033)",
+        "JOIN `system_menu` m ON m.`id` IN (900220, 900002, 900024, 900025, 900026, 900033)",
     ]
 
     for snippet in required_snippets:
@@ -52,7 +52,7 @@ def test_mes_edhr_batch_processing_tabs_sql_rejects_uncontrolled_visibility() ->
     text = BATCH_TABS_SQL.read_text(encoding="utf-8")
 
     assert re.search(
-        r"`id` IN \(900002, 900023, 900024, 900025, 900026, 900033\)[\s\S]*?`permission` = ''[\s\S]*?SIGNAL SQLSTATE '45000'",
+        r"`id` IN \(900002, 900024, 900025, 900026, 900033\)[\s\S]*?`permission` = ''[\s\S]*?SIGNAL SQLSTATE '45000'",
         text,
     )
     assert "Missing MES system parent menu 5100" in text
@@ -60,34 +60,32 @@ def test_mes_edhr_batch_processing_tabs_sql_rejects_uncontrolled_visibility() ->
     assert "Invalid system_tenant_package.menu_ids JSON" in text
 
 
-def test_mes_edhr_execution_list_hide_menu_preserves_route_contract() -> None:
-    assert HIDE_EXECUTION_LIST_SQL.exists(), "missing eDHR execution list hide menu migration"
-    text = HIDE_EXECUTION_LIST_SQL.read_text(encoding="utf-8")
+def test_mes_edhr_execution_list_retire_migration_replaces_old_menu_contract() -> None:
+    assert RETIRE_EXECUTION_LIST_SQL.exists(), "missing eDHR execution list retire migration"
+    text = RETIRE_EXECUTION_LIST_SQL.read_text(encoding="utf-8")
 
     required_snippets = [
         "SET NAMES utf8mb4;",
-        "ensure_mes_edhr_execution_list_hide_menu",
+        "ensure_mes_edhr_execution_list_retired",
         "SIGNAL SQLSTATE '45000'",
-        "Missing eDHR batch processing parent menu 900220",
-        "Missing eDHR execution list menu 900023",
-        "`name` = 'eDHR执行列表'",
-        "`permission` = 'mes:pro-batch-record-execution:query'",
-        "`parent_id` = 900220",
-        "`path` = '/mes/pro/feedback/edhr-execution'",
-        "`component` = 'mes/pro/edhr/ExecutionListPage'",
-        "`component_name` = 'MesProFeedbackEdhrExecutionListPage'",
+        "Missing eDHR batch execution replacement menu 900033",
+        "`name` = '已废弃-eDHR执行列表'",
+        "`permission` = 'RETIRED_EDHR_EXECUTION_LIST'",
+        "`path` = '/retired/edhr-execution-list'",
+        "`component` = ''",
+        "`component_name` = 'RETIRED_EDHR_EXECUTION_LIST'",
         "`visible` = b'0'",
+        "`deleted` = b'1'",
+        "DELETE FROM `system_role_menu`",
+        "WHERE `menu_id` = 900023",
+        "`existing_menu`.`menu_id` <> 900023",
+        "`component` = 'mes/pro/edhr-batch/BatchExecutionListPage'",
+        "`component_name` = 'MesProEdhrBatchExecutionListPage'",
     ]
 
     for snippet in required_snippets:
         assert snippet in text
 
-    assert re.search(
-        r"WHERE `id` = 900023[\s\S]*?`name` = 'eDHR执行列表'[\s\S]*?`path` = '/mes/pro/feedback/edhr-execution'",
-        text,
-    )
-    assert re.search(
-        r"UPDATE `system_menu`[\s\S]*?`permission` = 'mes:pro-batch-record-execution:query'[\s\S]*?`component` = 'mes/pro/edhr/ExecutionListPage'[\s\S]*?`visible` = b'0'[\s\S]*?WHERE `id` = 900023",
-        text,
-    )
-    assert not re.search(r"DELETE\s+FROM\s+`?system_(menu|role_menu|tenant_package)`?", text, re.IGNORECASE)
+    assert "/mes/pro/feedback/" + "edhr-execution" not in text
+    assert "mes/pro/edhr/" + "ExecutionListPage" not in text
+    assert "MesProFeedbackEdhr" + "ExecutionListPage" not in text

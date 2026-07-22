@@ -401,7 +401,8 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             throw exception(PRO_ROUTE_ENABLE_NO_PROCESS);
         }
         // 2. 必须有关键工序
-        boolean hasKeyProcess = processList.stream().anyMatch(MesProRouteProcessDO::getKeyFlag);
+        boolean hasKeyProcess = processList.stream()
+                .anyMatch(process -> BooleanUtil.isTrue(process.getKeyFlag()));
         if (BooleanUtil.isFalse(hasKeyProcess)) {
             throw exception(PRO_ROUTE_ENABLE_NO_KEY_PROCESS);
         }

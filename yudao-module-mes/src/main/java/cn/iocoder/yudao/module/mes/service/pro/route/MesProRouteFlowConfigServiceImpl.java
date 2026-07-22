@@ -58,6 +58,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLO
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_CONDITION_CONFIG_MISSING;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_EXECUTION_MODE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_FORM_SLOT_TYPE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_RECORD_CATEGORY_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_REQUIRED_POLICY_INVALID;
@@ -91,6 +92,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     public static final String OWNER_ROLE_PRODUCTION = "PRODUCTION";
     public static final String OWNER_ROLE_QUALITY = "QUALITY";
     public static final String OWNER_ROLE_EQUIPMENT = "EQUIPMENT";
+    private static final String EXECUTION_MODE_SEQUENTIAL = "SEQUENTIAL";
+    private static final String EXECUTION_MODE_PARALLEL = "PARALLEL";
     private static final BigDecimal DEFAULT_PRODUCTION_QUANTITY_FACTOR = new BigDecimal("1.000000");
     private static final String SNAPSHOT_CONFIGS_KEY = "configSnapshots";
     private static final String FLOW_GRAPH_KEY = "flowGraph";
@@ -509,7 +512,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         String configKey = flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH
                 ? BATCH_USE_CONFIGS_KEY : SCHEDULE_USE_CONFIGS_KEY;
         routeCandidateConfigService.saveConfigSnapshot(routeVersion.getId(), configKey,
-                buildCandidateUseConfigSnapshot(routeVersion, configKey, saveReqVO, routeProcessMap.keySet()));
+                buildCandidateUseConfigSnapshot(routeVersion, configKey, flowConfigType,
+                        saveReqVO, routeProcessMap.keySet()));
     }
 
     private MesProRouteVersionDO requireDraftCandidateVersion(Long routeVersionId, Long routeId) {
@@ -549,6 +553,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     private List<MesProRouteFlowProcessConfigSaveReqVO> buildCandidateUseConfigSnapshot(
             MesProRouteVersionDO routeVersion,
             String configKey,
+            MesProRouteFlowConfigTypeEnum flowConfigType,
             MesProRouteFlowConfigSaveReqVO saveReqVO,
             Set<Long> validRouteProcessIds) {
         Map<Long, MesProRouteFlowProcessConfigSaveReqVO> merged = new LinkedHashMap<>();
@@ -565,7 +570,18 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                 merged.put(processConfig.getRouteProcessId(), processConfig);
             }
         }
-        return new ArrayList<>(merged.values());
+        return merged.values().stream()
+                .map(processConfig -> normalizeCandidateUseConfigSnapshot(flowConfigType, processConfig))
+                .toList();
+    }
+
+    private MesProRouteFlowProcessConfigSaveReqVO normalizeCandidateUseConfigSnapshot(
+            MesProRouteFlowConfigTypeEnum flowConfigType,
+            MesProRouteFlowProcessConfigSaveReqVO processConfig) {
+        processConfig.setExecutionMode(resolveExecutionMode(flowConfigType, processConfig.getExecutionMode()));
+        processConfig.setProductionQuantityFactor(resolveProductionQuantityFactor(
+                processConfig.getRouteProcessId(), processConfig.getProductionQuantityFactor()));
+        return processConfig;
     }
 
     private Object resolveExistingCandidateUseConfigSnapshot(MesProRouteVersionDO routeVersion, String configKey) {
@@ -633,7 +649,11 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     }
 
     private String resolveExecutionMode(MesProRouteFlowConfigTypeEnum flowConfigType, String executionMode) {
-        return null;
+        String normalized = StrUtil.blankToDefault(StrUtil.trim(executionMode), EXECUTION_MODE_SEQUENTIAL);
+        if (EXECUTION_MODE_SEQUENTIAL.equals(normalized) || EXECUTION_MODE_PARALLEL.equals(normalized)) {
+            return normalized;
+        }
+        throw exception(PRO_ROUTE_FLOW_CONFIG_EXECUTION_MODE_INVALID);
     }
 
     private BigDecimal resolveProductionQuantityFactor(Long routeProcessId, BigDecimal factor) {

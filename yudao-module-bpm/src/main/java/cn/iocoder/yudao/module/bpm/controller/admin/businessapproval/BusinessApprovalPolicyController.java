@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+import static cn.iocoder.yudao.framework.web.core.util.WebFrameworkUtils.getLoginUserId;
 
 @Tag(name = "管理后台 - 平台业务审批策略")
 @RestController
@@ -68,7 +69,7 @@ public class BusinessApprovalPolicyController {
     @PreAuthorize("@ss.hasPermission('bpm:business-approval-policy:publish')")
     public CommonResult<BusinessApprovalPolicyRespVO> switchPolicyMode(@PathVariable("policyId") Long policyId,
             @Valid @RequestBody BusinessApprovalPolicySwitchModeReqVO reqVO) {
-        return success(policyService.switchPolicyMode(policyId, reqVO));
+        return success(policyService.switchPolicyMode(getLoginUserId(), policyId, reqVO));
     }
 
 }

@@ -218,7 +218,18 @@ function Get-ManifestSha256 {
         [Parameter(Mandatory = $true)][string]$Path
     )
 
-    return ('sha256:' + (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant())
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [System.IO.File]::OpenRead($Path)
+        try {
+            $hashBytes = $sha256.ComputeHash($stream)
+        } finally {
+            $stream.Dispose()
+        }
+    } finally {
+        $sha256.Dispose()
+    }
+    return ('sha256:' + [System.BitConverter]::ToString($hashBytes).Replace('-', '').ToLowerInvariant())
 }
 
 function Add-ManifestDeclaration {

@@ -21,7 +21,7 @@ REQUIRED_EDHR_RELEASE_FEATURE_IDS = [
     "execution-detail/save-submit",
     "approval-workbench/detail-approve-reject",
     "archive-generate-download",
-    "execution-list",
+    "batch-execution",
     "tracking-signature",
     "field-audit",
     "domain-trace",
@@ -30,7 +30,7 @@ REQUIRED_EDHR_RELEASE_FEATURE_IDS = [
 ]
 REQUIRED_EDHR_RELEASE_CHECKED_SCRIPTS = [
     "e2e:edhr:approval-tracking:check",
-    "e2e:edhr:execution-list:check",
+    "e2e:edhr:batch-execution:check",
     "e2e:edhr:tracking-signature:check",
     "e2e:edhr:field-audit:check",
     "e2e:edhr:domain-trace:check",
@@ -39,7 +39,7 @@ REQUIRED_EDHR_RELEASE_CHECKED_SCRIPTS = [
 ]
 REQUIRED_EDHR_RELEASE_CHECKED_E2E_FILES = [
     "tests/e2e/edhr-approval-tracking-real-flow.e2e.js",
-    "tests/e2e/edhr-execution-list-real-flow.e2e.js",
+    "tests/e2e/edhr-batch-execution-real-flow.e2e.js",
     "tests/e2e/edhr-tracking-signature-real-flow.e2e.js",
     "tests/e2e/edhr-field-audit-real-flow.e2e.js",
     "tests/e2e/edhr-domain-trace-real-flow.e2e.js",

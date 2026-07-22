@@ -14,6 +14,9 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
 import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalContext;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequest;
+import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalOrchestrator;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskApproveReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskPageReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskRejectReqVO;
@@ -212,6 +215,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     @Resource
     private BpmProcessInstanceApi processInstanceApi;
     @Resource
+    private BusinessApprovalOrchestrator businessApprovalOrchestrator;
+    @Resource
     private BpmTaskService bpmTaskService;
     @Resource
     private MesProBatchRecordExecutionFieldAuditService fieldAuditService;
@@ -383,7 +388,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         String instanceScope = resolveExecutionInstanceScope(reqVO.getInstanceScope());
         String sharedFormKey = StrUtil.blankToDefault(StrUtil.trim(reqVO.getSharedFormKey()), null);
         MesProRouteProcessDO routeProcess = INSTANCE_SCOPE_BATCH_SHARED.equals(instanceScope)
-                ? null : requireRouteProcess(reqVO.getRouteProcessId(), reqVO.getRouteId(), reqVO.getProcessId());
+                ? resolveBatchSharedTraceRouteProcess(reqVO)
+                : requireRouteProcess(reqVO.getRouteProcessId(), reqVO.getRouteId(), reqVO.getProcessId());
         if (INSTANCE_SCOPE_BATCH_SHARED.equals(instanceScope)
                 && (reqVO.getBatchExecutionId() == null || StrUtil.isBlank(sharedFormKey))) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SHARED_CONTEXT_REQUIRED);
@@ -496,46 +502,24 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                         signatureTimeCommand);
         String snapshotJson = buildApprovalSnapshotJson(execution, approvalContext, domainTrace, now, userId,
                 reviewAssignments);
-        String processInstanceId = processInstanceApi.createProcessInstance(userId,
-                buildProcessCreateReq(execution, approvalContext, domainTrace, snapshotJson, now, userId,
-                        reviewAssignments));
-        if (StrUtil.isBlank(processInstanceId)) {
+        BusinessApprovalRequest approvalRequest = businessApprovalOrchestrator.submit(BusinessApprovalContext.builder()
+                .tenantId(approvalContext.tenantId())
+                .dataDomain("MES")
+                .systemCode("MES")
+                .objectType("EDHR_BATCH_EXECUTION")
+                .objectId(String.valueOf(execution.getId()))
+                .objectVersion(String.valueOf(execution.getRevisionNo()))
+                .actionCode("SUBMIT_REVIEW")
+                .objectState("DRAFT")
+                .applicantUserId(userId)
+                .reason(reqVO.getComment())
+                .startUserSelectAssignees(Map.of(EDHR_APPROVAL_TASK_DEFINITION_KEY,
+                        distinctCandidateUserIds(reviewAssignments)))
+                .variables(buildBusinessApprovalVariables(execution, approvalContext, domainTrace, snapshotJson,
+                        now, userId, submitSignatureId, reqVO.getWorkTaskId(), reviewAssignments))
+                .build());
+        if (approvalRequest == null) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_PROCESS_DEFINITION_NOT_EXISTS);
-        }
-        try {
-            List<MesProEdhrReviewTaskCreateCommand> reviewTaskCommands =
-                    buildReviewTaskCreateCommands(processInstanceId, reviewAssignments);
-            executionSignatureService.attachSubmitSignatureProcessInstance(submitSignatureId, execution.getId(), processInstanceId);
-            executionSignatureService.bindSignatureFieldAuditEvidence(submitSignatureId, execution.getId(),
-                    approvalContext.fieldAuditRevision(), approvalContext.fieldAuditHeadHash(), approvalContext.cellValuesHash());
-            MesProBatchRecordApprovalSnapshotDO snapshot = MesProBatchRecordApprovalSnapshotDO.builder()
-                    .executionId(execution.getId())
-                    .processDefinitionKey(EDHR_PROCESS_DEFINITION_KEY)
-                    .processInstanceId(processInstanceId)
-                    .approvalStatus(APPROVAL_STATUS_SUBMITTED)
-                    .snapshotJson(snapshotJson)
-                    .snapshotHash(DigestUtil.sha256Hex(snapshotJson))
-                    .currentBpmTaskId(null)
-                    .currentTaskDefinitionKey(EDHR_APPROVAL_TASK_DEFINITION_KEY)
-                    .submitSignatureId(submitSignatureId)
-                    .submittedBy(userId)
-                    .submittedAt(now)
-                    .build();
-            approvalSnapshotMapper.insert(snapshot);
-            executionMapper.updateById(new MesProBatchRecordExecutionDO()
-                    .setId(execution.getId())
-                    .setStatus(EXECUTION_STATUS_SUBMITTED)
-                    .setProcessDefinitionKey(EDHR_PROCESS_DEFINITION_KEY)
-                    .setProcessInstanceId(processInstanceId)
-                    .setSubmittedBy(userId)
-                    .setSubmittedAt(now)
-                    .setActiveContextKey(buildActiveContextKey(execution.getWorkOrderId(), execution.getTaskId(),
-                            execution.getRouteProcessId(), execution.getWorkstationId(),
-                            execution.getBatchRecordReportId(), execution.getBatchCode())));
-            workTaskService.createReviewTasks(reqVO.getWorkTaskId(), execution.getId(), reviewTaskCommands);
-        } catch (RuntimeException ex) {
-            cancelCreatedProcessInstance(userId, processInstanceId, execution.getId(), ex);
-            throw ex;
         }
     }
 
@@ -1922,6 +1906,47 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         return reqDTO;
     }
 
+    private Map<String, Object> buildBusinessApprovalVariables(MesProBatchRecordExecutionDO execution,
+                                                               ApprovalExecutionContext approvalContext,
+                                                               MesProBatchRecordDomainTraceDetailRespVO domainTrace,
+                                                               String snapshotJson,
+                                                               LocalDateTime submittedAt,
+                                                               Long submittedBy,
+                                                               Long submitSignatureId,
+                                                               Long workTaskId,
+                                                               List<ReviewSignatureAssignment> reviewAssignments) {
+        Map<String, Object> variables = new LinkedHashMap<>();
+        variables.put("edhrExecutionId", execution.getId());
+        variables.put("edhrExecutionCode", execution.getExecutionCode());
+        variables.put("workOrderId", execution.getWorkOrderId());
+        variables.put("workOrderCode", execution.getWorkOrderCode());
+        variables.put("taskId", execution.getTaskId());
+        variables.put("workTaskId", workTaskId);
+        variables.put("routeProcessId", execution.getRouteProcessId());
+        variables.put("processId", approvalContext.processId());
+        variables.put("processName", approvalContext.processName());
+        variables.put("workstationId", approvalContext.workstationId());
+        variables.put("workstationName", approvalContext.workstationName());
+        variables.put("batchCode", execution.getBatchCode());
+        variables.put("submittedBy", submittedBy);
+        variables.put("submittedAt", submittedAt.toString());
+        variables.put("submitSignatureId", submitSignatureId);
+        variables.put("processDefinitionKey", EDHR_PROCESS_DEFINITION_KEY);
+        variables.put("executionBusinessKey", buildBusinessKey(execution.getId()));
+        variables.put("approvalTaskDefinitionKey", EDHR_APPROVAL_TASK_DEFINITION_KEY);
+        variables.put("executionSnapshotHash", DigestUtil.sha256Hex(approvalContext.executionSnapshotJson()));
+        variables.put("cellValuesHash", approvalContext.cellValuesHash());
+        variables.put("fieldAuditRevision", approvalContext.fieldAuditRevision());
+        variables.put("fieldAuditHeadHash", approvalContext.fieldAuditHeadHash());
+        variables.put("domainTraceSnapshotId", domainTrace.getDomainTraceSnapshotId());
+        variables.put("domainTraceHash", domainTrace.getDomainTraceHash());
+        variables.put("domainTraceStatus", domainTrace.getStatus());
+        variables.put("approvalSnapshotJson", snapshotJson);
+        variables.put("approvalSnapshotHash", DigestUtil.sha256Hex(snapshotJson));
+        variables.put("edhrReviewSignatureCells", toReviewAssignmentJsonArray(reviewAssignments).toJSONString());
+        return variables;
+    }
+
     private String buildApprovalSnapshotJson(MesProBatchRecordExecutionDO execution,
                                              ApprovalExecutionContext approvalContext,
                                              MesProBatchRecordDomainTraceDetailRespVO domainTrace,
@@ -2467,6 +2492,14 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
 
     private MesProRouteProcessDO requireRouteProcess(Long routeProcessId, Long routeId, Long processId) {
         return routeProcessService.resolveFrozenRouteProcess(routeProcessId, routeId, processId);
+    }
+
+    private MesProRouteProcessDO resolveBatchSharedTraceRouteProcess(
+            MesProBatchRecordExecutionOpenOrCreateByContextReqVO reqVO) {
+        if (reqVO.getRouteProcessId() == null && reqVO.getProcessId() == null) {
+            return null;
+        }
+        return requireRouteProcess(reqVO.getRouteProcessId(), reqVO.getRouteId(), reqVO.getProcessId());
     }
 
     private String requireRequestedBatchRecordReportId(String requestedBatchRecordReportId) {

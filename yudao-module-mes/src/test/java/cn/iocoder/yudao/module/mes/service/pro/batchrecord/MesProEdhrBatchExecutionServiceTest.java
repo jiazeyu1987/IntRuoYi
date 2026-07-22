@@ -20,6 +20,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRouteOptionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReviewTimelineRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeAttachmentVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskRespVO;
@@ -1664,6 +1665,55 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void prepareSpecialNodeAttachmentUpload_persistsPendingAttachmentForReload() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-SPECIAL-UPLOAD-RELOAD")
+                .setRouteId(fixture.routeId()));
+        EdhrBatchExecutionTaskRespVO incoming = batch.getTasks().stream()
+                .filter(task -> "INCOMING_INSPECTION_REPORT".equals(task.getNodeType()))
+                .findFirst()
+                .orElseThrow();
+        markBatchOwner(batch.getId(), 188L);
+        byte[] content = "incoming pending reload attachment".getBytes(StandardCharsets.UTF_8);
+        String directory = "edhr/special-nodes/" + batch.getId() + "/" + incoming.getId() + "/attachments";
+        when(fileService.createFileAndReturnId(content, "incoming-reload.pdf", directory, "application/pdf"))
+                .thenReturn(9211L);
+        when(fileService.getFile(9211L)).thenReturn(FileDO.builder()
+                .id(9211L)
+                .configId(28L)
+                .name("incoming-reload.pdf")
+                .path(directory + "/incoming-reload.pdf")
+                .url("http://127.0.0.1:9000/yudao/" + directory + "/incoming-reload.pdf")
+                .type("application/pdf")
+                .size((long) content.length)
+                .build());
+
+        MesProEdhrSpecialNodeAttachmentPrepareUploadResult result;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(188L);
+            result = batchExecutionService.prepareSpecialNodeAttachmentUpload(
+                    new MesProEdhrSpecialNodeAttachmentPrepareUploadCommand()
+                            .setTaskId(incoming.getId())
+                            .setFileName("incoming-reload.pdf")
+                            .setContentType("application/pdf")
+                            .setContent(content));
+        }
+
+        EdhrBatchExecutionTaskRespVO reloadedIncoming = batchExecutionService.get(batch.getId()).getTasks().stream()
+                .filter(task -> Objects.equals(incoming.getId(), task.getId()))
+                .findFirst()
+                .orElseThrow();
+        List<EdhrBatchExecutionSpecialNodeAttachmentVO> pending =
+                reloadedIncoming.getPendingSpecialNodeAttachments();
+        assertEquals(1, pending.size());
+        assertEquals(result.getUploadToken(), pending.get(0).getUploadToken());
+        assertEquals(9211L, pending.get(0).getFileId());
+        assertEquals("incoming-reload.pdf", pending.get(0).getFileName());
+    }
+
+    @Test
     void prepareSpecialNodeAttachmentUpload_allowsApprovedSpecialNodeBeforeRelease() {
         Fixture fixture = insertRouteFixture(true, true);
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
@@ -2833,11 +2883,15 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 sharedTasks.stream().map(MesProEdhrBatchExecutionTaskDO::getSharedFormKey).toList());
         assertEquals(List.of(firstScope, secondScope),
                 sharedTasks.stream().map(MesProEdhrBatchExecutionTaskDO::getFillableScopeJson).toList());
+        MesProEdhrBatchExecutionTaskDO representativeTask = batchTaskMapper.selectByExecutionId(9311L);
+        assertNotNull(representativeTask);
+        assertEquals(sharedTasks.get(0).getId(), representativeTask.getId());
         verify(singleExecutionService, times(1)).openOrCreateByContext(argThat(command ->
                 Objects.equals(created.getId(), command.getBatchExecutionId())
                         && "BATCH_SHARED".equals(command.getInstanceScope())
                         && "IPQC_SHARED".equals(command.getSharedFormKey())
-                        && command.getRouteProcessId() == null));
+                        && Objects.equals(firstProcess.getId(), command.getRouteProcessId())
+                        && Objects.equals(firstProcess.getProcessId(), command.getProcessId())));
     }
 
     @Test

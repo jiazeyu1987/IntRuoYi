@@ -281,11 +281,11 @@ def test_edhr_real_router_menu_pages_are_inserted_under_mes_production_parent() 
 
     for menu_id, path, component, component_name, permission in [
         (
-            900023,
-            "feedback/edhr-execution",
-            "mes/pro/edhr/ExecutionListPage",
-            "MesProFeedbackEdhrExecutionListPage",
-            "mes:pro-batch-record-execution:query",
+            900033,
+            "feedback/edhr-batch-execution",
+            "mes/pro/edhr-batch/BatchExecutionListPage",
+            "MesProEdhrBatchExecutionListPage",
+            "mes:pro-edhr-batch-execution:query",
         ),
         (
             900024,
@@ -337,13 +337,13 @@ def test_edhr_real_router_menu_pages_repair_component_name_with_null_safe_match(
     update_pattern = (
         r"UPDATE `system_menu`"
         r".*?SET `component_name`\s*=\s*CASE `id`"
-        r".*?WHEN 900023 THEN 'MesProFeedbackEdhrExecutionListPage'"
+        r".*?WHEN 900033 THEN 'MesProEdhrBatchExecutionListPage'"
         r".*?WHEN 900024 THEN 'MesProFeedbackEdhrApproval'"
         r".*?WHEN 900025 THEN 'MesProFeedbackEdhrTracking'"
         r".*?WHEN 900026 THEN 'MesProFeedbackEdhrSignatures'"
-        r".*?WHERE `id` IN \(900023, 900024, 900025, 900026\)"
+        r".*?WHERE `id` IN \(900033, 900024, 900025, 900026\)"
         r".*?NOT\s*\(`component_name`\s*<=>\s*CASE `id`"
-        r".*?WHEN 900023 THEN 'MesProFeedbackEdhrExecutionListPage'"
+        r".*?WHEN 900033 THEN 'MesProEdhrBatchExecutionListPage'"
         r".*?WHEN 900024 THEN 'MesProFeedbackEdhrApproval'"
         r".*?WHEN 900025 THEN 'MesProFeedbackEdhrTracking'"
         r".*?WHEN 900026 THEN 'MesProFeedbackEdhrSignatures'"
@@ -362,7 +362,7 @@ def test_edhr_real_router_menu_pages_stay_under_mes_parent_after_permission_pare
         r"UPDATE `system_menu`"
         r".*?SET `parent_id`\s*=\s*5700"
         r".*?`type`\s*=\s*2"
-        r".*?WHERE `id` IN \(900023, 900024, 900025, 900026\)"
+        r".*?WHERE `id` IN \(900033, 900024, 900025, 900026\)"
         r".*?\(`parent_id`\s*<>\s*5700 OR `type`\s*<>\s*2\)"
     )
     assert re.search(page_parent_repair_pattern, text, flags=re.DOTALL | re.IGNORECASE), (
@@ -442,7 +442,7 @@ def test_tenant_packages_with_mes_or_edhr_parent_merge_new_menu_ids() -> None:
         r".*?`id`\s+IN\s*\("
         r"\s*5550\s*,\s*5551\s*,\s*5552\s*,\s*5553\s*,\s*5554\s*,\s*5555\s*,\s*5969\s*,"
         r"\s*900017\s*,\s*900018\s*,\s*900019\s*,\s*900020\s*,\s*900021\s*,\s*900022\s*,"
-        r"\s*900023\s*,\s*900024\s*,\s*900025\s*,\s*900026\s*"
+        r"\s*900033\s*,\s*900024\s*,\s*900025\s*,\s*900026\s*"
         r"\)"
     )
     assert re.search(menu_ids_pattern, text, flags=re.DOTALL | re.IGNORECASE), (

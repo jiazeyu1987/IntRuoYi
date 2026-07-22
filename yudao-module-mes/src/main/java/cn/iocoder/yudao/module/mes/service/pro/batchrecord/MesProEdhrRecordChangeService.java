@@ -17,7 +17,10 @@ public interface MesProEdhrRecordChangeService {
     EdhrRecordChangeRespVO precheckPlatformVoidBatchExecution(EdhrRecordChangeRequestReqVO reqVO);
 
     EdhrRecordChangeRespVO requestPlatformVoidBatchExecution(EdhrRecordChangeRequestReqVO reqVO,
-                                                             String bpmProcessInstanceId);
+                                                              String bpmProcessInstanceId);
+
+    EdhrRecordChangeRespVO executeDirectPlatformVoidBatchExecution(EdhrRecordChangeRequestReqVO reqVO,
+                                                                   Long actorUserId);
 
     EdhrRecordChangeRespVO withdrawVoidBatchExecution(EdhrRecordChangeApproveReqVO reqVO);
 

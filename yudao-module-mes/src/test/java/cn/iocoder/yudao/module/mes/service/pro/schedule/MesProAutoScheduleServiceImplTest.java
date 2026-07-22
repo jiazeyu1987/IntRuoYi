@@ -372,6 +372,8 @@ class MesProAutoScheduleServiceImplTest {
                 .name("WS-1")
                 .processId(300L)
                 .productionLineId(40L)
+                .singleStandardHourlyCapacity(BigDecimal.ONE)
+                .shiftHours(BigDecimal.ONE)
                 .status(0)
                 .build();
         productionLine = MesMdProductionLineDO.builder()
@@ -479,6 +481,26 @@ class MesProAutoScheduleServiceImplTest {
         lenient().when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(Collections.emptyList());
         lenient().when(workstationCapacityService.getCapacityMetrics(any(), any()))
                 .thenReturn(Map.of(30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE)));
+        lenient().when(workstationCapacityService.getCapacityMetricsUsingShiftHours(any()))
+                .thenAnswer(invocation -> {
+                    Collection<MesMdWorkstationDO> workstations = invocation.getArgument(0);
+                    Map<Long, MesMdWorkstationCapacityMetrics> result = new LinkedHashMap<>();
+                    for (MesMdWorkstationDO current : workstations) {
+                        BigDecimal shiftHours = current.getShiftHours() == null ? BigDecimal.ONE : current.getShiftHours();
+                        BigDecimal hourlyCapacity = current.getSingleStandardHourlyCapacity() == null
+                                ? BigDecimal.ONE : current.getSingleStandardHourlyCapacity();
+                        result.put(current.getId(), buildCapacityMetrics(1, 1, BigDecimal.ZERO,
+                                hourlyCapacity.multiply(shiftHours)));
+                    }
+                    return result;
+                });
+        lenient().when(workstationMapper.selectByIds(any())).thenAnswer(invocation -> {
+            Collection<Long> ids = invocation.getArgument(0);
+            if (ids == null) {
+                return Collections.emptyList();
+            }
+            return ids.contains(30L) ? List.of(workstation) : Collections.emptyList();
+        });
         lenient().when(scheduleOrderService.preflight(any())).thenReturn(passPreflightResp());
     }
 
@@ -599,9 +621,18 @@ class MesProAutoScheduleServiceImplTest {
                 .rootProcessFlag(Boolean.FALSE)
                 .build();
         MesProRouteProcessDO latestFirst = MesProRouteProcessDO.builder()
-                .id(30L).routeId(20L).processId(300L).sort(1).build();
+                .id(30L).routeId(20L).processId(300L).workstationId(30L).sort(1).build();
         MesProRouteProcessDO latestSecond = MesProRouteProcessDO.builder()
-                .id(31L).routeId(20L).processId(301L).sort(2).build();
+                .id(31L).routeId(20L).processId(301L).workstationId(31L).sort(2).build();
+        MesMdWorkstationDO secondWorkstation = MesMdWorkstationDO.builder()
+                .id(31L)
+                .name("WS-2")
+                .processId(301L)
+                .productionLineId(40L)
+                .singleStandardHourlyCapacity(BigDecimal.ONE)
+                .shiftHours(BigDecimal.ONE)
+                .status(0)
+                .build();
         when(routeVersionMapper.selectActiveByRouteId(20L)).thenReturn(MesProRouteVersionDO.builder()
                 .id(800L)
                 .routeId(20L)
@@ -632,6 +663,17 @@ class MesProAutoScheduleServiceImplTest {
         doReturn(latestSecond).when(routeProcessService).resolveFrozenRouteProcess(31L, 20L, null);
         doReturn(latestFirst).when(routeProcessService).resolveCurrentRouteProcess(3L, 20L, 300L);
         doReturn(latestSecond).when(routeProcessService).resolveCurrentRouteProcess(4L, 20L, 301L);
+        when(workstationMapper.selectByIds(any())).thenAnswer(invocation -> {
+            Collection<Long> ids = invocation.getArgument(0);
+            List<MesMdWorkstationDO> rows = new ArrayList<>();
+            if (ids.contains(30L)) {
+                rows.add(workstation);
+            }
+            if (ids.contains(31L)) {
+                rows.add(secondWorkstation);
+            }
+            return rows;
+        });
 
         @SuppressWarnings("unchecked")
         List<MesProScheduleOrderProcessDO> result = ReflectionTestUtils.invokeMethod(autoScheduleService,
@@ -652,6 +694,471 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode(), second.getCapacityMode());
         verify(routeVersionMapper).selectActiveByRouteId(20L);
         verify(routeScheduleConfigMapper, never()).selectListByRouteVersionId(700L);
+    }
+
+    @Test
+    void replanPreview_shouldRefreshDailyCapacityLimitFromLatestPublishedRouteConfigWhenSnapshotCapacityIsStale() {
+        workOrder.setQuantity(new BigDecimal("120"));
+        routeProduct.setQuantity(120);
+        routeProcess.setWorkstationId(30L);
+        workstation.setShiftHours(new BigDecimal("8"));
+        shift.setSort(1);
+        shift.setStartTime("00:00");
+        shift.setEndTime("00:00");
+        capacityPlan.setCapacityMinutes(1440);
+        scheduleOrderProcess.setEnabled(Boolean.TRUE);
+        scheduleOrderProcess.setPlannedQuantity(new BigDecimal("120"));
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("120"));
+        scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
+        scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
+        scheduleOrderProcess.setShiftHours(BigDecimal.ZERO);
+        scheduleOrderProcess.setShiftCapacityTotal(BigDecimal.ZERO);
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(700L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(9001L)
+                        .routeVersionId(700L)
+                        .routeProcessId(3L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                        .hourlyCapacity(new BigDecimal("12.5"))
+                        .nightShiftEnabled(Boolean.FALSE)
+                        .build()));
+        MesProCapacityPlanDO nextDayCapacityPlan = MesProCapacityPlanDO.builder()
+                .id(71L)
+                .lineId(40L)
+                .calendarDate(LocalDateTime.of(2026, 5, 15, 0, 0))
+                .shiftId(11L)
+                .capacityMinutes(1440)
+                .enabled(Boolean.TRUE)
+                .build();
+        when(workstationMapper.selectByIds(any())).thenReturn(List.of(workstation));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any()))
+                .thenReturn(List.of(capacityPlan, nextDayCapacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        List<GanttDataRespVO> generatedTasks = preview.getTasks().stream()
+                .filter(task -> Objects.equals(MesBizTypeConstants.PRO_TASK, task.getType()))
+                .toList();
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
+        assertEquals(2, generatedTasks.size());
+        assertEquals(new BigDecimal("100"), generatedTasks.get(0).getQuantity());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 0, 0), generatedTasks.get(0).getStartDate());
+        assertEquals(new BigDecimal("20"), generatedTasks.get(1).getQuantity());
+        assertEquals(LocalDateTime.of(2026, 5, 15, 0, 0), generatedTasks.get(1).getStartDate());
+        assertEquals(new BigDecimal("8"), scheduleOrderProcess.getShiftHours());
+        assertEquals(new BigDecimal("100.0"), scheduleOrderProcess.getShiftCapacityTotal());
+    }
+
+    @Test
+    void refreshScheduleOrderProcessesFromRouteConfig_shouldUseLatestPublishedFiniteHourlyConfigWithoutWorkstation() {
+        scheduleOrderProcess.setEnabled(Boolean.TRUE);
+        scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
+        scheduleOrderProcess.setShiftHours(new BigDecimal("10.5"));
+        scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("10.5"));
+        routeProcess.setWorkstationId(null);
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(700L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(9002L)
+                        .routeVersionId(700L)
+                        .routeProcessId(3L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                        .hourlyCapacity(new BigDecimal("25.714286"))
+                        .nightShiftEnabled(Boolean.FALSE)
+                        .build()));
+
+        @SuppressWarnings("unchecked")
+        List<MesProScheduleOrderProcessDO> refreshed = ReflectionTestUtils.invokeMethod(autoScheduleService,
+                "refreshScheduleOrderProcessesFromRouteConfig", scheduleOrder, List.of(scheduleOrderProcess), false);
+
+        assertNotNull(refreshed);
+        assertEquals(700L, scheduleOrderProcess.getRouteVersionId());
+        assertEquals(9002L, scheduleOrderProcess.getRouteScheduleConfigId());
+        assertEquals(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(), scheduleOrderProcess.getCapacityMode());
+        assertEquals("ROUTE_PROCESS", scheduleOrderProcess.getCapacitySource());
+        assertEquals(new BigDecimal("25.714286"), scheduleOrderProcess.getHourlyCapacityTotal());
+        assertEquals(new BigDecimal("10.5"), scheduleOrderProcess.getShiftHours());
+        assertEquals(new BigDecimal("270.0000030"), scheduleOrderProcess.getShiftCapacityTotal());
+    }
+
+    @Test
+    void replanPreview_shouldUseLatestPublishedUnboundRouteProcessCapacityInsteadOfCurrentProcessWorkstation() {
+        workOrder.setQuantity(new BigDecimal("120"));
+        routeProduct.setQuantity(120);
+        routeProcess.setWorkstationId(null);
+        workstation.setShiftHours(new BigDecimal("8"));
+        shift.setSort(1);
+        shift.setStartTime("08:00");
+        shift.setEndTime("16:00");
+        capacityPlan.setCapacityMinutes(480);
+        scheduleOrderProcess.setEnabled(Boolean.TRUE);
+        scheduleOrderProcess.setPlannedQuantity(new BigDecimal("120"));
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("120"));
+        scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
+        scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
+        scheduleOrderProcess.setShiftHours(new BigDecimal("8"));
+        scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("8"));
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(700L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(9003L)
+                        .routeVersionId(700L)
+                        .routeProcessId(3L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                        .hourlyCapacity(new BigDecimal("12.5"))
+                        .nightShiftEnabled(Boolean.FALSE)
+                        .build()));
+        MesProCapacityPlanDO nextDayCapacityPlan = MesProCapacityPlanDO.builder()
+                .id(72L)
+                .lineId(40L)
+                .calendarDate(LocalDateTime.of(2026, 5, 15, 0, 0))
+                .shiftId(11L)
+                .capacityMinutes(480)
+                .enabled(Boolean.TRUE)
+                .build();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any()))
+                .thenReturn(List.of(capacityPlan, nextDayCapacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        List<GanttDataRespVO> generatedTasks = preview.getTasks().stream()
+                .filter(task -> Objects.equals(MesBizTypeConstants.PRO_TASK, task.getType()))
+                .toList();
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
+        assertEquals(2, generatedTasks.size());
+        assertEquals(new BigDecimal("100"), generatedTasks.get(0).getQuantity());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), generatedTasks.get(0).getStartDate());
+        assertNull(generatedTasks.get(0).getWorkstation());
+        assertEquals(new BigDecimal("20"), generatedTasks.get(1).getQuantity());
+        assertEquals(LocalDateTime.of(2026, 5, 15, 8, 0), generatedTasks.get(1).getStartDate());
+        assertNull(generatedTasks.get(1).getWorkstation());
+    }
+
+    @Test
+    void replanPreview_shouldReserveFeedbackProtectedRouteProcessCapacityWithoutLineKey() {
+        workOrder.setQuantity(new BigDecimal("100"));
+        routeProduct.setQuantity(100);
+        routeProcess.setWorkstationId(null);
+        workstation.setShiftHours(new BigDecimal("8"));
+        shift.setSort(1);
+        shift.setStartTime("08:00");
+        shift.setEndTime("16:00");
+        capacityPlan.setCapacityMinutes(480);
+        scheduleOrderProcess.setEnabled(Boolean.TRUE);
+        scheduleOrderProcess.setPlannedQuantity(new BigDecimal("100"));
+        scheduleOrderProcess.setRemainingQuantity(BigDecimal.ZERO);
+        scheduleOrderProcess.setReportedQuantity(new BigDecimal("80"));
+        scheduleOrderProcess.setCapacitySource("ROUTE_PROCESS");
+        scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        scheduleOrderProcess.setHourlyCapacityTotal(new BigDecimal("12.5"));
+        scheduleOrderProcess.setShiftHours(new BigDecimal("8"));
+        scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("100"));
+        MesProTaskDO feedbackTask = MesProTaskDO.builder()
+                .id(32L)
+                .code("PT-FEEDBACK-CAPACITY")
+                .workOrderId(1L)
+                .workstationId(30L)
+                .routeId(20L)
+                .processId(300L)
+                .itemId(100L)
+                .quantity(new BigDecimal("80"))
+                .startTime(LocalDateTime.of(2026, 5, 14, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 14, 14, 24))
+                .status(0)
+                .build();
+        MesProWorkOrderDO secondWorkOrder = MesProWorkOrderDO.builder()
+                .id(2L)
+                .code("WO-002")
+                .productId(100L)
+                .batchCode("BATCH-SCHEDULE-002")
+                .quantity(new BigDecimal("100"))
+                .clientId(10L)
+                .build();
+        MesProScheduleOrderDO secondScheduleOrder = MesProScheduleOrderDO.builder()
+                .id(502L)
+                .workOrderId(2L)
+                .code("SCH-002")
+                .erpWorkOrderCode("WO-002")
+                .productId(100L)
+                .routeId(20L)
+                .routeVersionId(700L)
+                .routeVersion("V1")
+                .scheduleConfigVersion("V1")
+                .build();
+        MesProScheduleOrderProcessDO secondProcess = MesProScheduleOrderProcessDO.builder()
+                .id(602L)
+                .scheduleOrderId(502L)
+                .routeVersionId(700L)
+                .routeProcessId(3L)
+                .predecessorRouteProcessId(null)
+                .rootProcessFlag(Boolean.TRUE)
+                .processId(300L)
+                .sort(1)
+                .enabled(Boolean.TRUE)
+                .plannedQuantity(new BigDecimal("100"))
+                .remainingQuantity(new BigDecimal("100"))
+                .reportedQuantity(BigDecimal.ZERO)
+                .capacitySource("ROUTE_PROCESS")
+                .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                .hourlyCapacityTotal(new BigDecimal("12.5"))
+                .shiftHours(new BigDecimal("8"))
+                .shiftCapacityTotal(new BigDecimal("100"))
+                .build();
+        MesProCapacityPlanDO nextDayCapacityPlan = MesProCapacityPlanDO.builder()
+                .id(72L)
+                .lineId(40L)
+                .calendarDate(LocalDateTime.of(2026, 5, 15, 0, 0))
+                .shiftId(11L)
+                .capacityMinutes(480)
+                .enabled(Boolean.TRUE)
+                .build();
+        when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(workOrder, secondWorkOrder));
+        when(scheduleOrderMapper.selectByIds(any())).thenReturn(List.of(scheduleOrder, secondScheduleOrder));
+        when(scheduleOrderMapper.selectAutoSchedulableByIds(any())).thenReturn(List.of(scheduleOrder, secondScheduleOrder));
+        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(any())).thenReturn(List.of(scheduleOrder, secondScheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(anyLong())).thenAnswer(invocation ->
+                Objects.equals(invocation.getArgument(0), 502L) ? List.of(secondProcess) : List.of(scheduleOrderProcess));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(
+                buildProductionMaterialListRow(1L, 200L, BigDecimal.ONE),
+                buildProductionMaterialListRow(2L, 200L, BigDecimal.ONE)));
+        stock.setQuantity(new BigDecimal("200"));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any()))
+                .thenReturn(List.of(capacityPlan, nextDayCapacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(feedbackTask));
+        when(taskScheduleExtMapper.selectListByTaskIds(any())).thenReturn(List.of(MesProTaskScheduleExtDO.builder()
+                .taskId(32L)
+                .scheduleOrderId(501L)
+                .scheduleOrderProcessId(601L)
+                .scheduleSource("AUTO")
+                .locked(Boolean.FALSE)
+                .riskStatus("NONE")
+                .build()));
+        when(feedbackMapper.selectListByTaskIds(any())).thenReturn(List.of(MesProFeedbackDO.builder()
+                .id(303L)
+                .taskId(32L)
+                .workOrderId(1L)
+                .status(1)
+                .feedbackQuantity(new BigDecimal("80"))
+                .build()));
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        reqVO.setScheduleOrderIds(List.of(501L, 502L));
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(reqVO);
+
+        List<GanttDataRespVO> generatedTasks = preview.getTasks().stream()
+                .filter(task -> Objects.equals(MesBizTypeConstants.PRO_TASK, task.getType()))
+                .filter(task -> task.getId() != null && task.getId().contains("_preview_"))
+                .toList();
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
+        assertEquals(2, generatedTasks.size());
+        assertEquals(new BigDecimal("20"), generatedTasks.get(0).getQuantity());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), generatedTasks.get(0).getStartDate());
+        assertEquals(new BigDecimal("80"), generatedTasks.get(1).getQuantity());
+        assertEquals(LocalDateTime.of(2026, 5, 15, 8, 0), generatedTasks.get(1).getStartDate());
+    }
+
+    @Test
+    void replanPreview_shouldExtendRouteProcessVirtualWindowsWhenPriorOrdersConsumeDailyCapacity() {
+        workOrder.setQuantity(new BigDecimal("120"));
+        routeProduct.setQuantity(120);
+        routeProcess.setWorkstationId(null);
+        scheduleOrderProcess.setEnabled(Boolean.TRUE);
+        scheduleOrderProcess.setPlannedQuantity(new BigDecimal("120"));
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("120"));
+        scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
+        scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
+        scheduleOrderProcess.setShiftHours(new BigDecimal("8"));
+        scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("8"));
+        MesProWorkOrderDO secondWorkOrder = MesProWorkOrderDO.builder()
+                .id(2L)
+                .code("WO-002")
+                .productId(100L)
+                .batchCode("BATCH-SCHEDULE-002")
+                .quantity(new BigDecimal("120"))
+                .clientId(10L)
+                .build();
+        MesProScheduleOrderDO secondScheduleOrder = MesProScheduleOrderDO.builder()
+                .id(502L)
+                .workOrderId(2L)
+                .code("SCH-002")
+                .erpWorkOrderCode("WO-002")
+                .productId(100L)
+                .routeId(20L)
+                .routeVersionId(700L)
+                .routeVersion("V1")
+                .scheduleConfigVersion("V1")
+                .build();
+        MesProScheduleOrderProcessDO secondProcess = MesProScheduleOrderProcessDO.builder()
+                .id(602L)
+                .scheduleOrderId(502L)
+                .routeVersionId(700L)
+                .routeProcessId(3L)
+                .predecessorRouteProcessId(null)
+                .rootProcessFlag(Boolean.TRUE)
+                .processId(300L)
+                .sort(1)
+                .enabled(Boolean.TRUE)
+                .plannedQuantity(new BigDecimal("120"))
+                .remainingQuantity(new BigDecimal("120"))
+                .reportedQuantity(BigDecimal.ZERO)
+                .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                .hourlyCapacityTotal(BigDecimal.ONE)
+                .shiftHours(new BigDecimal("8"))
+                .shiftCapacityTotal(new BigDecimal("8"))
+                .build();
+        when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(workOrder, secondWorkOrder));
+        when(scheduleOrderMapper.selectByIds(any())).thenReturn(List.of(scheduleOrder, secondScheduleOrder));
+        when(scheduleOrderMapper.selectAutoSchedulableByIds(any())).thenReturn(List.of(scheduleOrder, secondScheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(anyLong())).thenAnswer(invocation ->
+                Objects.equals(invocation.getArgument(0), 502L) ? List.of(secondProcess) : List.of(scheduleOrderProcess));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(
+                buildProductionMaterialListRow(1L, 200L, BigDecimal.ONE),
+                buildProductionMaterialListRow(2L, 200L, BigDecimal.ONE)));
+        stock.setQuantity(new BigDecimal("1000"));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(700L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(9004L)
+                        .routeVersionId(700L)
+                        .routeProcessId(3L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                        .hourlyCapacity(new BigDecimal("12.5"))
+                        .nightShiftEnabled(Boolean.FALSE)
+                        .build()));
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        reqVO.setScheduleOrderIds(List.of(501L, 502L));
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(reqVO);
+
+        List<GanttDataRespVO> generatedTasks = preview.getTasks().stream()
+                .filter(task -> Objects.equals(MesBizTypeConstants.PRO_TASK, task.getType()))
+                .toList();
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
+        assertEquals(4, generatedTasks.size());
+        assertEquals(new BigDecimal("100"), generatedTasks.get(0).getQuantity());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), generatedTasks.get(0).getStartDate());
+        assertEquals(new BigDecimal("20"), generatedTasks.get(1).getQuantity());
+        assertEquals(LocalDateTime.of(2026, 5, 15, 8, 0), generatedTasks.get(1).getStartDate());
+        assertEquals(new BigDecimal("80"), generatedTasks.get(2).getQuantity());
+        assertEquals(LocalDateTime.of(2026, 5, 15, 9, 36), generatedTasks.get(2).getStartDate());
+        assertEquals(new BigDecimal("40"), generatedTasks.get(3).getQuantity());
+        assertEquals(LocalDateTime.of(2026, 5, 16, 8, 0), generatedTasks.get(3).getStartDate());
+    }
+
+    @Test
+    void replanPreview_shouldKeepSearchingRouteProcessWindowsForLargeOrderAfterPriorRouteProcessCapacityUse() {
+        workOrder.setQuantity(new BigDecimal("100"));
+        routeProduct.setQuantity(100);
+        routeProcess.setWorkstationId(null);
+        scheduleOrderProcess.setEnabled(Boolean.TRUE);
+        scheduleOrderProcess.setPlannedQuantity(new BigDecimal("100"));
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("100"));
+        scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
+        scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
+        scheduleOrderProcess.setShiftHours(new BigDecimal("10.5"));
+        scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("10.5"));
+        MesProWorkOrderDO secondWorkOrder = MesProWorkOrderDO.builder()
+                .id(2L)
+                .code("WO-002")
+                .productId(100L)
+                .batchCode("BATCH-SCHEDULE-002")
+                .quantity(new BigDecimal("1000"))
+                .clientId(10L)
+                .build();
+        MesProScheduleOrderDO secondScheduleOrder = MesProScheduleOrderDO.builder()
+                .id(502L)
+                .workOrderId(2L)
+                .code("SCH-002")
+                .erpWorkOrderCode("WO-002")
+                .productId(100L)
+                .routeId(20L)
+                .routeVersionId(700L)
+                .routeVersion("V1")
+                .scheduleConfigVersion("V1")
+                .build();
+        MesProScheduleOrderProcessDO secondProcess = MesProScheduleOrderProcessDO.builder()
+                .id(602L)
+                .scheduleOrderId(502L)
+                .routeVersionId(700L)
+                .routeProcessId(3L)
+                .predecessorRouteProcessId(null)
+                .rootProcessFlag(Boolean.TRUE)
+                .processId(300L)
+                .sort(1)
+                .enabled(Boolean.TRUE)
+                .plannedQuantity(new BigDecimal("1000"))
+                .remainingQuantity(new BigDecimal("1000"))
+                .reportedQuantity(BigDecimal.ZERO)
+                .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                .hourlyCapacityTotal(BigDecimal.ONE)
+                .shiftHours(new BigDecimal("10.5"))
+                .shiftCapacityTotal(new BigDecimal("10.5"))
+                .build();
+        when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(workOrder, secondWorkOrder));
+        when(scheduleOrderMapper.selectByIds(any())).thenReturn(List.of(scheduleOrder, secondScheduleOrder));
+        when(scheduleOrderMapper.selectAutoSchedulableByIds(any())).thenReturn(List.of(scheduleOrder, secondScheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(anyLong())).thenAnswer(invocation ->
+                Objects.equals(invocation.getArgument(0), 502L) ? List.of(secondProcess) : List.of(scheduleOrderProcess));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(
+                buildProductionMaterialListRow(1L, 200L, BigDecimal.ONE),
+                buildProductionMaterialListRow(2L, 200L, BigDecimal.ONE)));
+        stock.setQuantity(new BigDecimal("2000"));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(700L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(9005L)
+                        .routeVersionId(700L)
+                        .routeProcessId(3L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                        .hourlyCapacity(new BigDecimal("70.476190"))
+                        .nightShiftEnabled(Boolean.FALSE)
+                        .build()));
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        reqVO.setScheduleOrderIds(List.of(501L, 502L));
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(reqVO);
+
+        List<GanttDataRespVO> generatedTasks = preview.getTasks().stream()
+                .filter(task -> Objects.equals(MesBizTypeConstants.PRO_TASK, task.getType()))
+                .toList();
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
+        assertEquals(0, new BigDecimal("1100").compareTo(generatedTasks.stream()
+                .map(GanttDataRespVO::getQuantity)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)));
+        Map<LocalDate, BigDecimal> quantityByDate = generatedTasks.stream()
+                .collect(Collectors.groupingBy(task -> task.getStartDate().toLocalDate(), LinkedHashMap::new,
+                        Collectors.reducing(BigDecimal.ZERO, GanttDataRespVO::getQuantity, BigDecimal::add)));
+        assertTrue(quantityByDate.values().stream()
+                .allMatch(quantity -> quantity.compareTo(new BigDecimal("740")) <= 0), quantityByDate.toString());
+        assertTrue(quantityByDate.keySet().stream()
+                .anyMatch(date -> date.isAfter(LocalDate.of(2026, 5, 14))), quantityByDate.toString());
     }
 
     @Test
@@ -3328,6 +3835,9 @@ class MesProAutoScheduleServiceImplTest {
     @Test
     void replanPreview_shouldRefreshNightShiftFromRouteConfigWhenScheduleOrderSnapshotIsStale() {
         workOrder.setQuantity(new BigDecimal("12"));
+        routeProcess.setWorkstationId(30L);
+        scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        scheduleOrderProcess.setHourlyCapacityTotal(new BigDecimal("12"));
         shift.setSort(1);
         MesCalPlanShiftDO middleShift = MesCalPlanShiftDO.builder()
                 .id(12L)

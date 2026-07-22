@@ -68,11 +68,12 @@ public class MesProRouteVersionController {
     }
 
     @PostMapping("/submit")
-    @Operation(summary = "提交工艺路线候选版本发布确认")
+    @Operation(summary = "提交工艺路线候选版本发布审批")
     @Parameter(name = "id", description = "候选路线版本编号", required = true)
     @PreAuthorize("@ss.hasPermission('mes:pro-route:version-submit')")
     public CommonResult<MesProRouteVersionRespVO> submitCandidate(@RequestParam("id") Long id) {
-        return success(BeanUtils.toBean(workflowService.submitCandidate(id), MesProRouteVersionRespVO.class));
+        return success(BeanUtils.toBean(businessApprovalSubmitService.submitAndPublishCandidate(id),
+                MesProRouteVersionRespVO.class));
     }
 
     @PostMapping("/withdraw")
@@ -99,11 +100,12 @@ public class MesProRouteVersionController {
         return success(BeanUtils.toBean(workflowService.cancelCandidate(id), MesProRouteVersionRespVO.class));
     }
 
-    @PostMapping("/publish")
-    @Operation(summary = "发布工艺路线候选版本")
+    @PostMapping("/submit-publish")
+    @Operation(summary = "提交工艺路线候选版本发布审批")
     @Parameter(name = "id", description = "候选路线版本编号", required = true)
-    @PreAuthorize("@ss.hasPermission('mes:pro-route:version-publish')")
-    public CommonResult<MesProRouteVersionRespVO> publishCandidate(@RequestParam("id") Long id) {
-        return success(BeanUtils.toBean(businessApprovalSubmitService.publishCandidate(id), MesProRouteVersionRespVO.class));
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:version-submit')")
+    public CommonResult<MesProRouteVersionRespVO> submitAndPublishCandidate(@RequestParam("id") Long id) {
+        return success(BeanUtils.toBean(businessApprovalSubmitService.submitAndPublishCandidate(id),
+                MesProRouteVersionRespVO.class));
     }
 }

@@ -1076,6 +1076,11 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         if (configByRouteProcessId.isEmpty()) {
             return processes;
         }
+        Map<Long, MesProRouteProcessDO> latestRouteProcessById =
+                buildRouteProcessById(latestRouteProcessByConfigRouteProcessId.values());
+        Map<Long, LatestPublishedCapacitySnapshot> capacitySnapshotByRouteProcessId =
+                buildLatestPublishedCapacitySnapshotByRouteProcessId(configByRouteProcessId,
+                        latestRouteProcessById, buildScheduleOrderProcessByRouteProcessId(processes));
         for (MesProScheduleOrderProcessDO process : processes) {
             if (process == null || process.getRouteProcessId() == null) {
                 continue;
@@ -1084,20 +1089,284 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             if (config == null) {
                 continue;
             }
-            boolean changed = isRouteScheduleSnapshotChanged(process, config);
+            LatestPublishedCapacitySnapshot capacitySnapshot =
+                    capacitySnapshotByRouteProcessId.get(process.getRouteProcessId());
+            boolean changed = isRouteScheduleSnapshotChanged(process, config)
+                    || isRouteScheduleCapacitySnapshotChanged(process, capacitySnapshot);
             process.setRouteVersionId(routeVersionId);
             process.setRouteScheduleConfigId(config.getId());
             process.setCapacityMode(config.getCapacityMode());
-            process.setHourlyCapacityTotal(config.getHourlyCapacity());
             process.setInfiniteDurationQuantityFactor(config.getInfiniteDurationQuantityFactor());
             process.setInfiniteDurationBaseMinutes(config.getInfiniteDurationBaseMinutes());
             process.setNightShiftEnabled(Boolean.TRUE.equals(config.getNightShiftEnabled()));
             process.setCalendarRuleId(config.getCalendarRuleId());
+            applyLatestPublishedCapacitySnapshot(process, capacitySnapshot);
             if (persistRouteConfigSnapshot && changed) {
                 persistRouteScheduleConfigSnapshot(process);
             }
         }
         return processes;
+    }
+
+    private Map<Long, MesProRouteProcessDO> buildRouteProcessById(Collection<MesProRouteProcessDO> routeProcesses) {
+        return Optional.ofNullable(routeProcesses).orElse(Collections.emptyList()).stream()
+                .filter(routeProcess -> routeProcess != null && routeProcess.getId() != null)
+                .collect(Collectors.toMap(MesProRouteProcessDO::getId, routeProcess -> routeProcess,
+                        (left, right) -> left, LinkedHashMap::new));
+    }
+
+    private Map<Long, MesProScheduleOrderProcessDO> buildScheduleOrderProcessByRouteProcessId(
+            Collection<MesProScheduleOrderProcessDO> processes) {
+        return Optional.ofNullable(processes).orElse(Collections.emptyList()).stream()
+                .filter(process -> process != null && process.getRouteProcessId() != null)
+                .collect(Collectors.toMap(MesProScheduleOrderProcessDO::getRouteProcessId, process -> process,
+                        (left, right) -> left, LinkedHashMap::new));
+    }
+
+    private Map<Long, LatestPublishedCapacitySnapshot> buildLatestPublishedCapacitySnapshotByRouteProcessId(
+            Map<Long, MesProRouteScheduleConfigDO> configByRouteProcessId,
+            Map<Long, MesProRouteProcessDO> routeProcessById,
+            Map<Long, MesProScheduleOrderProcessDO> scheduleOrderProcessByRouteProcessId) {
+        if (configByRouteProcessId.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Long, MesMdWorkstationDO> workstationByRouteProcessId =
+                loadLatestPublishedWorkstationByRouteProcessId(configByRouteProcessId, routeProcessById);
+        Map<Long, MesMdWorkstationCapacityMetrics> metricsByWorkstationId =
+                loadLatestPublishedCapacityMetrics(configByRouteProcessId, workstationByRouteProcessId);
+        Map<Long, LatestPublishedCapacitySnapshot> result = new LinkedHashMap<>();
+        for (Map.Entry<Long, MesProRouteScheduleConfigDO> entry : configByRouteProcessId.entrySet()) {
+            MesProRouteProcessDO routeProcess = routeProcessById.get(entry.getKey());
+            MesMdWorkstationDO workstation = workstationByRouteProcessId.get(entry.getKey());
+            MesMdWorkstationCapacityMetrics metrics = workstation == null
+                    ? null : metricsByWorkstationId.get(workstation.getId());
+            result.put(entry.getKey(), buildLatestPublishedCapacitySnapshot(
+                    entry.getValue(), routeProcess, workstation, metrics,
+                    scheduleOrderProcessByRouteProcessId.get(entry.getKey())));
+        }
+        return result;
+    }
+
+    private Map<Long, MesMdWorkstationDO> loadLatestPublishedWorkstationByRouteProcessId(
+            Map<Long, MesProRouteScheduleConfigDO> configByRouteProcessId,
+            Map<Long, MesProRouteProcessDO> routeProcessById) {
+        if (CollUtil.isEmpty(configByRouteProcessId)) {
+            return Collections.emptyMap();
+        }
+        Set<Long> workstationIds = new LinkedHashSet<>();
+        for (Map.Entry<Long, MesProRouteScheduleConfigDO> entry : configByRouteProcessId.entrySet()) {
+            MesProRouteProcessDO routeProcess = routeProcessById.get(entry.getKey());
+            if (routeProcess == null || routeProcess.getId() == null) {
+                continue;
+            }
+            if (routeProcess.getWorkstationId() == null) {
+                if (requiresLatestPublishedWorkstation(entry.getValue())) {
+                    throw exception(PRO_AUTO_SCHEDULE_WORKSTATION_REQUIRED);
+                }
+                continue;
+            }
+            workstationIds.add(routeProcess.getWorkstationId());
+        }
+        List<MesMdWorkstationDO> workstations = CollUtil.isEmpty(workstationIds)
+                ? Collections.emptyList()
+                : ObjUtil.defaultIfNull(workstationMapper.selectByIds(new ArrayList<>(workstationIds)),
+                Collections.emptyList());
+        normalizeLatestPublishedWorkstationProcessIds(routeProcessById.values(), workstations);
+        Map<Long, MesMdWorkstationDO> workstationById = workstations.stream()
+                .filter(workstation -> workstation != null && workstation.getId() != null)
+                .collect(Collectors.toMap(MesMdWorkstationDO::getId, workstation -> workstation,
+                        (left, right) -> left, LinkedHashMap::new));
+        Map<Long, MesMdWorkstationDO> result = new LinkedHashMap<>();
+        for (Map.Entry<Long, MesProRouteScheduleConfigDO> entry : configByRouteProcessId.entrySet()) {
+            MesProRouteProcessDO routeProcess = routeProcessById.get(entry.getKey());
+            if (routeProcess == null || routeProcess.getId() == null) {
+                continue;
+            }
+            if (routeProcess.getWorkstationId() == null && !requiresLatestPublishedWorkstation(entry.getValue())) {
+                continue;
+            }
+            MesMdWorkstationDO workstation = workstationById.get(routeProcess.getWorkstationId());
+            if (workstation == null || !Objects.equals(CommonStatusEnum.ENABLE.getStatus(), workstation.getStatus())) {
+                throw exception(PRO_AUTO_SCHEDULE_WORKSTATION_REQUIRED);
+            }
+            if (!Objects.equals(workstation.getProcessId(), routeProcess.getProcessId())) {
+                throw exception(PRO_WORKSTATION_PROCESS_MISMATCH);
+            }
+            result.put(routeProcess.getId(), workstation);
+        }
+        return result;
+    }
+
+    private boolean requiresLatestPublishedWorkstation(MesProRouteScheduleConfigDO config) {
+        return config == null
+                || !MesProScheduleCapacityModeEnum.isManualOverrideLike(config.getCapacityMode());
+    }
+
+    private void normalizeLatestPublishedWorkstationProcessIds(Collection<MesProRouteProcessDO> routeProcesses,
+                                                               List<MesMdWorkstationDO> workstations) {
+        Set<Long> processIds = Optional.ofNullable(routeProcesses).orElse(Collections.emptyList()).stream()
+                .map(MesProRouteProcessDO::getProcessId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (CollUtil.isEmpty(processIds) || CollUtil.isEmpty(workstations)) {
+            return;
+        }
+        Map<Long, Long> processIdentityMap = ObjUtil.defaultIfNull(
+                routeProcessService.getProcessIdentityMap(processIds), Collections.emptyMap());
+        workstations.forEach(workstation -> {
+            Long currentProcessId = processIdentityMap.get(workstation.getProcessId());
+            if (currentProcessId != null) {
+                workstation.setProcessId(currentProcessId);
+            }
+        });
+    }
+
+    private Map<Long, MesMdWorkstationCapacityMetrics> loadLatestPublishedCapacityMetrics(
+            Map<Long, MesProRouteScheduleConfigDO> configByRouteProcessId,
+            Map<Long, MesMdWorkstationDO> workstationByRouteProcessId) {
+        List<MesMdWorkstationDO> resourceWorkstations = configByRouteProcessId.entrySet().stream()
+                .filter(entry -> entry.getValue() != null
+                        && !MesProScheduleCapacityModeEnum.isManualOverrideLike(entry.getValue().getCapacityMode()))
+                .map(entry -> workstationByRouteProcessId.get(entry.getKey()))
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (CollUtil.isEmpty(resourceWorkstations)) {
+            return Collections.emptyMap();
+        }
+        return ObjUtil.defaultIfNull(workstationCapacityService.getCapacityMetricsUsingShiftHours(resourceWorkstations),
+                Collections.emptyMap());
+    }
+
+    private LatestPublishedCapacitySnapshot buildLatestPublishedCapacitySnapshot(
+            MesProRouteScheduleConfigDO config,
+            MesProRouteProcessDO routeProcess,
+            MesMdWorkstationDO workstation,
+            MesMdWorkstationCapacityMetrics metrics,
+            MesProScheduleOrderProcessDO scheduleOrderProcess) {
+        if (config == null || routeProcess == null) {
+            throw exception(PRO_AUTO_SCHEDULE_WORKSTATION_REQUIRED);
+        }
+        BigDecimal shiftHours = requireLatestPublishedShiftHours(routeProcess, workstation, scheduleOrderProcess);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("routeScheduleConfigId", config.getId());
+        payload.put("routeProcessId", routeProcess.getId());
+        payload.put("processId", routeProcess.getProcessId());
+        if (workstation != null) {
+            payload.put("workstationId", workstation.getId());
+            payload.put("workstationCode", workstation.getCode());
+            payload.put("workstationName", workstation.getName());
+            payload.put("productionLineId", workstation.getProductionLineId());
+        }
+        payload.put("capacityMode", config.getCapacityMode());
+        payload.put("configVersion", config.getConfigVersion());
+        payload.put("shiftHours", shiftHours);
+        payload.put("nightShiftEnabled", Boolean.TRUE.equals(config.getNightShiftEnabled()));
+        payload.put("calendarRuleId", config.getCalendarRuleId());
+
+        if (MesProScheduleCapacityModeEnum.isManualOverrideLike(config.getCapacityMode())) {
+            BigDecimal hourlyCapacity = ObjUtil.defaultIfNull(config.getHourlyCapacity(), BigDecimal.ZERO);
+            if (hourlyCapacity.compareTo(BigDecimal.ZERO) <= 0) {
+                throw exception(PRO_AUTO_SCHEDULE_CAPACITY_REQUIRED);
+            }
+            BigDecimal shiftCapacity = hourlyCapacity.multiply(shiftHours);
+            payload.put("capacitySource", CAPACITY_SOURCE_ROUTE_PROCESS);
+            payload.put("hourlyCapacityTotal", hourlyCapacity);
+            payload.put("shiftCapacityTotal", shiftCapacity);
+            return new LatestPublishedCapacitySnapshot(CAPACITY_SOURCE_ROUTE_PROCESS, hourlyCapacity,
+                    shiftHours, shiftCapacity, JsonUtils.toJsonString(payload));
+        }
+
+        MesMdWorkstationCapacityMetrics checkedMetrics =
+                requireLatestPublishedCapacityMetrics(routeProcess, workstation, metrics);
+        BigDecimal shiftCapacity = ObjUtil.defaultIfNull(checkedMetrics.getTodayCapacity(), BigDecimal.ZERO);
+        BigDecimal hourlyCapacity = shiftCapacity.compareTo(BigDecimal.ZERO) <= 0
+                ? BigDecimal.ZERO
+                : shiftCapacity.divide(shiftHours, 8, RoundingMode.HALF_UP).stripTrailingZeros();
+        String capacitySource = resolveLatestPublishedCapacitySource(checkedMetrics);
+        payload.put("capacitySource", capacitySource);
+        payload.put("hourlyCapacityTotal", hourlyCapacity);
+        payload.put("shiftCapacityTotal", shiftCapacity);
+        payload.put("machineryStandardHourlyCapacity", checkedMetrics.getMachineryStandardHourlyCapacity());
+        payload.put("configuredWorkerCount", checkedMetrics.getConfiguredWorkerCount());
+        payload.put("currentWorkerCount", checkedMetrics.getCurrentWorkerCount());
+        if (MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(config.getCapacityMode())) {
+            payload.put("infiniteDurationQuantityFactor", config.getInfiniteDurationQuantityFactor());
+            payload.put("infiniteDurationBaseMinutes", config.getInfiniteDurationBaseMinutes());
+        }
+        return new LatestPublishedCapacitySnapshot(capacitySource, hourlyCapacity, shiftHours, shiftCapacity,
+                JsonUtils.toJsonString(payload));
+    }
+
+    private BigDecimal requireLatestPublishedShiftHours(MesProRouteProcessDO routeProcess,
+                                                        MesMdWorkstationDO workstation,
+                                                        MesProScheduleOrderProcessDO scheduleOrderProcess) {
+        BigDecimal shiftHours = workstation != null ? workstation.getShiftHours() : null;
+        if ((shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0)
+                && scheduleOrderProcess != null) {
+            shiftHours = scheduleOrderProcess.getShiftHours();
+        }
+        if (shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0) {
+            throw exception(PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED, routeProcess.getId(),
+                    workstation == null ? null : workstation.getId());
+        }
+        return shiftHours;
+    }
+
+    private MesMdWorkstationCapacityMetrics requireLatestPublishedCapacityMetrics(
+            MesProRouteProcessDO routeProcess,
+            MesMdWorkstationDO workstation,
+            MesMdWorkstationCapacityMetrics metrics) {
+        if (metrics == null || metrics.getTodayCapacity() == null
+                || metrics.getTodayCapacity().compareTo(BigDecimal.ZERO) <= 0) {
+            throw exception(PRO_AUTO_SCHEDULE_CAPACITY_REQUIRED);
+        }
+        return metrics;
+    }
+
+    private String resolveLatestPublishedCapacitySource(MesMdWorkstationCapacityMetrics metrics) {
+        return metrics.getMachineryStandardHourlyCapacity() != null
+                && metrics.getMachineryStandardHourlyCapacity().compareTo(BigDecimal.ZERO) > 0
+                ? CAPACITY_SOURCE_MACHINE : CAPACITY_SOURCE_WORKER;
+    }
+
+    private boolean isRouteScheduleCapacitySnapshotChanged(MesProScheduleOrderProcessDO process,
+                                                           LatestPublishedCapacitySnapshot capacitySnapshot) {
+        return capacitySnapshot == null
+                || !Objects.equals(process.getCapacitySource(), capacitySnapshot.capacitySource)
+                || !Objects.equals(process.getHourlyCapacityTotal(), capacitySnapshot.hourlyCapacityTotal)
+                || !Objects.equals(process.getShiftHours(), capacitySnapshot.shiftHours)
+                || !Objects.equals(process.getShiftCapacityTotal(), capacitySnapshot.shiftCapacityTotal)
+                || !Objects.equals(process.getResourceSnapshotJson(), capacitySnapshot.resourceSnapshotJson);
+    }
+
+    private void applyLatestPublishedCapacitySnapshot(MesProScheduleOrderProcessDO process,
+                                                      LatestPublishedCapacitySnapshot capacitySnapshot) {
+        process.setCapacitySource(capacitySnapshot.capacitySource);
+        process.setHourlyCapacityTotal(capacitySnapshot.hourlyCapacityTotal);
+        process.setShiftHours(capacitySnapshot.shiftHours);
+        process.setShiftCapacityTotal(capacitySnapshot.shiftCapacityTotal);
+        process.setResourceSnapshotJson(capacitySnapshot.resourceSnapshotJson);
+    }
+
+    private static final class LatestPublishedCapacitySnapshot {
+        private final String capacitySource;
+        private final BigDecimal hourlyCapacityTotal;
+        private final BigDecimal shiftHours;
+        private final BigDecimal shiftCapacityTotal;
+        private final String resourceSnapshotJson;
+
+        private LatestPublishedCapacitySnapshot(String capacitySource,
+                                                BigDecimal hourlyCapacityTotal,
+                                                BigDecimal shiftHours,
+                                                BigDecimal shiftCapacityTotal,
+                                                String resourceSnapshotJson) {
+            this.capacitySource = capacitySource;
+            this.hourlyCapacityTotal = hourlyCapacityTotal;
+            this.shiftHours = shiftHours;
+            this.shiftCapacityTotal = shiftCapacityTotal;
+            this.resourceSnapshotJson = resourceSnapshotJson;
+        }
     }
 
     private void normalizeScheduleOrderProcessIdentities(MesProScheduleOrderDO scheduleOrder,
@@ -1246,10 +1515,14 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         updateObj.setId(process.getId());
         updateObj.setRouteVersionId(process.getRouteVersionId());
         updateObj.setRouteScheduleConfigId(process.getRouteScheduleConfigId());
+        updateObj.setCapacitySource(process.getCapacitySource());
         updateObj.setCapacityMode(process.getCapacityMode());
         updateObj.setHourlyCapacityTotal(process.getHourlyCapacityTotal());
         updateObj.setInfiniteDurationQuantityFactor(process.getInfiniteDurationQuantityFactor());
         updateObj.setInfiniteDurationBaseMinutes(process.getInfiniteDurationBaseMinutes());
+        updateObj.setShiftHours(process.getShiftHours());
+        updateObj.setShiftCapacityTotal(process.getShiftCapacityTotal());
+        updateObj.setResourceSnapshotJson(process.getResourceSnapshotJson());
         updateObj.setNightShiftEnabled(process.getNightShiftEnabled());
         updateObj.setCalendarRuleId(process.getCalendarRuleId());
         scheduleOrderProcessMapper.updateById(updateObj);
@@ -2029,8 +2302,9 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     "已有有效任务缺少工序，无法计算已占日产能"));
             return;
         }
-        Long lineId = resolveTaskLineId(computation, task);
-        if (task.getWorkstationId() != null && lineId == null) {
+        boolean routeProcessDailyCapacity = isRouteProcessDailyCapacity(scheduleOrderProcess);
+        Long lineId = resolveTaskCapacityLedgerLineId(computation, task, scheduleOrderProcess);
+        if (!routeProcessDailyCapacity && task.getWorkstationId() != null && lineId == null) {
             computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_CAPACITY, task.getWorkOrderId(),
                     processId, task.getWorkstationId(), null,
                     "已有有效任务工作站缺少产线，无法计算已占日产能"));
@@ -2050,6 +2324,21 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             BigDecimal dailyQuantity = calculateDailyTaskQuantity(task, cursor);
             ledger.reserve(lineId, processId, cursor, scheduleOrderProcess, dailyQuantity);
         }
+    }
+
+    private Long resolveTaskCapacityLedgerLineId(ScheduleComputation computation,
+                                                 MesProTaskDO task,
+                                                 MesProScheduleOrderProcessDO scheduleOrderProcess) {
+        if (isRouteProcessDailyCapacity(scheduleOrderProcess)) {
+            return null;
+        }
+        return resolveTaskLineId(computation, task);
+    }
+
+    private boolean isRouteProcessDailyCapacity(MesProScheduleOrderProcessDO scheduleOrderProcess) {
+        return scheduleOrderProcess != null
+                && CAPACITY_SOURCE_ROUTE_PROCESS.equals(scheduleOrderProcess.getCapacitySource())
+                && hasDailyProcessCapacityLimit(scheduleOrderProcess);
     }
 
     private MesProScheduleOrderDO resolveSeedScheduleOrder(ScheduleComputation computation,
@@ -2494,11 +2783,31 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         DailyProcessCapacityLedger ledgerSnapshot = capacityLedger == null
                 ? computation.processCapacityLedger
                 : capacityLedger;
+        if (shouldUseRouteProcessCapacityCandidate(routeProcess, scheduleOrderProcess, requiredLineId)) {
+            ProcessLineCandidate routeProcessCandidate = simulateRouteProcessCandidate(computation, workOrder, routeProduct,
+                    routeProcess, scheduleOrderProcess, processScheduleQuantity, ledgerSnapshot.copy());
+            if (hasFailureIssues(routeProcessCandidate)) {
+                computation.issues.addAll(routeProcessCandidate.failureIssues);
+                return null;
+            }
+            return routeProcessCandidate;
+        }
         return schedulePlanner.selectBestProcessLineCandidate(computation, routeProcess, requiredLineId,
                 lineId -> simulateProcessLineCandidate(computation, workOrder, routeProduct, routeProcess,
                         scheduleOrderProcess, processScheduleQuantity, lineId, ledgerSnapshot.copy()),
                 () -> simulateRouteProcessCandidate(computation, workOrder, routeProduct, routeProcess,
                         scheduleOrderProcess, processScheduleQuantity, ledgerSnapshot.copy()));
+    }
+
+    private boolean shouldUseRouteProcessCapacityCandidate(MesProRouteProcessDO routeProcess,
+                                                           MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                           Long requiredLineId) {
+        return requiredLineId == null
+                && routeProcess != null
+                && routeProcess.getWorkstationId() == null
+                && scheduleOrderProcess != null
+                && CAPACITY_SOURCE_ROUTE_PROCESS.equals(scheduleOrderProcess.getCapacitySource())
+                && hasDailyProcessCapacityLimit(scheduleOrderProcess);
     }
 
     private ProcessLineCandidate simulateRouteProcessCandidate(ScheduleComputation computation,
@@ -2526,7 +2835,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         String businessLineName = buildScheduleRouteLineLabel(computation, routeProduct.getRouteId());
         String businessLineCode = buildScheduleRouteLineCode(computation, routeProduct.getRouteId());
         BigDecimal targetQuantity = normalizeScheduledQuantity(processScheduleQuantity, workOrder.getQuantity());
-        int windowSearchMinutes = calculateRouteProcessWindowSearchMinutes(scheduleOrderProcess, targetQuantity, requiredMinutes);
+        int windowSearchMinutes = calculateRouteProcessWindowSearchMinutes(routeProcess, scheduleOrderProcess,
+                targetQuantity, requiredMinutes, availableFrom, capacityLedger);
         List<ShiftWindow> processWindows = capacityWindowAllocator.buildRouteProcessShiftWindows(
                 scheduleOrderProcess, availableFrom, windowSearchMinutes,
                 date -> resolveCalendarShiftMode(computation, date, scheduleOrderProcess));
@@ -2762,9 +3072,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 + " 天仍未找到足够产线计划产能，" + quantityText + " 件无法全部排产";
     }
 
-    private int calculateRouteProcessWindowSearchMinutes(MesProScheduleOrderProcessDO scheduleOrderProcess,
+    private int calculateRouteProcessWindowSearchMinutes(MesProRouteProcessDO routeProcess,
+                                                         MesProScheduleOrderProcessDO scheduleOrderProcess,
                                                          BigDecimal targetQuantity,
-                                                         int requiredMinutes) {
+                                                         int requiredMinutes,
+                                                         LocalDateTime availableFrom,
+                                                         DailyProcessCapacityLedger capacityLedger) {
         if (!hasDailyProcessCapacityLimit(scheduleOrderProcess) || targetQuantity == null
                 || targetQuantity.compareTo(BigDecimal.ZERO) <= 0) {
             return requiredMinutes;
@@ -2773,12 +3086,34 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         if (dailyWindowMinutes <= 0) {
             return requiredMinutes;
         }
-        BigDecimal dailyCapacity = scheduleOrderProcess.getShiftCapacityTotal();
-        int requiredDays = targetQuantity
-                .divide(dailyCapacity, 0, RoundingMode.CEILING)
-                .intValue();
+        int requiredDays = calculateRouteProcessCapacitySearchDays(routeProcess, scheduleOrderProcess,
+                targetQuantity, availableFrom, capacityLedger);
         long capacityLimitedMinutes = (long) requiredDays * dailyWindowMinutes;
         return (int) Math.min(Integer.MAX_VALUE, Math.max((long) requiredMinutes, capacityLimitedMinutes));
+    }
+
+    private int calculateRouteProcessCapacitySearchDays(MesProRouteProcessDO routeProcess,
+                                                        MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                        BigDecimal targetQuantity,
+                                                        LocalDateTime availableFrom,
+                                                        DailyProcessCapacityLedger capacityLedger) {
+        BigDecimal remainingQuantity = targetQuantity;
+        Long processId = routeProcess == null ? null : routeProcess.getProcessId();
+        LocalDate startDate = availableFrom == null ? null : availableFrom.toLocalDate();
+        if (processId == null || startDate == null || capacityLedger == null) {
+            throw new IllegalStateException("路线工序日产能窗口搜索缺少必要上下文");
+        }
+        for (int dayOffset = 0; dayOffset < LINE_CAPACITY_SEARCH_DAY_LIMIT; dayOffset++) {
+            LocalDate planDate = startDate.plusDays(dayOffset);
+            BigDecimal remainingDailyCapacity = capacityLedger.remaining(null, processId, planDate, scheduleOrderProcess);
+            if (remainingDailyCapacity != null && remainingDailyCapacity.compareTo(BigDecimal.ZERO) > 0) {
+                remainingQuantity = remainingQuantity.subtract(remainingDailyCapacity.setScale(0, RoundingMode.FLOOR));
+            }
+            if (remainingQuantity.compareTo(BigDecimal.ZERO) <= 0) {
+                return dayOffset + 1;
+            }
+        }
+        return LINE_CAPACITY_SEARCH_DAY_LIMIT;
     }
 
     private boolean hasDailyProcessCapacityLimit(MesProScheduleOrderProcessDO scheduleOrderProcess) {

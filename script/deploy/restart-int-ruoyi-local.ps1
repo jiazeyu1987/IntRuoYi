@@ -385,6 +385,47 @@ THEN 1 ELSE 0 END;
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260626_dcc_access_rule_manual_binding.sql'
     },
     [PSCustomObject]@{
+        Name = 'MES route version approval BPM user assignment seed'
+        ProbeSql = @'
+SELECT CASE WHEN EXISTS (
+  SELECT 1
+  FROM `ACT_GE_BYTEARRAY` AS `b`
+  WHERE `b`.`ID_` = 'rv-approval-bpmn-tenant-122'
+    AND LOCATE('<flowable:candidateStrategy>30</flowable:candidateStrategy>', CONVERT(`b`.`BYTES_` USING utf8mb4)) > 0
+    AND LOCATE(CAST((
+      SELECT `u`.`id`
+      FROM `system_users` AS `u`
+      WHERE `u`.`tenant_id` = 122
+        AND `u`.`username` = 'aoteman'
+        AND `u`.`deleted` = b'0'
+      LIMIT 1
+    ) AS CHAR), CONVERT(`b`.`BYTES_` USING utf8mb4)) > 0
+) THEN 1 ELSE 0 END;
+'@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260717_mes_route_version_approval_bpm_seed.sql'
+    },
+    [PSCustomObject]@{
+        Name = 'MES route version BPM publish policy seed'
+        ProbeSql = @'
+SELECT CASE WHEN (
+  SELECT COUNT(*)
+  FROM `bpm_business_approval_policy`
+  WHERE `tenant_id` = 122
+    AND `data_domain` = 'MES'
+    AND `system_code` = 'MES'
+    AND `object_type` = 'ROUTE_VERSION'
+    AND `action_code` = 'PUBLISH'
+    AND `object_state` = 'DRAFT'
+    AND `policy_mode` = 'BPM_REQUIRED'
+    AND COALESCE(`process_definition_key`, '') = 'mes-route-version-approval-v1'
+    AND `effect_executor_code` = 'MES_ROUTE_VERSION_PUBLISH'
+    AND `status` = 'PUBLISHED'
+    AND `deleted` = b'0'
+) = 1 THEN 1 ELSE 0 END;
+'@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260721_mes_route_version_publish_business_approval_policy_seed.sql'
+    },
+    [PSCustomObject]@{
         Name = 'Form template obsolete BPM process seed'
         ProbeSql = @'
 SELECT CASE WHEN

@@ -68,6 +68,13 @@ public class MesProAutoScheduleController {
         return success(autoScheduleService.replanApply(reqVO));
     }
 
+    @GetMapping("/apply/latest-success")
+    @Operation(summary = "查询最近一次成功排产时间")
+    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:query')")
+    public CommonResult<MesProLatestScheduleApplyRespVO> getLatestSuccessfulScheduleApply() {
+        return success(autoScheduleService.getLatestSuccessfulScheduleApply());
+    }
+
     @GetMapping("/replan/explanation/latest")
     @Operation(summary = "查询最近一次成功重排说明")
     @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")

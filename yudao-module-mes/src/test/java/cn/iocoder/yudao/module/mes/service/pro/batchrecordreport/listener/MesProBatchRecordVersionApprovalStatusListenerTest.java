@@ -87,6 +87,21 @@ class MesProBatchRecordVersionApprovalStatusListenerTest {
                 null);
     }
 
+    @Test
+    void businessApprovalBusinessKey_shouldBeIgnoredByLegacyListener() {
+        BpmProcessInstanceStatusEvent event = batchRecordVersionEvent(BpmProcessInstanceStatusEnum.APPROVE.getStatus())
+                .setBusinessKey("BUSINESS_APPROVAL:3001");
+
+        listener.onApplicationEvent(event);
+
+        verify(batchRecordReportService, never()).handleBatchRecordVersionApprovalCallback(
+                "batch-version-process-1001",
+                "BPM-batch-version-process-1001-2",
+                "APPROVED",
+                null,
+                null);
+    }
+
     private static BpmProcessInstanceStatusEvent batchRecordVersionEvent(Integer status) {
         return new BpmProcessInstanceStatusEvent(new Object())
                 .setId("batch-version-process-1001")

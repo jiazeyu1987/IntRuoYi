@@ -250,6 +250,25 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public EdhrRecordChangeRespVO executeDirectPlatformVoidBatchExecution(EdhrRecordChangeRequestReqVO reqVO,
+                                                                         Long actorUserId) {
+        validateReason(reqVO.getReasonCategory(), reqVO.getReasonText());
+        MesProEdhrBatchExecutionDO batch = requireBatchExecution(reqVO.getBatchExecutionId());
+        requireReleaseActionUnlocked(batch.getId());
+        if (Integer.valueOf(BATCH_STATUS_VOIDED).equals(batch.getStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+        }
+        assertNoOpenBatchChange(batch.getId(), CHANGE_TYPE_VOID);
+
+        Long signatureId = recordBatchVoidRequestSignature(batch, actorUserId, reqVO.getPassword(), reqVO.getComment());
+        MesProEdhrBatchExecutionArchiveDO archive = latestBatchArchive(batch.getId());
+        MesProEdhrRecordChangeEventDO event = buildBatchVoidChangeEvent(reqVO, batch, archive, signatureId, actorUserId);
+        changeEventMapper.insert(event);
+        return approveVoidBatchExecutionByBpm(event, null, actorUserId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public EdhrRecordChangeRespVO withdrawVoidBatchExecution(EdhrRecordChangeApproveReqVO reqVO) {
         MesProEdhrRecordChangeEventDO event = requireChangeEvent(reqVO.getChangeEventId());
         if (!CHANGE_TYPE_VOID.equals(event.getChangeType()) || !TARGET_SCOPE_BATCH.equals(event.getTargetScope())

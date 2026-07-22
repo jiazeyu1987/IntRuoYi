@@ -530,7 +530,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             }
             BigDecimal dailyQuantity = ObjUtil.defaultIfNull(calculateDailyQuantity(row, selectedDate), BigDecimal.ZERO);
             accumulator.scheduledQuantity = accumulator.scheduledQuantity.add(dailyQuantity);
-            if (row.resourceLineId != null && hasPositive(row.shiftCapacityTotal)) {
+            if (hasPositive(row.shiftCapacityTotal)) {
                 accumulator.maxCapacityByLine.merge(row.resourceLineId, row.shiftCapacityTotal,
                         (left, right) -> left.compareTo(right) >= 0 ? left : right);
             }

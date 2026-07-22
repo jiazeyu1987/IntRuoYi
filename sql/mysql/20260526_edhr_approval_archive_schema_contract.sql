@@ -169,8 +169,8 @@ DROP PROCEDURE IF EXISTS ensure_edhr_approval_archive_schema_contract;
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900023, 'eDHR执行列表', 'mes:pro-batch-record-execution:query', 2, 991, 5700, 'feedback/edhr-execution', 'ep:list', 'mes/pro/edhr/ExecutionListPage', 'MesProFeedbackEdhrExecutionListPage', 0, b'1', b'1', b'1', 'edhr-approval-contract', NOW(), 'edhr-approval-contract', NOW(), b'0'
-WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900023 OR `path` = 'feedback/edhr-execution');
+SELECT 900033, 'eDHR批次执行', 'mes:pro-edhr-batch-execution:query', 2, 991, 5700, 'feedback/edhr-batch-execution', 'ep:document-checked', 'mes/pro/edhr-batch/BatchExecutionListPage', 'MesProEdhrBatchExecutionListPage', 0, b'1', b'1', b'1', 'edhr-approval-contract', NOW(), 'edhr-approval-contract', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900033 OR `path` = 'feedback/edhr-batch-execution');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
@@ -189,16 +189,16 @@ WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900026 OR `path` = 'f
 
 UPDATE `system_menu`
 SET `component_name` = CASE `id`
-        WHEN 900023 THEN 'MesProFeedbackEdhrExecutionListPage'
+        WHEN 900033 THEN 'MesProEdhrBatchExecutionListPage'
         WHEN 900024 THEN 'MesProFeedbackEdhrApproval'
         WHEN 900025 THEN 'MesProFeedbackEdhrTracking'
         WHEN 900026 THEN 'MesProFeedbackEdhrSignatures'
       END,
     `updater` = 'edhr-approval-contract',
     `update_time` = NOW()
-WHERE `id` IN (900023, 900024, 900025, 900026)
+WHERE `id` IN (900033, 900024, 900025, 900026)
   AND NOT (`component_name` <=> CASE `id`
-        WHEN 900023 THEN 'MesProFeedbackEdhrExecutionListPage'
+        WHEN 900033 THEN 'MesProEdhrBatchExecutionListPage'
         WHEN 900024 THEN 'MesProFeedbackEdhrApproval'
         WHEN 900025 THEN 'MesProFeedbackEdhrTracking'
         WHEN 900026 THEN 'MesProFeedbackEdhrSignatures'
@@ -209,7 +209,7 @@ SET `parent_id` = 5700,
     `type` = 2,
     `updater` = 'edhr-approval-contract',
     `update_time` = NOW()
-WHERE `id` IN (900023, 900024, 900025, 900026)
+WHERE `id` IN (900033, 900024, 900025, 900026)
   AND (`parent_id` <> 5700 OR `type` <> 2);
 
 INSERT INTO `system_menu`
@@ -293,7 +293,7 @@ BEGIN
     AND `id` IN (
         5550, 5551, 5552, 5553, 5554, 5555, 5969,
         900017, 900018, 900019, 900020, 900021, 900022,
-        900023, 900024, 900025, 900026
+        900033, 900024, 900025, 900026
     );
 
   IF (SELECT COUNT(*) FROM `tmp_edhr_approval_permission_menu_ids`) <> 17 THEN

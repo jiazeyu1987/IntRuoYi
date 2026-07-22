@@ -61,7 +61,7 @@ VALUES (
     NOW(3),
     NOW(3),
     1,
-    '{"icon":null,"description":"Admin tenant eDHR approval flow","type":10,"formType":20,"formId":null,"formCustomCreatePath":"/mes/pro/feedback/edhr-execution","formCustomViewPath":"/mes/pro/feedback/edhr-approval/detail","visible":true,"startUserIds":[1],"startDeptIds":null,"managerUserIds":[1],"sort":1779780843594,"allowCancelRunningProcess":null,"allowWithdrawTask":null,"processIdRule":null,"autoApprovalType":null,"titleSetting":null,"summarySetting":null,"processBeforeTriggerSetting":null,"processAfterTriggerSetting":null,"taskBeforeTriggerSetting":null,"taskAfterTriggerSetting":null,"printTemplateSetting":null}',
+    '{"icon":null,"description":"Admin tenant eDHR approval flow","type":10,"formType":20,"formId":null,"formCustomCreatePath":"/mes/pro/feedback/edhr-batch-execution","formCustomViewPath":"/mes/pro/feedback/edhr-approval/detail","visible":true,"startUserIds":[1],"startDeptIds":null,"managerUserIds":[1],"sort":1779780843594,"allowCancelRunningProcess":null,"allowWithdrawTask":null,"processIdRule":null,"autoApprovalType":null,"titleSetting":null,"summarySetting":null,"processBeforeTriggerSetting":null,"processAfterTriggerSetting":null,"taskBeforeTriggerSetting":null,"taskAfterTriggerSetting":null,"printTemplateSetting":null}',
     '6b667314-70f9-4bc0-8f15-eb27d3ab5556',
     '479cc5fc-40d4-4179-9010-73b0539665c0',
     NULL,
@@ -147,7 +147,7 @@ VALUES (
     NULL,
     NULL,
     NULL,
-    '/mes/pro/feedback/edhr-execution',
+    '/mes/pro/feedback/edhr-batch-execution',
     '/mes/pro/feedback/edhr-approval/detail',
     NULL,
     b'1',
@@ -220,7 +220,7 @@ SET bytearray.BYTES_ = CONVERT(@edhr_approval_v1_parallel_bpmn USING BINARY)
 WHERE model.KEY_ = 'mes-edhr-approval-v1';
 
 UPDATE bpm_process_definition_info
-SET form_custom_create_path = '/mes/pro/feedback/edhr-execution',
+SET form_custom_create_path = '/mes/pro/feedback/edhr-batch-execution',
     form_custom_view_path = '/mes/pro/feedback/edhr-approval/detail',
     update_time = NOW()
 WHERE process_definition_id LIKE 'mes-edhr-approval-v1:%';

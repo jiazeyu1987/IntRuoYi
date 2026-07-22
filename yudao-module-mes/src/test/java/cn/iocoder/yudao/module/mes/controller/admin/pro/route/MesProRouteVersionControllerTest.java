@@ -34,38 +34,56 @@ class MesProRouteVersionControllerTest {
     private MesProRouteVersionController controller;
 
     @Test
-    void publishCandidate_shouldDelegateToPlatformBusinessApprovalAndReturnCurrentVersion() {
-        LocalDateTime publishedTime = LocalDateTime.of(2026, 7, 15, 15, 30);
-        MesProRouteVersionDO published = MesProRouteVersionDO.builder()
+    void submitCandidate_shouldDelegateToPlatformBusinessApprovalWithoutSignatureAndReturnPendingVersion() {
+        LocalDateTime submittedTime = LocalDateTime.of(2026, 7, 22, 9, 30);
+        MesProRouteVersionDO pending = MesProRouteVersionDO.builder()
                 .id(1002L)
                 .routeId(10L)
                 .versionNo("R-001-V2")
-                .active(Boolean.TRUE)
-                .lifecycleStatus("ACTIVE")
+                .active(Boolean.FALSE)
+                .lifecycleStatus("PENDING_APPROVAL")
                 .sourceRouteVersionId(1001L)
-                .publishedTime(publishedTime)
+                .submittedTime(submittedTime)
                 .build();
-        when(businessApprovalSubmitService.publishCandidate(1002L)).thenReturn(published);
+        when(businessApprovalSubmitService.submitAndPublishCandidate(1002L)).thenReturn(pending);
 
-        CommonResult<MesProRouteVersionRespVO> response = controller.publishCandidate(1002L);
+        CommonResult<MesProRouteVersionRespVO> response = controller.submitCandidate(1002L);
 
         MesProRouteVersionRespVO data = response.getData();
         assertEquals(1002L, data.getId());
         assertEquals(10L, data.getRouteId());
         assertEquals("R-001-V2", data.getVersionNo());
-        assertEquals(Boolean.TRUE, data.getActive());
-        assertEquals("ACTIVE", data.getLifecycleStatus());
+        assertEquals(Boolean.FALSE, data.getActive());
+        assertEquals("PENDING_APPROVAL", data.getLifecycleStatus());
         assertEquals(1001L, data.getSourceRouteVersionId());
-        assertEquals(publishedTime, data.getPublishedTime());
-        verify(businessApprovalSubmitService).publishCandidate(1002L);
+        assertEquals(submittedTime, data.getSubmittedTime());
+        verify(businessApprovalSubmitService).submitAndPublishCandidate(1002L);
     }
 
     @Test
-    void publishCandidate_requiresRouteVersionPublishPermission() throws Exception {
-        Method method = MesProRouteVersionController.class.getDeclaredMethod("publishCandidate", Long.class);
+    void submitCandidate_requiresRouteVersionSubmitPermission() throws Exception {
+        Method method = MesProRouteVersionController.class.getDeclaredMethod("submitCandidate", Long.class);
 
-        assertEquals("@ss.hasPermission('mes:pro-route:version-publish')",
+        assertEquals("@ss.hasPermission('mes:pro-route:version-submit')",
                 method.getAnnotation(PreAuthorize.class).value());
+    }
+
+    @Test
+    void submitAndPublishCandidate_shouldDelegateOneClickApprovalSubmitWithoutSignature() {
+        MesProRouteVersionDO pending = MesProRouteVersionDO.builder()
+                .id(1002L)
+                .routeId(10L)
+                .versionNo("R-001-V2")
+                .active(Boolean.FALSE)
+                .lifecycleStatus("PENDING_APPROVAL")
+                .sourceRouteVersionId(1001L)
+                .build();
+        when(businessApprovalSubmitService.submitAndPublishCandidate(1002L)).thenReturn(pending);
+
+        CommonResult<MesProRouteVersionRespVO> response = controller.submitAndPublishCandidate(1002L);
+
+        assertEquals("PENDING_APPROVAL", response.getData().getLifecycleStatus());
+        verify(businessApprovalSubmitService).submitAndPublishCandidate(1002L);
     }
 
     @Test
@@ -91,7 +109,6 @@ class MesProRouteVersionControllerTest {
         when(workflowService.listByRouteId(20L)).thenReturn(List.of(draft));
         when(workflowService.getVersion(2002L)).thenReturn(draft);
         when(workflowService.createCandidate(createReqVO)).thenReturn(draft);
-        when(workflowService.submitCandidate(2002L)).thenReturn(draft);
         when(workflowService.withdrawCandidate(2002L)).thenReturn(draft);
         when(workflowService.reopenRejectedCandidate(2002L)).thenReturn(draft);
         when(workflowService.cancelCandidate(2002L)).thenReturn(draft);
@@ -100,9 +117,6 @@ class MesProRouteVersionControllerTest {
         assertEquals(1, controller.listByRouteId(20L).getData().size());
         assertEquals(2002L, controller.getVersion(2002L).getData().getId());
         assertEquals("DRAFT", controller.createCandidate(createReqVO).getData().getLifecycleStatus());
-        MesProRouteVersionRespVO submitted = controller.submitCandidate(2002L).getData();
-        assertEquals("DRAFT", submitted.getLifecycleStatus());
-        assertEquals("fbede791-8138-11f1-80b5-00155d3585b8", submitted.getApprovalProcessInstanceId());
         assertEquals("DRAFT", controller.withdrawCandidate(2002L).getData().getLifecycleStatus());
         assertEquals("DRAFT", controller.reopenRejectedCandidate(2002L).getData().getLifecycleStatus());
         assertEquals("DRAFT", controller.cancelCandidate(2002L).getData().getLifecycleStatus());
@@ -134,6 +148,9 @@ class MesProRouteVersionControllerTest {
                         .getAnnotation(PreAuthorize.class).value());
         assertEquals("@ss.hasPermission('mes:pro-route:version-cancel')",
                 MesProRouteVersionController.class.getDeclaredMethod("cancelCandidate", Long.class)
+                        .getAnnotation(PreAuthorize.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-route:version-submit')",
+                MesProRouteVersionController.class.getDeclaredMethod("submitAndPublishCandidate", Long.class)
                         .getAnnotation(PreAuthorize.class).value());
     }
 }

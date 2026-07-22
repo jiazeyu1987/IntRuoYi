@@ -11,10 +11,12 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 
 @Component
+@Transactional(rollbackFor = Exception.class)
 public class MesProRouteVersionBusinessApprovalEffectExecutor implements BusinessApprovalEffectExecutor {
 
     public static final String EXECUTOR_CODE = "MES_ROUTE_VERSION_PUBLISH";
@@ -42,8 +44,24 @@ public class MesProRouteVersionBusinessApprovalEffectExecutor implements Busines
     public BusinessApprovalEffectResult executeDirect(BusinessApprovalContext context,
                                                       BusinessApprovalRequest request) {
         requireRouteVersionPublishContext(context);
-        MesProRouteVersionDO published = lifecycleService.publishCandidate(parseRouteVersionId(context),
-                requireActorUserId(context.getApplicantUserId(), "applicantUserId"));
+        MesProRouteVersionDO candidate = requireVersionWithStatus(context,
+                MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
+        Long applicantUserId = requireActorUserId(context.getApplicantUserId(), "applicantUserId");
+        platformAdapter.recordSubmitted(candidate, applicantUserId, null);
+        LocalDateTime submittedTime = LocalDateTime.now();
+        MesProRouteVersionDO update = new MesProRouteVersionDO();
+        update.setId(candidate.getId());
+        update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH);
+        update.setSubmittedBy(applicantUserId);
+        update.setSubmittedTime(submittedTime);
+        update.setApprovalProcessInstanceId(null);
+        requireUpdated(routeVersionMapper.updateById(update), "direct approve route version");
+        candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH);
+        candidate.setSubmittedBy(applicantUserId);
+        candidate.setSubmittedTime(submittedTime);
+        candidate.setApprovalProcessInstanceId(null);
+        platformAdapter.recordApproved(candidate, applicantUserId, directEventKey(request));
+        MesProRouteVersionDO published = lifecycleService.publishCandidate(parseRouteVersionId(context), applicantUserId);
         return BusinessApprovalEffectResult.completed(published.getLifecycleStatus());
     }
 
@@ -52,7 +70,7 @@ public class MesProRouteVersionBusinessApprovalEffectExecutor implements Busines
                                                     BusinessApprovalRequest request) {
         requireRouteVersionPublishContext(context);
         MesProRouteVersionDO candidate = requireVersionWithStatus(context,
-                MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH);
+                MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
         Long applicantUserId = requireActorUserId(context.getApplicantUserId(), "applicantUserId");
         String processInstanceId = requireProcessInstanceId(request);
         MesProRouteVersionDO update = new MesProRouteVersionDO();
@@ -128,7 +146,7 @@ public class MesProRouteVersionBusinessApprovalEffectExecutor implements Busines
         if (context == null
                 || !OBJECT_TYPE.equals(context.getObjectType())
                 || !ACTION_CODE.equals(context.getActionCode())
-                || !MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH.equals(context.getObjectState())) {
+                || !MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(context.getObjectState())) {
             throw new BusinessApprovalException(BusinessApprovalErrorCode.BUSINESS_APPROVAL_CONTEXT_INVALID,
                     "MES route version publish approval context is invalid");
         }
@@ -178,6 +196,14 @@ public class MesProRouteVersionBusinessApprovalEffectExecutor implements Busines
 
     private String terminalEventKey(BusinessApprovalRequest request, String terminalStatus) {
         return "BUSINESS_APPROVAL:" + requireProcessInstanceId(request) + ":" + terminalStatus;
+    }
+
+    private String directEventKey(BusinessApprovalRequest request) {
+        if (request == null || request.getRequestId() == null) {
+            throw new BusinessApprovalException(BusinessApprovalErrorCode.BUSINESS_APPROVAL_CONTEXT_INVALID,
+                    "MES route version direct approval request id is required");
+        }
+        return "BUSINESS_APPROVAL:" + request.getRequestId() + ":DIRECT_APPROVED";
     }
 
     private void requireUpdated(int updated, String action) {

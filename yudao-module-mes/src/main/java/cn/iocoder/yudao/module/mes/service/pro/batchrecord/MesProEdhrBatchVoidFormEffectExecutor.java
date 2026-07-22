@@ -40,8 +40,14 @@ public class MesProEdhrBatchVoidFormEffectExecutor
                     "EDHR_BATCH_VOID executor only accepts MES EDHR_BATCH_EXECUTION VOID actions");
         }
         try {
-            EdhrRecordChangeRespVO event = recordChangeService.handleVoidBatchExecutionApprovalCallback(requiredProcessInstanceId(instance),
-                    null, "APPROVED", null, instance.getApplicantUserId());
+            EdhrRecordChangeRespVO event;
+            if (instance.getBpmBinding() == null || StrUtil.isBlank(instance.getBpmBinding().getProcessInstanceId())) {
+                event = recordChangeService.executeDirectPlatformVoidBatchExecution(toRequest(instance),
+                        instance.getApplicantUserId());
+            } else {
+                event = recordChangeService.handleVoidBatchExecutionApprovalCallback(requiredProcessInstanceId(instance),
+                        null, "APPROVED", null, instance.getApplicantUserId());
+            }
             if (event == null || event.getId() == null) {
                 throw new IllegalStateException("Missing eDHR batch void domain event id");
             }

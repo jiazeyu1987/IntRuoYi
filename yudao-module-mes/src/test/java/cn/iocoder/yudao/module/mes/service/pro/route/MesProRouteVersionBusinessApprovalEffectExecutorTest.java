@@ -13,11 +13,15 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.annotation.Transactional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -47,12 +51,42 @@ class MesProRouteVersionBusinessApprovalEffectExecutorTest {
     }
 
     @Test
-    void directExecutionPublishesCandidateWithApplicantUser() {
+    void terminalApprovalEffectsRunInSingleRollbackTransaction() {
+        Transactional transactional = MesProRouteVersionBusinessApprovalEffectExecutor.class
+                .getAnnotation(Transactional.class);
+
+        assertNotNull(transactional);
+        assertEquals(1, transactional.rollbackFor().length);
+        assertEquals(Exception.class, transactional.rollbackFor()[0]);
+    }
+
+    @Test
+    void directExecutionMovesDraftToReadyAndPublishesCandidateWithApplicantUser() {
+        when(routeVersionMapper.selectById(1001L)).thenReturn(draftVersion());
+        when(routeVersionMapper.updateById(any(MesProRouteVersionDO.class))).thenReturn(1);
         when(lifecycleService.publishCandidate(1001L, 501L)).thenReturn(activeVersion());
+        doAnswer(invocation -> {
+            MesProRouteVersionDO submitted = invocation.getArgument(0);
+            assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT, submitted.getLifecycleStatus());
+            return null;
+        }).when(platformAdapter).recordSubmitted(any(MesProRouteVersionDO.class), eq(501L), isNull());
 
         BusinessApprovalEffectResult result = executor.executeDirect(context(), request());
 
         assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE, result.getResultState());
+        verify(platformAdapter).recordSubmitted(any(MesProRouteVersionDO.class), eq(501L), isNull());
+        ArgumentCaptor<MesProRouteVersionDO> updateCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(routeVersionMapper).updateById(updateCaptor.capture());
+        assertEquals(1001L, updateCaptor.getValue().getId());
+        assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH,
+                updateCaptor.getValue().getLifecycleStatus());
+        assertEquals(501L, updateCaptor.getValue().getSubmittedBy());
+        assertNotNull(updateCaptor.getValue().getSubmittedTime());
+        ArgumentCaptor<MesProRouteVersionDO> approvedCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(platformAdapter).recordApproved(approvedCaptor.capture(), eq(501L),
+                eq("BUSINESS_APPROVAL:2001:DIRECT_APPROVED"));
+        assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH,
+                approvedCaptor.getValue().getLifecycleStatus());
         verify(lifecycleService).publishCandidate(1001L, 501L);
     }
 
@@ -80,7 +114,7 @@ class MesProRouteVersionBusinessApprovalEffectExecutorTest {
 
     @Test
     void markPendingPersistsDomainPendingStateWithoutPublishing() {
-        when(routeVersionMapper.selectById(1001L)).thenReturn(readyVersion());
+        when(routeVersionMapper.selectById(1001L)).thenReturn(draftVersion());
         when(routeVersionMapper.updateById(any(MesProRouteVersionDO.class))).thenReturn(1);
 
         BusinessApprovalEffectResult result = executor.markPending(context(), requestWithProcessInstance());
@@ -146,7 +180,7 @@ class MesProRouteVersionBusinessApprovalEffectExecutorTest {
                 .objectId("1001")
                 .objectVersion("V2")
                 .actionCode("PUBLISH")
-                .objectState(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH)
+                .objectState(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
                 .applicantUserId(501L)
                 .reason("publish route version")
                 .build();
@@ -168,13 +202,13 @@ class MesProRouteVersionBusinessApprovalEffectExecutorTest {
                 .build();
     }
 
-    private static MesProRouteVersionDO readyVersion() {
+    private static MesProRouteVersionDO draftVersion() {
         return MesProRouteVersionDO.builder()
                 .id(1001L)
                 .routeId(9001L)
                 .versionNo("V2")
                 .active(Boolean.FALSE)
-                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
                 .sourceRouteVersionId(1000L)
                 .build();
     }

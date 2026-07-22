@@ -6,8 +6,8 @@ import com.alibaba.fastjson.JSONObject;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
-import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
-import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalContext;
+import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalOrchestrator;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRuleVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesReqVO;
@@ -57,7 +57,6 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -79,8 +78,10 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     private static final String ROUTE_GOVERNANCE_DUPLICATE_BLOCKED = "DUPLICATE_BLOCKED";
     public static final String BATCH_RECORD_VERSION_APPROVAL_PROCESS_DEFINITION_KEY =
             "mes-batch-record-version-approval-v1";
-    private static final String BATCH_RECORD_VERSION_APPROVAL_BUSINESS_TYPE =
-            "BATCH_RECORD_VERSION_APPROVAL";
+    private static final String DATA_DOMAIN = "MES";
+    private static final String SYSTEM_CODE = "MES";
+    private static final String BATCH_RECORD_VERSION_OBJECT_TYPE = "BATCH_RECORD_VERSION";
+    private static final String PUBLISH_ACTION_CODE = "PUBLISH";
 
     static final String FIXED_SAMPLE_KEY = "FIXED_DOC";
     static final int JIMU_REPORT_NAME_MAX_LENGTH = 50;
@@ -138,7 +139,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     @Resource
     private MesProBatchRecordFormProfileRegistry formProfileRegistry;
     @Resource
-    private BpmProcessInstanceApi bpmProcessInstanceApi;
+    private BusinessApprovalOrchestrator businessApprovalOrchestrator;
     @Autowired(required = false)
     private List<MesProBatchRecordRouteRecognizer> routeRecognizers = List.of();
 
@@ -597,7 +598,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             } else if (!upgradeImport) {
                 activateInitialVersionWithoutApproval(targetVersion);
             } else if (approvalSubmitterUserId != null) {
-                submitPrecheckVersionForApproval(targetVersion, approvalSubmitterUserId);
+                targetVersion = submitPrecheckVersionForApproval(targetVersion, approvalSubmitterUserId);
             }
         }
         RouteDisplay routeDisplay = routeResult == null && targetVersion != null
@@ -989,11 +990,11 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_NOT_EXISTS,
                     versionId);
         }
-        submitPrecheckVersionForApproval(version, actorUserId);
-        return approvalResult(version, null, null, "SUBMITTED");
+        MesProBatchRecordVersionDO submittedVersion = submitPrecheckVersionForApproval(version, actorUserId);
+        return approvalResult(submittedVersion, null, null, "SUBMITTED");
     }
 
-    private void submitPrecheckVersionForApproval(MesProBatchRecordVersionDO version, Long actorUserId) {
+    private MesProBatchRecordVersionDO submitPrecheckVersionForApproval(MesProBatchRecordVersionDO version, Long actorUserId) {
         Long submitterUserId = Objects.requireNonNull(actorUserId,
                 "PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_SUBMITTER_REQUIRED");
         if (!Objects.equals("PRECHECK_PASSED", version.getStatus())) {
@@ -1015,65 +1016,29 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_MIGRATION_BLOCKED,
                     version.getId());
         }
-        LocalDateTime submittedAt = LocalDateTime.now();
-        String processInstanceId = bpmProcessInstanceApi.createProcessInstance(submitterUserId,
-                buildBatchRecordVersionApprovalProcessCreateReq(version, submitterUserId, submittedAt));
-        if (StrUtil.isBlank(processInstanceId)) {
-            throw exception(MesProBatchRecordReportErrorCodeConstants
-                            .PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_PROCESS_NOT_STARTED,
-                    BATCH_RECORD_VERSION_APPROVAL_PROCESS_DEFINITION_KEY);
+        businessApprovalOrchestrator.submit(buildBatchRecordVersionPublishContext(version, submitterUserId));
+        MesProBatchRecordVersionDO submittedVersion = versionMapper.selectById(version.getId());
+        if (submittedVersion == null) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_NOT_EXISTS,
+                    version.getId());
         }
-        try {
-            version.setStatus("PENDING_APPROVAL");
-            version.setSubmittedBy(submitterUserId);
-            version.setSubmittedAt(submittedAt);
-            version.setApprovalInstanceId(processInstanceId);
-            versionMapper.updateById(version);
-        } catch (RuntimeException ex) {
-            cancelCreatedVersionApprovalProcess(submitterUserId, processInstanceId, version.getId(), ex);
-            throw ex;
-        }
+        return submittedVersion;
     }
 
-    private BpmProcessInstanceCreateReqDTO buildBatchRecordVersionApprovalProcessCreateReq(
-            MesProBatchRecordVersionDO version, Long submitterUserId, LocalDateTime submittedAt) {
-        MesProBatchRecordDefinitionDO definition = definitionMapper.selectById(version.getDefinitionId());
-        if (definition == null) {
-            throw new IllegalStateException("Batch record definition is missing for version " + version.getId());
-        }
-        MesProBatchRecordVersionDO sourceVersion = version.getSourceVersionId() == null
-                ? null : versionMapper.selectById(version.getSourceVersionId());
-        Map<String, Object> variables = new HashMap<>();
-        variables.put("businessType", BATCH_RECORD_VERSION_APPROVAL_BUSINESS_TYPE);
-        variables.put("batchRecordDefinitionId", version.getDefinitionId());
-        variables.put("batchRecordName", definition.getBatchRecordName());
-        variables.put("routeKey", definition.getRouteKey());
-        variables.put("batchRecordVersionId", version.getId());
-        variables.put("versionNo", version.getVersionNo());
-        variables.put("sourceVersionId", version.getSourceVersionId());
-        variables.put("sourceVersionNo", sourceVersion == null ? null : sourceVersion.getVersionNo());
-        variables.put("sourceFileName", version.getSourceFileName());
-        variables.put("routeId", version.getRouteId());
-        variables.put("sourceRouteId", version.getSourceRouteId());
-        variables.put("submittedBy", submitterUserId);
-        variables.put("submittedAt", submittedAt.toString());
-        variables.put("tenantId", TenantContextHolder.getTenantId());
-        variables.put("allowSubmitterApproval", true);
-        return new BpmProcessInstanceCreateReqDTO()
-                .setProcessDefinitionKey(BATCH_RECORD_VERSION_APPROVAL_PROCESS_DEFINITION_KEY)
-                .setBusinessKey(String.valueOf(version.getId()))
-                .setVariables(variables);
-    }
-
-    private void cancelCreatedVersionApprovalProcess(Long userId, String processInstanceId, Long versionId,
-                                                     RuntimeException submitFailure) {
-        try {
-            bpmProcessInstanceApi.cancelProcessInstance(userId, processInstanceId,
-                    "batch record version approval submit compensation: versionId=" + versionId);
-        } catch (RuntimeException compensationFailure) {
-            compensationFailure.addSuppressed(submitFailure);
-            throw compensationFailure;
-        }
+    private BusinessApprovalContext buildBatchRecordVersionPublishContext(MesProBatchRecordVersionDO version,
+                                                                          Long submitterUserId) {
+        return BusinessApprovalContext.builder()
+                .tenantId(TenantContextHolder.getRequiredTenantId())
+                .dataDomain(DATA_DOMAIN)
+                .systemCode(SYSTEM_CODE)
+                .objectType(BATCH_RECORD_VERSION_OBJECT_TYPE)
+                .objectId(String.valueOf(version.getId()))
+                .objectVersion(version.getVersionNo())
+                .actionCode(PUBLISH_ACTION_CODE)
+                .objectState(version.getStatus())
+                .applicantUserId(submitterUserId)
+                .reason("publish batch record version")
+                .build();
     }
 
     @Override
@@ -1249,7 +1214,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         if (sourceVersion == null) {
             activateInitialVersionWithoutApproval(targetVersion);
         } else if (approvalSubmitterUserId != null && Objects.equals("PRECHECK_PASSED", targetVersion.getStatus())) {
-            submitPrecheckVersionForApproval(targetVersion, approvalSubmitterUserId);
+            targetVersion = submitPrecheckVersionForApproval(targetVersion, approvalSubmitterUserId);
         }
         return MesProBatchRecordImportResult.builder()
                 .importedCount(importResult.importedCount())
@@ -2021,7 +1986,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                                                                     String productName,
                                                                     Long approvalSubmitterUserId) {
         if (approvalSubmitterUserId != null && Objects.equals("PRECHECK_PASSED", reusableVersion.getStatus())) {
-            submitPrecheckVersionForApproval(reusableVersion, approvalSubmitterUserId);
+            reusableVersion = submitPrecheckVersionForApproval(reusableVersion, approvalSubmitterUserId);
         }
         List<MesProBatchRecordReportDO> reusableReports = reportMapper.selectListByDefinitionIdAndVersionId(
                 definition.getId(), reusableVersion.getId());

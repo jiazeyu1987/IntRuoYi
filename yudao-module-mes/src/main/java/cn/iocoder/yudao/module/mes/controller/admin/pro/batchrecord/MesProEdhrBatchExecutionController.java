@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReviewTimelineRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeAttachmentPrepareUploadReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeAttachmentPrepareUploadRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeAttachmentDeletePendingReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeAttachmentVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeCompleteReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeSkipReqVO;
@@ -144,6 +145,15 @@ public class MesProEdhrBatchExecutionController {
         return success(toResp(result));
     }
 
+    @PostMapping("/task/special-node/attachment/delete-pending")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:update')")
+    public CommonResult<Boolean> deletePendingSpecialNodeAttachment(
+            @Valid @RequestBody EdhrBatchExecutionSpecialNodeAttachmentDeletePendingReqVO reqVO) {
+        batchExecutionService.deletePendingSpecialNodeAttachment(reqVO.getTaskId(),
+                toServiceAttachment(reqVO.getAttachment()));
+        return success(true);
+    }
+
     @PostMapping("/sync-status")
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:update')")
     public CommonResult<EdhrBatchExecutionRespVO> syncStatus(@RequestParam("id") Long id) {
@@ -188,19 +198,24 @@ public class MesProEdhrBatchExecutionController {
             return List.of();
         }
         return attachments.stream()
-                .map(attachment -> new MesProEdhrSpecialNodeAttachment()
-                        .setUploadToken(attachment.getUploadToken())
-                        .setFileId(attachment.getFileId())
-                        .setFileUrl(attachment.getFileUrl())
-                        .setStorageConfigId(attachment.getStorageConfigId())
-                        .setStoragePath(attachment.getStoragePath())
-                        .setFileName(attachment.getFileName())
-                        .setContentType(attachment.getContentType())
-                        .setFileSize(attachment.getFileSize())
-                        .setSha256(attachment.getSha256())
-                        .setStorageRetentionJson(attachment.getStorageRetentionJson())
-                        .setStorageRetentionHash(attachment.getStorageRetentionHash()))
+                .map(this::toServiceAttachment)
                 .toList();
+    }
+
+    private MesProEdhrSpecialNodeAttachment toServiceAttachment(
+            EdhrBatchExecutionSpecialNodeAttachmentVO attachment) {
+        return new MesProEdhrSpecialNodeAttachment()
+                .setUploadToken(attachment.getUploadToken())
+                .setFileId(attachment.getFileId())
+                .setFileUrl(attachment.getFileUrl())
+                .setStorageConfigId(attachment.getStorageConfigId())
+                .setStoragePath(attachment.getStoragePath())
+                .setFileName(attachment.getFileName())
+                .setContentType(attachment.getContentType())
+                .setFileSize(attachment.getFileSize())
+                .setSha256(attachment.getSha256())
+                .setStorageRetentionJson(attachment.getStorageRetentionJson())
+                .setStorageRetentionHash(attachment.getStorageRetentionHash());
     }
 
     private EdhrBatchExecutionSpecialNodeAttachmentPrepareUploadRespVO toResp(

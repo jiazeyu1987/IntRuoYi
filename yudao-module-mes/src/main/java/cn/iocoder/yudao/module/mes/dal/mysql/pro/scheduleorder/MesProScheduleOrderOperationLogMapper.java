@@ -20,4 +20,12 @@ public interface MesProScheduleOrderOperationLogMapper extends BaseMapperX<MesPr
                 .orderByDesc(MesProScheduleOrderOperationLogDO::getId));
     }
 
+    default MesProScheduleOrderOperationLogDO selectLatestByOperationTypes(List<String> operationTypes) {
+        return selectOne(new LambdaQueryWrapperX<MesProScheduleOrderOperationLogDO>()
+                .in(MesProScheduleOrderOperationLogDO::getOperationType, operationTypes)
+                .orderByDesc(MesProScheduleOrderOperationLogDO::getCreateTime)
+                .orderByDesc(MesProScheduleOrderOperationLogDO::getId)
+                .last("LIMIT 1"));
+    }
+
 }

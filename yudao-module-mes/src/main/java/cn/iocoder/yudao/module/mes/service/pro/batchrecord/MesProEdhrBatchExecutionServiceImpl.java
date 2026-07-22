@@ -22,6 +22,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRouteOptionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReviewTimelineRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeAttachmentVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskPreviewRespVO;
@@ -118,6 +119,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Queue;
@@ -259,6 +261,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private static final String SPECIAL_NODE_ATTACHMENT_LEDGER_PREFIX =
             "EDHR_SPECIAL_NODE_ATTACHMENT_V1:LEDGER\n";
     private static final String SPECIAL_NODE_ATTACHMENT_REASON_CATEGORY = "SPECIAL_NODE_ATTACHMENT";
+    private static final String SPECIAL_NODE_ATTACHMENT_ACTION_ADD = "ADD";
+    private static final String SPECIAL_NODE_ATTACHMENT_ACTION_PENDING = "PENDING";
     private static final Pattern SHA256_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
     public static final String DOSSIER_ITEM_TYPE_FINAL_INSPECTION =
             MesProEdhrDossierConstants.ITEM_TYPE_FINAL_INSPECTION;
@@ -962,19 +966,33 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         String storageRetentionHash = MesProBatchRecordExecutionFieldAuditHasher.sha256(
                 SPECIAL_NODE_ATTACHMENT_RETENTION_PREFIX
                         + MesProBatchRecordExecutionFieldAuditHasher.canonicalizeJsonString(storageRetentionJson));
-        return MesProEdhrSpecialNodeAttachmentPrepareUploadResult.builder()
-                .uploadToken(SPECIAL_NODE_ATTACHMENT_UPLOAD_PREFIX + ":" + task.getId() + ":" + file.getId() + ":" + sha256)
-                .fileId(file.getId())
-                .fileUrl(file.getUrl())
-                .storageConfigId(file.getConfigId())
-                .storagePath(file.getPath())
-                .fileName(file.getName())
-                .contentType(file.getType())
-                .fileSize(file.getSize())
-                .sha256(sha256)
-                .storageRetentionJson(storageRetentionJson)
-                .storageRetentionHash(storageRetentionHash)
-                .build();
+        MesProEdhrSpecialNodeAttachmentPrepareUploadResult result =
+                MesProEdhrSpecialNodeAttachmentPrepareUploadResult.builder()
+                        .uploadToken(SPECIAL_NODE_ATTACHMENT_UPLOAD_PREFIX + ":" + task.getId() + ":" + file.getId() + ":" + sha256)
+                        .fileId(file.getId())
+                        .fileUrl(file.getUrl())
+                        .storageConfigId(file.getConfigId())
+                        .storagePath(file.getPath())
+                        .fileName(file.getName())
+                        .contentType(file.getType())
+                        .fileSize(file.getSize())
+                        .sha256(sha256)
+                        .storageRetentionJson(storageRetentionJson)
+                        .storageRetentionHash(storageRetentionHash)
+                        .build();
+        upsertPendingSpecialNodeAttachment(task, toSpecialNodeAttachment(result),
+                LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
+        return result;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deletePendingSpecialNodeAttachment(Long taskId, MesProEdhrSpecialNodeAttachment attachment) {
+        MesProEdhrBatchExecutionTaskDO task = validateTaskForSpecialAttachmentUpload(taskId);
+        MesProEdhrBatchExecutionDO batch = batchExecutionMapper.selectById(task.getBatchExecutionId());
+        validateCurrentUserIsBatchOwner(batch);
+        validateSpecialNodeAttachment(task, attachment);
+        deletePendingSpecialNodeAttachment(task, attachment, true);
     }
 
     private void requireSpecialNodeAttachmentPrepareUploadCommand(
@@ -998,6 +1016,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         }
         List<MesProBatchRecordExecutionAttachmentDO> persisted = new ArrayList<>();
         for (MesProEdhrSpecialNodeAttachment attachment : attachments) {
+            deletePendingSpecialNodeAttachment(task, attachment, false);
             persisted.add(insertSpecialNodeAttachment(task, attachment, operatedAt));
         }
         return persisted;
@@ -1007,10 +1026,19 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             MesProEdhrBatchExecutionTaskDO task,
             MesProEdhrSpecialNodeAttachment attachment,
             LocalDateTime operatedAt) {
+        return insertSpecialNodeAttachment(task, attachment, operatedAt,
+                SPECIAL_NODE_ATTACHMENT_ACTION_ADD, "SPECIAL_NODE:" + attachment.getFileId());
+    }
+
+    private MesProBatchRecordExecutionAttachmentDO insertSpecialNodeAttachment(
+            MesProEdhrBatchExecutionTaskDO task,
+            MesProEdhrSpecialNodeAttachment attachment,
+            LocalDateTime operatedAt,
+            String attachmentAction,
+            String groupKey) {
         validateSpecialNodeAttachment(task, attachment);
         String nodeType = resolveNodeType(task);
         String fieldPath = "specialNode." + nodeType;
-        String groupKey = "SPECIAL_NODE:" + attachment.getFileId();
         MesProBatchRecordExecutionAttachmentDO latest = attachmentMapper.selectLatestByExecutionFieldGroup(
                 SPECIAL_NODE_ATTACHMENT_EXECUTION_ID, fieldPath, nodeType, groupKey);
         String previousHash = latest == null ? MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH
@@ -1028,7 +1056,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .fieldLabel(StrUtil.blankToDefault(task.getProcessName(), nodeType))
                 .attachmentType(resolveSpecialNodeAttachmentType(attachment.getContentType()))
                 .attachmentGroupKey(groupKey)
-                .attachmentAction("ADD")
+                .attachmentAction(attachmentAction)
                 .versionNo(versionNo)
                 .fileId(attachment.getFileId())
                 .fileUrl(StrUtil.trim(attachment.getFileUrl()))
@@ -1050,6 +1078,102 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         record.setAttachmentHash(hashSpecialNodeAttachment(record));
         attachmentMapper.insert(record);
         return record;
+    }
+
+    private void upsertPendingSpecialNodeAttachment(
+            MesProEdhrBatchExecutionTaskDO task,
+            MesProEdhrSpecialNodeAttachment attachment,
+            LocalDateTime operatedAt) {
+        deletePendingSpecialNodeAttachmentsByFileName(task.getId(), attachment.getFileName());
+        insertSpecialNodeAttachment(task, attachment, operatedAt,
+                SPECIAL_NODE_ATTACHMENT_ACTION_PENDING, "SPECIAL_NODE_PENDING:" + attachment.getFileId());
+    }
+
+    private void deletePendingSpecialNodeAttachment(MesProEdhrBatchExecutionTaskDO task,
+                                                    MesProEdhrSpecialNodeAttachment attachment,
+                                                    boolean failIfMissing) {
+        int deleted = attachmentMapper.delete(new cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX<MesProBatchRecordExecutionAttachmentDO>()
+                .eq(MesProBatchRecordExecutionAttachmentDO::getBatchTaskId, task.getId())
+                .eq(MesProBatchRecordExecutionAttachmentDO::getExecutionId, SPECIAL_NODE_ATTACHMENT_EXECUTION_ID)
+                .eq(MesProBatchRecordExecutionAttachmentDO::getAttachmentAction, SPECIAL_NODE_ATTACHMENT_ACTION_PENDING)
+                .eq(MesProBatchRecordExecutionAttachmentDO::getFileId, attachment.getFileId())
+                .eq(MesProBatchRecordExecutionAttachmentDO::getSha256, StrUtil.trim(attachment.getSha256())));
+        if (failIfMissing && deleted <= 0) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_SPECIAL_NODE_INVALID);
+        }
+    }
+
+    private void deletePendingSpecialNodeAttachmentsByFileName(Long taskId, String fileName) {
+        String normalizedFileName = normalizeSpecialNodeAttachmentFileName(fileName);
+        if (StrUtil.isBlank(normalizedFileName)) {
+            return;
+        }
+        resolvePendingSpecialNodeAttachmentRecords(taskId).stream()
+                .filter(attachment -> Objects.equals(normalizedFileName,
+                        normalizeSpecialNodeAttachmentFileName(attachment.getFileName())))
+                .forEach(attachment -> attachmentMapper.deleteById(attachment.getId()));
+    }
+
+    private List<MesProBatchRecordExecutionAttachmentDO> resolvePendingSpecialNodeAttachmentRecords(Long taskId) {
+        Map<String, MesProBatchRecordExecutionAttachmentDO> latestByFileName = new LinkedHashMap<>();
+        attachmentMapper.selectListByBatchTaskId(taskId).stream()
+                .filter(attachment -> Objects.equals(attachment.getExecutionId(), SPECIAL_NODE_ATTACHMENT_EXECUTION_ID))
+                .filter(attachment -> Objects.equals(attachment.getAttachmentAction(), SPECIAL_NODE_ATTACHMENT_ACTION_PENDING))
+                .sorted(Comparator
+                        .comparing(MesProBatchRecordExecutionAttachmentDO::getOperatedAt,
+                                Comparator.nullsLast(LocalDateTime::compareTo))
+                        .thenComparing(MesProBatchRecordExecutionAttachmentDO::getId,
+                                Comparator.nullsLast(Long::compareTo)))
+                .forEach(attachment -> latestByFileName.put(
+                        normalizeSpecialNodeAttachmentFileName(attachment.getFileName()), attachment));
+        return latestByFileName.values().stream().toList();
+    }
+
+    private List<EdhrBatchExecutionSpecialNodeAttachmentVO> resolvePendingSpecialNodeAttachments(
+            MesProEdhrBatchExecutionTaskDO task) {
+        if (!SKIPPABLE_SPECIAL_NODE_TYPES.contains(resolveNodeType(task))) {
+            return List.of();
+        }
+        return resolvePendingSpecialNodeAttachmentRecords(task.getId()).stream()
+                .map(attachment -> new EdhrBatchExecutionSpecialNodeAttachmentVO()
+                        .setUploadToken(SPECIAL_NODE_ATTACHMENT_UPLOAD_PREFIX + ":" + task.getId()
+                                + ":" + attachment.getFileId() + ":" + attachment.getSha256())
+                        .setFileId(attachment.getFileId())
+                        .setFileUrl(attachment.getFileUrl())
+                        .setStorageConfigId(attachment.getStorageConfigId())
+                        .setStoragePath(attachment.getStoragePath())
+                        .setFileName(attachment.getFileName())
+                        .setContentType(attachment.getContentType())
+                        .setFileSize(attachment.getFileSize())
+                        .setSha256(attachment.getSha256())
+                        .setStorageRetentionJson(attachment.getStorageRetentionJson())
+                        .setStorageRetentionHash(attachment.getStorageRetentionHash()))
+                .toList();
+    }
+
+    private MesProEdhrSpecialNodeAttachment toSpecialNodeAttachment(
+            MesProEdhrSpecialNodeAttachmentPrepareUploadResult result) {
+        return new MesProEdhrSpecialNodeAttachment()
+                .setUploadToken(result.getUploadToken())
+                .setFileId(result.getFileId())
+                .setFileUrl(result.getFileUrl())
+                .setStorageConfigId(result.getStorageConfigId())
+                .setStoragePath(result.getStoragePath())
+                .setFileName(result.getFileName())
+                .setContentType(result.getContentType())
+                .setFileSize(result.getFileSize())
+                .setSha256(result.getSha256())
+                .setStorageRetentionJson(result.getStorageRetentionJson())
+                .setStorageRetentionHash(result.getStorageRetentionHash());
+    }
+
+    private String normalizeSpecialNodeAttachmentFileName(String fileName) {
+        return StrUtil.blankToDefault(fileName, "").trim().toLowerCase(Locale.ROOT);
+    }
+
+    private boolean isBookedSpecialNodeAttachment(MesProBatchRecordExecutionAttachmentDO attachment) {
+        return Objects.equals(attachment.getExecutionId(), SPECIAL_NODE_ATTACHMENT_EXECUTION_ID)
+                && Objects.equals(attachment.getAttachmentAction(), SPECIAL_NODE_ATTACHMENT_ACTION_ADD);
     }
 
     private void validateSpecialNodeAttachment(MesProEdhrBatchExecutionTaskDO task,
@@ -1355,8 +1479,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                             .setSharedFormKey(entry.getKey())
                             .setWorkOrderId(batch.getWorkOrderId())
                             .setRouteId(batch.getRouteId())
-                            .setRouteProcessId(null)
-                            .setProcessId(null)
+                            .setRouteProcessId(first.getRouteProcessId())
+                            .setProcessId(first.getProcessId())
                             .setBatchRecordReportId(first.getBatchRecordReportId())
                             .setRecordCategory(first.getRecordCategory())
                             .setValidationProfile(first.getValidationProfile())
@@ -3293,6 +3417,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setSkippedBy(task.getSkippedBy())
                 .setSkippedAt(task.getSkippedAt())
                 .setSpecialPayloadJson(task.getSpecialPayloadJson())
+                .setPendingSpecialNodeAttachments(resolvePendingSpecialNodeAttachments(task))
                 .setFillableUsers(resolveFillableUsers(fillableWorkTask, fillableRule, fillableUserMap));
     }
 
@@ -4028,8 +4153,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                             ? List.of() : attachmentMapper.selectListByExecutionId(task.getExecutionId());
                     List<MesProBatchRecordExecutionAttachmentDO> specialAttachments =
                             task.getExecutionId() == null ? attachmentMapper.selectListByBatchTaskId(task.getId()).stream()
-                                    .filter(attachment -> Objects.equals(attachment.getExecutionId(),
-                                            SPECIAL_NODE_ATTACHMENT_EXECUTION_ID))
+                                    .filter(this::isBookedSpecialNodeAttachment)
                                     .toList() : List.of();
                     List<MesProBatchRecordExecutionAttachmentDO> attachments = new ArrayList<>(formAttachments);
                     attachments.addAll(specialAttachments);
@@ -4114,8 +4238,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 : JSON.parseObject(task.getSpecialPayloadJson());
         List<MesProBatchRecordExecutionAttachmentDO> specialAttachments =
                 attachmentMapper.selectListByBatchTaskId(task.getId()).stream()
-                        .filter(attachment -> Objects.equals(attachment.getExecutionId(),
-                                SPECIAL_NODE_ATTACHMENT_EXECUTION_ID))
+                        .filter(this::isBookedSpecialNodeAttachment)
                         .toList();
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("taskId", task.getId());

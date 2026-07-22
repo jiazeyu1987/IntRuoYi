@@ -4,6 +4,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO
 
 public interface MesProRouteVersionBusinessApprovalSubmitService {
 
-    MesProRouteVersionDO publishCandidate(Long routeVersionId);
+    MesProRouteVersionDO submitAndPublishCandidate(Long routeVersionId);
 
 }
