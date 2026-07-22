@@ -1911,6 +1911,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
         }
         requireBatchActionUnlocked(batch.getId());
+        requireQualityRejectPrecheckStage(batch);
         if (StrUtil.isBlank(reqVO.getReason()) || StrUtil.isBlank(reqVO.getPassword())) {
             throw exception(BAD_REQUEST, "质量终态拒收必须填写原因和签名密码");
         }
@@ -1957,6 +1958,23 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 null, null, "mes:pro-edhr-batch-execution:quality-reject", "ALLOW",
                 "SUCCESS", null, aggregateHash, JSON.toJSONString(Map.of("reason", reason)));
         return result;
+    }
+
+    private void requireQualityRejectPrecheckStage(MesProEdhrBatchExecutionDO batch) {
+        if (!Objects.equals(batch.getStatus(), BATCH_STATUS_CLOSED)) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
+        }
+        MesProEdhrReleaseTransactionDO releaseTransaction =
+                releaseTransactionMapper.selectByBatchExecutionId(batch.getId());
+        if (releaseTransaction == null) {
+            return;
+        }
+        String releaseStatus = releaseTransaction.getReleaseStatus();
+        if (MesProEdhrReleaseServiceImpl.STATUS_PRECHECK_PASSED.equals(releaseStatus)
+                || MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL.equals(releaseStatus)
+                || MesProEdhrReleaseServiceImpl.STATUS_RELEASED.equals(releaseStatus)) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
+        }
     }
 
     private void validateBatchSignaturePassword(MesProEdhrBatchExecutionDO batch, Long actorId, String password,

@@ -1805,6 +1805,93 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void savePendingSpecialNodeAttachments_booksAllPendingAttachmentsBeforeRelease() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-SPECIAL-UPLOAD-SAVE-PENDING")
+                .setRouteId(fixture.routeId()));
+        EdhrBatchExecutionTaskRespVO incoming = batch.getTasks().stream()
+                .filter(task -> "INCOMING_INSPECTION_REPORT".equals(task.getNodeType()))
+                .findFirst()
+                .orElseThrow();
+        EdhrBatchExecutionTaskRespVO finished = batch.getTasks().stream()
+                .filter(task -> "FINISHED_PRODUCT_INSPECTION_REPORT".equals(task.getNodeType()))
+                .findFirst()
+                .orElseThrow();
+        markBatchOwner(batch.getId(), 188L);
+        byte[] incomingContent = "pending incoming before release".getBytes(StandardCharsets.UTF_8);
+        byte[] finishedContent = "pending finished before release".getBytes(StandardCharsets.UTF_8);
+        String incomingDirectory = "edhr/special-nodes/" + batch.getId() + "/" + incoming.getId() + "/attachments";
+        String finishedDirectory = "edhr/special-nodes/" + batch.getId() + "/" + finished.getId() + "/attachments";
+        when(fileService.createFileAndReturnId(incomingContent, "incoming-save.pdf",
+                incomingDirectory, "application/pdf")).thenReturn(9204L);
+        when(fileService.createFileAndReturnId(finishedContent, "finished-save.pdf",
+                finishedDirectory, "application/pdf")).thenReturn(9205L);
+        when(fileService.getFile(9204L)).thenReturn(FileDO.builder()
+                .id(9204L)
+                .configId(28L)
+                .name("incoming-save.pdf")
+                .path(incomingDirectory + "/incoming-save.pdf")
+                .url("http://127.0.0.1:9000/yudao/" + incomingDirectory + "/incoming-save.pdf")
+                .type("application/pdf")
+                .size((long) incomingContent.length)
+                .build());
+        when(fileService.getFile(9205L)).thenReturn(FileDO.builder()
+                .id(9205L)
+                .configId(28L)
+                .name("finished-save.pdf")
+                .path(finishedDirectory + "/finished-save.pdf")
+                .url("http://127.0.0.1:9000/yudao/" + finishedDirectory + "/finished-save.pdf")
+                .type("application/pdf")
+                .size((long) finishedContent.length)
+                .build());
+
+        EdhrBatchExecutionRespVO saved;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(188L);
+            batchExecutionService.prepareSpecialNodeAttachmentUpload(
+                    new MesProEdhrSpecialNodeAttachmentPrepareUploadCommand()
+                            .setTaskId(incoming.getId())
+                            .setFileName("incoming-save.pdf")
+                            .setContentType("application/pdf")
+                            .setContent(incomingContent));
+            batchExecutionService.prepareSpecialNodeAttachmentUpload(
+                    new MesProEdhrSpecialNodeAttachmentPrepareUploadCommand()
+                            .setTaskId(finished.getId())
+                            .setFileName("finished-save.pdf")
+                            .setContentType("application/pdf")
+                            .setContent(finishedContent));
+
+            saved = batchExecutionService.savePendingSpecialNodeAttachments(batch.getId());
+        }
+
+        EdhrBatchExecutionTaskRespVO savedIncoming = saved.getTasks().stream()
+                .filter(task -> Objects.equals(incoming.getId(), task.getId()))
+                .findFirst()
+                .orElseThrow();
+        EdhrBatchExecutionTaskRespVO savedFinished = saved.getTasks().stream()
+                .filter(task -> Objects.equals(finished.getId(), task.getId()))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(savedIncoming.getPendingSpecialNodeAttachments().isEmpty());
+        assertTrue(savedFinished.getPendingSpecialNodeAttachments().isEmpty());
+        assertTrue(batchTaskMapper.selectById(incoming.getId()).getSpecialPayloadJson()
+                .contains("incoming-save.pdf"));
+        assertTrue(batchTaskMapper.selectById(finished.getId()).getSpecialPayloadJson()
+                .contains("finished-save.pdf"));
+        List<MesProBatchRecordExecutionAttachmentDO> incomingRecords =
+                attachmentMapper.selectListByBatchTaskId(incoming.getId());
+        assertEquals(0, incomingRecords.stream()
+                .filter(record -> "PENDING".equals(record.getAttachmentAction()))
+                .count());
+        assertEquals(1, incomingRecords.stream()
+                .filter(record -> "ADD".equals(record.getAttachmentAction())
+                        && "incoming-save.pdf".equals(record.getFileName()))
+                .count());
+    }
+
+    @Test
     void completeSpecialNode_persistsAttachmentsAndArchiveManifestContainsSpecialEvidence() {
         Fixture fixture = insertRouteFixture(true, true);
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
@@ -3605,12 +3692,32 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void qualityReject_beforeReleasePrecheckStage_rejected() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-QUALITY-REJECT-BEFORE-PRECHECK")
+                .setRouteId(fixture.routeId()));
+
+        assertServiceException(() -> batchExecutionService.qualityReject(new EdhrBatchExecutionQualityRejectReqVO()
+                        .setId(batch.getId())
+                        .setReason("未进入放行预检阶段不得质量拒收。")
+                        .setPassword("sign-pass")),
+                PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
+    }
+
+    @Test
     void qualityReject_unarchivedBatch_marksRejectedSignsAndCancelsActiveTasks() {
         Fixture fixture = insertRouteFixture(true, true);
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
                 .setWorkOrderId(fixture.workOrderId())
                 .setBatchCode("BATCH-QUALITY-REJECT")
                 .setRouteId(fixture.routeId()));
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
+                .setId(batch.getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED)
+                .setClosedAt(LocalDateTime.now())
+                .setAggregateHash("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"));
 
         EdhrBatchExecutionRespVO result;
         LocalDateTime selectedSignedAt = LocalDateTime.of(2026, 6, 15, 15, 10);
