@@ -419,6 +419,44 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldNotPromoteCheckboxFragmentsUnderSignatureDateHeaders() {
+        MesProBatchRecordParsedTable source = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(6)
+                .tableTitle("通用签署日期列识别")
+                .rowCount(2)
+                .columnCount(5)
+                .rows(List.of(
+                        List.of(
+                                sourceBackedCell("检查要求", 1, 2, 240, 28, false, false, true),
+                                sourceBackedCell("结果", 1, 1, 80, 28, false, false, true),
+                                sourceBackedCell("操作人/日期", 1, 1, 90, 28, false, false, true),
+                                sourceBackedCell("复核人/日期", 1, 1, 90, 28, false, false, true)
+                        ),
+                        List.of(
+                                sourceBackedCell("工作场所检查", 1, 2, 240, 36, false, false, false),
+                                sourceBackedCell("□符合要求", 1, 1, 80, 36, false, false, false),
+                                sourceBackedCell("□不符合要求", 1, 1, 90, 36, false, false, false),
+                                sourceBackedCell("", 1, 1, 90, 36, true, false, false)
+                        )
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(source, REPORT_CODE));
+        JSONObject bodyCells = root.getJSONObject("rows").getJSONObject("1").getJSONObject("cells");
+        JSONObject resultCell = bodyCells.getJSONObject("2");
+        JSONObject operatorDateCell = bodyCells.getJSONObject("3");
+
+        assertEquals("checkbox", resultCell.getJSONObject("fillForm").getString("componentFlag"));
+        assertEquals(2, resultCell.getJSONObject("fillForm").getJSONArray("options").size());
+        assertTrue(hasCheckboxFillFormOption(resultCell.getJSONObject("fillForm"), "符合要求"));
+        assertTrue(hasCheckboxFillFormOption(resultCell.getJSONObject("fillForm"), "不符合要求"));
+        assertEquals(1, countCheckboxFillForms(bodyCells),
+                "checkbox fragments under signature/date headers must not become additional checkbox controls");
+        assertEquals("", operatorDateCell.getString("text"));
+        assertEquals("input-text", operatorDateCell.getJSONObject("fillForm").getString("componentFlag"));
+    }
+
+    @Test
     void build_shouldKeepYesNoCheckboxChoicesInsideSingleVisualCell() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)

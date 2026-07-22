@@ -132,6 +132,9 @@ public class MesProBatchRecordReportJsonBuilder {
         FillFormLayoutSpec fillFormLayoutSpec = resolveFillFormLayoutSpec(placedCells, renderedColumnWidthMap);
         SequenceNumberColumnPlan sequenceNumberColumnPlan = resolveSequenceNumberColumnPlan(placedCells, cellsByRow,
                 occupiedColumnsByRow, rowTypes, renderedColumnCount, parsedTable.getRowCount());
+        SignatureDateCheckboxFragmentPlan signatureDateCheckboxFragmentPlan =
+                resolveSignatureDateCheckboxFragments(cellsByRow);
+        Set<CellRef> signatureDateCheckboxFragments = signatureDateCheckboxFragmentPlan.fragments();
         Map<Integer, List<CoveredBlankSpan>> coveredBlankSpansByRow =
                 resolveCoveredBlankSpansByRow(parsedTable, cellsByRow, rowTypes, renderedColumnCount);
         boolean authoritativeSourceGrid = Boolean.TRUE.equals(parsedTable.getPreserveSourceGrid())
@@ -198,8 +201,10 @@ public class MesProBatchRecordReportJsonBuilder {
                 }
                 boolean staticSequenceNumberCell =
                         sequenceNumberColumnPlan.placedCellText(rowIndex, cell.columnIndex()) != null;
+                boolean signatureDateCheckboxFragment =
+                        signatureDateCheckboxFragments.contains(new CellRef(rowIndex, cell.columnIndex()));
                 if ((!staticSequenceNumberCell && shouldUseVisibleFillFormControl(cell.cell(), rowType, sourceRow, effectiveWidth,
-                        fillFormLayoutSpec.compact()))
+                        fillFormLayoutSpec.compact(), signatureDateCheckboxFragment))
                         || (sharedOverviewLikeTable && preferSourceRowHeight
                         && !isRecognizedCheckboxChoiceCell(cell.cell())
                         && !staticSequenceNumberCell
@@ -211,7 +216,9 @@ public class MesProBatchRecordReportJsonBuilder {
                 JSONObject cellObject = buildCellObject(cell.cell(), styles, styleIndexes, reportCode,
                         rowIndex, cell.columnIndex(), parsedTable.getRowCount(), effectiveColumnCount,
                         sourceRow, sectionRow, effectiveWidth, fillFormLayoutSpec.compact(), rowType,
-                        sequenceNumberColumnPlan);
+                        sequenceNumberColumnPlan, signatureDateCheckboxFragment,
+                        signatureDateCheckboxFragmentPlan.appendedChoicesByAnchor()
+                                .getOrDefault(new CellRef(rowIndex, cell.columnIndex()), List.of()));
                 if (cell.cell().getRowSpan() > 1 || cell.cell().getColSpan() > 1) {
                     cellObject.put("merge", List.of(cell.cell().getRowSpan() - 1, cell.cell().getColSpan() - 1));
                     merges.add(toMergeRange(rowIndex, cell.columnIndex(),
@@ -1060,10 +1067,15 @@ public class MesProBatchRecordReportJsonBuilder {
                                        List<MesProBatchRecordParsedCell> sourceRow, boolean sectionRow,
                                        int effectiveWidth, boolean compactFillLayout,
                                        MesProBatchRecordSharedRowTypeRules.RowType rowType,
-                                       SequenceNumberColumnPlan sequenceNumberColumnPlan) {
+                                       SequenceNumberColumnPlan sequenceNumberColumnPlan,
+                                       boolean signatureDateCheckboxFragment,
+                                       List<String> appendedCheckboxChoices) {
         JSONObject cellObject = new JSONObject(true);
         String sequenceText = sequenceNumberColumnPlan.placedCellText(rowIndex, columnIndex);
         String visibleText = sequenceText == null ? resolveVisibleText(cell) : sequenceText;
+        if (signatureDateCheckboxFragment) {
+            visibleText = "";
+        }
         cellObject.put("style", resolveStyleIndex(cell, styles, styleIndexes, rowIndex, columnIndex, rowCount, columnCount,
                 sourceRow, sectionRow, resolveTextColor(visibleText)));
         if (cell.isDiagonalSlash()) {
@@ -1073,17 +1085,23 @@ public class MesProBatchRecordReportJsonBuilder {
             cellObject.put("text", normalizeRenderableText(sequenceText));
             return cellObject;
         }
-        boolean renderFillForm = shouldRenderFillForm(cell, rowType, sourceRow, effectiveWidth);
+        boolean renderFillForm = shouldRenderFillForm(cell, rowType, sourceRow, effectiveWidth,
+                signatureDateCheckboxFragment);
         if (renderFillForm) {
             boolean visibleSingleLineBlankEntry = isVisibleSingleLineBlankEntryCell(cell, sourceRow);
+            boolean visuallyQuietFillCell = signatureDateCheckboxFragment
+                    || (!visibleSingleLineBlankEntry && shouldUseVisuallyQuietBlankFillForm(cell, rowType, sourceRow));
             cellObject.put("text", visibleText);
             cellObject.put("fillForm", buildFillForm(cell, reportCode, rowIndex, columnIndex, effectiveWidth,
                     compactFillLayout,
-                    !visibleSingleLineBlankEntry && shouldUseVisuallyQuietBlankFillForm(cell, rowType, sourceRow),
-                    visibleSingleLineBlankEntry));
-            if (isRecognizedCheckboxChoiceCell(cell)) {
+                    visuallyQuietFillCell,
+                    visibleSingleLineBlankEntry,
+                    signatureDateCheckboxFragment,
+                    appendedCheckboxChoices));
+            if (!signatureDateCheckboxFragment && isRecognizedCheckboxChoiceCell(cell)) {
                 cellObject.put(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY,
-                        MesProBatchRecordCellRuleSupport.toRuleJson(buildCheckboxCellRule(cell, rowIndex, columnIndex)));
+                        MesProBatchRecordCellRuleSupport.toRuleJson(buildCheckboxCellRule(cell, rowIndex, columnIndex,
+                                appendedCheckboxChoices)));
             }
         } else {
             cellObject.put("text", normalizeRenderableText(visibleText));
@@ -1093,16 +1111,30 @@ public class MesProBatchRecordReportJsonBuilder {
 
     private BatchRecordReportCellRuleVO buildCheckboxCellRule(MesProBatchRecordParsedCell cell,
                                                               int rowIndex,
-                                                              int columnIndex) {
-        return MesProBatchRecordCellRuleSupport.buildAutoCheckboxRule(rowIndex, columnIndex, cell.getText());
+                                                              int columnIndex,
+                                                              List<String> appendedCheckboxChoices) {
+        BatchRecordReportCellRuleVO rule =
+                MesProBatchRecordCellRuleSupport.buildAutoCheckboxRule(rowIndex, columnIndex,
+                        appendCheckboxChoiceText(cell.getText(), appendedCheckboxChoices));
+        if (cell.isReviewedCellRule()) {
+            String source = cell.getCellRuleSource();
+            rule.setSource(source == null || source.isBlank() ? "MANUAL" : source);
+            rule.setReviewed(true);
+            rule.setConfidence(1.0);
+        }
+        return rule;
     }
 
     private boolean shouldUseVisibleFillFormControl(MesProBatchRecordParsedCell cell,
                                                     MesProBatchRecordSharedRowTypeRules.RowType rowType,
                                                     List<MesProBatchRecordParsedCell> sourceRow,
                                                     int effectiveWidth,
-                                                    boolean compactFillLayout) {
-        if (!shouldRenderFillForm(cell, rowType, sourceRow, effectiveWidth)) {
+                                                    boolean compactFillLayout,
+                                                    boolean signatureDateCheckboxFragment) {
+        if (!shouldRenderFillForm(cell, rowType, sourceRow, effectiveWidth, signatureDateCheckboxFragment)) {
+            return false;
+        }
+        if (signatureDateCheckboxFragment) {
             return false;
         }
         if (shouldUseVisuallyQuietBlankFillForm(cell, rowType, sourceRow)) {
@@ -1180,7 +1212,7 @@ public class MesProBatchRecordReportJsonBuilder {
                 blankObject.put("fillForm",
                         buildFillForm(blankCell, reportCode, rowIndex, columnIndex, effectiveWidth,
                                 compactFillLayout, shouldUseVisuallyQuietBlankFillForm(blankCell, rowType, sourceRow),
-                                false));
+                                false, false, List.of()));
             }
             cellsObject.put(String.valueOf(columnIndex), blankObject);
         }
@@ -1418,8 +1450,19 @@ public class MesProBatchRecordReportJsonBuilder {
                                          MesProBatchRecordSharedRowTypeRules.RowType rowType,
                                          List<MesProBatchRecordParsedCell> sourceRow,
                                          int effectiveWidth) {
+        return shouldRenderFillForm(cell, rowType, sourceRow, effectiveWidth, false);
+    }
+
+    private boolean shouldRenderFillForm(MesProBatchRecordParsedCell cell,
+                                         MesProBatchRecordSharedRowTypeRules.RowType rowType,
+                                         List<MesProBatchRecordParsedCell> sourceRow,
+                                         int effectiveWidth,
+                                         boolean signatureDateCheckboxFragment) {
         if (cell != null && cell.isDiagonalSlash()) {
             return false;
+        }
+        if (signatureDateCheckboxFragment) {
+            return isEditableRowType(rowType);
         }
         if (isRecognizedCheckboxChoiceCell(cell)) {
             if (isRepeatedEquipmentMatrixRow(sourceRow) && !isStandaloneCheckboxChoiceCell(cell, sourceRow)) {
@@ -1453,6 +1496,101 @@ public class MesProBatchRecordReportJsonBuilder {
         return cell != null
                 && !cell.isVisualBlank()
                 && MesProBatchRecordCellRuleSupport.isCheckboxChoiceText(cell.getText());
+    }
+
+    private SignatureDateCheckboxFragmentPlan resolveSignatureDateCheckboxFragments(Map<Integer, List<PlacedCell>> cellsByRow) {
+        Set<CellRef> fragments = new HashSet<>();
+        Map<CellRef, List<String>> appendedChoicesByAnchor = new HashMap<>();
+        if (cellsByRow == null || cellsByRow.isEmpty()) {
+            return new SignatureDateCheckboxFragmentPlan(fragments, appendedChoicesByAnchor);
+        }
+        for (Map.Entry<Integer, List<PlacedCell>> entry : cellsByRow.entrySet()) {
+            int rowIndex = entry.getKey();
+            for (PlacedCell cell : entry.getValue()) {
+                if (cell == null || !isRecognizedCheckboxChoiceCell(cell.cell())) {
+                    continue;
+                }
+                if (isUnderSignatureDateHeader(cellsByRow, rowIndex, cell.columnIndex())) {
+                    fragments.add(new CellRef(rowIndex, cell.columnIndex()));
+                    CellRef anchor = findLeftCheckboxChoiceAnchor(cellsByRow, rowIndex, cell.columnIndex());
+                    if (anchor != null) {
+                        appendUniqueCheckboxChoice(appendedChoicesByAnchor
+                                .computeIfAbsent(anchor, ignored -> new ArrayList<>()), cell.cell().getText());
+                    }
+                }
+            }
+        }
+        return new SignatureDateCheckboxFragmentPlan(fragments, appendedChoicesByAnchor);
+    }
+
+    private CellRef findLeftCheckboxChoiceAnchor(Map<Integer, List<PlacedCell>> cellsByRow,
+                                                 int rowIndex,
+                                                 int columnIndex) {
+        PlacedCell best = null;
+        for (PlacedCell candidate : cellsByRow.getOrDefault(rowIndex, List.of())) {
+            if (candidate == null || candidate.columnIndex() >= columnIndex
+                    || !isRecognizedCheckboxChoiceCell(candidate.cell())
+                    || isUnderSignatureDateHeader(cellsByRow, rowIndex, candidate.columnIndex())) {
+                continue;
+            }
+            if (best == null || candidate.columnIndex() > best.columnIndex()) {
+                best = candidate;
+            }
+        }
+        return best == null ? null : new CellRef(rowIndex, best.columnIndex());
+    }
+
+    private void appendUniqueCheckboxChoice(List<String> choices, String rawChoiceText) {
+        String normalized = MesProBatchRecordCellRuleSupport.normalizeCheckboxChoiceLabel(rawChoiceText);
+        if (normalized.isBlank()) {
+            return;
+        }
+        for (String existing : choices) {
+            if (normalized.equals(MesProBatchRecordCellRuleSupport.normalizeCheckboxChoiceLabel(existing))) {
+                return;
+            }
+        }
+        choices.add(rawChoiceText);
+    }
+
+    private boolean isUnderSignatureDateHeader(Map<Integer, List<PlacedCell>> cellsByRow,
+                                               int rowIndex,
+                                               int columnIndex) {
+        for (int cursor = rowIndex - 1; cursor >= 0; cursor--) {
+            for (PlacedCell candidate : cellsByRow.getOrDefault(cursor, List.of())) {
+                if (candidate == null || !coversColumn(candidate, columnIndex)) {
+                    continue;
+                }
+                String text = compactText(candidate.cell().getText());
+                if (text.isBlank()) {
+                    continue;
+                }
+                return isSignatureDateHeaderText(text);
+            }
+        }
+        return false;
+    }
+
+    private boolean coversColumn(PlacedCell cell, int columnIndex) {
+        int startColumn = cell.columnIndex();
+        int endColumn = startColumn + Math.max(1, cell.cell().getColSpan()) - 1;
+        return columnIndex >= startColumn && columnIndex <= endColumn;
+    }
+
+    private boolean isSignatureDateHeaderText(String compactText) {
+        return compactText != null
+                && compactText.contains("日期")
+                && (compactText.contains("/")
+                || compactText.contains("操作人")
+                || compactText.contains("复核人")
+                || compactText.contains("记录人")
+                || compactText.contains("审核人")
+                || compactText.contains("确认人")
+                || compactText.contains("批准人")
+                || compactText.contains("检验人")
+                || compactText.contains("生产人员")
+                || compactText.contains("签名")
+                || compactText.contains("签字"));
     }
 
     private boolean isStandaloneCheckboxChoiceCell(MesProBatchRecordParsedCell cell,
@@ -2175,7 +2313,7 @@ public class MesProBatchRecordReportJsonBuilder {
                 .build();
         JSONObject spacerCellObject = buildCellObject(spacerCell, styles, styleIndexes, reportCode,
                 0, 0, 1, Math.max(columnCount, 1), List.of(), false, spacerCell.getWidthPx(), false,
-                MesProBatchRecordSharedRowTypeRules.RowType.FOOTER, SequenceNumberColumnPlan.none());
+                MesProBatchRecordSharedRowTypeRules.RowType.FOOTER, SequenceNumberColumnPlan.none(), false, List.of());
         if (columnCount > 1) {
             spacerCellObject.put("merge", List.of(0, columnCount - 1));
         }
@@ -2664,12 +2802,17 @@ public class MesProBatchRecordReportJsonBuilder {
     private JSONObject buildFillForm(MesProBatchRecordParsedCell cell, String reportCode,
                                      int rowIndex, int columnIndex, int effectiveWidth,
                                      boolean compactFillLayout, boolean visuallyQuietFillCell,
-                                     boolean visibleSingleLineBlankEntry) {
+                                     boolean visibleSingleLineBlankEntry,
+                                     boolean forcePlainTextInput,
+                                     List<String> appendedCheckboxChoices) {
         JSONObject fillForm = new JSONObject(true);
-        String inputType = resolveFillInputType(cell, effectiveWidth);
+        String inputType = forcePlainTextInput
+                ? MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT
+                : resolveFillInputType(cell, effectiveWidth);
         boolean compactFillCell = compactFillLayout
                 && MesProBatchRecordReportShapeRules.isCompactFillableCell(cell, effectiveWidth);
-        boolean checkboxFillCell = MesProBatchRecordReportShapeRules.INPUT_TYPE_CHECKBOX.equals(inputType);
+        boolean checkboxFillCell = !forcePlainTextInput
+                && MesProBatchRecordReportShapeRules.INPUT_TYPE_CHECKBOX.equals(inputType);
         Object defaultValue = MesProBatchRecordCellRuleSupport.defaultFillValue(checkboxFillCell ? "BOOLEAN" : "STRING");
         fillForm.put("component", "Input");
         fillForm.put("field", buildFieldName(reportCode, rowIndex, columnIndex));
@@ -2682,16 +2825,19 @@ public class MesProBatchRecordReportJsonBuilder {
         fillForm.put("defaultValue", defaultValue);
         fillForm.put("placeholder", checkboxFillCell
                 ? ""
+                : forcePlainTextInput
+                ? ""
                 : resolveFillPlaceholder(cell, effectiveWidth, compactFillLayout, visuallyQuietFillCell,
                 visibleSingleLineBlankEntry));
         fillForm.put("required", false);
         fillForm.put("requiredTip", "\u4e0d\u80fd\u4e3a\u7a7a~");
         fillForm.put("label", "");
         fillForm.put("labelText", checkboxFillCell
-                ? MesProBatchRecordCellRuleSupport.normalizeCheckboxChoiceLabel(cell.getText())
+                ? MesProBatchRecordCellRuleSupport.normalizeCheckboxChoiceLabel(
+                appendCheckboxChoiceText(cell.getText(), appendedCheckboxChoices))
                 : "");
         if (checkboxFillCell) {
-            JSONArray options = resolveCheckboxChoiceOptions(cell);
+            JSONArray options = resolveCheckboxChoiceOptions(cell, appendedCheckboxChoices);
             if (!options.isEmpty()) {
                 fillForm.put("options", options);
             }
@@ -2708,10 +2854,10 @@ public class MesProBatchRecordReportJsonBuilder {
         return fillForm;
     }
 
-    private JSONArray resolveCheckboxChoiceOptions(MesProBatchRecordParsedCell cell) {
+    private JSONArray resolveCheckboxChoiceOptions(MesProBatchRecordParsedCell cell, List<String> appendedCheckboxChoices) {
         JSONArray options = new JSONArray();
         List<String> labels = MesProBatchRecordCellRuleSupport.splitUncheckedCheckboxChoiceLabels(
-                cell == null ? null : cell.getText());
+                appendCheckboxChoiceText(cell == null ? null : cell.getText(), appendedCheckboxChoices));
         if (labels.size() <= 1) {
             return options;
         }
@@ -2726,6 +2872,39 @@ public class MesProBatchRecordReportJsonBuilder {
             options.add(option);
         }
         return options;
+    }
+
+    private String appendCheckboxChoiceText(String baseText, List<String> appendedCheckboxChoices) {
+        String result = MesProBatchRecordReportShapeRules.normalizeRecognizedText(baseText);
+        if (appendedCheckboxChoices == null || appendedCheckboxChoices.isEmpty()) {
+            return result;
+        }
+        List<String> existingLabels = new ArrayList<>();
+        List<String> splitLabels = MesProBatchRecordCellRuleSupport.splitUncheckedCheckboxChoiceLabels(result);
+        if (splitLabels.isEmpty() && MesProBatchRecordCellRuleSupport.isCheckboxChoiceText(result)) {
+            existingLabels.add(MesProBatchRecordCellRuleSupport.normalizeCheckboxChoiceLabel(result));
+        } else {
+            for (String splitLabel : splitLabels) {
+                existingLabels.add(MesProBatchRecordCellRuleSupport.normalizeCheckboxChoiceLabel(splitLabel));
+            }
+        }
+        StringBuilder builder = new StringBuilder(result);
+        for (String rawChoice : appendedCheckboxChoices) {
+            String choiceText = MesProBatchRecordReportShapeRules.normalizeRecognizedText(rawChoice);
+            String normalizedLabel = MesProBatchRecordCellRuleSupport.normalizeCheckboxChoiceLabel(choiceText);
+            if (normalizedLabel.isBlank() || existingLabels.contains(normalizedLabel)) {
+                continue;
+            }
+            if (!choiceText.startsWith("□") && !choiceText.startsWith("☐")) {
+                choiceText = "□" + normalizedLabel;
+            }
+            if (!builder.isEmpty()) {
+                builder.append(' ');
+            }
+            builder.append(choiceText);
+            existingLabels.add(normalizedLabel);
+        }
+        return builder.toString();
     }
 
     private String resolveFillInputType(MesProBatchRecordParsedCell cell, int effectiveWidth) {
@@ -3049,6 +3228,10 @@ public class MesProBatchRecordReportJsonBuilder {
     }
 
     private record CellRef(int rowIndex, int columnIndex) {
+    }
+
+    private record SignatureDateCheckboxFragmentPlan(Set<CellRef> fragments,
+                                                     Map<CellRef, List<String>> appendedChoicesByAnchor) {
     }
 
     private record SequenceNumberColumnPlan(Set<Integer> columns,

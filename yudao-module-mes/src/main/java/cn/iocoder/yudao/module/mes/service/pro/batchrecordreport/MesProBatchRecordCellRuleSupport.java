@@ -581,6 +581,11 @@ public final class MesProBatchRecordCellRuleSupport {
             return baseSuggestion(rowIndex, columnIndex, "SIGNATURE", "signature", label, null, 0.99, false);
         }
         if (isCheckboxChoiceText(ownText)) {
+            String signatureDateHeader = resolveUpperSignatureDateLabel(rows, rowIndex, columnIndex);
+            if (StrUtil.isNotBlank(signatureDateHeader)) {
+                return baseSuggestion(rowIndex, columnIndex, "STRING", defaultComponentFlag("STRING", existingComponent),
+                        signatureDateHeader, null, 0.38, false);
+            }
             return buildAutoCheckboxRule(rowIndex, columnIndex, ownText);
         }
         String compactLabel = compact(label);
@@ -828,6 +833,40 @@ public final class MesProBatchRecordCellRuleSupport {
             }
         }
         return "";
+    }
+
+    private static String resolveUpperSignatureDateLabel(JSONObject rows, Integer rowIndex, Integer columnIndex) {
+        for (int cursor = rowIndex - 1; cursor >= 0; cursor--) {
+            JSONObject upperRow = rows == null ? null : rows.getJSONObject(String.valueOf(cursor));
+            JSONObject upperCells = upperRow == null ? null : upperRow.getJSONObject("cells");
+            if (upperCells == null) {
+                continue;
+            }
+            for (Integer candidateColumnIndex : numericKeys(upperCells)) {
+                JSONObject upperCell = upperCells.getJSONObject(String.valueOf(candidateColumnIndex));
+                if (!coversColumn(upperCell, candidateColumnIndex, columnIndex)) {
+                    continue;
+                }
+                String text = cellText(upperCell);
+                if (StrUtil.isBlank(text)) {
+                    continue;
+                }
+                return isSignatureDateLabel(compact(text)) ? text : "";
+            }
+        }
+        return "";
+    }
+
+    private static boolean coversColumn(JSONObject cell, Integer startColumnIndex, Integer targetColumnIndex) {
+        if (cell == null || startColumnIndex == null || targetColumnIndex == null) {
+            return false;
+        }
+        int colSpan = 1;
+        if (cell.getJSONArray("merge") != null && cell.getJSONArray("merge").size() > 1) {
+            colSpan = Math.max(1, cell.getJSONArray("merge").getIntValue(1) + 1);
+        }
+        int endColumnIndex = startColumnIndex + colSpan - 1;
+        return targetColumnIndex >= startColumnIndex && targetColumnIndex <= endColumnIndex;
     }
 
     private static String cellText(JSONObject cell) {

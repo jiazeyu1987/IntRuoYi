@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -368,6 +369,55 @@ class MesProBatchRecordCellRuleSupportTest {
                 .containsKey(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY));
         assertTrue(!MesProBatchRecordCellRuleSupport.requireCell(root, 2, 2)
                 .containsKey(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY));
+    }
+
+    @Test
+    void buildSuggestions_doesNotPromoteSignatureDateColumnCheckboxFragments() {
+        JSONObject root = JSON.parseObject("""
+                {
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"检查要求","merge":[0,1]},
+                        "2":{"text":"结果"},
+                        "3":{"text":"操作人/日期"},
+                        "4":{"text":"复核人/日期"}
+                      }
+                    },
+                    "1":{
+                      "cells":{
+                        "0":{"text":"工作场所检查","merge":[0,1]},
+                        "2":{"text":"□符合要求"},
+                        "3":{"text":"□不符合要求"},
+                        "4":{"text":""}
+                      }
+                    }
+                  }
+                }
+                """);
+
+        List<BatchRecordReportCellRuleVO> suggestions = MesProBatchRecordCellRuleSupport.buildSuggestions(root);
+
+        BatchRecordReportCellRuleVO resultRule = findRule(suggestions, 1, 2);
+        BatchRecordReportCellRuleVO operatorDateRule = findRule(suggestions, 1, 3);
+        assertEquals("BOOLEAN", resultRule.getValueType());
+        assertEquals("checkbox", resultRule.getComponentFlag());
+        assertEquals("STRING", operatorDateRule.getValueType());
+        assertEquals("input-text", operatorDateRule.getComponentFlag());
+        assertEquals("操作人/日期", operatorDateRule.getLabel());
+
+        MesProBatchRecordCellRuleSupport.applyAutomaticSuggestions(root, "REPORT-SIGNATURE-DATE");
+        JSONObject resultCell = MesProBatchRecordCellRuleSupport.requireCell(root, 1, 2);
+        JSONObject operatorDateCell = MesProBatchRecordCellRuleSupport.requireCell(root, 1, 3);
+        assertEquals("checkbox", resultCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
+                .getString("componentFlag"));
+        assertEquals("input-text", operatorDateCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.FILL_FORM_KEY)
+                .getString("componentFlag"));
+        assertFalse("checkbox".equals(operatorDateCell
+                .getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY)
+                .getString("componentFlag")));
     }
 
     @Test
