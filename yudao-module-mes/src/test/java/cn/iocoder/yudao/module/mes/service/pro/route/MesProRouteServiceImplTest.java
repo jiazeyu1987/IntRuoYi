@@ -179,6 +179,53 @@ class MesProRouteServiceImplTest {
     }
 
     @Test
+    void createRoute_shouldGrantRouteEditPermissionToCreator() {
+        MesProRouteSaveReqVO reqVO = new MesProRouteSaveReqVO();
+        reqVO.setCode("ROUTE-NEW-PERM");
+        reqVO.setName("新建权限路线");
+        Long routeId = 922119L;
+        Long creatorUserId = 1L;
+
+        when(routeMapper.selectByCode(reqVO.getCode())).thenReturn(null);
+        when(routeMapper.selectByName(reqVO.getName())).thenReturn(null);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            MesProRouteDO route = invocation.getArgument(0);
+            route.setId(routeId);
+            return 1;
+        }).when(routeMapper).insert(any(MesProRouteDO.class));
+        org.mockito.Mockito.doAnswer(invocation -> {
+            MesProRouteVersionDO activeVersion = invocation.getArgument(0);
+            activeVersion.setId(922120L);
+            return 1;
+        }).when(routeVersionMapper).insert(any(MesProRouteVersionDO.class));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(creatorUserId);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("admin");
+
+            routeService.createRoute(reqVO);
+        }
+
+        ArgumentCaptor<MesProEdhrPermissionScopeSaveCommand> scopeCaptor =
+                ArgumentCaptor.forClass(MesProEdhrPermissionScopeSaveCommand.class);
+        verify(permissionScopeService).saveRules(scopeCaptor.capture());
+        MesProEdhrPermissionScopeSaveCommand command = scopeCaptor.getValue();
+        assertEquals("route-" + routeId, command.getScopeName());
+        assertEquals("ROUTE", command.getObjectType());
+        assertEquals(String.valueOf(routeId), command.getObjectId());
+        assertEquals(creatorUserId, command.getActorUserId());
+        assertEquals("admin", command.getActorUsername());
+        assertEquals(List.of("VIEW", "ROUTE_EDIT", "PERMISSION_ADMIN"),
+                command.getRules().stream().map(MesProEdhrPermissionRuleCommand::getAbility).toList());
+        command.getRules().forEach(rule -> {
+            assertEquals("USER", rule.getSubjectType());
+            assertEquals(creatorUserId, rule.getSubjectId());
+            assertEquals("ALLOW", rule.getDecision());
+            assertEquals("ENABLED", rule.getStatus());
+        });
+    }
+
+    @Test
     void updateRoute_shouldRejectDuplicateNameAndSkipUpdate() {
         MesProRouteSaveReqVO reqVO = new MesProRouteSaveReqVO();
         reqVO.setId(9002L);
