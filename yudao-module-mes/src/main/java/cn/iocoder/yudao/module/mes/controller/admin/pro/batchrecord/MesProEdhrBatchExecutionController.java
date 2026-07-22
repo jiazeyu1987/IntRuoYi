@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeAttachmentPrepareUploadReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeAttachmentPrepareUploadRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeAttachmentDeletePendingReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeAttachmentSavePendingReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeAttachmentVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeCompleteReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeSkipReqVO;
@@ -152,6 +153,13 @@ public class MesProEdhrBatchExecutionController {
         batchExecutionService.deletePendingSpecialNodeAttachment(reqVO.getTaskId(),
                 toServiceAttachment(reqVO.getAttachment()));
         return success(true);
+    }
+
+    @PostMapping("/task/special-node/attachment/save-pending")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:update')")
+    public CommonResult<EdhrBatchExecutionRespVO> savePendingSpecialNodeAttachments(
+            @Valid @RequestBody EdhrBatchExecutionSpecialNodeAttachmentSavePendingReqVO reqVO) {
+        return success(batchExecutionService.savePendingSpecialNodeAttachments(reqVO.getBatchExecutionId()));
     }
 
     @PostMapping("/sync-status")

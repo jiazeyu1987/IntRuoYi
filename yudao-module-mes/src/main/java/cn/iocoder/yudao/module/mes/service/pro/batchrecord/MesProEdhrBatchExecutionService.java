@@ -48,6 +48,8 @@ public interface MesProEdhrBatchExecutionService {
 
     void deletePendingSpecialNodeAttachment(Long taskId, MesProEdhrSpecialNodeAttachment attachment);
 
+    EdhrBatchExecutionRespVO savePendingSpecialNodeAttachments(Long batchExecutionId);
+
     EdhrBatchExecutionRespVO syncStatus(Long id);
 
     EdhrBatchExecutionReviewTimelineRespVO getReviewTimeline(Long id);

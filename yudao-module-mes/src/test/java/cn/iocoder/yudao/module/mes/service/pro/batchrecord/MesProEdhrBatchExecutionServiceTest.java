@@ -1889,6 +1889,15 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .filter(record -> "ADD".equals(record.getAttachmentAction())
                         && "incoming-save.pdf".equals(record.getFileName()))
                 .count());
+        List<MesProBatchRecordExecutionAttachmentDO> finishedRecords =
+                attachmentMapper.selectListByBatchTaskId(finished.getId());
+        assertEquals(0, finishedRecords.stream()
+                .filter(record -> "PENDING".equals(record.getAttachmentAction()))
+                .count());
+        assertEquals(1, finishedRecords.stream()
+                .filter(record -> "ADD".equals(record.getAttachmentAction())
+                        && "finished-save.pdf".equals(record.getFileName()))
+                .count());
     }
 
     @Test
