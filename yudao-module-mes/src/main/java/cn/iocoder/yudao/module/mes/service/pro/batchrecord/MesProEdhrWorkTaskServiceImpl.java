@@ -1479,7 +1479,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 || StrUtil.isBlank(batchTask.getProcessName())) {
             missingItems.add("工序");
         }
-        if (batchTask == null || StrUtil.isBlank(batchTask.getBatchRecordReportId())) {
+        if (batchTask == null || StrUtil.isBlank(resolveProcessFormRuleBindingKey(batchTask))) {
             missingItems.add("批记录绑定");
         }
         if (requiredSignatureCellKey != null && StrUtil.isBlank(requiredSignatureCellKey)) {
@@ -1641,13 +1641,14 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     private MesProEdhrProcessFormPermissionRuleDO findProcessFormFillRule(MesProRouteProcessDO currentRouteProcess,
-                                                                          MesProEdhrBatchExecutionTaskDO batchTask) {
+                                                                           MesProEdhrBatchExecutionTaskDO batchTask) {
+        String bindingKey = resolveProcessFormRuleBindingKey(batchTask);
         if (currentRouteProcess == null || currentRouteProcess.getId() == null
-                || batchTask == null || StrUtil.isBlank(batchTask.getBatchRecordReportId())) {
+                || batchTask == null || StrUtil.isBlank(bindingKey)) {
             return null;
         }
         return processFormPermissionRuleMapper.selectEnabledFillRuleForRouteOrReport(
-                currentRouteProcess.getId(), batchTask.getBatchRecordReportId(),
+                currentRouteProcess.getId(), bindingKey,
                 batchTask.getBatchRecordVersionId());
     }
 
@@ -1666,6 +1667,14 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 && StrUtil.isNotBlank(rule.getCandidateSourceIds());
     }
 
+    private String resolveProcessFormRuleBindingKey(MesProEdhrBatchExecutionTaskDO batchTask) {
+        if (batchTask == null) {
+            return null;
+        }
+        return StrUtil.blankToDefault(StrUtil.trim(batchTask.getBatchRecordReportId()),
+                StrUtil.trim(batchTask.getFormBindingKey()));
+    }
+
     private String buildProcessFormResponsibilitySourceKey(MesProEdhrProcessFormPermissionRuleDO rule,
                                                            MesProEdhrBatchExecutionTaskDO batchTask) {
         return buildProcessFormResponsibilitySourceKey(rule, null, batchTask);
@@ -1674,14 +1683,14 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     private String buildProcessFormResponsibilitySourceKey(MesProEdhrProcessFormPermissionRuleDO rule,
                                                            MesProRouteProcessDO currentRouteProcess,
                                                            MesProEdhrBatchExecutionTaskDO batchTask) {
-        if (rule == null || batchTask == null || StrUtil.isBlank(batchTask.getBatchRecordReportId())) {
+        String bindingKey = resolveProcessFormRuleBindingKey(batchTask);
+        if (rule == null || batchTask == null || StrUtil.isBlank(bindingKey)) {
             throw exception(PRO_EDHR_WORK_TASK_OWNERSHIP_SOURCE_MISSING, "processFormRule");
         }
-        String reportId = StrUtil.trim(batchTask.getBatchRecordReportId());
         Long versionId = normalizeResponsibilityVersionId(rule.getBatchRecordVersionId());
         if (Objects.equals(rule.getRouteProcessId(),
                 MesProEdhrProcessFormPermissionRuleMapper.FORM_LEVEL_ROUTE_PROCESS_ID)) {
-            return "FORM|" + reportId + "|" + versionId;
+            return "FORM|" + bindingKey + "|" + versionId;
         }
         Long routeProcessId = rule.getRouteProcessId() != null
                 ? rule.getRouteProcessId()
@@ -1689,7 +1698,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (routeProcessId == null) {
             throw exception(PRO_EDHR_WORK_TASK_OWNERSHIP_SOURCE_MISSING, "routeProcessId");
         }
-        return "ROUTE|" + routeProcessId + "|" + reportId + "|" + versionId;
+        return "ROUTE|" + routeProcessId + "|" + bindingKey + "|" + versionId;
     }
 
     private Long normalizeResponsibilityVersionId(Long batchRecordVersionId) {
@@ -1709,13 +1718,13 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
 
     private boolean isSameProcessFormResponsibilityTarget(MesProEdhrBatchExecutionTaskDO batchTask,
                                                           MesProEdhrProcessFormPermissionRuleDO fillRule) {
+        String bindingKey = resolveProcessFormRuleBindingKey(batchTask);
         if (batchTask == null || fillRule == null
-                || StrUtil.isBlank(batchTask.getBatchRecordReportId())
+                || StrUtil.isBlank(bindingKey)
                 || StrUtil.isBlank(fillRule.getBatchRecordReportId())) {
             return false;
         }
-        if (!Objects.equals(StrUtil.trim(batchTask.getBatchRecordReportId()),
-                StrUtil.trim(fillRule.getBatchRecordReportId()))) {
+        if (!Objects.equals(bindingKey, StrUtil.trim(fillRule.getBatchRecordReportId()))) {
             return false;
         }
         if (!Objects.equals(normalizeResponsibilityVersionId(batchTask.getBatchRecordVersionId()),

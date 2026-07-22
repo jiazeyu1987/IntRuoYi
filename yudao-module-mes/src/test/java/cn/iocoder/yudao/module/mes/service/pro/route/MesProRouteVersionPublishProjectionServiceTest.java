@@ -1,5 +1,10 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormPolicyRespVO;
+import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionPolicyMapper;
+import cn.iocoder.yudao.module.bpm.formcenter.runtime.FormCenterRuntimeService;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
@@ -14,6 +19,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
@@ -23,8 +29,10 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowBou
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowLayoutMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -63,6 +71,8 @@ class MesProRouteVersionPublishProjectionServiceTest {
     @Mock
     private MesProRouteProductMapper routeProductMapper;
     @Mock
+    private MesProRouteProductBomMapper routeProductBomMapper;
+    @Mock
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Mock
     private MesProRouteFlowConfigMapper routeFlowConfigMapper;
@@ -74,6 +84,12 @@ class MesProRouteVersionPublishProjectionServiceTest {
     private MesProProcessMapper processMapper;
     @Mock
     private MesMdItemMapper itemMapper;
+    @Mock
+    private FormCenterRuntimeService formCenterRuntimeService;
+    @Mock
+    private FormActionPolicyMapper formActionPolicyMapper;
+    @Mock
+    private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
 
     @BeforeEach
     void setUpIds() {
@@ -93,6 +109,11 @@ class MesProRouteVersionPublishProjectionServiceTest {
             row.setId(5001L);
             return 1;
         });
+    }
+
+    @AfterEach
+    void clearTenantContext() {
+        TenantContextHolder.clear();
     }
 
     @Test
@@ -169,12 +190,13 @@ class MesProRouteVersionPublishProjectionServiceTest {
                                  "enabled": true,
                                  "executionMode": "SEQUENTIAL",
                                  "productionQuantityFactor": 1.25,
-                                 "batchRecordReports": [
+                                 "formBindings": [
                                    {
-                                     "batchRecordReportId": "RPT-001",
-                                     "batchRecordDefinitionId": 7001,
-                                     "batchRecordVersionId": 7002,
-                                     "formSlotType": "MAIN",
+                                     "formBindingKey": "FB-001",
+                                     "formTemplateId": 2001,
+                                     "formTemplateName": "生产记录表",
+                                     "lastPublishedTemplateVersionId": 3001,
+                                     "lastPublishedTemplateVersionNo": "V1",
                                      "instanceScope": "BATCH_SHARED",
                                      "sharedFormKey": "process-inspection-v1",
                                      "fillableScopeJson": "{\\"ranges\\":[{\\"sourceTableIndex\\":0,\\"startRow\\":0,\\"endRow\\":1}]}",
@@ -186,6 +208,9 @@ class MesProRouteVersionPublishProjectionServiceTest {
                                      "requiredConditionJson": null,
                                      "ownerRoleKey": "PRODUCTION",
                                      "archiveVisibility": "FINAL_DHR",
+                                     "candidateSourceType": "USERS",
+                                     "candidateSourceIds": [9001],
+                                     "candidateSourceNames": ["张三"],
                                      "slotConfigSnapshotHash": "1111111111111111111111111111111111111111111111111111111111111111",
                                      "reportSort": 1
                                    }
@@ -199,6 +224,12 @@ class MesProRouteVersionPublishProjectionServiceTest {
         when(processMapper.selectByName("称量")).thenReturn(MesProProcessDO.builder().id(101L).name("称量").build());
         when(processMapper.selectByName("混合")).thenReturn(MesProProcessDO.builder().id(102L).name("混合").build());
         when(itemMapper.selectListByName("产品A")).thenReturn(List.of(MesMdItemDO.builder().id(501L).name("产品A").build()));
+        TenantContextHolder.setTenantId(122L);
+        FormPolicyRespVO policy = new FormPolicyRespVO();
+        policy.setId(9901L);
+        when(formActionPolicyMapper.selectPublishedByAction(any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of());
+        when(formCenterRuntimeService.savePolicy(any())).thenReturn(policy);
 
         service.projectCandidate(candidate);
 
@@ -236,8 +267,11 @@ class MesProRouteVersionPublishProjectionServiceTest {
         ArgumentCaptor<MesProRouteFlowProcessBatchRecordDO> batchRecordCaptor =
                 ArgumentCaptor.forClass(MesProRouteFlowProcessBatchRecordDO.class);
         verify(routeFlowProcessBatchRecordMapper).insert(batchRecordCaptor.capture());
-        assertEquals("RPT-001", batchRecordCaptor.getValue().getBatchRecordReportId());
-        assertEquals(7002L, batchRecordCaptor.getValue().getBatchRecordVersionId());
+        assertEquals(null, batchRecordCaptor.getValue().getBatchRecordReportId());
+        assertEquals("FB-001", batchRecordCaptor.getValue().getFormBindingKey());
+        assertEquals(2001L, batchRecordCaptor.getValue().getFormTemplateId());
+        assertEquals("生产记录表", batchRecordCaptor.getValue().getFormTemplateNameSnapshot());
+        assertEquals(3001L, batchRecordCaptor.getValue().getLastPublishedTemplateVersionId());
         assertEquals("BATCH_SHARED", batchRecordCaptor.getValue().getInstanceScope());
         assertEquals("process-inspection-v1", batchRecordCaptor.getValue().getSharedFormKey());
         assertEquals("{\"ranges\":[{\"sourceTableIndex\":0,\"startRow\":0,\"endRow\":1}]}",
@@ -252,6 +286,22 @@ class MesProRouteVersionPublishProjectionServiceTest {
         assertEquals("FINAL_DHR", batchRecordCaptor.getValue().getArchiveVisibility());
         assertEquals("1111111111111111111111111111111111111111111111111111111111111111",
                 batchRecordCaptor.getValue().getSlotConfigSnapshotHash());
+        assertEquals("USERS", batchRecordCaptor.getValue().getCandidateSourceType());
+        assertEquals("9001", batchRecordCaptor.getValue().getCandidateSourceIds());
+        assertEquals("[\"张三\"]", batchRecordCaptor.getValue().getCandidateSourceNames());
+
+        ArgumentCaptor<MesProEdhrProcessFormPermissionRuleDO> ruleCaptor =
+                ArgumentCaptor.forClass(MesProEdhrProcessFormPermissionRuleDO.class);
+        verify(processFormPermissionRuleMapper).physicalDeleteByRouteProcessAndReport(3001L, "FB-001");
+        verify(processFormPermissionRuleMapper).insert(ruleCaptor.capture());
+        assertEquals(3001L, ruleCaptor.getValue().getRouteProcessId());
+        assertEquals("FB-001", ruleCaptor.getValue().getBatchRecordReportId());
+        assertEquals("FILL", ruleCaptor.getValue().getRuleType());
+        assertEquals("USERS", ruleCaptor.getValue().getCandidateSourceType());
+        assertEquals("9001", ruleCaptor.getValue().getCandidateSourceIds());
+        assertEquals("ANY_ONE", ruleCaptor.getValue().getCompletionPolicy());
+        assertEquals(Integer.MAX_VALUE, ruleCaptor.getValue().getDueMinutes());
+        verify(formCenterRuntimeService).publishPolicy(9901L);
     }
 
     @Test

@@ -43,6 +43,16 @@ public class MesProRouteFlowProcessBatchRecordDO extends BaseDO {
 
     private String formSlotType;
 
+    private String formBindingKey;
+
+    private Long formTemplateId;
+
+    private String formTemplateNameSnapshot;
+
+    private Long lastPublishedTemplateVersionId;
+
+    private String lastPublishedTemplateVersionNo;
+
     private String instanceScope;
 
     private String sharedFormKey;
@@ -66,6 +76,12 @@ public class MesProRouteFlowProcessBatchRecordDO extends BaseDO {
     private String archiveVisibility;
 
     private String slotConfigSnapshotHash;
+
+    private String candidateSourceType;
+
+    private String candidateSourceIds;
+
+    private String candidateSourceNames;
 
     private Integer reportSort;
 

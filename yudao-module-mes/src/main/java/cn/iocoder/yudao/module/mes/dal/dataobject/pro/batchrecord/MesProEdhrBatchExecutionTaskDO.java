@@ -66,6 +66,18 @@ public class MesProEdhrBatchExecutionTaskDO extends BaseDO {
 
     private String formSlotType;
 
+    private String formBindingKey;
+
+    private Long formTemplateId;
+
+    private String formTemplateNameSnapshot;
+
+    private Long formTemplateVersionId;
+
+    private String formTemplateVersionNo;
+
+    private Long formCenterInstanceId;
+
     private String recordCategory;
 
     private String validationProfile;

@@ -30,6 +30,10 @@ public class MesProRouteFlowProcessConfigSaveReqVO {
     @Valid
     private List<MesProRouteFlowBatchRecordSaveReqVO> batchRecordReports;
 
+    @Schema(description = "用途内动态表单中心绑定列表")
+    @Valid
+    private List<MesProRouteFlowFormBindingSaveReqVO> formBindings;
+
     @Schema(description = "备注")
     private String remark;
 

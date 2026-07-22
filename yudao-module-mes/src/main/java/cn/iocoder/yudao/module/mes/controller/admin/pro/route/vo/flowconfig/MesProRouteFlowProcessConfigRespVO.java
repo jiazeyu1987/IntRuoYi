@@ -40,6 +40,9 @@ public class MesProRouteFlowProcessConfigRespVO {
     @Schema(description = "用途内批记录报表列表")
     private List<MesProRouteFlowBatchRecordRespVO> batchRecordReports;
 
+    @Schema(description = "用途内动态表单中心绑定列表")
+    private List<MesProRouteFlowFormBindingRespVO> formBindings;
+
     @Schema(description = "基础工序默认批记录报表ID", example = "report-base-001")
     private String baseBatchRecordReportId;
 

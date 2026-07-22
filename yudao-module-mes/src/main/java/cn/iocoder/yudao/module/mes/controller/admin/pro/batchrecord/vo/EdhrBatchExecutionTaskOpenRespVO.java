@@ -35,6 +35,18 @@ public class EdhrBatchExecutionTaskOpenRespVO {
 
     private String formSlotType;
 
+    private String formBindingKey;
+
+    private Long formTemplateId;
+
+    private String formTemplateName;
+
+    private Long formTemplateVersionId;
+
+    private String formTemplateVersionNo;
+
+    private Long formCenterInstanceId;
+
     private String recordCategory;
 
     private String validationProfile;

@@ -467,6 +467,40 @@ SELECT CASE WHEN (
 ) = 5 THEN 1 ELSE 0 END;
 '@
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260721_form_template_obsolete_bpm_policy_seed.sql'
+    },
+    [PSCustomObject]@{
+        Name = 'MES route form-center runtime columns'
+        ProbeSql = @'
+SELECT CASE WHEN (
+  SELECT COUNT(*)
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND (
+      (
+        TABLE_NAME = 'mes_pro_route_flow_process_batch_record'
+        AND COLUMN_NAME IN (
+          'form_binding_key',
+          'form_template_id',
+          'form_template_name_snapshot',
+          'last_published_template_version_id',
+          'last_published_template_version_no'
+        )
+      )
+      OR (
+        TABLE_NAME = 'mes_pro_edhr_batch_execution_task'
+        AND COLUMN_NAME IN (
+          'form_binding_key',
+          'form_template_id',
+          'form_template_name_snapshot',
+          'form_template_version_id',
+          'form_template_version_no',
+          'form_center_instance_id'
+        )
+      )
+    )
+) = 11 THEN 1 ELSE 0 END;
+'@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260722_mes_route_form_center_runtime_columns.sql'
     }
 )
 $RequiredDccDownloadEncryptionEnv = @(

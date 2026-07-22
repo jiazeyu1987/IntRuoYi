@@ -3,9 +3,14 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormTemplateVersionDO;
+import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormTemplateVersionMapper;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowBatchRecordRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowBatchRecordSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowConfigSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowFormBindingRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowFormBindingSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowProcessConfigRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowProcessConfigSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
@@ -28,6 +33,8 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionGateCommand;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionGateService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordFormSlotType;
+import cn.iocoder.yudao.module.system.api.permission.RoleApi;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
@@ -59,6 +66,11 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLO
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_CONDITION_CONFIG_MISSING;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_EXECUTION_MODE_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_DUPLICATE;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_FILLER_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_FILLER_SOURCE_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_PUBLISHED_VERSION_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_FORM_SLOT_TYPE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_RECORD_CATEGORY_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_REQUIRED_POLICY_INVALID;
@@ -92,6 +104,9 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     public static final String OWNER_ROLE_PRODUCTION = "PRODUCTION";
     public static final String OWNER_ROLE_QUALITY = "QUALITY";
     public static final String OWNER_ROLE_EQUIPMENT = "EQUIPMENT";
+    private static final String CANDIDATE_SOURCE_TYPE_USER = "USER";
+    private static final String CANDIDATE_SOURCE_TYPE_USERS = "USERS";
+    private static final String CANDIDATE_SOURCE_TYPE_ROLE = "ROLE";
     private static final String EXECUTION_MODE_SEQUENTIAL = "SEQUENTIAL";
     private static final String EXECUTION_MODE_PARALLEL = "PARALLEL";
     private static final BigDecimal DEFAULT_PRODUCTION_QUANTITY_FACTOR = new BigDecimal("1.000000");
@@ -123,9 +138,15 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     @Resource
     private MesProBatchRecordReportMapper batchRecordReportMapper;
     @Resource
+    private FormTemplateVersionMapper formTemplateVersionMapper;
+    @Resource
     private MesProEdhrPermissionGateService permissionGateService;
     @Resource
     private MesProRouteCandidateConfigService routeCandidateConfigService;
+    @Resource
+    private AdminUserApi adminUserApi;
+    @Resource
+    private RoleApi roleApi;
 
     @Override
     public List<MesProRouteFlowProcessConfigRespVO> getRouteFlowProcessConfigList(Long routeId, String useType) {
@@ -180,10 +201,6 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                                 : routeProcessService.resolveCurrentRouteProcess(
                                         record.getRouteProcessId(), routeId, null).getId(),
                         LinkedHashMap::new, Collectors.toList()));
-        Map<String, MesProBatchRecordReportDO> reportMap = loadReportMap(batchRecords.stream()
-                .map(MesProRouteFlowProcessBatchRecordDO::getBatchRecordReportId)
-                .filter(StrUtil::isNotBlank)
-                .collect(Collectors.toCollection(LinkedHashSet::new)));
         List<MesProRouteFlowProcessConfigRespVO> result = new ArrayList<>(routeProcesses.size());
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             MesProRouteFlowProcessConfigRespVO vo = new MesProRouteFlowProcessConfigRespVO();
@@ -203,6 +220,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                 vo.setExecutionMode(null);
                 vo.setProductionQuantityFactor(DEFAULT_PRODUCTION_QUANTITY_FACTOR);
                 vo.setBatchRecordReports(Collections.emptyList());
+                vo.setFormBindings(Collections.emptyList());
                 result.add(vo);
                 continue;
             }
@@ -210,8 +228,9 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             vo.setExecutionMode(null);
             vo.setProductionQuantityFactor(resolveProductionQuantityFactor(
                     config.getRouteProcessId(), config.getProductionQuantityFactor()));
-            vo.setBatchRecordReports(toBatchRecordRespList(
-                    batchRecordMap.getOrDefault(routeProcess.getId(), Collections.emptyList()), reportMap));
+            vo.setBatchRecordReports(Collections.emptyList());
+            vo.setFormBindings(toFormBindingRespList(
+                    batchRecordMap.getOrDefault(routeProcess.getId(), Collections.emptyList())));
             vo.setRemark(config.getRemark());
             result.add(vo);
         }
@@ -234,8 +253,6 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         Map<Long, MesProProcessDO> processMap = convertMap(
                 processMapper.selectBatchIds(convertSet(routeProcesses, MesProRouteProcessDO::getProcessId)),
                 MesProProcessDO::getId);
-        Map<String, MesProBatchRecordReportDO> reportMap = loadReportMap(
-                collectCandidateBatchReportIds(flowConfigType, configMap));
         List<MesProRouteFlowProcessConfigRespVO> result = new ArrayList<>(routeProcesses.size());
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             MesProProcessDO process = processMap.get(routeProcess.getProcessId());
@@ -256,8 +273,9 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             vo.setProductionQuantityFactor(config == null
                     ? DEFAULT_PRODUCTION_QUANTITY_FACTOR
                     : resolveProductionQuantityFactor(routeProcess.getId(), config.getProductionQuantityFactor()));
-            vo.setBatchRecordReports(flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH && config != null
-                    ? toCandidateBatchRecordRespList(config, reportMap)
+            vo.setBatchRecordReports(Collections.emptyList());
+            vo.setFormBindings(flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH && config != null
+                    ? toCandidateFormBindingRespList(config)
                     : Collections.emptyList());
             vo.setRemark(config == null ? null : config.getRemark());
             result.add(vo);
@@ -353,9 +371,90 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         reqVO.setEnabled(config.getBoolean("enabled"));
         reqVO.setExecutionMode(config.getString("executionMode"));
         reqVO.setProductionQuantityFactor(config.getBigDecimal("productionQuantityFactor"));
-        reqVO.setBatchRecordReports(parseCandidateBatchRecordReports(config));
+        reqVO.setBatchRecordReports(Collections.emptyList());
+        reqVO.setFormBindings(parseCandidateFormBindings(config));
         reqVO.setRemark(config.getString("remark"));
         result.put(routeProcessId, reqVO);
+    }
+
+    private List<MesProRouteFlowFormBindingSaveReqVO> parseCandidateFormBindings(JSONObject config) {
+        JSONArray bindings = config.getJSONArray("formBindings");
+        if (bindings == null || bindings.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<MesProRouteFlowFormBindingSaveReqVO> result = new ArrayList<>();
+        for (int index = 0; index < bindings.size(); index++) {
+            JSONObject binding = toCandidateJsonObject(null, bindings.get(index));
+            Long templateId = binding.getLong("formTemplateId");
+            if (templateId == null) {
+                templateId = binding.getLong("templateId");
+            }
+            if (templateId == null) {
+                continue;
+            }
+            result.add(toCandidateFormBindingSaveReqVO(binding, index + 1));
+        }
+        return result;
+    }
+
+    private MesProRouteFlowFormBindingSaveReqVO toCandidateFormBindingSaveReqVO(JSONObject binding, int defaultSort) {
+        Integer reportSort = binding.getInteger("reportSort");
+        Long templateId = binding.getLong("formTemplateId");
+        if (templateId == null) {
+            templateId = binding.getLong("templateId");
+        }
+        return new MesProRouteFlowFormBindingSaveReqVO()
+                .setFormBindingKey(binding.getString("formBindingKey"))
+                .setFormTemplateId(templateId)
+                .setFormTemplateName(StrUtil.blankToDefault(binding.getString("formTemplateName"),
+                        binding.getString("formTemplateNameSnapshot")))
+                .setLastPublishedTemplateVersionId(binding.getLong("lastPublishedTemplateVersionId"))
+                .setLastPublishedTemplateVersionNo(binding.getString("lastPublishedTemplateVersionNo"))
+                .setInstanceScope(binding.getString("instanceScope"))
+                .setSharedFormKey(binding.getString("sharedFormKey"))
+                .setFillableScopeJson(binding.getString("fillableScopeJson"))
+                .setRecordCategory(binding.getString("recordCategory"))
+                .setValidationProfile(binding.getString("validationProfile"))
+                .setPermissionScopeId(binding.getLong("permissionScopeId"))
+                .setRequiredPolicy(binding.getString("requiredPolicy"))
+                .setRequiredConditionJson(binding.getString("requiredConditionJson"))
+                .setOwnerRoleKey(binding.getString("ownerRoleKey"))
+                .setArchiveVisibility(binding.getString("archiveVisibility"))
+                .setCandidateSourceType(binding.getString("candidateSourceType"))
+                .setCandidateSourceIds(parseCandidateSourceIds(binding.get("candidateSourceIds")))
+                .setCandidateSourceNames(parseCandidateSourceNames(binding.get("candidateSourceNames")))
+                .setReportSort(reportSort == null ? defaultSort : reportSort)
+                .setRemark(binding.getString("remark"));
+    }
+
+    private List<MesProRouteFlowFormBindingRespVO> toCandidateFormBindingRespList(
+            MesProRouteFlowProcessConfigSaveReqVO config) {
+        return normalizeFormBindings(config).stream()
+                .map(binding -> {
+                    MesProRouteFlowFormBindingRespVO vo = new MesProRouteFlowFormBindingRespVO();
+                    vo.setFormBindingKey(StrUtil.trim(binding.getFormBindingKey()));
+                    vo.setFormTemplateId(binding.getFormTemplateId());
+                    vo.setFormTemplateName(StrUtil.trim(binding.getFormTemplateName()));
+                    vo.setLastPublishedTemplateVersionId(binding.getLastPublishedTemplateVersionId());
+                    vo.setLastPublishedTemplateVersionNo(binding.getLastPublishedTemplateVersionNo());
+                    vo.setInstanceScope(resolveInstanceScope(binding.getInstanceScope()));
+                    vo.setSharedFormKey(StrUtil.blankToDefault(StrUtil.trim(binding.getSharedFormKey()), null));
+                    vo.setFillableScopeJson(StrUtil.blankToDefault(StrUtil.trim(binding.getFillableScopeJson()), null));
+                    vo.setRecordCategory(resolveRecordCategory(binding.getRecordCategory(), SLOT_TYPE_MAIN));
+                    vo.setValidationProfile(resolveValidationProfile(vo.getRecordCategory(), binding.getValidationProfile()));
+                    vo.setPermissionScopeId(binding.getPermissionScopeId());
+                    vo.setRequiredPolicy(resolveRequiredPolicy(binding.getRequiredPolicy()));
+                    vo.setRequiredConditionJson(binding.getRequiredConditionJson());
+                    vo.setOwnerRoleKey(resolveOwnerRoleKey(binding.getOwnerRoleKey(), SLOT_TYPE_MAIN));
+                    vo.setArchiveVisibility(resolveArchiveVisibility(binding.getArchiveVisibility()));
+                    vo.setCandidateSourceType(normalizeCandidateSourceTypeOptional(binding.getCandidateSourceType()));
+                    vo.setCandidateSourceIds(normalizeCandidateSourceIds(binding));
+                    vo.setCandidateSourceNames(normalizeCandidateSourceNames(binding.getCandidateSourceNames()));
+                    vo.setReportSort(binding.getReportSort());
+                    vo.setRemark(binding.getRemark());
+                    return vo;
+                })
+                .toList();
     }
 
     private List<MesProRouteFlowBatchRecordSaveReqVO> parseCandidateBatchRecordReports(JSONObject config) {
@@ -581,6 +680,12 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         processConfig.setExecutionMode(resolveExecutionMode(flowConfigType, processConfig.getExecutionMode()));
         processConfig.setProductionQuantityFactor(resolveProductionQuantityFactor(
                 processConfig.getRouteProcessId(), processConfig.getProductionQuantityFactor()));
+        if (flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH) {
+            processConfig.setBatchRecordReports(Collections.emptyList());
+            processConfig.setFormBindings(resolveAndNormalizeFormBindings(processConfig));
+        } else {
+            processConfig.setFormBindings(Collections.emptyList());
+        }
         return processConfig;
     }
 
@@ -624,28 +729,6 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             return;
         }
         resolveExecutionMode(flowConfigType, saveConfig.getExecutionMode());
-        List<MesProRouteFlowBatchRecordSaveReqVO> reports = normalizeBatchRecordReports(saveConfig);
-        Set<String> reportIds = new LinkedHashSet<>();
-        Set<String> formSlotTypes = new LinkedHashSet<>();
-        for (MesProRouteFlowBatchRecordSaveReqVO report : reports) {
-            String reportId = StrUtil.trim(report.getBatchRecordReportId());
-            if (StrUtil.isBlank(reportId) || report.getReportSort() == null || report.getReportSort() <= 0) {
-                throw exception(PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_REQUIRED);
-            }
-            String formSlotType = resolveConfiguredFormSlotType(report);
-            validateSlotPolicy(report, formSlotType);
-            String recordCategory = resolveRecordCategory(report.getRecordCategory(), formSlotType);
-            validateValidationProfile(recordCategory, report.getValidationProfile());
-            if (!reportIds.add(reportId)) {
-                throw exception(PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_DUPLICATE);
-            }
-            if (!formSlotTypes.add(formSlotType)) {
-                throw exception(PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_DUPLICATE);
-            }
-        }
-        if (loadReportMap(reportIds).size() != reportIds.size()) {
-            throw exception(PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_NOT_EXISTS);
-        }
     }
 
     private String resolveExecutionMode(MesProRouteFlowConfigTypeEnum flowConfigType, String executionMode) {
@@ -732,6 +815,61 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                     .remark(report.getRemark())
                     .build());
         }
+        insertDynamicFormBindings(route, flowConfigType, processConfig, saveConfig);
+    }
+
+    private void insertDynamicFormBindings(MesProRouteDO route, MesProRouteFlowConfigTypeEnum flowConfigType,
+                                           MesProRouteFlowProcessConfigDO processConfig,
+                                           MesProRouteFlowProcessConfigSaveReqVO saveConfig) {
+        List<MesProRouteFlowFormBindingSaveReqVO> bindings = saveConfig.getFormBindings() == null
+                ? Collections.emptyList() : saveConfig.getFormBindings();
+        for (int index = 0; index < bindings.size(); index++) {
+            MesProRouteFlowFormBindingSaveReqVO binding = bindings.get(index);
+            String recordCategory = resolveRecordCategory(binding.getRecordCategory(), SLOT_TYPE_MAIN);
+            String validationProfile = resolveValidationProfile(recordCategory, binding.getValidationProfile());
+            String requiredPolicy = resolveRequiredPolicy(binding.getRequiredPolicy());
+            String ownerRoleKey = resolveOwnerRoleKey(binding.getOwnerRoleKey(), SLOT_TYPE_MAIN);
+            String archiveVisibility = resolveArchiveVisibility(binding.getArchiveVisibility());
+            routeFlowProcessBatchRecordMapper.insert(MesProRouteFlowProcessBatchRecordDO.builder()
+                    .routeFlowProcessConfigId(processConfig.getId())
+                    .routeId(route.getId())
+                    .routeProcessId(processConfig.getRouteProcessId())
+                    .useType(flowConfigType.getType())
+                    .batchRecordReportId(null)
+                    .batchRecordDefinitionId(null)
+                    .batchRecordVersionId(null)
+                    .formSlotType(null)
+                    .formBindingKey(resolveFormBindingKey(processConfig.getRouteProcessId(), binding, index + 1))
+                    .formTemplateId(binding.getFormTemplateId())
+                    .formTemplateNameSnapshot(StrUtil.trim(binding.getFormTemplateName()))
+                    .lastPublishedTemplateVersionId(binding.getLastPublishedTemplateVersionId())
+                    .lastPublishedTemplateVersionNo(StrUtil.trim(binding.getLastPublishedTemplateVersionNo()))
+                    .instanceScope(resolveInstanceScope(binding.getInstanceScope()))
+                    .sharedFormKey(StrUtil.blankToDefault(StrUtil.trim(binding.getSharedFormKey()), null))
+                    .fillableScopeJson(StrUtil.blankToDefault(StrUtil.trim(binding.getFillableScopeJson()), null))
+                    .recordCategory(recordCategory)
+                    .validationProfile(validationProfile)
+                    .permissionScopeId(binding.getPermissionScopeId())
+                    .requiredPolicy(requiredPolicy)
+                    .requiredConditionJson(StrUtil.blankToDefault(StrUtil.trim(binding.getRequiredConditionJson()), null))
+                    .ownerRoleKey(ownerRoleKey)
+                    .archiveVisibility(archiveVisibility)
+                    .candidateSourceType(binding.getCandidateSourceType())
+                    .candidateSourceIds(joinCandidateSourceIds(binding.getCandidateSourceIds()))
+                    .candidateSourceNames(JSON.toJSONString(normalizeCandidateSourceNames(binding.getCandidateSourceNames())))
+                    .reportSort(binding.getReportSort())
+                    .remark(binding.getRemark())
+                    .build());
+        }
+    }
+
+    private String joinCandidateSourceIds(List<Long> candidateSourceIds) {
+        if (CollUtil.isEmpty(candidateSourceIds)) {
+            return null;
+        }
+        return candidateSourceIds.stream()
+                .map(String::valueOf)
+                .collect(Collectors.joining(","));
     }
 
     private Map<String, Long> loadExistingPermissionScopeIds(
@@ -786,6 +924,215 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                 .toList();
     }
 
+    private List<MesProRouteFlowFormBindingSaveReqVO> normalizeFormBindings(
+            MesProRouteFlowProcessConfigSaveReqVO saveConfig) {
+        if (saveConfig == null || CollUtil.isEmpty(saveConfig.getFormBindings())) {
+            return Collections.emptyList();
+        }
+        return saveConfig.getFormBindings().stream()
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparing(MesProRouteFlowFormBindingSaveReqVO::getReportSort,
+                        Comparator.nullsLast(Integer::compareTo)))
+                .toList();
+    }
+
+    private List<MesProRouteFlowFormBindingSaveReqVO> resolveAndNormalizeFormBindings(
+            MesProRouteFlowProcessConfigSaveReqVO saveConfig) {
+        List<MesProRouteFlowFormBindingSaveReqVO> bindings = normalizeFormBindings(saveConfig);
+        if (bindings.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Set<Long> templateIds = new LinkedHashSet<>();
+        List<MesProRouteFlowFormBindingSaveReqVO> normalized = new ArrayList<>(bindings.size());
+        for (int index = 0; index < bindings.size(); index++) {
+            MesProRouteFlowFormBindingSaveReqVO binding = bindings.get(index);
+            if (binding.getFormTemplateId() == null
+                    || binding.getReportSort() == null || binding.getReportSort() <= 0) {
+                throw exception(PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_REQUIRED);
+            }
+            if (!templateIds.add(binding.getFormTemplateId())) {
+                throw exception(PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_DUPLICATE);
+            }
+            FormTemplateVersionDO publishedVersion = resolveLatestPublishedTemplateVersion(binding.getFormTemplateId());
+            String instanceScope = resolveInstanceScope(binding.getInstanceScope());
+            validateSharedFormBinding(instanceScope, binding);
+            String recordCategory = resolveRecordCategory(binding.getRecordCategory(), SLOT_TYPE_MAIN);
+            String validationProfile = resolveValidationProfile(recordCategory, binding.getValidationProfile());
+            String requiredPolicy = resolveRequiredPolicy(binding.getRequiredPolicy());
+            if (REQUIRED_POLICY_CONDITIONAL_REQUIRED.equals(requiredPolicy)
+                    && StrUtil.isBlank(binding.getRequiredConditionJson())) {
+                throw exception(PRO_ROUTE_FLOW_CONFIG_CONDITION_CONFIG_MISSING);
+            }
+            String candidateSourceType = resolveCandidateSourceType(binding);
+            List<Long> candidateSourceIds = normalizeCandidateSourceIds(binding);
+            validateFormBindingCandidateSource(binding, candidateSourceType, candidateSourceIds);
+            String archiveVisibility = resolveArchiveVisibility(binding.getArchiveVisibility());
+            normalized.add(new MesProRouteFlowFormBindingSaveReqVO()
+                    .setFormBindingKey(resolveFormBindingKey(saveConfig.getRouteProcessId(), binding, index + 1))
+                    .setFormTemplateId(binding.getFormTemplateId())
+                    .setFormTemplateName(StrUtil.trim(publishedVersion.getTemplateName()))
+                    .setLastPublishedTemplateVersionId(publishedVersion.getId())
+                    .setLastPublishedTemplateVersionNo(StrUtil.trim(publishedVersion.getVersionNo()))
+                    .setInstanceScope(instanceScope)
+                    .setSharedFormKey(StrUtil.blankToDefault(StrUtil.trim(binding.getSharedFormKey()), null))
+                    .setFillableScopeJson(StrUtil.blankToDefault(StrUtil.trim(binding.getFillableScopeJson()), null))
+                    .setRecordCategory(recordCategory)
+                    .setValidationProfile(validationProfile)
+                    .setPermissionScopeId(binding.getPermissionScopeId())
+                    .setRequiredPolicy(requiredPolicy)
+                    .setRequiredConditionJson(StrUtil.blankToDefault(StrUtil.trim(binding.getRequiredConditionJson()), null))
+                    .setOwnerRoleKey(resolveOwnerRoleKey(binding.getOwnerRoleKey(), SLOT_TYPE_MAIN))
+                    .setArchiveVisibility(archiveVisibility)
+                    .setCandidateSourceType(candidateSourceType)
+                    .setCandidateSourceIds(candidateSourceIds)
+                    .setCandidateSourceNames(normalizeCandidateSourceNames(binding.getCandidateSourceNames()))
+                    .setReportSort(binding.getReportSort())
+                    .setRemark(binding.getRemark()));
+        }
+        return normalized;
+    }
+
+    private FormTemplateVersionDO resolveLatestPublishedTemplateVersion(Long templateId) {
+        FormTemplateVersionDO publishedVersion = formTemplateVersionMapper.selectLatestPublishedByTemplateId(
+                TenantContextHolder.getRequiredTenantId(), templateId);
+        if (publishedVersion == null || publishedVersion.getId() == null) {
+            throw exception(PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_PUBLISHED_VERSION_NOT_EXISTS, templateId);
+        }
+        return publishedVersion;
+    }
+
+    private String resolveFormBindingKey(Long routeProcessId, MesProRouteFlowFormBindingSaveReqVO binding,
+                                          int defaultSort) {
+        String configuredKey = StrUtil.trim(binding.getFormBindingKey());
+        if (StrUtil.isNotBlank(configuredKey)) {
+            return configuredKey;
+        }
+        Long templateId = binding.getFormTemplateId();
+        if (routeProcessId == null || templateId == null) {
+            return "FB_" + defaultSort;
+        }
+        return "FB_" + routeProcessId + "_" + templateId;
+    }
+
+    private String resolveCandidateSourceType(MesProRouteFlowFormBindingSaveReqVO binding) {
+        return normalizeCandidateSourceTypeOptional(binding.getCandidateSourceType(),
+                binding.getFormBindingKey());
+    }
+
+    private String normalizeCandidateSourceTypeOptional(String candidateSourceType) {
+        return normalizeCandidateSourceTypeOptional(candidateSourceType, "unknown");
+    }
+
+    private String normalizeCandidateSourceTypeOptional(String candidateSourceType, String formBindingKey) {
+        String normalized = StrUtil.trim(candidateSourceType);
+        if (StrUtil.isBlank(normalized)) {
+            return null;
+        }
+        if (CANDIDATE_SOURCE_TYPE_USER.equals(normalized)
+                || CANDIDATE_SOURCE_TYPE_USERS.equals(normalized)) {
+            return CANDIDATE_SOURCE_TYPE_USERS;
+        }
+        if (CANDIDATE_SOURCE_TYPE_ROLE.equals(normalized)) {
+            return CANDIDATE_SOURCE_TYPE_ROLE;
+        }
+        throw exception(PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_FILLER_SOURCE_INVALID, formBindingKey, normalized);
+    }
+
+    private List<Long> normalizeCandidateSourceIds(MesProRouteFlowFormBindingSaveReqVO binding) {
+        List<Long> ids = binding.getCandidateSourceIds() == null
+                ? Collections.emptyList() : binding.getCandidateSourceIds();
+        List<Long> normalized = ids.stream()
+                .filter(Objects::nonNull)
+                .filter(id -> id > 0)
+                .distinct()
+                .toList();
+        return normalized;
+    }
+
+    private List<String> normalizeCandidateSourceNames(List<String> names) {
+        if (CollUtil.isEmpty(names)) {
+            return Collections.emptyList();
+        }
+        return names.stream()
+                .map(StrUtil::trim)
+                .filter(StrUtil::isNotBlank)
+                .distinct()
+                .toList();
+    }
+
+    private void validateFormBindingCandidateSource(MesProRouteFlowFormBindingSaveReqVO binding,
+                                                    String candidateSourceType,
+                                                    List<Long> candidateSourceIds) {
+        if (StrUtil.isBlank(candidateSourceType) && CollUtil.isEmpty(candidateSourceIds)) {
+            return;
+        }
+        if (StrUtil.isBlank(candidateSourceType) || candidateSourceIds.size() != 1) {
+            throw exception(PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_FILLER_REQUIRED, binding.getFormBindingKey());
+        }
+        if (CANDIDATE_SOURCE_TYPE_USERS.equals(candidateSourceType)) {
+            adminUserApi.validateUserList(candidateSourceIds);
+            return;
+        }
+        if (CANDIDATE_SOURCE_TYPE_ROLE.equals(candidateSourceType)) {
+            roleApi.validRoleList(candidateSourceIds);
+            return;
+        }
+        throw exception(PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_FILLER_SOURCE_INVALID,
+                binding.getFormBindingKey(), candidateSourceType);
+    }
+
+    private List<Long> parseCandidateSourceIds(Object rawValue) {
+        if (rawValue == null) {
+            return Collections.emptyList();
+        }
+        if (rawValue instanceof JSONArray array) {
+            return array.stream()
+                    .map(value -> value == null ? null : Long.valueOf(String.valueOf(value)))
+                    .filter(Objects::nonNull)
+                    .toList();
+        }
+        if (rawValue instanceof List<?> list) {
+            return list.stream()
+                    .map(value -> value == null ? null : Long.valueOf(String.valueOf(value)))
+                    .filter(Objects::nonNull)
+                    .toList();
+        }
+        String text = StrUtil.trim(String.valueOf(rawValue));
+        if (StrUtil.isBlank(text)) {
+            return Collections.emptyList();
+        }
+        return java.util.Arrays.stream(text.split(","))
+                .map(StrUtil::trim)
+                .filter(StrUtil::isNotBlank)
+                .map(Long::valueOf)
+                .toList();
+    }
+
+    private List<String> parseCandidateSourceNames(Object rawValue) {
+        if (rawValue == null) {
+            return Collections.emptyList();
+        }
+        if (rawValue instanceof JSONArray array) {
+            return array.stream().map(String::valueOf).toList();
+        }
+        if (rawValue instanceof List<?> list) {
+            return list.stream().map(String::valueOf).toList();
+        }
+        String text = StrUtil.trim(String.valueOf(rawValue));
+        if (StrUtil.isBlank(text)) {
+            return Collections.emptyList();
+        }
+        return JSON.parseArray(text, String.class);
+    }
+
+    private List<Long> parseCandidateSourceIdSnapshot(String rawValue) {
+        return parseCandidateSourceIds(rawValue);
+    }
+
+    private List<String> parseCandidateSourceNameSnapshot(String rawValue) {
+        return parseCandidateSourceNames(rawValue);
+    }
+
     private Map<String, MesProBatchRecordReportDO> loadReportMap(Set<String> reportIds) {
         if (CollUtil.isEmpty(reportIds)) {
             return Collections.emptyMap();
@@ -822,6 +1169,43 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                     vo.setOwnerRoleKey(record.getOwnerRoleKey());
                     vo.setArchiveVisibility(resolveExistingArchiveVisibility(record));
                     vo.setSlotConfigSnapshotHash(record.getSlotConfigSnapshotHash());
+                    vo.setReportSort(record.getReportSort());
+                    vo.setRemark(record.getRemark());
+                    return vo;
+                })
+                .toList();
+    }
+
+    private List<MesProRouteFlowFormBindingRespVO> toFormBindingRespList(
+            List<MesProRouteFlowProcessBatchRecordDO> records) {
+        if (CollUtil.isEmpty(records)) {
+            return Collections.emptyList();
+        }
+        return records.stream()
+                .filter(record -> record.getFormTemplateId() != null)
+                .sorted(Comparator.comparing(MesProRouteFlowProcessBatchRecordDO::getReportSort,
+                        Comparator.nullsLast(Integer::compareTo)))
+                .map(record -> {
+                    MesProRouteFlowFormBindingRespVO vo = new MesProRouteFlowFormBindingRespVO();
+                    vo.setFormBindingKey(record.getFormBindingKey());
+                    vo.setFormTemplateId(record.getFormTemplateId());
+                    vo.setFormTemplateName(record.getFormTemplateNameSnapshot());
+                    vo.setLastPublishedTemplateVersionId(record.getLastPublishedTemplateVersionId());
+                    vo.setLastPublishedTemplateVersionNo(record.getLastPublishedTemplateVersionNo());
+                    vo.setInstanceScope(resolveExistingInstanceScope(record));
+                    vo.setSharedFormKey(record.getSharedFormKey());
+                    vo.setFillableScopeJson(record.getFillableScopeJson());
+                    vo.setRecordCategory(resolveRecordCategory(record.getRecordCategory(), SLOT_TYPE_MAIN));
+                    vo.setValidationProfile(resolveValidationProfile(vo.getRecordCategory(), record.getValidationProfile()));
+                    vo.setPermissionScopeId(record.getPermissionScopeId());
+                    vo.setRequiredPolicy(resolveExistingRequiredPolicy(record));
+                    vo.setRequiredConditionJson(record.getRequiredConditionJson());
+                    vo.setOwnerRoleKey(resolveOwnerRoleKey(record.getOwnerRoleKey(), SLOT_TYPE_MAIN));
+                    vo.setArchiveVisibility(resolveExistingArchiveVisibility(record));
+                    vo.setSlotConfigSnapshotHash(record.getSlotConfigSnapshotHash());
+                    vo.setCandidateSourceType(normalizeCandidateSourceTypeOptional(record.getCandidateSourceType()));
+                    vo.setCandidateSourceIds(parseCandidateSourceIdSnapshot(record.getCandidateSourceIds()));
+                    vo.setCandidateSourceNames(parseCandidateSourceNameSnapshot(record.getCandidateSourceNames()));
                     vo.setReportSort(record.getReportSort());
                     vo.setRemark(record.getRemark());
                     return vo;
@@ -1021,6 +1405,15 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             return;
         }
         if (StrUtil.isBlank(report.getSharedFormKey()) || StrUtil.isBlank(report.getFillableScopeJson())) {
+            throw exception(PRO_ROUTE_FLOW_CONFIG_CONDITION_CONFIG_MISSING);
+        }
+    }
+
+    private void validateSharedFormBinding(String instanceScope, MesProRouteFlowFormBindingSaveReqVO binding) {
+        if (!"BATCH_SHARED".equals(instanceScope)) {
+            return;
+        }
+        if (StrUtil.isBlank(binding.getSharedFormKey()) || StrUtil.isBlank(binding.getFillableScopeJson())) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_CONDITION_CONFIG_MISSING);
         }
     }

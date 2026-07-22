@@ -8,6 +8,11 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceCreateReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceRespVO;
+import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormTemplateVersionDO;
+import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormTemplateVersionMapper;
+import cn.iocoder.yudao.module.bpm.formcenter.runtime.FormCenterRuntimeService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionArchiveDownloadRespVO;
@@ -233,6 +238,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     private MesProEdhrWorkTaskMapper workTaskMapper;
     @Resource
     private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
+    @Resource
+    private FormTemplateVersionMapper formTemplateVersionMapper;
 
     @MockitoBean
     private MesProBatchRecordExecutionService singleExecutionService;
@@ -254,12 +261,20 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     private PermissionApi permissionApi;
     @MockitoBean
     private DeptApi deptApi;
+    @MockitoBean
+    private FormCenterRuntimeService formCenterRuntimeService;
 
     @BeforeEach
     void setTenant() {
         TenantContextHolder.setTenantId(1L);
         when(permissionApi.hasAnyPermissions(any(), eq(MesProEdhrBatchTaskVisibilityService.OVERVIEW_PERMISSION)))
                 .thenReturn(true);
+        when(formCenterRuntimeService.createInstance(any(FormInstanceCreateReqVO.class), any()))
+                .thenAnswer(invocation -> {
+                    FormInstanceRespVO respVO = new FormInstanceRespVO();
+                    respVO.setId(randomLongId());
+                    return respVO;
+                });
     }
 
     @Test
@@ -2561,6 +2576,84 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openOrCreate_dynamicFormsResolveLatestPublishedVersionAndCreateInstances() {
+        Fixture fixture = insertRouteFixture(false, false);
+        MesProRouteProcessDO routeProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
+        MesProRouteFlowConfigDO useConfig = MesProRouteFlowConfigDO.builder()
+                .routeId(fixture.routeId())
+                .useType("BATCH")
+                .enabled(Boolean.TRUE)
+                .configVersion("TEST-DYNAMIC-FORM")
+                .build();
+        routeFlowConfigMapper.insert(useConfig);
+        MesProRouteFlowProcessConfigDO processConfig = MesProRouteFlowProcessConfigDO.builder()
+                .routeFlowConfigId(useConfig.getId())
+                .routeId(fixture.routeId())
+                .routeProcessId(routeProcess.getId())
+                .useType("BATCH")
+                .enabled(Boolean.TRUE)
+                .executionMode("SEQUENTIAL")
+                .build();
+        routeFlowProcessConfigMapper.insert(processConfig);
+        FormTemplateVersionDO configuredVersion = insertPublishedFormTemplateVersion("动态生产记录表 V1");
+        FormTemplateVersionDO latestVersion = FormTemplateVersionDO.builder()
+                .templateId(configuredVersion.getTemplateId())
+                .tenantId(TenantContextHolder.getRequiredTenantId())
+                .templateName("动态生产记录表 V2")
+                .versionNo("V2.0")
+                .status("PUBLISHED")
+                .sourceFileName("dynamic-form-v2.docx")
+                .build();
+        formTemplateVersionMapper.insert(latestVersion);
+        routeFlowProcessBatchRecordMapper.insert(MesProRouteFlowProcessBatchRecordDO.builder()
+                .routeFlowProcessConfigId(processConfig.getId())
+                .routeId(fixture.routeId())
+                .routeProcessId(routeProcess.getId())
+                .useType("BATCH")
+                .formBindingKey("FB-DYNAMIC-1")
+                .formTemplateId(configuredVersion.getTemplateId())
+                .formTemplateNameSnapshot(configuredVersion.getTemplateName())
+                .lastPublishedTemplateVersionId(configuredVersion.getId())
+                .lastPublishedTemplateVersionNo(configuredVersion.getVersionNo())
+                .instanceScope("PROCESS")
+                .recordCategory("INTERNAL_RECORD")
+                .validationProfile("INTERNAL_TRACE")
+                .requiredPolicy("REQUIRED")
+                .ownerRoleKey("PRODUCTION")
+                .archiveVisibility("FINAL_DHR")
+                .reportSort(1)
+                .build());
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-DYNAMIC-FORM")
+                .setRouteId(fixture.routeId()));
+
+        EdhrBatchExecutionTaskRespVO routeTask = routeTasks(created).get(0);
+        assertNull(routeTask.getBatchRecordReportId());
+        assertEquals("FB-DYNAMIC-1", routeTask.getFormBindingKey());
+        assertEquals(configuredVersion.getTemplateId(), routeTask.getFormTemplateId());
+        assertEquals("动态生产记录表 V2", routeTask.getFormTemplateName());
+        assertEquals(latestVersion.getId(), routeTask.getFormTemplateVersionId());
+        assertEquals("V2.0", routeTask.getFormTemplateVersionNo());
+        assertNotNull(routeTask.getFormCenterInstanceId());
+        MesProEdhrBatchExecutionTaskDO persistedTask = batchTaskMapper.selectById(routeTask.getId());
+        assertEquals(latestVersion.getId(), persistedTask.getFormTemplateVersionId());
+        assertEquals("V2.0", persistedTask.getFormTemplateVersionNo());
+        assertEquals(routeTask.getFormCenterInstanceId(), persistedTask.getFormCenterInstanceId());
+
+        ArgumentCaptor<FormInstanceCreateReqVO> requestCaptor =
+                ArgumentCaptor.forClass(FormInstanceCreateReqVO.class);
+        verify(formCenterRuntimeService).createInstance(requestCaptor.capture(), any());
+        FormInstanceCreateReqVO instanceRequest = requestCaptor.getValue();
+        assertEquals("EDHR_RF_" + fixture.routeVersionId() + "_FB-DYNAMIC-1",
+                instanceRequest.getContext().getActionCode());
+        assertEquals(configuredVersion.getTemplateId(), instanceRequest.getFormData().get("formTemplateId"));
+        assertEquals(latestVersion.getId(), instanceRequest.getFormData().get("formTemplateVersionId"));
+        assertEquals("V2.0", instanceRequest.getFormData().get("formTemplateVersionNo"));
+    }
+
+    @Test
     void openOrCreate_persistsBatchRecordVersionSnapshotFromRouteBindingToTask() {
         Fixture fixture = insertRouteFixture(false, false);
         MesProRouteProcessDO routeProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
@@ -4686,7 +4779,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
 
     private List<EdhrBatchExecutionTaskRespVO> routeTasks(EdhrBatchExecutionRespVO batch) {
         return batch.getTasks().stream()
-                .filter(task -> task.getBatchRecordReportId() != null)
+                .filter(task -> MesProEdhrBatchExecutionServiceImpl.NODE_TYPE_ROUTE_FORM.equals(task.getNodeType())
+                        || task.getBatchRecordReportId() != null)
                 .toList();
     }
 
@@ -5112,6 +5206,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .build();
         routeFlowProcessConfigMapper.insert(processConfig);
         for (int index = 0; index < reportIds.length; index++) {
+            FormTemplateVersionDO templateVersion = insertPublishedFormTemplateVersion("表单-" + reportIds[index]);
             routeFlowProcessBatchRecordMapper.insert(MesProRouteFlowProcessBatchRecordDO.builder()
                     .routeFlowProcessConfigId(processConfig.getId())
                     .routeId(routeId)
@@ -5119,6 +5214,11 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                     .useType("BATCH")
                     .batchRecordReportId(reportIds[index])
                     .formSlotType("MAIN")
+                    .formBindingKey("FB_" + routeProcessId + "_" + (index + 1))
+                    .formTemplateId(templateVersion.getTemplateId())
+                    .formTemplateNameSnapshot(templateVersion.getTemplateName())
+                    .lastPublishedTemplateVersionId(templateVersion.getId())
+                    .lastPublishedTemplateVersionNo(templateVersion.getVersionNo())
                     .recordCategory("BATCH_RECORD")
                     .validationProfile("CONTROLLED_BATCH")
                     .permissionScopeId(5001L)
@@ -5165,6 +5265,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         routeFlowProcessConfigMapper.insert(processConfig);
         for (BatchSlot slot : slots) {
             alignReportSlotType(slot.reportId(), slot.formSlotType());
+            FormTemplateVersionDO templateVersion = insertPublishedFormTemplateVersion("表单-" + slot.reportId());
             routeFlowProcessBatchRecordMapper.insert(MesProRouteFlowProcessBatchRecordDO.builder()
                     .routeFlowProcessConfigId(processConfig.getId())
                     .routeId(routeId)
@@ -5172,6 +5273,11 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                     .useType("BATCH")
                     .batchRecordReportId(slot.reportId())
                     .formSlotType(slot.formSlotType())
+                    .formBindingKey("FB_" + routeProcessId + "_" + slot.reportSort())
+                    .formTemplateId(templateVersion.getTemplateId())
+                    .formTemplateNameSnapshot(templateVersion.getTemplateName())
+                    .lastPublishedTemplateVersionId(templateVersion.getId())
+                    .lastPublishedTemplateVersionNo(templateVersion.getVersionNo())
                     .instanceScope(slot.instanceScope())
                     .sharedFormKey(slot.sharedFormKey())
                     .fillableScopeJson(slot.fillableScopeJson())
@@ -5257,6 +5363,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .executionMode(executionMode)
                 .build();
         routeFlowProcessConfigMapper.insert(processConfig);
+        FormTemplateVersionDO templateVersion = insertPublishedFormTemplateVersion("表单-" + reportId);
         MesProRouteFlowProcessBatchRecordDO record = MesProRouteFlowProcessBatchRecordDO.builder()
                 .routeFlowProcessConfigId(processConfig.getId())
                 .routeId(routeId)
@@ -5264,6 +5371,11 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .useType("BATCH")
                 .batchRecordReportId(reportId)
                 .formSlotType("MAIN")
+                .formBindingKey("FB_" + routeProcessId + "_1")
+                .formTemplateId(templateVersion.getTemplateId())
+                .formTemplateNameSnapshot(templateVersion.getTemplateName())
+                .lastPublishedTemplateVersionId(templateVersion.getId())
+                .lastPublishedTemplateVersionNo(templateVersion.getVersionNo())
                 .recordCategory(recordCategory)
                 .validationProfile(validationProfile)
                 .permissionScopeId(permissionScopeId)
@@ -5276,6 +5388,19 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .build();
         routeFlowProcessBatchRecordMapper.insert(record);
         return record;
+    }
+
+    private FormTemplateVersionDO insertPublishedFormTemplateVersion(String templateName) {
+        FormTemplateVersionDO templateVersion = FormTemplateVersionDO.builder()
+                .templateId(Math.abs(randomLongId()))
+                .tenantId(TenantContextHolder.getRequiredTenantId())
+                .templateName(templateName)
+                .versionNo("V1.0")
+                .status("PUBLISHED")
+                .sourceFileName(templateName + ".docx")
+                .build();
+        formTemplateVersionMapper.insert(templateVersion);
+        return templateVersion;
     }
 
     private void insertInitialFillAssignmentRule(Long routeId) {

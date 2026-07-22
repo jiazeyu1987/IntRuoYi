@@ -269,6 +269,11 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_ROUTE_FLOW_CONFIG_CONDITION_CONFIG_MISSING = new ErrorCode(1_040_271_026, "工艺流程批记录配置条件必填槽位必须配置触发条件");
     ErrorCode PRO_ROUTE_FLOW_CONFIG_ROUTE_DISABLED = new ErrorCode(1_040_271_027, "工艺流程已经禁用，请先启用工艺流程");
     ErrorCode PRO_ROUTE_FLOW_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID = new ErrorCode(1_040_271_028, "工艺流程排产配置生产系数必须大于 0，routeProcessId={}");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_REQUIRED = new ErrorCode(1_040_271_043, "工艺流程动态表单配置必须选择表单中心模板");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_DUPLICATE = new ErrorCode(1_040_271_044, "同一工序表单重复：同一个表单模板只能选择一次");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_PUBLISHED_VERSION_NOT_EXISTS = new ErrorCode(1_040_271_045, "表单中心模板最新已发布版本不存在，templateId={}");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_FILLER_REQUIRED = new ErrorCode(1_040_271_046, "工艺流程动态表单配置必须选择填写人，formBindingKey={}");
+    ErrorCode PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_FILLER_SOURCE_INVALID = new ErrorCode(1_040_271_047, "工艺流程动态表单配置填写人来源无效，formBindingKey={}，candidateSourceType={}");
     ErrorCode PRO_ROUTE_VERSION_STALE = new ErrorCode(1_040_271_029, "工艺路线版本已变更，请刷新后再操作，routeId={}，expectedRouteVersionId={}，activeRouteVersionId={}");
     ErrorCode PRO_ROUTE_VERSION_NOT_EXISTS = new ErrorCode(1_040_271_030, "工艺路线版本不存在，routeVersionId={}");
     ErrorCode PRO_ROUTE_VERSION_ACTIVE_NOT_EXISTS = new ErrorCode(1_040_271_031, "工艺路线缺少当前生效版本，routeId={}");
