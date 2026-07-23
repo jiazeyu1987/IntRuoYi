@@ -6,14 +6,14 @@
 
 ## Milestones
 
-- [ ] M1：建立任务文档、经验门禁、BDD/TDD 记录与 worktree 边界。
-- [ ] M2：创建或识别 `20260723_batch` worktree，并确认后端/前端参与仓库、分支和运行端口。
-- [ ] M3：建立可重复的 Word 原表与识别结果单元格对比工具，覆盖组装Ⅰ、光固Ⅰ。
-- [ ] M4：运行当前算法基线对比，按单元格定位差异最大的区域与根因。
-- [ ] M5：先补 RED 契约测试，复现差异最大的通用识别问题。
-- [ ] M6：优化识别算法，不写单表硬编码补丁。
-- [ ] M7：重复对比组装Ⅰ、光固Ⅰ，直到剩余差异收敛到可解释的低风险差异。
-- [ ] M8：运行目标单测/契约测试、必要构建检查和识别对比报告，记录证据。
+- [x] M1：建立任务文档、经验门禁、BDD/TDD 记录与 worktree 边界。
+- [x] M2：创建或识别 `20260723_batch` worktree，并确认后端/前端参与仓库、分支和运行端口。
+- [x] M3：建立可重复的 Word 原表与识别结果单元格对比工具，覆盖组装Ⅰ、光固Ⅰ。
+- [x] M4：运行当前算法基线对比，按单元格定位差异最大的区域与根因。
+- [x] M5：先补 RED 契约测试，复现差异最大的通用识别问题。
+- [x] M6：优化识别算法，不写单表硬编码补丁。
+- [x] M7：重复对比组装Ⅰ、光固Ⅰ，直到剩余差异收敛到可解释的低风险差异。
+- [x] M8：运行目标单测/契约测试、必要构建检查和识别对比报告，记录证据。
 
 ## Expected Verification
 
@@ -25,7 +25,7 @@
 
 ## Current Status
 
-in_progress
+ready_for_closeout
 
 ## 经验门禁
 
@@ -52,3 +52,15 @@ in_progress
 - 2026-07-23：已实现互斥 checkbox 选项组通用化；后端输出 `STRING` + `radio-group` + `selectionMode=single` + `options`，前端辅助模式渲染为单行选项组并保持字段审计草稿链路。
 
 - 2026-07-23：补强通用标签归一；当 Word 表头为泛化 `结果/检查结果` 且选项为 `符合要求/不符合要求`、`合格/不合格`、`通过/不通过` 或 `OK/NG` 时，后端规则标签输出为 `检测结果`，继续保持非特定表单、非坐标逻辑。
+
+- 2026-07-23：新增 `MesProBatchRecordPressurePumpCellDiffReportTest`，直接读取 `C:\Users\BJB110\Desktop\文档\批记录压力泵.doc`，对 `组装Ⅰ工序生产记录` 与 `光固Ⅰ工序生产记录` 做 Word 原表和 JSON 渲染表的单元格级对比，并生成 `pressure-pump-assembly-lightcure-cell-diff-report.md`。
+
+- 2026-07-23：差异最大的通用问题已定位为两类：其一是汇总/结构化空白录入格与普通汇总留白混在同一行型下，导致该填写格被抑制或留白被误填；其二是压缩物料矩阵奇数物料行展开后，右侧物料槽与批号槽丢失可填写属性。
+
+- 2026-07-23：通用修复已完成：`MesProBatchRecordReportJsonBuilder` 只在具备汇总关键词且同一汇总行存在至少 3 个真实空白录入格时恢复填写控件，避免普通汇总留白误生控件；`MesProBatchRecordReportLayoutCalibrator` 展开压缩物料矩阵时保留奇数尾行左右批号/物料槽可填写属性，不按表单名称、行列坐标或固定标题特例处理。
+
+- 2026-07-23：最终报告显示 `组装Ⅰ工序生产记录 diffCount=0, maxScore=0`，`光固Ⅰ工序生产记录 diffCount=0, maxScore=0`；仅记录右边界闭合微列等价差异，测试中按“同一末端闭合边界”显式计入 `ignoredRightEdgeClosureCount`，不计入差异评分。
+
+- 2026-07-23：验证通过：`MesProBatchRecordReportJsonBuilderTest#build_shouldRenderWhitespaceForSuppressedBlankFillableCells+build_shouldNotAutoFillSummaryPaddingCells+build_shouldGenerateFillFormForPackedMaterialMatrixBlankBatchCells` PASS；`MesProBatchRecordReportLayoutCalibratorTest#calibrate_shouldExpandPackedMaterialMatrixForRouteDAssemblyOneRowWithoutSourceRowSpan+calibrate_shouldExpandPackedMaterialMatrixCellsIntoStructuredRowsForRouteAProcessPages` PASS；`MesProBatchRecordPressurePumpCellDiffReportTest` PASS；`MesProBatchRecordCellRuleSupportTest` 21 tests PASS；前端 `edhr-assist-fill-mode-static.spec.js` PASS。
+
+- 2026-07-23：全类组合回归 `MesProBatchRecordCellRuleSupportTest,MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportJsonBuilderTest,MesProBatchRecordPressurePumpCellDiffReportTest` 在 15 分钟超时停止，未作为通过证据；当前完成口径只采用上述定向 GREEN 证据与最终单元格差异报告。

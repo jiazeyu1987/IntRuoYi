@@ -1779,13 +1779,15 @@ class MesProBatchRecordReportJsonBuilderTest {
                                                 三通旋塞-I
                                                 /
                                                 吸塑盒
-                                                /
-                                                顶头袋
-                                                /
-                                                条形码
-                                                """,
-                                        1, 6, 360, 96, false, false, false)
-                        )
+                                                 /
+                                                 顶头袋
+                                                 /
+                                                 条形码
+                                                 /
+                                                 说明书
+                                                 """,
+                                         1, 6, 360, 96, false, false, false)
+                         )
                 ))
                 .build();
 
@@ -1807,6 +1809,17 @@ class MesProBatchRecordReportJsonBuilderTest {
                 "both repeated material groups must keep the blank batch input");
         assertEquals("input-text", leftBatchCell.getJSONObject("fillForm").getString("componentFlag"));
         assertEquals("请填写", leftBatchCell.getJSONObject("fillForm").getString("placeholder"));
+
+        int oddMaterialRowIndex = findRenderedRowIndexByText(root, "说明书");
+        JSONObject oddMaterialCells = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(oddMaterialRowIndex))
+                .getJSONObject("cells");
+        assertNotNull(oddMaterialCells.getJSONObject("3").getJSONObject("fillForm"),
+                "odd packed material row must keep the left batch blank editable");
+        assertNotNull(oddMaterialCells.getJSONObject("5").getJSONObject("fillForm"),
+                "odd packed material row must keep the empty right material slot editable");
+        assertNotNull(oddMaterialCells.getJSONObject("6").getJSONObject("fillForm"),
+                "odd packed material row must keep the empty right batch slot editable");
     }
 
     @Test

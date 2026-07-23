@@ -1476,6 +1476,9 @@ public class MesProBatchRecordReportJsonBuilder {
         if (!MesProBatchRecordReportShapeRules.isFillable(cell)) {
             return false;
         }
+        if (isStructuredSummaryBlankEntryCell(cell, rowType, sourceRow)) {
+            return true;
+        }
         if (cell.isFillable()) {
             return isEditableRowType(rowType);
         }
@@ -1484,6 +1487,35 @@ public class MesProBatchRecordReportJsonBuilder {
             return true;
         }
         return shouldAutoFillBlankCells(rowType, sourceRow);
+    }
+
+    private boolean isStructuredSummaryBlankEntryCell(MesProBatchRecordParsedCell cell,
+                                                      MesProBatchRecordSharedRowTypeRules.RowType rowType,
+                                                      List<MesProBatchRecordParsedCell> sourceRow) {
+        if (rowType != MesProBatchRecordSharedRowTypeRules.RowType.SUMMARY
+                || cell == null
+                || sourceRow == null
+                || sourceRow.size() < 2
+                || cell.isVisualBlank()
+                || cell.isDiagonalSlash()
+                || !MesProBatchRecordReportShapeRules.normalizeRecognizedText(cell.getText()).isBlank()) {
+            return false;
+        }
+        boolean hasSummaryLabel = false;
+        int blankCells = 0;
+        for (MesProBatchRecordParsedCell candidate : sourceRow) {
+            if (candidate == null) {
+                continue;
+            }
+            String text = compactText(candidate.getText());
+            if (containsSummaryKeyword(List.of(candidate))) {
+                hasSummaryLabel = true;
+            }
+            if (text.isBlank() && !candidate.isVisualBlank() && !candidate.isDiagonalSlash()) {
+                blankCells++;
+            }
+        }
+        return hasSummaryLabel && blankCells >= 3;
     }
 
     private boolean isEditableRowType(MesProBatchRecordSharedRowTypeRules.RowType rowType) {

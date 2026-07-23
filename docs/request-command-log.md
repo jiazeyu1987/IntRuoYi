@@ -575,3 +575,11 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 执行意图：在 `20260723_batch` 独立 worktree 内补充后端识别契约，使互斥 checkbox 文本输出可被前端渲染为选项组，不做单表或单坐标特例。
 - 2026-07-23 用户要求：将互斥 checkbox 实现为选项组 `检测结果：○ 符合要求  ○ 不符合要求`；已在后端识别契约中通用化，并用 Maven 目标测试验证。
 - 2026-07-23 补充修复：泛化 `结果/检查结果 + 符合要求/不符合要求` 为 `检测结果` 选项组标签；`MesProBatchRecordCellRuleSupportTest` 21 tests PASS。
+
+## 2026-07-23 压力泵组装Ⅰ/光固Ⅰ单元格差异优化
+
+- 用户需求：在 `20260723_batch` worktree 中，对比识别后的 `组装Ⅰ`、`光固Ⅰ` 与 `C:\Users\BJB110\Desktop\文档\批记录压力泵.doc` 原 Word 表单的每个单元格，分析差异最大的单元并通用优化识别算法，直到基本无差异。
+- 执行意图：新增真实 Word 单元格级差异报告测试，比较 Word 原表与 `RouteB + LayoutCalibrator + ReportJsonBuilder` 渲染 JSON 的行数、列数、列宽、行高、文本、合并、控件和斜杠语义。
+- 根因修复：将结构化汇总空白录入格与普通汇总留白分开处理，并在压缩物料矩阵展开时保留奇数尾行右侧物料/批号槽可填写属性；未使用单表名称、固定坐标或截图特例。
+- 验证结果：`MesProBatchRecordPressurePumpCellDiffReportTest` PASS，最终报告显示 `组装Ⅰ工序生产记录 diffCount=0/maxScore=0`、`光固Ⅰ工序生产记录 diffCount=0/maxScore=0`；JsonBuilder 定向 3 tests PASS，LayoutCalibrator 定向 2 tests PASS，CellRuleSupport 21 tests PASS。
+- 限制记录：组合全类回归运行 15 分钟超时后停止，未作为通过证据；本次完成证据采用定向 GREEN 与真实 Word 单元格差异报告。
