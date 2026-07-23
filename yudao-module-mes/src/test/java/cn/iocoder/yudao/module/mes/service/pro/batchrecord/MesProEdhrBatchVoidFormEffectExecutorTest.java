@@ -1,6 +1,10 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalContext;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalEffectResult;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequest;
+import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalEffectExecutor;
 import cn.iocoder.yudao.module.bpm.formcenter.model.BusinessActionContext;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormActionInstance;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormActionPolicy;
@@ -135,6 +139,54 @@ class MesProEdhrBatchVoidFormEffectExecutorTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void businessApprovalContractRegistersBatchVoidExecutorAndProcessKey() {
+        BusinessApprovalEffectExecutor businessExecutor = executor;
+
+        assertEquals("EDHR_BATCH_VOID", businessExecutor.getExecutorCode());
+        assertEquals(MesProEdhrRecordChangeServiceImpl.BATCH_EXECUTION_VOID_PROCESS_DEFINITION_KEY,
+                businessExecutor.getBpmProcessDefinitionKey());
+    }
+
+    @Test
+    void businessApprovalDirectModeDelegatesToPlatformVoidService() {
+        when(recordChangeService.executeDirectPlatformVoidBatchExecution(any(), eq(99L)))
+                .thenReturn(new EdhrRecordChangeRespVO().setId(803L).setChangeStatus("EFFECTIVE"));
+
+        BusinessApprovalEffectExecutor businessExecutor = executor;
+        BusinessApprovalEffectResult result = businessExecutor.executeDirect(voidBusinessContext(),
+                businessRequest(null));
+
+        assertEquals("EFFECTIVE", result.getResultState());
+        ArgumentCaptor<EdhrRecordChangeRequestReqVO> reqCaptor =
+                ArgumentCaptor.forClass(EdhrRecordChangeRequestReqVO.class);
+        verify(recordChangeService).executeDirectPlatformVoidBatchExecution(reqCaptor.capture(), eq(99L));
+        assertEquals(600L, reqCaptor.getValue().getBatchExecutionId());
+        assertEquals("QUALITY", reqCaptor.getValue().getReasonCategory());
+        verify(recordChangeService, never()).requestPlatformVoidBatchExecution(any(), any());
+    }
+
+    @Test
+    void businessApprovalBpmModeDelegatesPendingAndApprovedCallbacks() {
+        when(recordChangeService.requestPlatformVoidBatchExecution(any(), eq("PROC-EDHR-VOID-1")))
+                .thenReturn(new EdhrRecordChangeRespVO().setId(804L).setChangeStatus("SUBMITTED"));
+        when(recordChangeService.handleVoidBatchExecutionApprovalCallback(
+                "PROC-EDHR-VOID-1", null, "APPROVED", null, 88L))
+                .thenReturn(new EdhrRecordChangeRespVO().setId(804L).setChangeStatus("EFFECTIVE"));
+
+        BusinessApprovalEffectExecutor businessExecutor = executor;
+        BusinessApprovalEffectResult pending = businessExecutor.markPending(voidBusinessContext(),
+                businessRequest("PROC-EDHR-VOID-1"));
+        BusinessApprovalEffectResult approved = businessExecutor.executeApproved(voidBusinessContext(),
+                businessRequest("PROC-EDHR-VOID-1"), 88L);
+
+        assertEquals("SUBMITTED", pending.getResultState());
+        assertEquals("EFFECTIVE", approved.getResultState());
+        verify(recordChangeService).requestPlatformVoidBatchExecution(any(), eq("PROC-EDHR-VOID-1"));
+        verify(recordChangeService).handleVoidBatchExecutionApprovalCallback(
+                "PROC-EDHR-VOID-1", null, "APPROVED", null, 88L);
+    }
+
+    @Test
     void executeBatchVoidDomainFailureBecomesQueryableEffectFailure() {
         doThrow(new IllegalStateException("void domain effect failed"))
                 .when(recordChangeService).handleVoidBatchExecutionApprovalCallback(
@@ -210,5 +262,29 @@ class MesProEdhrBatchVoidFormEffectExecutorTest extends BaseMockitoUnitTest {
         formData.put("password", "111111");
         formData.put("comment", "void rejected");
         return formData;
+    }
+
+    private BusinessApprovalContext voidBusinessContext() {
+        return BusinessApprovalContext.builder()
+                .tenantId(122L)
+                .dataDomain("MES")
+                .systemCode("MES")
+                .objectType("EDHR_BATCH_EXECUTION")
+                .objectId("600")
+                .objectVersion("BATCH-V1")
+                .actionCode("VOID")
+                .objectState("CLOSED")
+                .applicantUserId(99L)
+                .reason("void batch")
+                .variables(voidFormData())
+                .build();
+    }
+
+    private BusinessApprovalRequest businessRequest(String processInstanceId) {
+        return BusinessApprovalRequest.builder()
+                .requestId(4101L)
+                .processInstanceId(processInstanceId)
+                .context(voidBusinessContext())
+                .build();
     }
 }
