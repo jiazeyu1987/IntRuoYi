@@ -10,6 +10,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE;
+
 @Service
 @Validated
 public class MesProRouteVersionBusinessApprovalSubmitServiceImpl
@@ -29,6 +32,10 @@ public class MesProRouteVersionBusinessApprovalSubmitServiceImpl
     @Transactional(rollbackFor = Exception.class)
     public MesProRouteVersionDO submitAndPublishCandidate(Long routeVersionId) {
         MesProRouteVersionDO candidate = workflowService.getVersion(routeVersionId);
+        if (isAlreadyActive(candidate)) {
+            return candidate;
+        }
+        requireDraftCandidate(candidate);
         businessApprovalOrchestrator.submit(buildPublishContext(candidate, requireApplicantUserId()));
         return workflowService.getVersion(routeVersionId);
     }
@@ -46,6 +53,18 @@ public class MesProRouteVersionBusinessApprovalSubmitServiceImpl
                 .applicantUserId(applicantUserId)
                 .reason("publish route version")
                 .build();
+    }
+
+    private void requireDraftCandidate(MesProRouteVersionDO candidate) {
+        if (!MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(candidate.getLifecycleStatus())) {
+            throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
+                    candidate.getId(), candidate.getLifecycleStatus());
+        }
+    }
+
+    private boolean isAlreadyActive(MesProRouteVersionDO candidate) {
+        return Boolean.TRUE.equals(candidate.getActive())
+                && MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE.equals(candidate.getLifecycleStatus());
     }
 
     private Long requireApplicantUserId() {

@@ -126,6 +126,30 @@ class MesProRouteVersionLifecycleServiceTest {
     }
 
     @Test
+    void publishCandidate_shouldReturnAlreadyActiveCandidateIdempotently() {
+        MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
+                .id(1502L)
+                .routeId(9501L)
+                .versionNo("V2")
+                .active(Boolean.TRUE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE)
+                .sourceRouteVersionId(1501L)
+                .routeSnapshotJson(validSnapshotJson(9501L, "RT-9501-V2", "Route V2"))
+                .build();
+
+        when(routeVersionMapper.selectById(candidate.getId())).thenReturn(candidate);
+
+        MesProRouteVersionDO published = lifecycleService.publishCandidate(candidate.getId(), 601L);
+
+        assertEquals(candidate.getId(), published.getId());
+        assertEquals(Boolean.TRUE, published.getActive());
+        assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE, published.getLifecycleStatus());
+        verify(publishProjectionService, never()).projectCandidate(any(MesProRouteVersionDO.class));
+        verify(routeVersionMapper, never()).selectActiveByRouteId(candidate.getRouteId());
+        verify(routeVersionMapper, never()).updateById(any(MesProRouteVersionDO.class));
+    }
+
+    @Test
     void publishCandidate_shouldProjectCandidateBeforeActivatingCandidate() {
         MesProRouteVersionDO active = MesProRouteVersionDO.builder()
                 .id(1101L)

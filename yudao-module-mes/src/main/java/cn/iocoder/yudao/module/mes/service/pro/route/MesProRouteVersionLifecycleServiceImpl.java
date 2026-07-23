@@ -53,6 +53,9 @@ public class MesProRouteVersionLifecycleServiceImpl implements MesProRouteVersio
         if (candidate == null) {
             throw exception(PRO_ROUTE_VERSION_NOT_EXISTS, candidateRouteVersionId);
         }
+        if (isAlreadyActive(candidate)) {
+            return candidate;
+        }
         if (Boolean.TRUE.equals(candidate.getActive())
                 || !PUBLISHABLE_STATUSES.contains(candidate.getLifecycleStatus())) {
             throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
@@ -106,6 +109,11 @@ public class MesProRouteVersionLifecycleServiceImpl implements MesProRouteVersio
             throw new IllegalStateException("route version publisher is required");
         }
         return publisherUserId;
+    }
+
+    private boolean isAlreadyActive(MesProRouteVersionDO candidate) {
+        return Boolean.TRUE.equals(candidate.getActive())
+                && STATUS_ACTIVE.equals(candidate.getLifecycleStatus());
     }
 
 }

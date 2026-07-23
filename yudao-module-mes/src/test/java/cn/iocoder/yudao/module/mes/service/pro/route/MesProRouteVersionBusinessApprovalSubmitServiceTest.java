@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalContext;
@@ -7,6 +8,7 @@ import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalReques
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequestStatus;
 import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalOrchestrator;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
+import cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -84,6 +86,36 @@ class MesProRouteVersionBusinessApprovalSubmitServiceTest {
     }
 
     @Test
+    void submitAndPublishCandidateReturnsAlreadyActiveVersionWithoutSubmittingApprovalAgain() {
+        MesProRouteVersionDO active = activeCandidate();
+        when(workflowService.getVersion(1002L)).thenReturn(active, active);
+        TenantContextHolder.setTenantId(122L);
+
+        MesProRouteVersionDO result;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(501L);
+            result = service.submitAndPublishCandidate(1002L);
+        }
+
+        assertSame(active, result);
+        verify(businessApprovalOrchestrator, never()).submit(any(BusinessApprovalContext.class));
+    }
+
+    @Test
+    void submitAndPublishCandidateRejectsNonDraftNonActiveVersionWithoutSubmittingApproval() {
+        MesProRouteVersionDO pending = draftCandidate();
+        pending.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL);
+        when(workflowService.getVersion(1002L)).thenReturn(pending);
+        TenantContextHolder.setTenantId(122L);
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> service.submitAndPublishCandidate(1002L));
+
+        assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE.getCode(), ex.getCode());
+        verify(businessApprovalOrchestrator, never()).submit(any(BusinessApprovalContext.class));
+    }
+
+    @Test
     void submitAndPublishCandidateFailsFastWhenApplicantMissing() {
         when(workflowService.getVersion(1002L)).thenReturn(draftCandidate());
         TenantContextHolder.setTenantId(122L);
@@ -106,6 +138,17 @@ class MesProRouteVersionBusinessApprovalSubmitServiceTest {
                 .versionNo("V2")
                 .active(Boolean.FALSE)
                 .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .sourceRouteVersionId(1001L)
+                .build();
+    }
+
+    private MesProRouteVersionDO activeCandidate() {
+        return MesProRouteVersionDO.builder()
+                .id(1002L)
+                .routeId(9001L)
+                .versionNo("V2")
+                .active(Boolean.TRUE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE)
                 .sourceRouteVersionId(1001L)
                 .build();
     }
