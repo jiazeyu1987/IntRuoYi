@@ -348,7 +348,7 @@ class MesProBatchRecordCellRuleSupportTest {
         BatchRecordReportCellRuleVO resultRule = findRule(suggestions, 1, 1);
         assertEquals("STRING", resultRule.getValueType());
         assertEquals("radio-group", resultRule.getComponentFlag());
-        assertEquals("结果", resultRule.getLabel());
+        assertEquals("检测结果", resultRule.getLabel());
         assertEquals("single", resultRule.getConstraints().get("selectionMode"));
         assertEquals(List.of(
                 Map.of("label", "符合要求", "value", "符合要求"),

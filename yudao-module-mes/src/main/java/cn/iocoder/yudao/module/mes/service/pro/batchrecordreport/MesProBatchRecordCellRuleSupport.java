@@ -7,11 +7,13 @@ import com.alibaba.fastjson.JSONObject;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -265,7 +267,9 @@ public final class MesProBatchRecordCellRuleSupport {
                                                                      String text, String groupLabel) {
         List<String> choiceLabels = splitUncheckedCheckboxChoiceLabels(text);
         if (choiceLabels.size() > 1) {
-            String label = StrUtil.blankToDefault(StrUtil.trim(groupLabel), normalizeCheckboxChoiceLabel(text));
+            String label = normalizeCheckboxChoiceGroupLabel(
+                    StrUtil.blankToDefault(StrUtil.trim(groupLabel), normalizeCheckboxChoiceLabel(text)),
+                    choiceLabels);
             BatchRecordReportCellRuleVO rule = baseSuggestion(rowIndex, columnIndex, "STRING", "radio-group",
                     label, null, 0.92, false);
             rule.setConstraints(singleChoiceConstraints(choiceLabels));
@@ -995,6 +999,37 @@ public final class MesProBatchRecordCellRuleSupport {
                 .replaceAll("[_＿]+$", "")
                 .replaceAll("\\s+", " ")
                 .trim();
+    }
+
+    private static String normalizeCheckboxChoiceGroupLabel(String rawLabel, List<String> choiceLabels) {
+        String label = StrUtil.blankToDefault(StrUtil.trim(rawLabel), "选项");
+        if (!isGenericResultLabel(label) || !isInspectionResultChoicePair(choiceLabels)) {
+            return label;
+        }
+        return "检测结果";
+    }
+
+    private static boolean isGenericResultLabel(String label) {
+        String normalized = StrUtil.blankToDefault(label, "")
+                .replaceAll("\\s+", "")
+                .trim();
+        return "结果".equals(normalized) || "检查结果".equals(normalized);
+    }
+
+    private static boolean isInspectionResultChoicePair(List<String> choiceLabels) {
+        Set<String> normalizedLabels = choiceLabels.stream()
+                .map(MesProBatchRecordCellRuleSupport::stripChoiceLabelFillBlank)
+                .map(label -> label.replaceAll("\\s+", ""))
+                .map(label -> label.toUpperCase(Locale.ROOT))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        return containsChoicePair(normalizedLabels, "符合要求", "不符合要求")
+                || containsChoicePair(normalizedLabels, "合格", "不合格")
+                || containsChoicePair(normalizedLabels, "通过", "不通过")
+                || containsChoicePair(normalizedLabels, "OK", "NG");
+    }
+
+    private static boolean containsChoicePair(Set<String> labels, String left, String right) {
+        return labels.contains(left.toUpperCase(Locale.ROOT)) && labels.contains(right.toUpperCase(Locale.ROOT));
     }
 
     private static Map<String, Object> singleChoiceConstraints(List<String> choiceLabels) {

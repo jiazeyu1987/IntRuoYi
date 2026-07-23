@@ -17,3 +17,5 @@ RED: mvn -pl yudao-module-mes -am -Dtest=MesProBatchRecordCellRuleSupportTest -D
 GREEN: mvn -pl yudao-module-mes -am -Dtest=MesProBatchRecordCellRuleSupportTest -Dsurefire.failIfNoSpecifiedTests=false test -> PASS, 21 tests, Failures 0, Errors 0; 多选项 checkbox 输出 STRING/radio-group、selectionMode=single、options，并同步 fillForm.options。
 
 GREEN: 2026-07-23 recheck `mvn -pl yudao-module-mes -am "-Dtest=MesProBatchRecordCellRuleSupportTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS, 21 tests, Failures 0, Errors 0; 选项组后端契约保持有效。
+
+GREEN: 2026-07-23 option-group label normalization `mvn -pl yudao-module-mes -am "-Dtest=MesProBatchRecordCellRuleSupportTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS, 21 tests, Failures 0, Errors 0; 泛化 `结果 + 符合要求/不符合要求` 为 `检测结果`，后端输出 `STRING/radio-group/single/options`。

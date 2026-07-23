@@ -574,3 +574,4 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 用户需求：辅助模式中 `检测结果` 下 `符合要求 / 不符合要求` 这类互斥 checkbox 应实现为一个选项组，示例为 `检测结果：○ 符合要求  ○ 不符合要求`。
 - 执行意图：在 `20260723_batch` 独立 worktree 内补充后端识别契约，使互斥 checkbox 文本输出可被前端渲染为选项组，不做单表或单坐标特例。
 - 2026-07-23 用户要求：将互斥 checkbox 实现为选项组 `检测结果：○ 符合要求  ○ 不符合要求`；已在后端识别契约中通用化，并用 Maven 目标测试验证。
+- 2026-07-23 补充修复：泛化 `结果/检查结果 + 符合要求/不符合要求` 为 `检测结果` 选项组标签；`MesProBatchRecordCellRuleSupportTest` 21 tests PASS。
