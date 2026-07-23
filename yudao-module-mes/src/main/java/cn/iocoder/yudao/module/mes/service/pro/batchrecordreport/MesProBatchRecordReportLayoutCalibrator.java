@@ -5313,8 +5313,8 @@ public class MesProBatchRecordReportLayoutCalibrator {
                     buildPackedMaterialMatrixCell(leftItem, 1, renderWidth, availableColumns, false, 9, 24, false),
                     buildPackedMaterialMatrixCell("", 1, renderWidth, availableColumns, false, 9, 24, true),
                     buildPackedMaterialMatrixCell("/", 1, renderWidth, availableColumns, false, 9, 24, false),
-                    buildPackedMaterialMatrixCell(rightItem, 1, renderWidth, availableColumns, false, 9, 24, false),
-                    buildPackedMaterialMatrixCell("", 1, renderWidth, availableColumns, false, 9, 24, !rightItem.isBlank())
+                    buildPackedMaterialMatrixCell(rightItem, 1, renderWidth, availableColumns, false, 9, 24, true),
+                    buildPackedMaterialMatrixCell("", 1, renderWidth, availableColumns, false, 9, 24, true)
             );
             rows.add(tuneProcessRow(
                     cloneRowWithDistributedSpans(detailCells, 1.0f, renderWidth, availableColumns, colSpans, null),

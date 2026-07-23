@@ -2814,6 +2814,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                         fillForm.getString("helpText")));
                 field.put("constraints", cellRule.getJSONObject("constraints") == null
                         ? new JSONObject(true) : cellRule.getJSONObject("constraints"));
+                putIfPresent(field, "options", resolveSnapshotFieldOptions(cellRule, fillForm));
                 JSONObject attachmentRule = cellRule.getJSONObject("attachmentRule");
                 if (attachmentRule != null && !attachmentRule.isEmpty()) {
                     field.put("attachmentRule", attachmentRule);
@@ -2852,6 +2853,17 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         if (value != null) {
             target.put(key, value);
         }
+    }
+
+    private Object resolveSnapshotFieldOptions(JSONObject cellRule, JSONObject fillForm) {
+        JSONObject constraints = cellRule == null ? null : cellRule.getJSONObject("constraints");
+        if (constraints != null && constraints.get("options") != null) {
+            return constraints.get("options");
+        }
+        if (cellRule != null && cellRule.get("options") != null) {
+            return cellRule.get("options");
+        }
+        return fillForm == null ? null : fillForm.get("options");
     }
 
     private String buildSnapshotFieldPath(Integer rowIndex, Integer columnIndex, String fieldKey) {

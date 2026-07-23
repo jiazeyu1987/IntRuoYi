@@ -55,6 +55,11 @@ public class MesProBatchRecordParsedCell {
     @Builder.Default
     private boolean diagonalSlash = false;
 
+    @Builder.Default
+    private boolean reviewedCellRule = false;
+
+    private String cellRuleSource;
+
     private String topBorderStyle;
 
     private String bottomBorderStyle;
