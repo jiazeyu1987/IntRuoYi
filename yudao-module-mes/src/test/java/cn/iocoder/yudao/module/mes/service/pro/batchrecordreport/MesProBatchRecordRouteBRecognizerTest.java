@@ -3,7 +3,10 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Assumptions;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -14,7 +17,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesProBatchRecordRouteBRecognizerTest {
@@ -268,6 +270,23 @@ class MesProBatchRecordRouteBRecognizerTest {
 
         assertEquals(PRO_BATCH_RECORD_REPORT_PARSE_FAILED.getCode(), exception.getCode());
         assertTrue(exception.getMessage().contains("route_b_python_process_start_failed"));
+    }
+
+    @Test
+    void routeBTimeoutFieldDeclaresSpringConfigurationProperty() throws Exception {
+        Field timeoutField = MesProBatchRecordRouteBRecognizer.class.getDeclaredField("timeoutMs");
+
+        Value value = timeoutField.getAnnotation(Value.class);
+
+        assertNotNull(value, "Route B 超时时间必须接入 Spring 配置，不能继续硬编码固定 180 秒");
+        assertTrue(value.value().contains("yudao.mes.batch-record-report.route-b.timeout-ms"));
+    }
+
+    @Test
+    void routeBDefaultTimeout_supportsLargeWordComDocuments() {
+        Long timeoutMs = (Long) ReflectionTestUtils.getField(new MesProBatchRecordRouteBRecognizer(), "timeoutMs");
+
+        assertEquals(600_000L, timeoutMs);
     }
 
     @Test

@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import lombok.Data;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -22,7 +23,7 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
 
     public static final String ROUTE_KEY = MesProBatchRecordRecognitionRouteKeys.B;
 
-    private static final long DEFAULT_TIMEOUT_MS = 180_000L;
+    private static final long DEFAULT_TIMEOUT_MS = 600_000L;
     private static final String PYTHON_SCRIPT = """
             import json
             import pathlib
@@ -207,17 +208,19 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
                 main()
             """;
 
-    private final String pythonCommand;
-    private final Path pythonWorkingDirectory;
-    private final long timeoutMs;
+    @Value("${yudao.mes.batch-record-report.route-b.python-command:python}")
+    private String pythonCommand = "python";
+    @Value("${yudao.mes.batch-record-report.route-b.python-working-directory:#{systemProperties['user.dir']}}")
+    private String pythonWorkingDirectory = System.getProperty("user.dir");
+    @Value("${yudao.mes.batch-record-report.route-b.timeout-ms:" + DEFAULT_TIMEOUT_MS + "}")
+    private long timeoutMs = DEFAULT_TIMEOUT_MS;
 
     public MesProBatchRecordRouteBRecognizer() {
-        this("python", Path.of(System.getProperty("user.dir")), DEFAULT_TIMEOUT_MS);
     }
 
     MesProBatchRecordRouteBRecognizer(String pythonCommand, Path pythonWorkingDirectory, long timeoutMs) {
         this.pythonCommand = pythonCommand;
-        this.pythonWorkingDirectory = pythonWorkingDirectory;
+        this.pythonWorkingDirectory = pythonWorkingDirectory == null ? null : pythonWorkingDirectory.toString();
         this.timeoutMs = timeoutMs;
     }
 
@@ -243,8 +246,11 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
                     outputPath.toString()
             );
             builder.redirectErrorStream(true);
-            if (pythonWorkingDirectory != null && Files.exists(pythonWorkingDirectory)) {
-                builder.directory(pythonWorkingDirectory.toFile());
+            if (StrUtil.isNotBlank(pythonWorkingDirectory)) {
+                Path workingDirectory = Path.of(pythonWorkingDirectory);
+                if (Files.exists(workingDirectory)) {
+                    builder.directory(workingDirectory.toFile());
+                }
             }
             builder.environment().put("PYTHONIOENCODING", "utf-8");
 
