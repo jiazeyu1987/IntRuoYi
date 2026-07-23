@@ -3,7 +3,9 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow;
 import lombok.Data;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Data
 public class MesProRouteProcessFlowValidationRespVO {
@@ -21,5 +23,7 @@ public class MesProRouteProcessFlowValidationRespVO {
     private List<Long> invalidRouteProcessIds = new ArrayList<>();
 
     private List<Long> invalidEdgeIds = new ArrayList<>();
+
+    private Map<Long, Long> routeProcessIdMap = new HashMap<>();
 
 }

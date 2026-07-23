@@ -62,6 +62,12 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_433, "eDHR 放行批准缺少签核证据");
     ErrorCode PRO_EDHR_RELEASE_IDEMPOTENCY_KEY_REQUIRED =
             new ErrorCode(1_040_750_434, "eDHR 放行动作缺少幂等键");
+    ErrorCode PRO_EDHR_RELEASE_OWNER_INVALID =
+            new ErrorCode(1_040_750_435, "仅批次负责人可放行 eDHR 批次：{}");
+    ErrorCode PRO_EDHR_RELEASE_SIGNATURE_PASSWORD_REQUIRED =
+            new ErrorCode(1_040_750_436, "eDHR 放行必须填写负责人电子签名密码");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_CLOSE_PRECHECK_REQUIRED =
+            new ErrorCode(1_040_750_437, "eDHR 放行预检未通过，禁止关闭批次");
     ErrorCode PRO_EDHR_FLOW_INTERVENTION_REASON_REQUIRED =
             new ErrorCode(1_040_750_440, "eDHR 流程干预必须填写原因");
     ErrorCode PRO_EDHR_FLOW_INTERVENTION_SIGNOFF_REQUIRED =

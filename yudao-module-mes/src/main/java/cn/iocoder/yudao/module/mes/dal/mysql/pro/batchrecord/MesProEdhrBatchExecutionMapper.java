@@ -16,6 +16,8 @@ import java.util.Map;
 @Mapper
 public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBatchExecutionDO> {
 
+    int BATCH_STATUS_ARCHIVED = 40;
+    int BATCH_STATUS_REJECTED = 50;
     int BATCH_STATUS_VOIDED = 60;
 
     @Update("UPDATE mes_pro_edhr_batch_execution SET active_context_key = NULL WHERE id = #{id}")
@@ -71,6 +73,12 @@ public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBa
                     + "AND rt.deleted = 0 "
                     + "AND rt.release_status = 'RELEASED'");
         }
+        if (Boolean.TRUE.equals(reqVO.getCompletedTraceOnly())) {
+            queryWrapper.and(wrapper -> wrapper
+                    .in(MesProEdhrBatchExecutionDO::getStatus, BATCH_STATUS_ARCHIVED, BATCH_STATUS_REJECTED)
+                    .or()
+                    .exists(releasedTransactionExistsSql()));
+        }
         queryWrapper.notIn(MesProEdhrBatchExecutionDO::getStatus, BATCH_STATUS_VOIDED);
         QuickFilterUtils.filter(queryWrapper, reqVO.getQuickFilter(), Map.of(
                 "batchExecutionCode", QuickFilterUtils.QuickFilterField.text(MesProEdhrBatchExecutionDO::getBatchExecutionCode),
@@ -81,6 +89,14 @@ public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBa
                 "createTime", QuickFilterUtils.QuickFilterField.localDateTimeRange(MesProEdhrBatchExecutionDO::getCreateTime)
         ));
         return queryWrapper.orderByDesc(MesProEdhrBatchExecutionDO::getId);
+    }
+
+    private String releasedTransactionExistsSql() {
+        return "SELECT 1 FROM mes_pro_edhr_release_transaction rt "
+                + "WHERE rt.tenant_id = mes_pro_edhr_batch_execution.tenant_id "
+                + "AND rt.batch_execution_id = mes_pro_edhr_batch_execution.id "
+                + "AND rt.deleted = 0 "
+                + "AND rt.release_status = 'RELEASED'";
     }
 
     default List<MesProEdhrBatchExecutionDO> selectUnarchivedListByBatchCode(String batchCode) {

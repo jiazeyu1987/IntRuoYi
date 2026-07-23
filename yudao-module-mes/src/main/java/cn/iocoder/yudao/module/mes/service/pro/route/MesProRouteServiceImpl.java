@@ -42,6 +42,7 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchService;
 import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
@@ -775,11 +776,150 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         configSnapshots.put(PRODUCT_BOMS_KEY, JSON.toJSON(routeProductBomMapper.selectList(routeId, null, null)));
         configSnapshots.put(SCHEDULE_CONFIGS_KEY,
                 JSON.toJSON(routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId)));
-        configSnapshots.put(BATCH_USE_CONFIGS_KEY, JSON.toJSON(routeFlowProcessConfigMapper
-                .selectListByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.BATCH.getType())));
+        configSnapshots.put(BATCH_USE_CONFIGS_KEY, buildBatchUseConfigSnapshots(routeId));
         configSnapshots.put(SCHEDULE_USE_CONFIGS_KEY, JSON.toJSON(routeFlowProcessConfigMapper
                 .selectListByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())));
         return configSnapshots;
+    }
+
+    private JSONArray buildBatchUseConfigSnapshots(Long routeId) {
+        List<MesProRouteFlowProcessConfigDO> processConfigs = routeFlowProcessConfigMapper
+                .selectListByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.BATCH.getType());
+        List<MesProRouteFlowProcessBatchRecordDO> records = routeFlowProcessBatchRecordMapper
+                .selectListByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.BATCH.getType());
+        Map<Long, MesProRouteFlowProcessConfigDO> configById = processConfigs.stream()
+                .collect(Collectors.toMap(MesProRouteFlowProcessConfigDO::getId,
+                        config -> config, (left, right) -> left, LinkedHashMap::new));
+        Map<Long, List<MesProRouteFlowProcessBatchRecordDO>> recordsByConfigId = records.stream()
+                .filter(record -> isSnapshotBatchRecordOwnedByConfig(record, configById.get(record.getRouteFlowProcessConfigId())))
+                .collect(Collectors.groupingBy(MesProRouteFlowProcessBatchRecordDO::getRouteFlowProcessConfigId,
+                        LinkedHashMap::new, Collectors.toList()));
+        JSONArray result = new JSONArray();
+        for (MesProRouteFlowProcessConfigDO processConfig : processConfigs) {
+            JSONObject config = (JSONObject) JSON.toJSON(processConfig);
+            List<MesProRouteFlowProcessBatchRecordDO> ownedRecords =
+                    recordsByConfigId.getOrDefault(processConfig.getId(), Collections.emptyList());
+            config.put("formBindings", buildFormBindingSnapshots(ownedRecords));
+            config.put("batchRecordReports", buildBatchRecordReportSnapshots(ownedRecords));
+            result.add(config);
+        }
+        return result;
+    }
+
+    private boolean isSnapshotBatchRecordOwnedByConfig(MesProRouteFlowProcessBatchRecordDO record,
+                                                       MesProRouteFlowProcessConfigDO processConfig) {
+        return record != null && processConfig != null
+                && Objects.equals(record.getRouteFlowProcessConfigId(), processConfig.getId())
+                && Objects.equals(record.getRouteId(), processConfig.getRouteId())
+                && Objects.equals(record.getRouteProcessId(), processConfig.getRouteProcessId())
+                && Objects.equals(record.getUseType(), processConfig.getUseType());
+    }
+
+    private JSONArray buildFormBindingSnapshots(List<MesProRouteFlowProcessBatchRecordDO> records) {
+        JSONArray result = new JSONArray();
+        records.stream()
+                .filter(record -> record.getFormTemplateId() != null)
+                .sorted(Comparator.comparing(MesProRouteFlowProcessBatchRecordDO::getReportSort,
+                        Comparator.nullsLast(Integer::compareTo)))
+                .map(this::buildFormBindingSnapshot)
+                .forEach(result::add);
+        return result;
+    }
+
+    private JSONObject buildFormBindingSnapshot(MesProRouteFlowProcessBatchRecordDO record) {
+        JSONObject binding = new JSONObject(true);
+        binding.put("formBindingKey", record.getFormBindingKey());
+        binding.put("formTemplateId", record.getFormTemplateId());
+        binding.put("formTemplateName", record.getFormTemplateNameSnapshot());
+        binding.put("lastPublishedTemplateVersionId", record.getLastPublishedTemplateVersionId());
+        binding.put("lastPublishedTemplateVersionNo", record.getLastPublishedTemplateVersionNo());
+        binding.put("instanceScope", record.getInstanceScope());
+        binding.put("sharedFormKey", record.getSharedFormKey());
+        binding.put("fillableScopeJson", record.getFillableScopeJson());
+        binding.put("recordCategory", record.getRecordCategory());
+        binding.put("validationProfile", record.getValidationProfile());
+        binding.put("permissionScopeId", record.getPermissionScopeId());
+        binding.put("requiredPolicy", record.getRequiredPolicy());
+        binding.put("requiredConditionJson", record.getRequiredConditionJson());
+        binding.put("ownerRoleKey", record.getOwnerRoleKey());
+        binding.put("archiveVisibility", record.getArchiveVisibility());
+        binding.put("slotConfigSnapshotHash", record.getSlotConfigSnapshotHash());
+        binding.put("candidateSourceType", record.getCandidateSourceType());
+        binding.put("candidateSourceIds", parseLongArray(record.getCandidateSourceIds()));
+        binding.put("candidateSourceNames", parseStringArray(record.getCandidateSourceNames()));
+        binding.put("reportSort", record.getReportSort());
+        binding.put("remark", record.getRemark());
+        return binding;
+    }
+
+    private JSONArray buildBatchRecordReportSnapshots(List<MesProRouteFlowProcessBatchRecordDO> records) {
+        JSONArray result = new JSONArray();
+        records.stream()
+                .filter(record -> StrUtil.isNotBlank(record.getBatchRecordReportId()))
+                .sorted(Comparator.comparing(MesProRouteFlowProcessBatchRecordDO::getReportSort,
+                        Comparator.nullsLast(Integer::compareTo)))
+                .map(this::buildBatchRecordReportSnapshot)
+                .forEach(result::add);
+        return result;
+    }
+
+    private JSONObject buildBatchRecordReportSnapshot(MesProRouteFlowProcessBatchRecordDO record) {
+        JSONObject report = new JSONObject(true);
+        report.put("batchRecordReportId", record.getBatchRecordReportId());
+        report.put("batchRecordDefinitionId", record.getBatchRecordDefinitionId());
+        report.put("batchRecordVersionId", record.getBatchRecordVersionId());
+        report.put("formSlotType", record.getFormSlotType());
+        report.put("instanceScope", record.getInstanceScope());
+        report.put("sharedFormKey", record.getSharedFormKey());
+        report.put("fillableScopeJson", record.getFillableScopeJson());
+        report.put("recordCategory", record.getRecordCategory());
+        report.put("validationProfile", record.getValidationProfile());
+        report.put("permissionScopeId", record.getPermissionScopeId());
+        report.put("recordCategorySnapshotHash", record.getRecordCategorySnapshotHash());
+        report.put("requiredPolicy", record.getRequiredPolicy());
+        report.put("requiredConditionJson", record.getRequiredConditionJson());
+        report.put("ownerRoleKey", record.getOwnerRoleKey());
+        report.put("archiveVisibility", record.getArchiveVisibility());
+        report.put("slotConfigSnapshotHash", record.getSlotConfigSnapshotHash());
+        report.put("reportSort", record.getReportSort());
+        report.put("remark", record.getRemark());
+        return report;
+    }
+
+    private JSONArray parseLongArray(String rawValue) {
+        JSONArray result = new JSONArray();
+        String text = StrUtil.trim(rawValue);
+        if (StrUtil.isBlank(text)) {
+            return result;
+        }
+        if (text.startsWith("[")) {
+            return JSON.parseArray(text);
+        }
+        for (String value : text.split(",")) {
+            String trimmed = StrUtil.trim(value);
+            if (StrUtil.isNotBlank(trimmed)) {
+                result.add(Long.valueOf(trimmed));
+            }
+        }
+        return result;
+    }
+
+    private JSONArray parseStringArray(String rawValue) {
+        JSONArray result = new JSONArray();
+        String text = StrUtil.trim(rawValue);
+        if (StrUtil.isBlank(text)) {
+            return result;
+        }
+        if (text.startsWith("[")) {
+            return JSON.parseArray(text);
+        }
+        for (String value : text.split(",")) {
+            String trimmed = StrUtil.trim(value);
+            if (StrUtil.isNotBlank(trimmed)) {
+                result.add(trimmed);
+            }
+        }
+        return result;
     }
 
     private JSONObject extractConfigSnapshots(MesProRouteVersionDO sourceVersion) {

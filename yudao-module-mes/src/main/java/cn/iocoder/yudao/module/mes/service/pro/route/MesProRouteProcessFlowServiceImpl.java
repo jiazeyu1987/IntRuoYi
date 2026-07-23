@@ -115,9 +115,9 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
     @Override
     public MesProRouteProcessFlowGraphRespVO getGraph(Long routeId, Long routeVersionId) {
         validateRouteExists(routeId);
-        MesProRouteVersionDO candidateVersion = resolveReadableCandidateVersion(routeVersionId, routeId);
-        if (candidateVersion != null) {
-            return getCandidateGraph(candidateVersion, routeId);
+        MesProRouteVersionDO readableRouteVersion = resolveReadableRouteVersion(routeVersionId, routeId);
+        if (isReadableCandidateVersion(readableRouteVersion)) {
+            return getCandidateGraph(readableRouteVersion, routeId);
         }
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(routeId);
         List<MesProRouteProcessFlowEdgeDO> edges = flowEdgeMapper.selectListByRouteId(routeId);
@@ -425,11 +425,32 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                     .graphVersion(nextVersion)
                     .build());
         }
-        return mark(new MesProRouteProcessFlowValidationRespVO(), true, STATUS_VALID, nextVersion, List.of());
+        validation = mark(new MesProRouteProcessFlowValidationRespVO(), true, STATUS_VALID, nextVersion, List.of());
+        validation.setRouteProcessIdMap(persistedRouteProcessIdMap);
+        return validation;
     }
 
     private MesProRouteVersionDO resolveReadableCandidateVersion(Long routeVersionId, Long routeId) {
         return resolveCandidateVersion(routeVersionId, routeId, READABLE_CANDIDATE_STATUSES);
+    }
+
+    private MesProRouteVersionDO resolveReadableRouteVersion(Long routeVersionId, Long routeId) {
+        if (routeVersionId == null) {
+            return null;
+        }
+        MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(routeVersionId);
+        if (routeVersion == null) {
+            throw exception(PRO_ROUTE_VERSION_NOT_EXISTS, routeVersionId);
+        }
+        if (!Objects.equals(routeVersion.getRouteId(), routeId)) {
+            throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
+                    routeVersion.getId(), routeVersion.getLifecycleStatus());
+        }
+        if (isReadableCandidateVersion(routeVersion) || isActiveRouteVersion(routeVersion)) {
+            return routeVersion;
+        }
+        throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
+                routeVersion.getId(), routeVersion.getLifecycleStatus());
     }
 
     private MesProRouteVersionDO resolveDraftCandidateVersion(Long routeVersionId, Long routeId) {
@@ -456,6 +477,18 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
         }
         throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
                 routeVersion.getId(), routeVersion.getLifecycleStatus());
+    }
+
+    private boolean isReadableCandidateVersion(MesProRouteVersionDO routeVersion) {
+        return routeVersion != null
+                && Boolean.FALSE.equals(routeVersion.getActive())
+                && READABLE_CANDIDATE_STATUSES.contains(routeVersion.getLifecycleStatus());
+    }
+
+    private boolean isActiveRouteVersion(MesProRouteVersionDO routeVersion) {
+        return routeVersion != null
+                && Boolean.TRUE.equals(routeVersion.getActive())
+                && MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE.equals(routeVersion.getLifecycleStatus());
     }
 
     private Map<String, Object> buildCandidateFlowGraphSnapshot(MesProRouteProcessFlowSaveReqVO reqVO,
@@ -678,17 +711,29 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
     }
 
     private DraftRouteProcessValidation validateRouteProcessDraftChanges(MesProRouteProcessFlowSaveReqVO reqVO) {
-        List<MesProRouteProcessDO> currentRouteProcesses = routeProcessMapper.selectListByRouteId(reqVO.getRouteId());
+        MesProRouteVersionDO candidateVersion = resolveDraftCandidateVersion(reqVO.getRouteVersionId(), reqVO.getRouteId());
+        if (candidateVersion != null) {
+            return validateRouteProcessDraftChanges(reqVO, parseCandidateRouteProcesses(candidateVersion,
+                    resolveCandidateFlowGraphSnapshot(candidateVersion)));
+        }
+        return validateRouteProcessDraftChanges(reqVO, routeProcessMapper.selectListByRouteId(reqVO.getRouteId()));
+    }
+
+    private DraftRouteProcessValidation validateRouteProcessDraftChanges(
+            MesProRouteProcessFlowSaveReqVO reqVO,
+            List<MesProRouteProcessDO> currentRouteProcesses) {
         List<MesProRouteProcessFlowValidationMessageRespVO> messages = new ArrayList<>();
+        Map<Long, MesProRouteProcessDO> currentRouteProcessMap = safeList(currentRouteProcesses).stream()
+                .collect(Collectors.toMap(MesProRouteProcessDO::getId, routeProcess -> routeProcess,
+                        (left, right) -> left, LinkedHashMap::new));
         Set<Long> deleteIds = new LinkedHashSet<>(safeList(reqVO.getRouteProcessDeletes()));
         for (Long routeProcessId : deleteIds) {
-            MesProRouteProcessDO routeProcess = routeProcessMapper.selectById(routeProcessId);
-            if (routeProcess == null || !Objects.equals(routeProcess.getRouteId(), reqVO.getRouteId())) {
+            if (!currentRouteProcessMap.containsKey(routeProcessId)) {
                 messages.add(message("ERROR", "DRAFT_DELETE_NOT_FOUND", "删除草稿包含非当前路线工序", List.of(routeProcessId)));
             }
         }
 
-        Map<Long, MesProRouteProcessDO> draftRouteProcessMap = currentRouteProcesses.stream()
+        Map<Long, MesProRouteProcessDO> draftRouteProcessMap = currentRouteProcessMap.values().stream()
                 .filter(routeProcess -> !deleteIds.contains(routeProcess.getId()))
                 .collect(Collectors.toMap(MesProRouteProcessDO::getId, routeProcess -> routeProcess,
                         (left, right) -> left, LinkedHashMap::new));

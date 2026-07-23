@@ -15,7 +15,6 @@ MENU_IDS = [
     605071206,
     605071207,
     605071208,
-    605071209,
     605071210,
     605071211,
     605071212,
@@ -115,14 +114,26 @@ def test_form_center_migration_creates_runtime_menu_and_permissions() -> None:
     assert "'form-center'" in text
     assert "'form-center/template/index'" in text
     assert "'FormCenterTemplate'" in text
-    assert "'form-center/business-action/index'" in text
-    assert "'FormCenterBusinessAction'" in text
+    assert "'form-center/business-action/index'" not in text
+    assert "'FormCenterBusinessAction'" not in text
+    assert "'business-action'" not in text
+    assert "'业务动作表单'" not in text
+    assert "`id` = 605071209" in text
+    assert "`menu_id` = 605071209" in text
     assert "'form-center/policy/index'" in text
     assert "'FormCenterPolicy'" in text
     assert "'form-center/effect/index'" in text
     assert "'FormCenterEffect'" in text
     assert re.search(
-        r"\(605071220,\s*'生效待处理',\s*'form:effect:query',\s*2,\s*4,\s*605071200,\s*'effect',",
+        r"\(605071210,\s*'实例创建',\s*'form:instance:create',\s*3,\s*20,\s*605071200,",
+        text,
+    )
+    assert re.search(
+        r"\(605071219,\s*'实例快照查询',\s*'form:instance:snapshot:query',\s*3,\s*25,\s*605071200,",
+        text,
+    )
+    assert re.search(
+        r"\(605071220,\s*'生效待处理',\s*'form:effect:query',\s*2,\s*3,\s*605071200,\s*'effect',",
         text,
     )
     assert re.search(

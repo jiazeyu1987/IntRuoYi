@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
@@ -36,6 +37,7 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionS
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionScopeService;
 import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchService;
 import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
@@ -122,6 +124,8 @@ class MesProRouteServiceImplTest {
                         .routeId(invocation.getArgument(1))
                         .processId(invocation.getArgument(2))
                         .build());
+        lenient().when(routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(anyLong(), any()))
+                .thenReturn(emptyList());
     }
 
     @Test
@@ -500,6 +504,86 @@ class MesProRouteServiceImplTest {
         assertEquals(targetVersionId, activeCaptor.getValue().getId());
         assertEquals(targetRouteId, activeCaptor.getValue().getRouteId());
         assertEquals("V1", activeCaptor.getValue().getVersionNo());
+    }
+
+    @Test
+    void buildCurrentRouteSnapshotJson_shouldSerializeCurrentBatchRecordBindingsFromProcessSettings() {
+        Long routeId = 10L;
+        Long routeVersionId = 100L;
+        MesProRouteDO route = MesProRouteDO.builder().id(routeId).code("ROUTE-1").name("路线").build();
+        MesProRouteFlowProcessConfigDO processConfig = MesProRouteFlowProcessConfigDO.builder()
+                .id(901L)
+                .routeFlowConfigId(800L)
+                .routeId(routeId)
+                .routeProcessId(100L)
+                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .enabled(Boolean.TRUE)
+                .productionQuantityFactor(BigDecimal.ONE)
+                .build();
+        MesProRouteFlowProcessBatchRecordDO formBinding = MesProRouteFlowProcessBatchRecordDO.builder()
+                .id(9901L)
+                .routeFlowProcessConfigId(901L)
+                .routeId(routeId)
+                .routeProcessId(100L)
+                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .formBindingKey("FB-LIVE")
+                .formTemplateId(2002L)
+                .formTemplateNameSnapshot("工序设置当前生产记录")
+                .lastPublishedTemplateVersionId(3002L)
+                .lastPublishedTemplateVersionNo("V2")
+                .instanceScope("PROCESS")
+                .recordCategory("BATCH_RECORD")
+                .validationProfile("CONTROLLED_BATCH")
+                .candidateSourceType("USERS")
+                .candidateSourceIds("9002")
+                .candidateSourceNames("[\"李四\"]")
+                .reportSort(1)
+                .build();
+        MesProRouteFlowProcessBatchRecordDO legacyReport = MesProRouteFlowProcessBatchRecordDO.builder()
+                .id(9902L)
+                .routeFlowProcessConfigId(901L)
+                .routeId(routeId)
+                .routeProcessId(100L)
+                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .batchRecordReportId("REPORT-LIVE")
+                .formSlotType("MAIN")
+                .recordCategory("BATCH_RECORD")
+                .validationProfile("CONTROLLED_BATCH")
+                .reportSort(2)
+                .build();
+        MesProRouteProcessFlowGraphRespVO graph = new MesProRouteProcessFlowGraphRespVO();
+        graph.setRouteId(routeId);
+        graph.setNodes(emptyList());
+        when(routeMapper.selectById(routeId)).thenReturn(route);
+        when(routeProcessFlowService.getGraph(routeId)).thenReturn(graph);
+        when(routeProductMapper.selectListByRouteId(routeId)).thenReturn(emptyList());
+        when(routeProductBomMapper.selectList(routeId, null, null)).thenReturn(emptyList());
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId)).thenReturn(emptyList());
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                routeId, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(List.of(processConfig));
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(emptyList());
+        when(routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(
+                routeId, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(List.of(formBinding, legacyReport));
+
+        JSONObject snapshot = JSON.parseObject(routeService.buildCurrentRouteSnapshotJson(routeId, routeVersionId));
+
+        JSONObject batchUseConfig = snapshot.getJSONObject("configSnapshots")
+                .getJSONArray("batchUseConfigs").getJSONObject(0);
+        JSONArray formBindings = batchUseConfig.getJSONArray("formBindings");
+        assertEquals(1, formBindings.size());
+        assertEquals("FB-LIVE", formBindings.getJSONObject(0).getString("formBindingKey"));
+        assertEquals(2002L, formBindings.getJSONObject(0).getLong("formTemplateId"));
+        assertEquals("工序设置当前生产记录", formBindings.getJSONObject(0).getString("formTemplateName"));
+        assertEquals("USERS", formBindings.getJSONObject(0).getString("candidateSourceType"));
+        assertEquals(List.of(9002), formBindings.getJSONObject(0)
+                .getJSONArray("candidateSourceIds").toJavaList(Integer.class));
+        assertEquals(List.of("李四"), formBindings.getJSONObject(0)
+                .getJSONArray("candidateSourceNames").toJavaList(String.class));
+        JSONArray batchRecordReports = batchUseConfig.getJSONArray("batchRecordReports");
+        assertEquals(1, batchRecordReports.size());
+        assertEquals("REPORT-LIVE", batchRecordReports.getJSONObject(0).getString("batchRecordReportId"));
+        assertEquals("MAIN", batchRecordReports.getJSONObject(0).getString("formSlotType"));
     }
 
     @Test

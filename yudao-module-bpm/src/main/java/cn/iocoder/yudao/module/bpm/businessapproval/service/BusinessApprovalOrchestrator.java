@@ -145,7 +145,7 @@ public class BusinessApprovalOrchestrator {
         BusinessApprovalContext context = request.getContext();
         Map<String, Object> variables = new LinkedHashMap<>();
         variables.put("tenantId", context.getTenantId());
-        variables.put("businessType", context.getSystemCode() + "_" + context.getObjectType() + "_" + context.getActionCode());
+        variables.put("businessType", resolveBusinessType(context));
         variables.put("approvalRequestId", request.getRequestId());
         variables.put("dataDomain", context.getDataDomain());
         variables.put("systemCode", context.getSystemCode());
@@ -164,6 +164,13 @@ public class BusinessApprovalOrchestrator {
                     context.getStartUserSelectAssignees());
         }
         return variables;
+    }
+
+    private String resolveBusinessType(BusinessApprovalContext context) {
+        Object businessType = context.getVariables() == null ? null : context.getVariables().get("businessType");
+        String text = businessType == null ? null : String.valueOf(businessType);
+        return StrUtil.isBlank(text) ? context.getSystemCode() + "_" + context.getObjectType() + "_"
+                + context.getActionCode() : StrUtil.trim(text);
     }
 
 }

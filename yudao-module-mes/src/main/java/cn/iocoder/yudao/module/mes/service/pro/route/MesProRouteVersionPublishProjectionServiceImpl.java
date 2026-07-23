@@ -2,10 +2,14 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicy;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicyMode;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormPolicySaveReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormPolicySlotReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormPolicyRespVO;
+import cn.iocoder.yudao.module.bpm.dal.dataobject.businessapproval.BusinessApprovalPolicyDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionPolicyDO;
+import cn.iocoder.yudao.module.bpm.dal.mysql.businessapproval.BusinessApprovalPolicyMapper;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionPolicyMapper;
 import cn.iocoder.yudao.module.bpm.formcenter.runtime.FormCenterRuntimeService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
@@ -125,6 +129,8 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
     private FormCenterRuntimeService formCenterRuntimeService;
     @Resource
     private FormActionPolicyMapper formActionPolicyMapper;
+    @Resource
+    private BusinessApprovalPolicyMapper businessApprovalPolicyMapper;
     @Resource
     private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
 
@@ -691,10 +697,20 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
     private void syncRouteFormPolicy(Long routeVersionId, String formBindingKey, Long formTemplateId,
                                      String requiredPolicy) {
         String actionCode = routeFormActionCode(routeVersionId, formBindingKey);
+        syncRouteFormCenterPolicy(actionCode, formTemplateId, requiredPolicy);
+        syncRouteBusinessApprovalPolicy(actionCode);
+    }
+
+    private void syncRouteFormCenterPolicy(String actionCode, Long formTemplateId, String requiredPolicy) {
         disablePublishedRouteFormPolicies(actionCode);
         FormPolicyRespVO policy = formCenterRuntimeService.savePolicy(buildRouteFormPolicyReq(
                 actionCode, formTemplateId, requiredPolicy));
         formCenterRuntimeService.publishPolicy(policy.getId());
+    }
+
+    private void syncRouteBusinessApprovalPolicy(String actionCode) {
+        disablePublishedRouteBusinessApprovalPolicies(actionCode);
+        businessApprovalPolicyMapper.insert(buildRouteBusinessApprovalPolicy(actionCode));
     }
 
     private FormPolicySaveReqVO buildRouteFormPolicyReq(String actionCode, Long formTemplateId,
@@ -723,6 +739,30 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
                 FORM_POLICY_OBJECT_TYPE, actionCode, FORM_POLICY_OBJECT_STATE)) {
             policy.setStatus("DISABLED");
             formActionPolicyMapper.updateById(policy);
+        }
+    }
+
+    private BusinessApprovalPolicyDO buildRouteBusinessApprovalPolicy(String actionCode) {
+        return BusinessApprovalPolicyDO.builder()
+                .tenantId(TenantContextHolder.getRequiredTenantId())
+                .dataDomain(FORM_POLICY_DATA_DOMAIN)
+                .systemCode(FORM_POLICY_SYSTEM_CODE)
+                .objectType(FORM_POLICY_OBJECT_TYPE)
+                .actionCode(actionCode)
+                .objectState(FORM_POLICY_OBJECT_STATE)
+                .policyMode(BusinessApprovalPolicyMode.DIRECT.name())
+                .effectExecutorCode(MesProEdhrRouteFormFillEffectExecutor.EXECUTOR_CODE)
+                .status(BusinessApprovalPolicy.STATUS_PUBLISHED)
+                .remark("MES route dynamic eDHR form")
+                .build();
+    }
+
+    private void disablePublishedRouteBusinessApprovalPolicies(String actionCode) {
+        for (BusinessApprovalPolicyDO policy : businessApprovalPolicyMapper.selectPublishedByAction(
+                TenantContextHolder.getRequiredTenantId(), FORM_POLICY_DATA_DOMAIN, FORM_POLICY_SYSTEM_CODE,
+                FORM_POLICY_OBJECT_TYPE, actionCode, FORM_POLICY_OBJECT_STATE)) {
+            policy.setStatus(BusinessApprovalPolicy.STATUS_DISABLED);
+            businessApprovalPolicyMapper.updateById(policy);
         }
     }
 

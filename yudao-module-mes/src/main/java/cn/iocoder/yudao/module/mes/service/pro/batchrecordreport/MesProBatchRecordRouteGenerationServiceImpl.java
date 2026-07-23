@@ -139,7 +139,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                                                                                    Long expectedRouteVersionId,
                                                                                    Boolean routeUpgradeConfirmed) {
         return generateForUploadedWord(batchRecordName, parsedTables, List.of(), productNames, null, null, false,
-                expectedRouteId, expectedRouteVersionId, routeUpgradeConfirmed);
+                expectedRouteId, expectedRouteVersionId, routeUpgradeConfirmed, false);
     }
 
     @Override
@@ -150,7 +150,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                                                                            Long batchRecordDefinitionId,
                                                                            Long batchRecordVersionId) {
         return generateForUploadedWord(batchRecordName, parsedTables, reports, productNames,
-                batchRecordDefinitionId, batchRecordVersionId, true, null, null, false);
+                batchRecordDefinitionId, batchRecordVersionId, true, null, null, false, false);
     }
 
     @Override
@@ -165,7 +165,23 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                                                                            Boolean routeUpgradeConfirmed) {
         return generateForUploadedWord(batchRecordName, parsedTables, reports, productNames,
                 batchRecordDefinitionId, batchRecordVersionId, true,
-                expectedRouteId, expectedRouteVersionId, routeUpgradeConfirmed);
+                expectedRouteId, expectedRouteVersionId, routeUpgradeConfirmed, false);
+    }
+
+    @Override
+    public MesProBatchRecordRouteGenerationResult generateForUploadedWord(String batchRecordName,
+                                                                           List<MesProBatchRecordParsedTable> parsedTables,
+                                                                           List<MesProBatchRecordReportView> reports,
+                                                                           List<String> productNames,
+                                                                           Long batchRecordDefinitionId,
+                                                                           Long batchRecordVersionId,
+                                                                           Long expectedRouteId,
+                                                                           Long expectedRouteVersionId,
+                                                                           Boolean routeUpgradeConfirmed,
+                                                                           boolean applyExistingRouteRebuild) {
+        return generateForUploadedWord(batchRecordName, parsedTables, reports, productNames,
+                batchRecordDefinitionId, batchRecordVersionId, true,
+                expectedRouteId, expectedRouteVersionId, routeUpgradeConfirmed, applyExistingRouteRebuild);
     }
 
     private MesProBatchRecordRouteGenerationResult generateForUploadedWord(String batchRecordName,
@@ -177,7 +193,8 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                                                                            boolean bindBatchRecordReports,
                                                                            Long expectedRouteId,
                                                                            Long expectedRouteVersionId,
-                                                                           Boolean routeUpgradeConfirmed) {
+                                                                           Boolean routeUpgradeConfirmed,
+                                                                           boolean applyExistingRouteRebuild) {
         validateUploadedWordRoute(parsedTables);
         List<String> normalizedProductNames = normalizeProductNames(productNames);
         List<RouteProcessReportBinding> bindings = buildProcessReportBindings(parsedTables, reports,
@@ -196,7 +213,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                     .build();
             routeMapper.insert(route);
             routeOwnerPermissionService.bindCurrentUserAsOwner(route.getId());
-        } else if (target.existing()) {
+        } else if (target.existing() && !applyExistingRouteRebuild) {
             MesProRouteVersionDO candidateRouteVersion = createCandidateRouteVersion(
                     route, sourceRouteVersion, bindings, normalizedProductNames, bindBatchRecordReports);
             return MesProBatchRecordRouteGenerationResult.builder()
@@ -213,6 +230,9 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                     .build();
         }
         RouteUpgradePreservedData preservedData = target.preservedData();
+        if (target.existing()) {
+            clearExistingRouteRuntime(route.getId());
+        }
         MesProRouteVersionDO routeVersion = createInitialActiveRouteVersionForUploadedWord(route, sourceRouteVersion);
 
         List<MesProProcessDO> processes = new ArrayList<>(bindings.size());
@@ -314,6 +334,14 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                 .build();
     }
 
+    private void clearExistingRouteRuntime(Long routeId) {
+        routeFlowProcessBatchRecordMapper.deleteByRouteIdAndUseType(routeId, USE_TYPE_BATCH);
+        routeFlowProcessConfigMapper.deleteByRouteIdAndUseType(routeId, USE_TYPE_BATCH);
+        routeFlowConfigMapper.deleteByRouteIdAndUseType(routeId, USE_TYPE_BATCH);
+        routeProcessFlowEdgeMapper.deleteByRouteId(routeId);
+        routeProcessMapper.deleteByRouteId(routeId);
+    }
+
     private RouteGenerationTarget resolveRouteGenerationTarget(String routeName, Long expectedRouteId,
                                                                Long expectedRouteVersionId,
                                                                Boolean routeUpgradeConfirmed) {
@@ -344,7 +372,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_UPGRADE_TARGET_CHANGED,
                     expectedRouteId, expectedRouteVersionId, route.getId(), currentVersionId);
         }
-        return new RouteGenerationTarget(route, activeVersion, true);
+        return new RouteGenerationTarget(route, activeVersion, true, loadPreservedData(route.getId()));
     }
 
     private RouteUpgradePreservedData loadPreservedData(Long routeId) {
@@ -475,8 +503,8 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
     private MesProRouteVersionDO createInitialActiveRouteVersionForUploadedWord(
             MesProRouteDO route, MesProRouteVersionDO sourceVersion) {
         if (sourceVersion != null && Boolean.TRUE.equals(sourceVersion.getActive())) {
+            routeVersionMapper.deactivateById(sourceVersion.getId());
             sourceVersion.setActive(false);
-            routeVersionMapper.updateById(sourceVersion);
         }
         JSONObject snapshot = new JSONObject(true);
         snapshot.put("routeId", route.getId());

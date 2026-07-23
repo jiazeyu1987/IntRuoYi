@@ -97,7 +97,7 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
             "                tables.append({'rows': rows})",
             "with open(output_path, 'w', encoding='utf-8') as fp:",
             "    json.dump({'tables': tables}, fp, ensure_ascii=False)");
-    @Value("${yudao.mes.batch-record-report.route-d.python-command:python}")
+    @Value("${yudao.mes.batch-record-report.route-d.python-command:}")
     private String pythonCommand;
     @Value("${yudao.mes.batch-record-report.route-d.python-working-directory:#{systemProperties['user.dir']}}")
     private String pythonWorkingDirectory;
@@ -188,10 +188,14 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
     }
 
     private String runPythonCommand(List<String> command, String stage) throws IOException {
+        MesProBatchRecordExternalToolchainPreflight.requirePositiveTimeout(timeoutMs,
+                stage + "_timeout_invalid");
         ProcessBuilder processBuilder = new ProcessBuilder(command);
         processBuilder.redirectErrorStream(true);
-        if (StrUtil.isNotBlank(pythonWorkingDirectory)) {
-            processBuilder.directory(Path.of(pythonWorkingDirectory).toFile());
+        Path workingDirectory = MesProBatchRecordExternalToolchainPreflight.resolveWorkingDirectory(
+                pythonWorkingDirectory, stage + "_working_directory_invalid");
+        if (workingDirectory != null) {
+            processBuilder.directory(workingDirectory.toFile());
         }
         processBuilder.environment().put("PYTHONIOENCODING", "utf-8");
         Process process;
@@ -485,8 +489,9 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
         }
     }
 
-    private String resolvePythonCommand() {
-        return StrUtil.blankToDefault(pythonCommand, "python");
+    private String resolvePythonCommand() throws IOException {
+        return MesProBatchRecordExternalToolchainPreflight.requireCommand(
+                pythonCommand, "route_d_python_command_missing");
     }
 
     private String normalizeFileName(String originalFileName) {

@@ -127,6 +127,19 @@ class MesProBatchRecordRouteDRecognizerTest {
     }
 
     @Test
+    void recognize_whenPythonCommandBlank_failsFastBeforeExternalProcess() throws Exception {
+        MesProBatchRecordRouteDRecognizer recognizer = new MesProBatchRecordRouteDRecognizer();
+        setField(recognizer, "pythonCommand", "   ");
+        setField(recognizer, "timeoutMs", 5000L);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> recognizer.recognize("pilot.doc", loadPilotFixtureBytes()));
+
+        assertEquals(PRO_BATCH_RECORD_REPORT_PARSE_FAILED.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("route_d_python_command_missing"));
+    }
+
+    @Test
     void recognize_preservesObviousPdfColumnsAsSeparateCells() throws Exception {
         Path tempDir = Files.createTempDirectory("route-d-recognizer-structured-tables-");
         Path fakePython = tempDir.resolve("fake-python-structured-tables.cmd");

@@ -162,7 +162,8 @@ final class MesProBatchRecordGenericDetailFormNormalizer {
                         detailCell.text(),
                         width * detailCell.colSpan() / spec.columnCount(),
                         32,
-                        detailCell.inputType()));
+                        detailCell.inputType(),
+                        detailCell.reviewedCheckboxChoices()));
                 continue;
             }
             int rowSpan = detailCell.spanAllDetailRows() ? detailRowCount : 1;
@@ -349,14 +350,21 @@ final class MesProBatchRecordGenericDetailFormNormalizer {
                           String text,
                           int colSpan,
                           String inputType,
-                          boolean spanAllDetailRows) {
+                          boolean spanAllDetailRows,
+                          boolean reviewedCheckboxChoices) {
 
         static DetailCellSpec fillable(int colSpan, String inputType, boolean spanAllDetailRows) {
-            return new DetailCellSpec(DetailCellKind.FILLABLE, "", colSpan, inputType, spanAllDetailRows);
+            return new DetailCellSpec(DetailCellKind.FILLABLE, "", colSpan, inputType, spanAllDetailRows, false);
         }
 
         static DetailCellSpec trailingUnderlineChoices(String text, int colSpan, String inputType) {
-            return new DetailCellSpec(DetailCellKind.TRAILING_UNDERLINE_CHOICES, text, colSpan, inputType, false);
+            return new DetailCellSpec(DetailCellKind.TRAILING_UNDERLINE_CHOICES, text, colSpan, inputType, false,
+                    false);
+        }
+
+        static DetailCellSpec reviewedTrailingUnderlineChoices(String text, int colSpan, String inputType) {
+            return new DetailCellSpec(DetailCellKind.TRAILING_UNDERLINE_CHOICES, text, colSpan, inputType, false,
+                    true);
         }
     }
 

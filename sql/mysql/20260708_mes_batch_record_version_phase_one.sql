@@ -201,7 +201,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_version_approval_event` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'ID',
   `definition_id` bigint NOT NULL COMMENT '批记录定义ID',
   `version_id` bigint NOT NULL COMMENT '版本ID',
-  `approval_instance_id` varchar(128) NOT NULL COMMENT '审批实例ID',
+  `approval_instance_id` varchar(128) DEFAULT NULL COMMENT '审批实例ID',
   `approval_event_id` varchar(128) NOT NULL COMMENT '审批事件ID',
   `approval_result` varchar(32) NOT NULL COMMENT '审批结果',
   `processed_result` varchar(32) NOT NULL COMMENT '处理结果',

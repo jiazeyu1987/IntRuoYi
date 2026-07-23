@@ -17,6 +17,17 @@ SQL_CONTRACTS = [
         ],
     },
     {
+        "sql": "20260722_form_center_business_action_page_retire.sql",
+        "test": "test_form_center_business_action_page_retire_sql.py",
+        "requires_signal": True,
+        "literals": [
+            "605071209",
+            "system_role_menu",
+            "system_tenant_package",
+            "JSON_CONTAINS",
+        ],
+    },
+    {
         "sql": "20260719_business_approval_policy.sql",
         "test": "test_business_approval_policy_sql_contract.py",
         "requires_signal": False,
@@ -103,6 +114,19 @@ SQL_CONTRACTS = [
         ],
     },
     {
+        "sql": "20260722_edhr_release_form_policy_retire.sql",
+        "test": "test_edhr_release_form_policy_retire_sql.py",
+        "requires_signal": True,
+        "literals": [
+            "'MES'",
+            "'EDHR_BATCH_EXECUTION'",
+            "'RELEASE'",
+            "'PRECHECK_PASSED'",
+            "'EDHR_RELEASE'",
+            "'RETIRED'",
+        ],
+    },
+    {
         "sql": "20260720_mes_schedule_replan_approval_bpm_seed.sql",
         "test": "test_mes_schedule_replan_approval_bpm_seed.py",
         "requires_signal": False,
@@ -152,6 +176,18 @@ SQL_CONTRACTS = [
             "'DRAFT'",
             "'FORM_TEMPLATE_UPGRADE'",
             "form-template-upgrade-v1",
+        ],
+    },
+    {
+        "sql": "20260723_mes_route_form_business_approval_policy_backfill.sql",
+        "test": "test_mes_route_form_business_approval_policy_backfill_sql.py",
+        "requires_signal": True,
+        "literals": [
+            "'MES'",
+            "'EDHR_ROUTE_FORM'",
+            "'PUBLISHED'",
+            "MES_EDHR_ROUTE_FORM_FILL",
+            "ensure_mes_route_form_business_approval_policy",
         ],
     },
 ]

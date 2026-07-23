@@ -84,6 +84,12 @@ public interface MesProRouteVersionMapper extends BaseMapperX<MesProRouteVersion
                 .set(MesProRouteVersionDO::getApprovalProcessInstanceId, null));
     }
 
+    default int deactivateById(Long id) {
+        return update(null, new LambdaUpdateWrapper<MesProRouteVersionDO>()
+                .eq(MesProRouteVersionDO::getId, id)
+                .set(MesProRouteVersionDO::getActive, Boolean.FALSE));
+    }
+
     @Select("SELECT version_no FROM mes_pro_route_version "
             + "WHERE deleted = b'0' AND route_id = #{routeId} "
             + "ORDER BY CAST(SUBSTRING_INDEX(version_no, 'V', -1) AS UNSIGNED) DESC, id DESC "

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -70,6 +71,20 @@ class MesProBatchRecordRouteCRecognizerTest {
     }
 
     @Test
+    void recognize_whenConfiguredPythonCommandCannotStart_failFastWithToolchainMessage() throws Exception {
+        MesProBatchRecordRouteCRecognizer recognizer = new MesProBatchRecordRouteCRecognizer();
+        setField(recognizer, "pythonCommand", Path.of("missing-route-c-python.cmd").toString());
+        setField(recognizer, "pythonWorkingDirectory", System.getProperty("user.dir"));
+        setField(recognizer, "normalizeTimeoutMs", 1000L);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> recognizer.recognize("pilot.doc", "fake-doc".getBytes(StandardCharsets.UTF_8)));
+
+        assertEquals(PRO_BATCH_RECORD_REPORT_PARSE_FAILED.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("route_c_python_process_start_failed"));
+    }
+
+    @Test
     void recognize_whenHeaderContainsChecklistSuffix_keepsHeaderVisibleAfterLayoutCalibration() throws Exception {
         MesProBatchRecordRouteCRecognizer recognizer = new MesProBatchRecordRouteCRecognizer((originalFileName, bytes) ->
                 new MesProBatchRecordRouteCRecognizer.NormalizedDocument("docx",
@@ -109,6 +124,23 @@ class MesProBatchRecordRouteCRecognizerTest {
             }
         }
         throw new AssertionError("Missing row with first cell text: " + firstCellText);
+    }
+
+    private static void setField(Object target, String fieldName, Object value) throws Exception {
+        Class<?> type = target.getClass();
+        java.lang.reflect.Field field = null;
+        while (type != null && field == null) {
+            try {
+                field = type.getDeclaredField(fieldName);
+            } catch (NoSuchFieldException ignored) {
+                type = type.getSuperclass();
+            }
+        }
+        if (field == null) {
+            throw new NoSuchFieldException(fieldName);
+        }
+        field.setAccessible(true);
+        field.set(target, value);
     }
 
     private static byte[] fifteenTemplateDocx() {

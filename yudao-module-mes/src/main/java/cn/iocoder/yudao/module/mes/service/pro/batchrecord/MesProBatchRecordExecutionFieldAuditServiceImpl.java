@@ -1666,6 +1666,7 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
             ArrayNode bypassedChecks = metadata.putArray("bypassedChecks");
             bypassedChecks.add("ASSIGNEE");
             bypassedChecks.add("FILL_SCOPE");
+            bypassedChecks.add("ACTION_LOCKS");
         }
 
         ArrayNode warnings = metadata.putArray("nonBlockingLimitWarnings");

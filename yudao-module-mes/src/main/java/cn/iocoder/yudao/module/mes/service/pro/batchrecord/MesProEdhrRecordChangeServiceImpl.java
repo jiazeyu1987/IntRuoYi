@@ -62,8 +62,8 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
     private static final int STATUS_VOIDED = 4;
     private static final int STATUS_REOPENED = 5;
     private static final int BATCH_STATUS_CLOSED = 30;
-    private static final int BATCH_STATUS_REJECTED = 50;
     private static final int BATCH_STATUS_ARCHIVED = 40;
+    private static final int BATCH_STATUS_REJECTED = 50;
     private static final int BATCH_STATUS_VOIDED = 60;
     private static final int BATCH_STATUS_REOPENED = 70;
     private static final String CHANGE_TYPE_VOID = "VOID";
@@ -99,6 +99,8 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
     private BpmProcessInstanceApi processInstanceApi;
     @Resource
     private AdminUserApi adminUserApi;
+    @Resource
+    private MesProEdhrGoldenFingerPermissionService goldenFingerPermissionService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -654,10 +656,17 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
         }
         MesProEdhrReleaseTransactionDO releaseTransaction =
                 releaseTransactionMapper.selectByBatchExecutionId(batchExecutionId);
-        if (releaseTransaction != null
+        if (!hasGoldenFingerActionBypass()
+                && releaseTransaction != null
                 && MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL.equals(releaseTransaction.getReleaseStatus())) {
             throw exception(PRO_EDHR_RELEASE_STATUS_INVALID);
         }
+    }
+
+    private boolean hasGoldenFingerActionBypass() {
+        Long currentUserId = SecurityFrameworkUtils.getLoginUserId();
+        return goldenFingerPermissionService != null
+                && goldenFingerPermissionService.hasGoldenFingerPermission(currentUserId);
     }
 
     private void assertNoOpenChange(Long executionId, String changeType) {

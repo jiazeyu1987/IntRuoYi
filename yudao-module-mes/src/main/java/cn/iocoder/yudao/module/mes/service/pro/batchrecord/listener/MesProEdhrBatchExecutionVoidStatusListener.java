@@ -11,6 +11,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class MesProEdhrBatchExecutionVoidStatusListener extends BpmProcessInstanceStatusEventListener {
 
+    private static final String BUSINESS_APPROVAL_BUSINESS_KEY_PREFIX = "BUSINESS_APPROVAL:";
+
     @Resource
     private MesProEdhrRecordChangeService recordChangeService;
 
@@ -21,6 +23,10 @@ public class MesProEdhrBatchExecutionVoidStatusListener extends BpmProcessInstan
 
     @Override
     protected void onEvent(BpmProcessInstanceStatusEvent event) {
+        if (event.getBusinessKey() != null
+                && event.getBusinessKey().startsWith(BUSINESS_APPROVAL_BUSINESS_KEY_PREFIX)) {
+            return;
+        }
         if (BpmProcessInstanceStatusEnum.APPROVE.getStatus().equals(event.getStatus())) {
             handleFinalStatus(event, "APPROVED", null);
             return;

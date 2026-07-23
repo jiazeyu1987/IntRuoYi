@@ -137,7 +137,12 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
             ProcessBuilder processBuilder = new ProcessBuilder(command);
             processBuilder.redirectErrorStream(true);
             processBuilder.directory(tempDir.toFile());
-            Process process = processBuilder.start();
+            Process process;
+            try {
+                process = processBuilder.start();
+            } catch (IOException ex) {
+                throw new IOException("codex_cli_process_start_failed:" + ex.getMessage(), ex);
+            }
             closeStdin(process);
 
             long pid = process.pid();
@@ -230,11 +235,11 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
     }
 
     private String resolveCodexCommand() {
-        if (StrUtil.isNotBlank(codexCommand)) {
-            return codexCommand;
+        if (StrUtil.isBlank(codexCommand)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_PARSE_FAILED,
+                    "codex_cli_command_missing");
         }
-        String osName = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-        return osName.contains("win") ? "codex.cmd" : "codex";
+        return codexCommand.trim();
     }
 
     private String normalizeExtension(String originalFileName) {

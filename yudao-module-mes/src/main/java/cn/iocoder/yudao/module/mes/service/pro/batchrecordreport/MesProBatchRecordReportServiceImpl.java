@@ -7,6 +7,8 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalContext;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequest;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequestStatus;
 import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalOrchestrator;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRuleVO;
@@ -140,6 +142,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     private MesProBatchRecordFormProfileRegistry formProfileRegistry;
     @Resource
     private BusinessApprovalOrchestrator businessApprovalOrchestrator;
+    @Resource
+    private MesProBatchRecordVersionBusinessApprovalEffectExecutor batchRecordVersionApprovalEffectExecutor;
     @Autowired(required = false)
     private List<MesProBatchRecordRouteRecognizer> routeRecognizers = List.of();
 
@@ -581,7 +585,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 routeResult = routeGenerationService.generateForUploadedWord(
                         normalizedBatchRecordName, parsedTables, reportsForRoute, routeProductNames,
                         definition.getId(), targetVersion.getId(),
-                        expectedRouteId, expectedRouteVersionId, routeUpgradeConfirmed);
+                        expectedRouteId, expectedRouteVersionId, routeUpgradeConfirmed, rebuildRecord);
                 targetVersion.setRouteId(routeResult.routeId());
                 targetVersion.setSourceRouteId(targetSourceVersion == null ? null : targetSourceVersion.getRouteId());
                 versionMapper.updateById(targetVersion);
@@ -1190,7 +1194,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         }
         String sha256 = sha256(bytes);
         ExtraFormSlotVersionContext versionContext = prepareExtraFormSlotVersion(
-                normalizedBatchRecordName, normalizedFormSlotType);
+                normalizedBatchRecordName, normalizedFormSlotType, approvalSubmitterUserId);
         MesProBatchRecordDefinitionDO definition = versionContext.definition();
         MesProBatchRecordVersionDO sourceVersion = versionContext.currentVersion();
         MesProBatchRecordVersionDO reusablePendingVersion =
@@ -1346,7 +1350,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     public BatchRecordReportCellRulesRespVO getCellRules(String reportId) {
         MesProBatchRecordReportDO metadata = requireMetadata(reportId);
         JSONObject root = parseReportJson(reportId);
-        root = upgradeLegacyFormProfileLayoutIfNeeded(metadata, root);
+        ensureNoLegacyFormProfileLayoutOnRead(metadata, root);
         if (MesProBatchRecordCellRuleSupport.normalizeAutomaticRulesAsUnreviewed(root) > 0) {
             jimuReportGateway.updateReportJson(metadata.getReportId(), root.toJSONString());
         }
@@ -1733,7 +1737,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .setRemark(sourceRule.getRemark());
     }
 
-    private ExtraFormSlotVersionContext prepareExtraFormSlotVersion(String batchRecordName, String formSlotType) {
+    private ExtraFormSlotVersionContext prepareExtraFormSlotVersion(String batchRecordName, String formSlotType,
+                                                                    Long approvalSubmitterUserId) {
         MesProBatchRecordDefinitionDO definition = getOrCreateDefinition(batchRecordName, formSlotType);
         MesProBatchRecordVersionDO currentVersion = definition.getCurrentVersionId() == null
                 ? null : versionMapper.selectById(definition.getCurrentVersionId());
@@ -1762,8 +1767,29 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             legacyReport.setRouteKey(formSlotType);
             reportMapper.updateById(legacyReport);
         }
-        activateInitialVersionWithoutApproval(initialVersion);
+        initialVersion = activateInitialVersionWithDirectApproval(initialVersion, approvalSubmitterUserId);
         return new ExtraFormSlotVersionContext(definition, initialVersion);
+    }
+
+    private MesProBatchRecordVersionDO activateInitialVersionWithDirectApproval(MesProBatchRecordVersionDO version,
+                                                                                Long actorUserId) {
+        Long submitterUserId = Objects.requireNonNull(actorUserId,
+                "PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_SUBMITTER_REQUIRED");
+        BusinessApprovalContext context = buildBatchRecordVersionPublishContext(version, submitterUserId);
+        BusinessApprovalRequest request = BusinessApprovalRequest.builder()
+                .requestId(version.getId())
+                .tenantId(context.getTenantId())
+                .effectExecutorCode(MesProBatchRecordVersionBusinessApprovalEffectExecutor.EXECUTOR_CODE)
+                .status(BusinessApprovalRequestStatus.DIRECT_EXECUTING)
+                .context(context)
+                .build();
+        batchRecordVersionApprovalEffectExecutor.executeDirect(context, request);
+        MesProBatchRecordVersionDO activatedVersion = versionMapper.selectById(version.getId());
+        if (activatedVersion == null) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_NOT_EXISTS,
+                    version.getId());
+        }
+        return activatedVersion;
     }
 
     private String resolveLegacyExtraSlotSourceFileName(List<MesProBatchRecordReportDO> legacyReports) {
@@ -2743,25 +2769,12 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .setUnreviewedFillableCellCount(MesProBatchRecordCellRuleSupport.countUnreviewedFillableCells(root));
     }
 
-    private JSONObject upgradeLegacyFormProfileLayoutIfNeeded(MesProBatchRecordReportDO metadata, JSONObject root) {
-        MesProBatchRecordFormProfile profile = formProfileRegistry.findLegacyLayoutProfile(metadata, root).orElse(null);
-        if (profile == null) {
-            return root;
+    private void ensureNoLegacyFormProfileLayoutOnRead(MesProBatchRecordReportDO metadata, JSONObject root) {
+        if (formProfileRegistry.findLegacyLayoutProfile(metadata, root).isPresent()) {
+            throw exception(
+                    MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_LEGACY_LAYOUT_MIGRATION_REQUIRED,
+                    metadata.getReportId());
         }
-        MesProBatchRecordParsedTable normalizedTable = profile.normalizeLegacyLayout(metadata, root);
-        MesProBatchRecordGeneratedReport generatedReport = jimuReportGateway.saveOrUpdateReport(
-                MesProBatchRecordJimuReportSaveReq.builder()
-                        .existingReportId(metadata.getReportId())
-                        .categoryId(metadata.getReportCategoryId())
-                        .reportCode(metadata.getReportCode())
-                        .reportName(metadata.getReportName())
-                        .parsedTable(normalizedTable)
-                        .build());
-        metadata.setReportId(generatedReport.reportId());
-        metadata.setReportCode(generatedReport.reportCode());
-        metadata.setReportName(generatedReport.reportName());
-        reportMapper.updateById(metadata);
-        return parseReportJson(generatedReport.reportId());
     }
 
     private boolean hasRenderableRows(JSONObject rows) {

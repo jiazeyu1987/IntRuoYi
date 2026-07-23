@@ -44,12 +44,7 @@ public interface MesProEdhrProcessFormPermissionRuleMapper
     default MesProEdhrProcessFormPermissionRuleDO selectEnabledFillRule(Long routeProcessId,
                                                                         String batchRecordReportId,
                                                                         Long batchRecordVersionId) {
-        MesProEdhrProcessFormPermissionRuleDO exactRule =
-                selectEnabledFillRuleInVersionScope(routeProcessId, batchRecordReportId, batchRecordVersionId);
-        if (exactRule != null || batchRecordVersionId == null) {
-            return exactRule;
-        }
-        return selectEnabledFillRuleInVersionScope(routeProcessId, batchRecordReportId, null);
+        return selectEnabledFillRuleInVersionScope(routeProcessId, batchRecordReportId, batchRecordVersionId);
     }
 
     default List<MesProEdhrProcessFormPermissionRuleDO> selectEnabledFillRules(Long routeProcessId,
@@ -60,12 +55,7 @@ public interface MesProEdhrProcessFormPermissionRuleMapper
     default List<MesProEdhrProcessFormPermissionRuleDO> selectEnabledFillRules(Long routeProcessId,
                                                                                String batchRecordReportId,
                                                                                Long batchRecordVersionId) {
-        List<MesProEdhrProcessFormPermissionRuleDO> exactRules =
-                selectEnabledFillRulesInVersionScope(routeProcessId, batchRecordReportId, batchRecordVersionId);
-        if (!exactRules.isEmpty() || batchRecordVersionId == null) {
-            return exactRules;
-        }
-        return selectEnabledFillRulesInVersionScope(routeProcessId, batchRecordReportId, null);
+        return selectEnabledFillRulesInVersionScope(routeProcessId, batchRecordReportId, batchRecordVersionId);
     }
 
     default MesProEdhrProcessFormPermissionRuleDO selectEnabledFillRuleForRouteOrReport(
@@ -113,15 +103,11 @@ public interface MesProEdhrProcessFormPermissionRuleMapper
     }
 
     default MesProEdhrProcessFormPermissionRuleDO selectEnabledSignatureRule(Long routeProcessId,
-                                                                             String batchRecordReportId,
-                                                                             String signatureCellKey,
-                                                                             Long batchRecordVersionId) {
-        MesProEdhrProcessFormPermissionRuleDO exactRule = selectEnabledSignatureRuleInVersionScope(
+                                                                              String batchRecordReportId,
+                                                                              String signatureCellKey,
+                                                                              Long batchRecordVersionId) {
+        return selectEnabledSignatureRuleInVersionScope(
                 routeProcessId, batchRecordReportId, signatureCellKey, batchRecordVersionId);
-        if (exactRule != null || batchRecordVersionId == null) {
-            return exactRule;
-        }
-        return selectEnabledSignatureRuleInVersionScope(routeProcessId, batchRecordReportId, signatureCellKey, null);
     }
 
     default void deleteByRouteProcessAndReport(Long routeProcessId, String batchRecordReportId) {

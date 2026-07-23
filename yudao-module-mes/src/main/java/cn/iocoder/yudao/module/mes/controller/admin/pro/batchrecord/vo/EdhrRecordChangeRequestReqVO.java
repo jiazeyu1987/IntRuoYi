@@ -4,6 +4,8 @@ import lombok.Data;
 import lombok.experimental.Accessors;
 
 import jakarta.validation.constraints.NotBlank;
+import java.util.List;
+import java.util.Map;
 
 @Data
 @Accessors(chain = true)
@@ -23,5 +25,7 @@ public class EdhrRecordChangeRequestReqVO {
     private String password;
 
     private String comment;
+
+    private Map<String, List<Long>> startUserSelectAssignees;
 
 }

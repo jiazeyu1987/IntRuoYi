@@ -14,8 +14,10 @@ import java.util.List;
 
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_CODEX_TIMEOUT;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_PARSE_FAILED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesProBatchRecordCodexCliImageParserTest {
 
@@ -156,6 +158,36 @@ class MesProBatchRecordCodexCliImageParserTest {
             Files.deleteIfExists(cmdScript);
             Files.deleteIfExists(tempDir);
         }
+    }
+
+    @Test
+    void buildCommand_whenCodexCommandMissing_failsFastWithToolchainMessage() throws Exception {
+        MesProBatchRecordCodexCliImageParser parser = new MesProBatchRecordCodexCliImageParser();
+        setField(parser, "codexCommand", "   ");
+        setField(parser, "codexModel", "");
+        setField(parser, "codexReasoningEffort", "minimal");
+
+        InvocationTargetException exception = assertThrows(InvocationTargetException.class,
+                () -> buildCommand(parser));
+
+        ServiceException cause = (ServiceException) exception.getCause();
+        assertEquals(PRO_BATCH_RECORD_REPORT_IMAGE_PARSE_FAILED.getCode(), cause.getCode());
+        assertTrue(cause.getMessage().contains("codex_cli_command_missing"));
+    }
+
+    @Test
+    void parse_whenCodexCommandCannotStart_failsFastWithToolchainMessage() throws Exception {
+        MesProBatchRecordCodexCliImageParser parser = new MesProBatchRecordCodexCliImageParser();
+        setField(parser, "codexCommand", Path.of("missing-codex-cli.cmd").toString());
+        setField(parser, "codexModel", "");
+        setField(parser, "timeoutMs", 5000L);
+        setField(parser, "minConfidence", 0.6D);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> parser.parse("sample.png", PNG_BYTES));
+
+        assertEquals(PRO_BATCH_RECORD_REPORT_IMAGE_PARSE_FAILED.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("codex_cli_process_start_failed"));
     }
 
     @Test
@@ -318,6 +350,7 @@ class MesProBatchRecordCodexCliImageParserTest {
     @Test
     void buildCommand_doesNotAppendWorkingDirectoryFlagWhenConfigBlank() throws Exception {
         MesProBatchRecordCodexCliImageParser parser = new MesProBatchRecordCodexCliImageParser();
+        setField(parser, "codexCommand", "codex-fixture.cmd");
         setField(parser, "codexModel", "");
         setField(parser, "codexReasoningEffort", "minimal");
         setField(parser, "codexWorkingDirectory", "   ");
@@ -330,6 +363,7 @@ class MesProBatchRecordCodexCliImageParserTest {
     @Test
     void buildCommand_appendsWorkingDirectoryFlagWhenConfigProvided() throws Exception {
         MesProBatchRecordCodexCliImageParser parser = new MesProBatchRecordCodexCliImageParser();
+        setField(parser, "codexCommand", "codex-fixture.cmd");
         setField(parser, "codexModel", "");
         setField(parser, "codexReasoningEffort", "minimal");
         setField(parser, "codexWorkingDirectory", "D:\\ProjectPackage\\Int\\IntRuoyi");

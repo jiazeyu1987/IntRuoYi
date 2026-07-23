@@ -42,6 +42,7 @@ final class MesProEdhrBatchArchivePrintablePdfRenderer {
     private static final float DEFAULT_COLUMN_WIDTH = 160F;
     private static final float DEFAULT_ROW_HEIGHT = 30F;
     private static final DateTimeFormatter DISPLAY_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final DateTimeFormatter DATABASE_TIME_SECONDS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final Color BORDER_COLOR = new Color(31, 41, 55);
     private static final Color STATIC_BG = new Color(243, 244, 246);
     private static final Color FILLABLE_BG = Color.WHITE;
@@ -668,7 +669,8 @@ final class MesProEdhrBatchArchivePrintablePdfRenderer {
                 records.add(record);
             }
         }
-        records.sort(Comparator.comparing(MesProEdhrBatchArchivePrintablePdfRenderer::signatureSortTime));
+        records.sort(Comparator.comparing(MesProEdhrBatchArchivePrintablePdfRenderer::signatureSortTime,
+                Comparator.nullsLast(LocalDateTime::compareTo)));
         for (JSONObject record : records) {
             String actionType = StrUtil.blankToDefault(record.getString("actionType"), "");
             if (StrUtil.isNotBlank(actionType)) {
@@ -849,7 +851,16 @@ final class MesProEdhrBatchArchivePrintablePdfRenderer {
         try {
             return LocalDateTime.parse(raw);
         } catch (RuntimeException ex) {
-            return null;
+            // Fastjson serializes LocalDateTime from MySQL-backed rows as "yyyy-MM-dd HH:mm:ss".
+            try {
+                return LocalDateTime.parse(raw, DATABASE_TIME_SECONDS);
+            } catch (RuntimeException ignored) {
+                try {
+                    return LocalDateTime.parse(raw, DISPLAY_TIME);
+                } catch (RuntimeException ignoredAgain) {
+                    return null;
+                }
+            }
         }
     }
 

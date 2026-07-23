@@ -30,6 +30,8 @@ public interface MesProBatchRecordReportErrorCodeConstants {
     ErrorCode PRO_BATCH_RECORD_REPORT_SIGNATURE_CELL_MISSING = new ErrorCode(1_040_509_024, "电子批记录签名单元格不存在：第 {} 行第 {} 列");
     ErrorCode PRO_BATCH_RECORD_REPORT_CELL_RULE_INVALID = new ErrorCode(1_040_509_025, "电子批记录单元格规则无效：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_CELL_RULE_CELL_MISSING = new ErrorCode(1_040_509_026, "电子批记录单元格规则对应单元格不存在：第 {} 行第 {} 列");
+    ErrorCode PRO_BATCH_RECORD_REPORT_LEGACY_LAYOUT_MIGRATION_REQUIRED =
+            new ErrorCode(1_040_509_069, "电子批记录报表仍为旧布局，请先通过导入、升版或显式迁移入口完成迁移：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_SIGNATURE_CELL_DUPLICATE =
             new ErrorCode(1_040_509_027, "电子批记录签名单元格重复：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_SIGNATURE_REVIEW_SOURCE_REQUIRED =

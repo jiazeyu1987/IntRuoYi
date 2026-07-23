@@ -118,7 +118,7 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
 
     @Test
     void saveRule_persistsSubmittedSignatureRulesForOrdinaryProcessForm() {
-        insertRouteBatchRecord(8801L, 5101L, "REPORT-001", null);
+        insertRouteBatchRecord(8801L, 5101L, "REPORT-001", null, 88001L, 88011L);
         when(adminUserApi.getUserList(List.of(101L, 102L))).thenReturn(List.of(
                 adminUser(101L, "张三", CommonStatusEnum.ENABLE.getStatus()),
                 adminUser(102L, "李四", CommonStatusEnum.ENABLE.getStatus())));
@@ -186,7 +186,7 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
 
     @Test
     void saveRule_autoCreatesPermissionScopeAndBindsRouteBatchRecord() {
-        insertRouteBatchRecord(8802L, 5201L, "REPORT-010", null);
+        insertRouteBatchRecord(8802L, 5201L, "REPORT-010", null, 88002L, 88012L);
         when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(
                 adminUser(101L, "填写人", CommonStatusEnum.ENABLE.getStatus())));
         when(permissionApi.getUserRoleIdListByRoleIds(List.of(7001L))).thenReturn(Set.of(201L));
@@ -221,7 +221,7 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
 
     @Test
     void saveRule_persistsSingleBatchRecordFillRuleAndRemovesLegacyFillerColumns() {
-        insertRouteBatchRecord(8803L, 5301L, "REPORT-020", null);
+        insertRouteBatchRecord(8803L, 5301L, "REPORT-020", null, 88003L, 88013L);
         when(permissionApi.getUserRoleIdListByRoleIds(List.of(7101L))).thenReturn(Set.of(101L, 102L));
         when(adminUserApi.getUserList(Set.of(101L, 102L))).thenReturn(List.of(
                 adminUser(101L, "角色填写甲", CommonStatusEnum.ENABLE.getStatus()),
@@ -270,7 +270,7 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
 
     @Test
     void saveRule_replacesExistingRulesWithoutSoftDeleteUniqueConflict() {
-        insertRouteBatchRecord(8805L, 5501L, "REPORT-040", null);
+        insertRouteBatchRecord(8805L, 5501L, "REPORT-040", null, 88005L, 88015L);
         when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(
                 adminUser(101L, "生产旧", CommonStatusEnum.ENABLE.getStatus())));
         when(adminUserApi.getUserList(List.of(102L))).thenReturn(List.of(
@@ -344,6 +344,28 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     }
 
     @Test
+    void saveRule_rejectsRouteLevelFillerEntitlementWhenBatchRecordVersionMissing() {
+        insertRouteBatchRecord(8831L, 5831L, "REPORT-ENT-NO-VERSION", null);
+        when(adminUserApi.getUserList(List.of(531L))).thenReturn(List.of(
+                adminUser(531L, "缺版本填写人", CommonStatusEnum.ENABLE.getStatus())));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+            assertThrows(ServiceException.class, () -> processFormPermissionRuleService.saveRule(
+                    new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+                            .setRouteProcessId(5831L)
+                            .setBatchRecordReportId("REPORT-ENT-NO-VERSION")
+                            .setFillRule(candidateRule("USER", List.of(531L), "ANY_ONE", 120,
+                                    true, "缺版本不得同步权益"))));
+        }
+
+        verify(permissionApi, never()).syncEntitlementClaims(any(SystemEntitlementSyncReqDTO.class));
+        assertTrue(processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
+                5831L, "REPORT-ENT-NO-VERSION").isEmpty());
+    }
+
+    @Test
     void saveRule_reconcilesActiveWorkTaskOwnershipWithRouteSourceKey() {
         insertRouteBatchRecord(8824L, 5824L, "REPORT-OWN-ROUTE", null, 89201L, 89202L);
         when(adminUserApi.getUserList(List.of(511L))).thenReturn(List.of(
@@ -404,6 +426,22 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     }
 
     @Test
+    void saveRuleByReport_rejectsFormLevelFillerEntitlementWhenReportVersionMissing() {
+        when(adminUserApi.getUserList(List.of(533L))).thenReturn(List.of(
+                adminUser(533L, "表单缺版本填写人", CommonStatusEnum.ENABLE.getStatus())));
+
+        assertThrows(ServiceException.class, () -> processFormPermissionRuleService.saveRuleByReport(
+                new MesProEdhrBatchRecordFormPermissionRuleSaveReqVO()
+                        .setBatchRecordReportId("REPORT-FORM-NO-VERSION")
+                        .setFillRule(candidateRule("USERS", List.of(533L), "ANY_ONE", null,
+                                true, "表单缺版本不得同步权益"))));
+
+        verify(permissionApi, never()).syncEntitlementClaims(any(SystemEntitlementSyncReqDTO.class));
+        assertTrue(processFormPermissionRuleMapper.selectListByRouteProcessAndReport(
+                0L, "REPORT-FORM-NO-VERSION").isEmpty());
+    }
+
+    @Test
     void saveRuleByReport_reconcilesActiveWorkTaskOwnershipWithFormSourceKey() {
         insertRouteBatchRecord(8825L, 5825L, "REPORT-OWN-FORM", null, 89301L, 89302L);
         when(adminUserApi.getUserList(List.of(512L))).thenReturn(List.of(
@@ -458,7 +496,7 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
 
     @Test
     void saveRule_defaultsMissingDueMinutesToUnlimited() {
-        insertRouteBatchRecord(8804L, 5401L, "REPORT-030", null);
+        insertRouteBatchRecord(8804L, 5401L, "REPORT-030", null, 88004L, 88014L);
         when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(
                 adminUser(101L, "生产填写", CommonStatusEnum.ENABLE.getStatus())));
 
@@ -591,6 +629,7 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
 
     @Test
     void saveRuleByReport_persistsFormLevelFillRuleWithoutRouteBinding() {
+        insertReportVersion("REPORT-FORM-UNBOUND", 77101L, 77102L);
         when(adminUserApi.getUserList(List.of(303L))).thenReturn(List.of(
                 adminUser(303L, "未绑定表单填写人", CommonStatusEnum.ENABLE.getStatus())));
 
@@ -758,6 +797,19 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     }
 
     @Test
+    void getRule_doesNotFallbackFromVersionedBindingToLegacyNullVersionRule() {
+        insertRouteBatchRecord(8818L, 5818L, "REPORT-VERSION-NO-FALLBACK", null, 77004L, 77042L);
+        processFormPermissionRuleMapper.insert(permissionRule(5818L, "REPORT-VERSION-NO-FALLBACK", null,
+                "FILL", "", "USER", "407", "旧空版本填写人"));
+
+        MesProEdhrProcessFormPermissionRuleRespVO result =
+                processFormPermissionRuleService.getRule(5818L, "REPORT-VERSION-NO-FALLBACK");
+
+        assertEquals("NOT_CONFIGURED", result.getFillRuleStatus());
+        assertNull(result.getFillRule());
+    }
+
+    @Test
     void mapper_shouldResolveFillAndSignatureRulesByFrozenBatchRecordVersion() {
         Long routeProcessId = 5915L;
         String reportId = "REPORT-VERSIONED-RULE";
@@ -890,5 +942,25 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
                 .recordCategorySnapshotHash("hash-" + id)
                 .reportSort(1)
                 .build());
+    }
+
+    private void insertReportVersion(String reportId, Long batchRecordDefinitionId, Long batchRecordVersionId) {
+        batchRecordReportMapper.insert(new MesProBatchRecordReportDO()
+                .setSampleKey("REPORT-VERSION-" + reportId)
+                .setBatchRecordName("批记录")
+                .setProductName("批记录产品")
+                .setFormSlotType("BATCH_RECORD")
+                .setRouteKey("BATCH_RECORD")
+                .setBatchRecordDefinitionId(batchRecordDefinitionId)
+                .setBatchRecordVersionId(batchRecordVersionId)
+                .setSourceFileName(reportId + ".doc")
+                .setSourceFileSha256("sha-" + reportId)
+                .setSourceTableIndex(1)
+                .setTableTitle("批记录表")
+                .setReportId(reportId)
+                .setReportCode(reportId)
+                .setReportName(reportId)
+                .setReportCategoryId("category-" + reportId)
+                .setLastImportTime(LocalDateTime.now()));
     }
 }

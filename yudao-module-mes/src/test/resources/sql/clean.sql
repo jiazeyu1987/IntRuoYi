@@ -1,6 +1,7 @@
 DELETE FROM "system_role_menu";
 DELETE FROM "system_user_role";
 DELETE FROM "system_menu";
+DELETE FROM "bpm_form_template_version";
 DELETE FROM "system_notify_template";
 DELETE FROM "mes_pro_batch_record_execution_field_audit_item";
 DELETE FROM "mes_pro_batch_record_execution_attachment";
@@ -18,6 +19,7 @@ DELETE FROM "mes_pro_edhr_record_change_event";
 DELETE FROM "mes_pro_batch_record_execution_archive_event";
 DELETE FROM "mes_pro_batch_record_execution_archive";
 DELETE FROM "mes_pro_batch_record_execution_signature";
+DELETE FROM "mes_pro_edhr_release_transaction";
 DELETE FROM "mes_pro_edhr_work_task";
 DELETE FROM "mes_pro_edhr_batch_execution_archive";
 DELETE FROM "mes_pro_edhr_batch_dossier_item";

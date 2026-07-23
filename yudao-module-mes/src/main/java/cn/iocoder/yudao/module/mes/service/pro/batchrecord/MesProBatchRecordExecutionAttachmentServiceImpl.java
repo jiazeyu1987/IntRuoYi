@@ -325,22 +325,7 @@ public class MesProBatchRecordExecutionAttachmentServiceImpl implements MesProBa
     }
 
     private boolean isAssignedOrCandidate(MesProEdhrWorkTaskDO workTask, Long userId) {
-        return workTask != null
-                && (Objects.equals(workTask.getAssigneeUserId(), userId)
-                || containsCandidate(workTask.getCandidateUserSnapshot(), userId));
-    }
-
-    private boolean containsCandidate(String candidateUserSnapshot, Long userId) {
-        if (StrUtil.isBlank(candidateUserSnapshot) || userId == null) {
-            return false;
-        }
-        String token = userId.toString();
-        for (String item : candidateUserSnapshot.split(",")) {
-            if (Objects.equals(token, item.trim())) {
-                return true;
-            }
-        }
-        return false;
+        return MesProEdhrWorkTaskAuthorization.isAssignedOrCandidate(workTask, userId);
     }
 
     private MesProBatchRecordExecutionAttachmentDO requireLatestAttachment(Long executionId, String fieldPath,

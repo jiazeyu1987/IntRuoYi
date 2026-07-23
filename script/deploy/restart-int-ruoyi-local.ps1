@@ -469,6 +469,24 @@ SELECT CASE WHEN (
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260721_form_template_obsolete_bpm_policy_seed.sql'
     },
     [PSCustomObject]@{
+        Name = 'MES eDHR quality reexecute trace columns'
+        ProbeSql = @'
+SELECT CASE WHEN (
+  SELECT COUNT(*)
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'mes_pro_edhr_batch_execution'
+    AND COLUMN_NAME IN (
+      'attempt_no',
+      'source_rejected_batch_execution_id',
+      'superseded_by_batch_execution_id',
+      'reexecuted_by_change_event_id'
+    )
+) = 4 THEN 1 ELSE 0 END;
+'@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260722_mes_edhr_quality_terminal_reopen_reexecute.sql'
+    },
+    [PSCustomObject]@{
         Name = 'MES route form-center runtime columns'
         ProbeSql = @'
 SELECT CASE WHEN (

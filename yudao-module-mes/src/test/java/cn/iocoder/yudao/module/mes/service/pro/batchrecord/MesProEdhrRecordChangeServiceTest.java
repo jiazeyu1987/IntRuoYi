@@ -81,6 +81,8 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     private BpmProcessInstanceApi processInstanceApi;
     @MockitoBean
     private AdminUserApi adminUserApi;
+    @MockitoBean
+    private MesProEdhrGoldenFingerPermissionService goldenFingerPermissionService;
 
     @BeforeEach
     void setUpBpm() {
@@ -576,6 +578,33 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
                             .setPassword("request-pass")),
                     PRO_EDHR_RELEASE_STATUS_INVALID);
         }
+    }
+
+    @Test
+    void releasePendingApproval_goldenFingerAllowsBatchVoidRequest() {
+        MesProEdhrBatchExecutionDO activeBatch = insertActiveBatchExecution();
+        insertPendingReleaseTransaction(activeBatch.getId());
+        when(goldenFingerPermissionService.hasGoldenFingerPermission(ACTOR_ID)).thenReturn(true);
+        when(processInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("void-process-golden-finger");
+
+        EdhrRecordChangeRespVO response;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            response = changeService.requestVoidBatchExecution(new EdhrRecordChangeRequestReqVO()
+                    .setBatchExecutionId(activeBatch.getId())
+                    .setReasonCategory("ORDER_CANCELLED")
+                    .setReasonText("金手指测试审批中作废申请。")
+                    .setPassword("request-pass")
+                    .setComment("golden finger void"));
+        }
+
+        assertEquals("VOID", response.getChangeType());
+        assertEquals("SUBMITTED", response.getChangeStatus());
+        assertEquals("void-process-golden-finger", response.getBpmProcessInstanceId());
+        MesProEdhrRecordChangeEventDO event = changeEventMapper.selectById(response.getId());
+        assertEquals(activeBatch.getId(), event.getBatchExecutionId());
+        assertEquals(ACTOR_ID, event.getRequestedBy());
+        assertNotNull(event.getRequestSignatureId());
     }
 
     @Test

@@ -107,6 +107,37 @@ class MesProRouteProcessFlowServiceImplTest {
     }
 
     @Test
+    void getGraph_shouldReadActiveGraphWhenRouteVersionIdIsActive() {
+        Long routeId = 9001L;
+        Long activeRouteVersionId = 9901L;
+        when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
+        when(routeVersionMapper.selectById(activeRouteVersionId)).thenReturn(MesProRouteVersionDO.builder()
+                .id(activeRouteVersionId)
+                .routeId(routeId)
+                .active(Boolean.TRUE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE)
+                .build());
+        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
+                process(11L, routeId, 101L, 1, true)
+        ));
+        when(processService.getProcessList(List.of(101L))).thenReturn(List.of(
+                processDefinition(101L, "PROC-001", "生效工序")
+        ));
+        when(flowEdgeMapper.selectListByRouteId(routeId)).thenReturn(List.of());
+        when(boundaryEdgeMapper.selectListByRouteId(routeId)).thenReturn(List.of());
+        when(flowLayoutMapper.selectListByRouteId(routeId)).thenReturn(List.of());
+        when(flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId)).thenReturn(0L);
+
+        MesProRouteProcessFlowGraphRespVO graph = flowService.getGraph(routeId, activeRouteVersionId);
+
+        assertEquals("UNINITIALIZED", graph.getValidationStatus());
+        assertEquals(1, graph.getNodes().size());
+        assertEquals(11L, graph.getNodes().get(0).getRouteProcessId());
+        assertEquals("PROC-001", graph.getNodes().get(0).getProcessCode());
+        verify(routeCandidateConfigService, never()).saveConfigSnapshot(any(), any(), any());
+    }
+
+    @Test
     void getGraph_shouldReadDraftCandidateFlowGraphSnapshot() {
         Long routeId = 9011L;
         Long candidateRouteVersionId = 9911L;
@@ -336,11 +367,24 @@ class MesProRouteProcessFlowServiceImplTest {
                 .routeId(routeId)
                 .active(Boolean.FALSE)
                 .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 9002,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "graphVersion": 3,
+                              "nodes": [
+                                {"routeProcessId": 21, "processId": 201, "sort": 1, "keyFlag": true, "checkFlag": false},
+                                {"routeProcessId": 22, "processId": 202, "sort": 2, "keyFlag": false, "checkFlag": false}
+                              ],
+                              "edges": [],
+                              "boundaryEdges": [],
+                              "layouts": []
+                            }
+                          }
+                        }
+                        """)
                 .build());
-        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
-                process(21L, routeId, 201L, 1, true),
-                process(22L, routeId, 202L, 2, false)
-        ));
         when(flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId)).thenReturn(3L);
 
         MesProRouteProcessFlowSaveReqVO reqVO = saveReq(routeId, 3L,
@@ -387,14 +431,20 @@ class MesProRouteProcessFlowServiceImplTest {
                                 "hourlyCapacity": 12.5,
                                 "nightShiftEnabled": true
                               }
+                            },
+                            "flowGraph": {
+                              "graphVersion": 3,
+                              "nodes": [
+                                {"routeProcessId": 21, "processId": 201, "sort": 1, "keyFlag": true, "checkFlag": false}
+                              ],
+                              "edges": [],
+                              "boundaryEdges": [],
+                              "layouts": []
                             }
                           }
                         }
                         """)
                 .build());
-        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
-                process(21L, routeId, 201L, 1, true)
-        ));
         when(processService.getProcess(202L)).thenReturn(processDefinition(202L, "PROC-202", "候选新增工序"));
         when(flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId)).thenReturn(3L);
 
@@ -430,10 +480,6 @@ class MesProRouteProcessFlowServiceImplTest {
                 .active(Boolean.FALSE)
                 .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL)
                 .build());
-        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
-                process(311L, routeId, 3001L, 1, true),
-                process(312L, routeId, 3002L, 2, false)
-        ));
         when(flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId)).thenReturn(4L);
 
         MesProRouteProcessFlowSaveReqVO reqVO = saveReq(routeId, 4L,
@@ -467,11 +513,24 @@ class MesProRouteProcessFlowServiceImplTest {
                 .routeId(routeId)
                 .active(Boolean.FALSE)
                 .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 9010,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "graphVersion": 7,
+                              "nodes": [
+                                {"routeProcessId": 101, "processId": 1001, "sort": 1, "keyFlag": true, "checkFlag": false},
+                                {"routeProcessId": 102, "processId": 1002, "sort": 2, "keyFlag": false, "checkFlag": false}
+                              ],
+                              "edges": [],
+                              "boundaryEdges": [],
+                              "layouts": []
+                            }
+                          }
+                        }
+                        """)
                 .build());
-        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
-                process(101L, routeId, 1001L, 1, true),
-                process(102L, routeId, 1002L, 2, false)
-        ));
         when(flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId)).thenReturn(7L);
 
         MesProRouteProcessFlowSaveReqVO reqVO = saveReq(routeId, 7L,
@@ -505,11 +564,24 @@ class MesProRouteProcessFlowServiceImplTest {
                 .routeId(routeId)
                 .active(Boolean.FALSE)
                 .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 9014,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "graphVersion": 9,
+                              "nodes": [
+                                {"routeProcessId": 141, "processId": 1401, "sort": 1, "keyFlag": true, "checkFlag": false},
+                                {"routeProcessId": 142, "processId": 1402, "sort": 2, "keyFlag": false, "checkFlag": false}
+                              ],
+                              "edges": [],
+                              "boundaryEdges": [],
+                              "layouts": []
+                            }
+                          }
+                        }
+                        """)
                 .build());
-        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(
-                process(141L, routeId, 1401L, 1, true),
-                process(142L, routeId, 1402L, 2, false)
-        ));
         when(flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId)).thenReturn(9L);
 
         MesProRouteProcessFlowSaveReqVO reqVO = saveReq(routeId, 9L,
@@ -580,6 +652,56 @@ class MesProRouteProcessFlowServiceImplTest {
                         && edge.getGraphVersion().equals(6L)
         ));
         verify(routeProcessMapper, never()).updateFlowNextProcess(any(), any(), any(), any());
+    }
+
+    @Test
+    void validateGraph_shouldUseDraftCandidateSnapshotRouteProcesses() {
+        Long routeId = 9015L;
+        Long candidateRouteVersionId = 9915L;
+        when(routeMapper.selectById(routeId)).thenReturn(route(routeId));
+        when(routeVersionMapper.selectById(candidateRouteVersionId)).thenReturn(MesProRouteVersionDO.builder()
+                .id(candidateRouteVersionId)
+                .routeId(routeId)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 9015,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "graphVersion": 12,
+                              "nodes": [
+                                {"routeProcessId": 151, "processId": 1501, "sort": 1, "keyFlag": true, "checkFlag": false},
+                                {"routeProcessId": 152, "processId": 1502, "sort": 2, "keyFlag": false, "checkFlag": false}
+                              ],
+                              "edges": [
+                                {"sourceRouteProcessId": 151, "targetRouteProcessId": 152, "relationType": "NORMAL"}
+                              ],
+                              "boundaryEdges": [
+                                {"boundaryType": "START", "routeProcessId": 151, "sort": 1},
+                                {"boundaryType": "END", "routeProcessId": 152, "sort": 1}
+                              ],
+                              "layouts": [
+                                {"routeProcessId": 151, "x": 10, "y": 20},
+                                {"routeProcessId": 152, "x": 220, "y": 20}
+                              ]
+                            }
+                          }
+                        }
+                        """)
+                .build());
+        when(flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId)).thenReturn(12L);
+
+        MesProRouteProcessFlowSaveReqVO reqVO = saveReq(routeId, 12L,
+                List.of(edge(151L, 152L)),
+                List.of(layout(151L, 10, 20), layout(152L, 220, 20)));
+        reqVO.setRouteVersionId(candidateRouteVersionId);
+
+        MesProRouteProcessFlowValidationRespVO result = flowService.validateGraph(reqVO);
+
+        assertTrue(result.getValid());
+        assertTrue(result.getValidationMessages().isEmpty());
+        verify(routeProcessMapper, never()).selectListByRouteId(routeId);
     }
 
     @Test

@@ -61,5 +61,7 @@ def test_form_center_basic_data_menu_keeps_package_and_role_parent_permissions()
         assert token in text
 
     assert re.search(r"605071200, 605071201[\s\S]*605071221", text)
+    assert "605071209" not in text
+    assert "<> 21" in text
     assert "JOIN `tmp_form_center_basic_data_menu_ids` AS `form_menu`" in text
     assert "CAST(`existing_menu`.`menu_id` AS UNSIGNED)" in text

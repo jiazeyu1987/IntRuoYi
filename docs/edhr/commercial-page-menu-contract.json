@@ -135,14 +135,14 @@
     {
       "key": "edhr-change",
       "module": "T4",
-      "name": "eDHR变更记录",
-      "menuId": 900235,
-      "menuPath": "/mes/pro/feedback/edhr-change",
-      "component": "mes/pro/edhr/RecordChangePage",
-      "componentName": "MesProFeedbackEdhrRecordChange",
+      "name": "eDHR变更记录（表单追溯变更Tab）",
+      "menuId": 900025,
+      "menuPath": "/mes/pro/feedback/edhr-form-trace?tab=change",
+      "component": "mes/pro/edhr/FormTracePage",
+      "componentName": "MesProFeedbackEdhrFormTrace",
       "permission": "mes:pro-edhr-change:query",
       "pageType": "list",
-      "status": "existing"
+      "status": "merged"
     },
     {
       "key": "edhr-flow-intervention",

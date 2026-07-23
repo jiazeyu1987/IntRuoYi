@@ -20,6 +20,7 @@ import java.time.LocalDateTime;
 public class MesProRouteVersionBusinessApprovalEffectExecutor implements BusinessApprovalEffectExecutor {
 
     public static final String EXECUTOR_CODE = "MES_ROUTE_VERSION_PUBLISH";
+    public static final String PROCESS_DEFINITION_KEY = "mes-route-version-approval-v1";
     private static final String OBJECT_TYPE = "ROUTE_VERSION";
     private static final String ACTION_CODE = "PUBLISH";
 
@@ -33,6 +34,10 @@ public class MesProRouteVersionBusinessApprovalEffectExecutor implements Busines
     @Override
     public String getExecutorCode() {
         return EXECUTOR_CODE;
+    }
+
+    public String getBpmProcessDefinitionKey() {
+        return PROCESS_DEFINITION_KEY;
     }
 
     @Override

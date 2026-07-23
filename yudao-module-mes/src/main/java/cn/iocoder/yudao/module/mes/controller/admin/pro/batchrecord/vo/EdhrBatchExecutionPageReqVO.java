@@ -39,6 +39,8 @@ public class EdhrBatchExecutionPageReqVO extends PageParam {
 
     private Boolean excludeReleased;
 
+    private Boolean completedTraceOnly;
+
     @DateTimeFormat(pattern = FORMAT_YEAR_MONTH_DAY_HOUR_MINUTE_SECOND)
     private LocalDateTime[] createTime;
 

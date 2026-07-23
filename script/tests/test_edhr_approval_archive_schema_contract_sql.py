@@ -107,7 +107,7 @@ def test_edhr_test_resource_schema_freezes_required_fields_and_unique_constraint
     approval_snapshot_table = table_definition(text, "mes_pro_batch_record_approval_snapshot")
 
     for column in [
-        '"active_context_key" varchar(255) DEFAULT NULL',
+        '"active_context_key" varchar(512) DEFAULT NULL',
         '"process_definition_key" varchar(128) DEFAULT NULL',
         '"process_instance_id" varchar(64) DEFAULT NULL',
         '"submitted_by" bigint DEFAULT NULL',
@@ -144,6 +144,7 @@ def test_edhr_test_resource_schema_freezes_required_fields_and_unique_constraint
         r'CONSTRAINT "uk_edhr_approval_execution" UNIQUE \("tenant_id", "execution_id"\)',
         approval_snapshot_table,
     )
+    assert '"process_instance_id" varchar(64) DEFAULT NULL' in approval_snapshot_table
     assert re.search(
         r'CONSTRAINT "uk_edhr_approval_process_instance" UNIQUE \("tenant_id", "process_instance_id"\)',
         approval_snapshot_table,
@@ -157,11 +158,20 @@ def table_definition(sql: str, table_name: str) -> str:
     return match.group("body")
 
 
+def mysql_table_definition(sql: str, table_name: str) -> str:
+    pattern = rf"CREATE TABLE IF NOT EXISTS `{re.escape(table_name)}` \((?P<body>.*?)\n\s*\) ENGINE="
+    match = re.search(pattern, sql, flags=re.DOTALL)
+    assert match is not None, f"{table_name} must exist in MySQL schema contract"
+    return match.group("body")
+
+
 def test_edhr_approval_archive_contract_sql_declares_snapshot_signature_and_archive_evidence() -> None:
     text = read_sql()
+    approval_snapshot_table = mysql_table_definition(text, "mes_pro_batch_record_approval_snapshot")
 
     assert "CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_approval_snapshot`" in text
     for column in [
+        "`process_instance_id` varchar(64) DEFAULT NULL",
         "`approval_status` varchar(32) NOT NULL",
         "`snapshot_json` longtext NOT NULL",
         "`snapshot_hash` char(64) NOT NULL",
@@ -171,7 +181,9 @@ def test_edhr_approval_archive_contract_sql_declares_snapshot_signature_and_arch
         "`reject_signature_id` bigint DEFAULT NULL",
         "`closed_at` datetime DEFAULT NULL",
     ]:
-        assert column in text
+        assert column in approval_snapshot_table
+
+    assert "MODIFY COLUMN `process_instance_id` varchar(64) DEFAULT NULL COMMENT 'BPM流程实例ID'" in text
 
     assert "UNIQUE KEY `uk_edhr_approval_execution` (`tenant_id`, `execution_id`)" in text
     assert "UNIQUE KEY `uk_edhr_approval_process_instance` (`tenant_id`, `process_instance_id`)" in text

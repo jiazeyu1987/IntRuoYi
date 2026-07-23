@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionAttachmentDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
+import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -171,6 +172,50 @@ class ExecutionArchiveRendererTest {
                 () -> new ExcelExecutionArchiveRenderer().render(context));
 
         assertEquals("EDHR archive signatures are required", ex.getMessage());
+    }
+
+    @Test
+    void printableBatchArchiveRenderer_acceptsDatabaseTimestampSignatureRecords() {
+        JSONObject layout = JSON.parseObject("""
+                {"rows":{"1":{"cells":{"1":{"text":"提交人","edhrSignature":{"enabled":true,"actionType":"SUBMIT"}}}}},
+                "cols":{"1":{"width":120}}}
+                """);
+        JSONObject form = new JSONObject();
+        form.put("processName", "粗洗工序");
+        form.put("batchRecordReportName", "生产记录");
+        form.put("executionCode", "BRE-DB-TIME");
+        form.put("submittedAt", "2026-07-22 10:08:12");
+        form.put("sheetLayoutJson", layout.toJSONString());
+        form.put("executionSnapshotJson", new JSONObject()
+                .fluentPut("layout", layout)
+                .fluentPut("fields", new JSONArray())
+                .toJSONString());
+        form.put("cellValuesJson", "[]");
+        form.put("signatureCellMarkers", JSONArray.parseArray("""
+                [{"rowIndex":1,"columnIndex":1,"enabled":true,"actionType":"SUBMIT"}]
+                """));
+        form.put("signatureRecords", JSONArray.parseArray("""
+                [{"actionType":"FIELD_CHANGE","actorName":"瑛泰管理员",
+                "signedAt":"2026-07-22 10:07:12","signatureDisplayAt":"2026-07-22 10:07:12"},
+                {"actionType":"SUBMIT","actorName":"瑛泰管理员",
+                "signedAt":"2026-07-22 10:08:12","signatureDisplayAt":"2026-07-22 10:08:12"}]
+                """));
+        JSONObject manifest = new JSONObject();
+        manifest.put("schemaVersion", "EDHR_BATCH_PRINTABLE_ARCHIVE_V1");
+        manifest.put("batchCode", "BATCH-DB-TIME");
+        manifest.put("routeName", "测试路线");
+        manifest.put("routeCode", "RT-DB");
+        manifest.put("generatedAt", "2026-07-22 10:30:00");
+        manifest.put("aggregateHash", "archive-hash");
+        manifest.put("bodyForms", new JSONArray().fluentAdd(form));
+        manifest.put("appendixSpecialNodes", new JSONArray());
+        manifest.put("dossierItems", new JSONArray());
+        manifest.put("changeEvents", new JSONArray());
+
+        byte[] bytes = MesProEdhrBatchArchivePrintablePdfRenderer.render(
+                manifest.toJSONString(), "C:/Windows/Fonts/simhei.ttf", "C:/Windows/Fonts/seguisym.ttf");
+
+        assertArrayEquals("%PDF".getBytes(StandardCharsets.US_ASCII), firstBytes(bytes, 4));
     }
 
     private MesProBatchRecordExecutionArchiveRenderContext validContext() {

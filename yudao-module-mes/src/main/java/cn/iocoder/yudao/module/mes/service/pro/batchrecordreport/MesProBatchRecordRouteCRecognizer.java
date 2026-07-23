@@ -9,6 +9,7 @@ import org.apache.poi.xwpf.usermodel.XWPFRun;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.apache.poi.xwpf.usermodel.XWPFTableCell;
 import org.apache.poi.xwpf.usermodel.XWPFTableRow;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
@@ -39,7 +40,7 @@ public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRoute
     private static final int MEDIUM_GRID_COLUMN_THRESHOLD = 20;
     private static final int MEDIUM_GRID_TARGET_COLUMNS = 14;
     private static final int MIN_COMPRESSED_CELL_WIDTH_PX = 24;
-    private static final long NORMALIZE_TIMEOUT_SECONDS = 120L;
+    private static final long DEFAULT_NORMALIZE_TIMEOUT_MS = 120_000L;
     private static final int DOCX_FILE_FORMAT = 16;
     private static final String PYTHON_SCRIPT = String.join("\n",
             "import sys",
@@ -61,9 +62,15 @@ public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRoute
             "        word.Quit()");
 
     private final RouteCNormalizer normalizer;
+    @Value("${yudao.mes.batch-record-report.route-c.python-command:}")
+    private String pythonCommand;
+    @Value("${yudao.mes.batch-record-report.route-c.python-working-directory:#{systemProperties['user.dir']}}")
+    private String pythonWorkingDirectory = System.getProperty("user.dir");
+    @Value("${yudao.mes.batch-record-report.route-c.timeout-ms:" + DEFAULT_NORMALIZE_TIMEOUT_MS + "}")
+    private long normalizeTimeoutMs = DEFAULT_NORMALIZE_TIMEOUT_MS;
 
     public MesProBatchRecordRouteCRecognizer() {
-        this(new WordComDocxNormalizer());
+        this(null);
     }
 
     MesProBatchRecordRouteCRecognizer(RouteCNormalizer normalizer) {
@@ -91,7 +98,7 @@ public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRoute
         }
         String normalizedFileName = normalizeFileName(originalFileName, sourcePath);
         try {
-            NormalizedDocument normalizedDocument = normalizer.normalize(normalizedFileName, sourceBytes);
+            NormalizedDocument normalizedDocument = normalizeDocument(normalizedFileName, sourceBytes);
             validateNormalizedDocument(normalizedDocument);
             List<MesProBatchRecordParsedTable> tables = parseNormalizedDocx(normalizedDocument.bytes());
             if (tables.isEmpty()) {
@@ -102,9 +109,18 @@ public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRoute
         } catch (RuntimeException ex) {
             throw ex;
         } catch (Exception ex) {
+            String message = StrUtil.blankToDefault(ex.getMessage(), ex.getClass().getSimpleName());
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
-                    "route_c_normalize_parse_failed:" + ex.getMessage());
+                    message.startsWith("route_c_") ? message : "route_c_normalize_parse_failed:" + message);
         }
+    }
+
+    private NormalizedDocument normalizeDocument(String normalizedFileName, byte[] sourceBytes) throws IOException {
+        if (normalizer != null) {
+            return normalizer.normalize(normalizedFileName, sourceBytes);
+        }
+        return new WordComDocxNormalizer(pythonCommand, pythonWorkingDirectory, normalizeTimeoutMs)
+                .normalize(normalizedFileName, sourceBytes);
     }
 
     private void validateNormalizedDocument(NormalizedDocument normalizedDocument) {
@@ -584,6 +600,24 @@ public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRoute
 
     static final class WordComDocxNormalizer implements RouteCNormalizer {
 
+        private final String pythonCommand;
+        private final String pythonWorkingDirectory;
+        private final long timeoutMs;
+
+        WordComDocxNormalizer() {
+            this(null, System.getProperty("user.dir"), DEFAULT_NORMALIZE_TIMEOUT_MS);
+        }
+
+        WordComDocxNormalizer(String pythonCommand, Path pythonWorkingDirectory, long timeoutMs) {
+            this(pythonCommand, pythonWorkingDirectory == null ? null : pythonWorkingDirectory.toString(), timeoutMs);
+        }
+
+        WordComDocxNormalizer(String pythonCommand, String pythonWorkingDirectory, long timeoutMs) {
+            this.pythonCommand = pythonCommand;
+            this.pythonWorkingDirectory = pythonWorkingDirectory;
+            this.timeoutMs = timeoutMs;
+        }
+
         @Override
         public NormalizedDocument normalize(String originalFileName, byte[] sourceBytes) throws IOException {
             String fileName = StrUtil.blankToDefault(originalFileName, "batch-record.doc");
@@ -612,17 +646,33 @@ public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRoute
         }
 
         private void runWordConversion(Path sourcePath, Path targetPath) throws IOException {
+            String resolvedPythonCommand = MesProBatchRecordExternalToolchainPreflight.requireCommand(
+                    pythonCommand, "route_c_python_command_missing");
+            MesProBatchRecordExternalToolchainPreflight.requirePositiveTimeout(
+                    timeoutMs, "route_c_python_timeout_invalid");
+            Path workingDirectory = MesProBatchRecordExternalToolchainPreflight.resolveWorkingDirectory(
+                    pythonWorkingDirectory, "route_c_python_working_directory_invalid");
             ProcessBuilder builder = new ProcessBuilder(
-                    "python",
+                    resolvedPythonCommand,
                     "-c",
                     PYTHON_SCRIPT,
                     sourcePath.toString(),
                     targetPath.toString()
             );
-            Process process = builder.start();
+            builder.redirectErrorStream(true);
+            builder.environment().put("PYTHONIOENCODING", "utf-8");
+            if (workingDirectory != null) {
+                builder.directory(workingDirectory.toFile());
+            }
+            Process process;
+            try {
+                process = builder.start();
+            } catch (IOException ex) {
+                throw new IOException("route_c_python_process_start_failed:" + ex.getMessage(), ex);
+            }
             boolean finished;
             try {
-                finished = process.waitFor(NORMALIZE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
                 throw new IOException("route_c_normalization_interrupted", ex);
@@ -631,9 +681,9 @@ public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRoute
                 process.destroyForcibly();
                 throw new IOException("route_c_normalization_timed_out");
             }
-            String stderr = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
             if (process.exitValue() != 0) {
-                throw new IOException("route_c_normalization_failed:" + stderr);
+                throw new IOException("route_c_normalization_failed:" + StrUtil.maxLength(output, 240));
             }
         }
     }

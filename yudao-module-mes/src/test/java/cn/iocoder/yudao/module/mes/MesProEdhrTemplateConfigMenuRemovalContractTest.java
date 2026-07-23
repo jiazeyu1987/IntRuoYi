@@ -31,16 +31,21 @@ class MesProEdhrTemplateConfigMenuRemovalContractTest {
         assertTrue(sql.contains("900033") && sql.contains("`sort` = 1"), "批次执行 must shift after 批记录表单");
         assertTrue(sql.contains("WHEN 900025 THEN '表单追溯'") && sql.contains("WHEN 900025 THEN 2"),
                 "表单追溯 must remain visible after 批次执行");
-        assertTrue(sql.contains("WHEN 900235 THEN '变更与异常'") && sql.contains("WHEN 900235 THEN 3"),
-                "变更与异常 must remain visible after 表单追溯");
-        assertTrue(sql.contains("WHEN 900260 THEN '放行与归档'") && sql.contains("WHEN 900260 THEN 4"),
-                "放行与归档 must be restored as the fifth visible child");
-        assertTrue(sql.contains("WHEN 900260 THEN '/mes/pro/feedback/edhr-release'"),
-                "放行与归档 must restore its route path after prior trace-menu migration cleared it");
-        assertTrue(sql.contains("WHEN 900260 THEN 'mes/pro/edhr-release/ReleasePage'"),
-                "放行与归档 must restore its frontend component after prior trace-menu migration cleared it");
-        assertTrue(sql.contains("WHEN 900432 THEN '表单日志'") && sql.contains("WHEN 900432 THEN 5"),
-                "表单日志 must shift after 放行与归档");
+        assertFalse(sql.contains("WHEN 900235 THEN '变更与异常'"),
+                "变更与异常 must not be restored as an independent visible child");
+        assertFalse(sql.contains("WHEN 900260 THEN '放行与归档'"),
+                "放行与归档 must not be restored as an independent visible child");
+        assertFalse(sql.contains("WHEN 900260 THEN '/mes/pro/feedback/edhr-release'"),
+                "放行与归档 must not restore its standalone route path");
+        assertFalse(sql.contains("WHEN 900260 THEN 'mes/pro/edhr-release/ReleasePage'"),
+                "放行与归档 must not restore its standalone frontend component");
+        assertTrue(sql.contains("WHEN 900260 THEN 'eDHR放行查询'")
+                        && sql.contains("WHEN 900260 THEN 'mes:pro-edhr-release:query'"),
+                "放行权限 must be retained as a hidden form-trace permission row");
+        assertTrue(sql.contains("WHERE `id` IN (900235, 900260)"),
+                "old change and release labels must be converted to hidden permission rows together");
+        assertTrue(sql.contains("WHEN 900432 THEN '表单日志'") && sql.contains("WHEN 900432 THEN 3"),
+                "表单日志 must shift directly after 表单追溯");
         assertFalse(sql.matches("(?is).*DELETE\\s+FROM\\s+`?system_(menu|role_menu|tenant_package)`?.*"),
                 "migration must not delete menu, role-menu, or tenant package data");
 

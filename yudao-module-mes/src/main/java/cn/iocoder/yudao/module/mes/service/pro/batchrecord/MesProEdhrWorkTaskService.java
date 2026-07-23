@@ -131,6 +131,8 @@ public interface MesProEdhrWorkTaskService {
 
     void createNextFillAfterReview(MesProEdhrWorkTaskDO completedReviewTask);
 
+    void createNextFillAfterSpecialNodeResolved(MesProEdhrBatchExecutionTaskDO specialTask);
+
     MesProEdhrWorkTaskDO createApproveTaskAfterReview(MesProEdhrWorkTaskDO completedReviewTask);
 
     Long requireReworkAssigneeUserId(Long workTaskId, Long executionId);

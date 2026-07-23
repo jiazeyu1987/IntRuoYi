@@ -20,6 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -71,7 +72,16 @@ class MesProBatchRecordVersionBusinessApprovalEffectExecutorTest {
         assertEquals(2001L, updateCaptor.getValue().getId());
         assertEquals("APPROVED", updateCaptor.getValue().getStatus());
         assertEquals(501L, updateCaptor.getValue().getApprovedBy());
-        verify(approvalEventMapper).insert(any(MesProBatchRecordVersionApprovalEventDO.class));
+        ArgumentCaptor<MesProBatchRecordVersionApprovalEventDO> eventCaptor =
+                ArgumentCaptor.forClass(MesProBatchRecordVersionApprovalEventDO.class);
+        verify(approvalEventMapper).insert(eventCaptor.capture());
+        assertEquals(10L, eventCaptor.getValue().getDefinitionId());
+        assertEquals(2001L, eventCaptor.getValue().getVersionId());
+        assertNull(eventCaptor.getValue().getApprovalInstanceId());
+        assertEquals("3001:DIRECT", eventCaptor.getValue().getApprovalEventId());
+        assertEquals("DIRECT", eventCaptor.getValue().getApprovalResult());
+        assertEquals("APPROVED", eventCaptor.getValue().getProcessedResult());
+        assertEquals(501L, eventCaptor.getValue().getActorUserId());
     }
 
     @Test

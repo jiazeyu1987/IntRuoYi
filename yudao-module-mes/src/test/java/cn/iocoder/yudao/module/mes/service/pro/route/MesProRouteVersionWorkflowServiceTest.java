@@ -47,12 +47,12 @@ class MesProRouteVersionWorkflowServiceTest {
     private MesProRouteControlledContentAdapter platformAdapter;
 
     @Test
-    void createCandidate_shouldBuildCompleteCurrentSnapshotAsDraft() {
+    void createCandidate_shouldCopyActiveSnapshotAsDraft() {
+        String completeSnapshot = validSnapshotJsonWithBatchBinding();
         MesProRouteVersionDO active = activeVersion();
-        String completeSnapshot = "{\"routeId\":9001,\"routeCode\":\"R-9001\",\"routeName\":\"测试路线\",\"configSnapshots\":{\"flowGraph\":{\"nodes\":[{\"routeProcessId\":200}]},\"products\":[],\"scheduleConfigs\":[],\"batchUseConfigs\":[],\"scheduleUseConfigs\":[]}}";
+        active.setRouteSnapshotJson(completeSnapshot);
         when(routeVersionMapper.selectActiveByRouteIdForUpdate(9001L)).thenReturn(active);
         when(routeVersionMapper.selectMaxVersionNoByRouteId(9001L)).thenReturn("V1");
-        when(routeService.buildCurrentRouteSnapshotJson(9001L, 1001L)).thenReturn(completeSnapshot);
         MesProRouteVersionCreateReqVO reqVO = new MesProRouteVersionCreateReqVO();
         reqVO.setRouteId(9001L);
         reqVO.setSourceRouteVersionId(1001L);
@@ -67,7 +67,9 @@ class MesProRouteVersionWorkflowServiceTest {
         assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT, captor.getValue().getLifecycleStatus());
         assertEquals(active.getId(), captor.getValue().getSourceRouteVersionId());
         assertEquals(completeSnapshot, captor.getValue().getRouteSnapshotJson());
-        verify(routeService).buildCurrentRouteSnapshotJson(9001L, 1001L);
+        assertTrue(captor.getValue().getRouteSnapshotJson().contains("FORM_BINDING_COPY_1"),
+                "候选版本必须完整继承 active 快照中的批记录表单槽位绑定");
+        verify(routeService, never()).buildCurrentRouteSnapshotJson(9001L, 1001L);
         assertEquals("V2", candidate.getVersionNo());
     }
 
@@ -401,5 +403,39 @@ class MesProRouteVersionWorkflowServiceTest {
                   }
                 }
                 """.formatted(routeId, routeCode, routeName);
+    }
+
+    private String validSnapshotJsonWithBatchBinding() {
+        return """
+                {
+                  "routeId": 9001,
+                  "routeCode": "RT-9001",
+                  "routeName": "工艺路线 V1",
+                  "configSnapshots": {
+                    "flowGraph": {
+                      "nodes": [
+                        {"routeProcessId": 10, "processId": 20, "sort": 1}
+                      ],
+                      "edges": []
+                    },
+                    "products": [],
+                    "scheduleConfigs": [],
+                    "batchUseConfigs": [
+                      {
+                        "routeProcessId": 10,
+                        "formBindings": [
+                          {
+                            "formBindingKey": "FORM_BINDING_COPY_1",
+                            "batchRecordReportId": "FORM_BINDING_COPY_1",
+                            "candidateSourceType": "USERS",
+                            "candidateSourceIds": "914520"
+                          }
+                        ]
+                      }
+                    ],
+                    "scheduleUseConfigs": []
+                  }
+                }
+                """;
     }
 }

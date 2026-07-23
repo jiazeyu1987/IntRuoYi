@@ -3,6 +3,8 @@ import re
 
 
 MIGRATION_SQL = Path("sql/mysql/20260708_mes_batch_record_version_phase_one.sql")
+TEST_SCHEMA_SQL = Path("yudao-module-mes/src/test/resources/sql/create_tables.sql")
+DIRECT_EVENT_NULLABLE_SQL = Path("sql/mysql/20260722_mes_batch_record_version_direct_event_nullable.sql")
 
 
 def executable_sql(sql: str) -> str:
@@ -114,6 +116,17 @@ def test_batch_record_version_governance_menu_and_test_tenant_permissions_are_se
     assert "r.`tenant_id` = 122" in sql
     assert "r.`code` = 'edhr_rehearsal_approver_t1'" in sql
     assert "parent_menu.`id` = 900220" in sql
+
+
+def test_batch_record_version_approval_event_allows_direct_without_bpm_instance():
+    sql = MIGRATION_SQL.read_text(encoding="utf-8")
+    test_schema = TEST_SCHEMA_SQL.read_text(encoding="utf-8")
+    nullable_migration = DIRECT_EVENT_NULLABLE_SQL.read_text(encoding="utf-8")
+
+    assert "`approval_instance_id` varchar(128) DEFAULT NULL COMMENT '审批实例ID'" in sql
+    assert '"approval_instance_id" varchar(128) DEFAULT NULL' in test_schema
+    assert "MODIFY COLUMN `approval_instance_id` varchar(128) DEFAULT NULL" in nullable_migration
+    assert "Batch record version direct event migration requires approval event table" in nullable_migration
 
 
 def test_batch_record_version_migration_is_non_destructive():

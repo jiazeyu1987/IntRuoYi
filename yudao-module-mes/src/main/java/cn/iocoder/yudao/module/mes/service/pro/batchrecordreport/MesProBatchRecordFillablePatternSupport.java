@@ -36,6 +36,14 @@ public final class MesProBatchRecordFillablePatternSupport {
                                                                                   int totalWidthPx,
                                                                                   int heightPx,
                                                                                   String inputType) {
+        return splitTrailingUnderlineFillable(text, totalWidthPx, heightPx, inputType, false);
+    }
+
+    static List<MesProBatchRecordParsedCell> splitTrailingUnderlineFillable(String text,
+                                                                           int totalWidthPx,
+                                                                           int heightPx,
+                                                                           String inputType,
+                                                                           boolean reviewedCheckboxChoices) {
         if (!hasTrailingUnderlineFillable(text)) {
             throw new IllegalArgumentException("text does not contain a trailing underline fillable area");
         }
@@ -45,7 +53,8 @@ public final class MesProBatchRecordFillablePatternSupport {
             int labelWidth = Math.max(MIN_COLUMN_WIDTH_PX, totalWidthPx / (checkboxLabels.size() + 1));
             int fillableWidth = Math.max(MIN_COLUMN_WIDTH_PX, totalWidthPx - labelWidth * checkboxLabels.size());
             List<MesProBatchRecordParsedCell> cells = new ArrayList<>();
-            checkboxLabels.forEach(label -> cells.add(staticCheckboxChoiceCell(label, labelWidth, heightPx)));
+            checkboxLabels.forEach(label -> cells.add(staticCheckboxChoiceCell(label, labelWidth, heightPx,
+                    reviewedCheckboxChoices)));
             cells.add(fillableUnderlineCell(fillableWidth, heightPx, inputType));
             return cells;
         }
@@ -125,7 +134,8 @@ public final class MesProBatchRecordFillablePatternSupport {
         return Math.max(4, StrUtil.blankToDefault(part.text(), "").length());
     }
 
-    private static MesProBatchRecordParsedCell staticCheckboxChoiceCell(String text, int widthPx, int heightPx) {
+    private static MesProBatchRecordParsedCell staticCheckboxChoiceCell(String text, int widthPx, int heightPx,
+                                                                       boolean reviewedCellRule) {
         return MesProBatchRecordParsedCell.builder()
                 .text(StrUtil.blankToDefault(text, ""))
                 .rowSpan(1)
@@ -135,6 +145,8 @@ public final class MesProBatchRecordFillablePatternSupport {
                 .bold(false)
                 .horizontalAlign("center")
                 .verticalAlign("middle")
+                .reviewedCellRule(reviewedCellRule)
+                .cellRuleSource(reviewedCellRule ? "MANUAL" : null)
                 .build();
     }
 

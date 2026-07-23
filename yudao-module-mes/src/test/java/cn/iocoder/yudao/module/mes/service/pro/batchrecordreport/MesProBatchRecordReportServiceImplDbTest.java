@@ -121,6 +121,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @Import({MesProBatchRecordReportServiceImpl.class, MesProBatchRecordRouteGenerationServiceImpl.class,
+        MesProBatchRecordVersionBusinessApprovalEffectExecutor.class,
         MesProRouteOwnerPermissionServiceImpl.class,
         MesProBatchRecordFormProfileRegistry.class, MesProBatchRecordLossReportNormalizer.class,
         MesProDccProjectGovernanceServiceImpl.class})
@@ -467,12 +468,12 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         MesProBatchRecordImportResult result = reportService.uploadExtraFormSlot(
                 new MockMultipartFile("file", "loss-v2.doc", "application/msword",
                         "loss-report-v2".getBytes(StandardCharsets.UTF_8)),
-                "球囊扩张压力泵", MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
+                "球囊扩张压力泵", MesProBatchRecordFormSlotType.LOSS_REPORT.getType(), 101L);
 
         assertEquals(1, result.createdCount());
         assertEquals(0, result.updatedCount());
         assertEquals("V2.0", result.versionNo());
-        assertEquals("PRECHECK_PASSED", result.versionStatus());
+        assertEquals("PENDING_APPROVAL", result.versionStatus());
         assertNotNull(result.sourceBatchRecordVersionId());
         assertEquals("球囊扩张压力泵", result.reports().get(0).productName());
         assertEquals("损耗单", result.reports().get(0).reportName());
@@ -495,6 +496,65 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals(2L, pageResult.getTotal());
         assertTrue(pageResult.getList().stream().anyMatch(report -> Objects.equals("V1.0", report.versionNo())));
         assertTrue(pageResult.getList().stream().anyMatch(report -> Objects.equals("V2.0", report.versionNo())));
+    }
+
+    @Test
+    void uploadExtraFormSlot_whenLegacySlotAdopted_recordsDirectApprovalAndObsoletesStaleApproved() throws Exception {
+        TenantContextHolder.setTenantId(1L);
+        Long actorUserId = 101L;
+        String batchRecordName = "历史接管损耗单";
+        String formSlotType = MesProBatchRecordFormSlotType.LOSS_REPORT.getType();
+        MesProBatchRecordDefinitionDO definition = insertDefinition(batchRecordName, formSlotType);
+        MesProBatchRecordVersionDO staleApproved = insertVersion(definition.getId(), "V1.0", "APPROVED",
+                null, "stale-loss.doc", "stale-loss-sha256", null, null);
+        MesProBatchRecordReportDO legacy = TestBatchRecordFixtures.metadataReport(
+                9102L, "LEGACY_LOSS_SLOT_DIRECT", 1, "legacy-loss-report",
+                "EBR_LEGACY_LOSS_T01", "历史损耗单", "legacy-loss.doc");
+        legacy.setBatchRecordName(batchRecordName);
+        legacy.setProductName(batchRecordName);
+        legacy.setRouteKey(formSlotType);
+        legacy.setFormSlotType(formSlotType);
+        reportMapper.insert(legacy);
+        when(parser.parse(any())).thenReturn(List.of(TestBatchRecordFixtures.parsedTable(1, "产品名称")));
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            return TestBatchRecordFixtures.generatedReport(
+                    "legacy-loss-slot-v3-report", saveReq.reportCode(), saveReq.reportName());
+        });
+        when(jimuReportGateway.getReportInfo(anyString())).thenAnswer(invocation -> {
+            String reportId = invocation.getArgument(0);
+            MesProBatchRecordReportDO metadata = reportMapper.selectByReportId(reportId);
+            if (metadata == null) {
+                return null;
+            }
+            return TestBatchRecordFixtures.reportInfo(
+                    reportId, metadata.getReportCode(), metadata.getReportName(), LocalDateTime.now());
+        });
+
+        MesProBatchRecordImportResult result = reportService.uploadExtraFormSlot(
+                new MockMultipartFile("file", "loss-v3.doc", "application/msword",
+                        "loss-report-v3".getBytes(StandardCharsets.UTF_8)),
+                batchRecordName, formSlotType, actorUserId);
+
+        Long adoptedVersionId = result.sourceBatchRecordVersionId();
+        assertNotNull(adoptedVersionId);
+        MesProBatchRecordReportDO adoptedLegacyReport = reportMapper.selectByReportId("legacy-loss-report");
+        assertEquals(definition.getId(), adoptedLegacyReport.getBatchRecordDefinitionId());
+        assertEquals(adoptedVersionId, adoptedLegacyReport.getBatchRecordVersionId());
+        MesProBatchRecordDefinitionDO adoptedDefinition = definitionMapper.selectById(definition.getId());
+        assertEquals(adoptedVersionId, adoptedDefinition.getCurrentVersionId());
+        MesProBatchRecordVersionDO adoptedVersion = versionMapper.selectById(adoptedVersionId);
+        assertEquals("APPROVED", adoptedVersion.getStatus());
+        assertEquals(actorUserId, adoptedVersion.getApprovedBy());
+        assertNotNull(adoptedVersion.getApprovedAt());
+        assertEquals("OBSOLETE", versionMapper.selectById(staleApproved.getId()).getStatus());
+        Long directEventCount = jdbcTemplate().queryForObject("""
+                SELECT COUNT(*) FROM mes_pro_batch_record_version_approval_event
+                WHERE version_id = ? AND approval_result = 'DIRECT'
+                  AND processed_result = 'APPROVED' AND actor_user_id = ?
+                """, Long.class, adoptedVersionId, actorUserId);
+        assertEquals(1L, directEventCount);
     }
 
     @Test
@@ -3999,144 +4059,47 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
-    void getCellRules_whenLegacyLossReportJsonHasMergedBody_upgradesBodyFillableFields() {
+    void getCellRules_whenLegacyLossReportJsonHasMergedBody_failsFastWithoutRuntimeUpgrade() {
         MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
                 48L, "sample-legacy-loss-report", 1, "legacy-loss-report-1", "EBR_LOSS_LEGACY_T01",
                 "损耗单", PILOT_FILE_NAME);
         report.setFormSlotType(MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
         reportMapper.insert(report);
-        MesProBatchRecordReportJsonBuilder jsonBuilder = new MesProBatchRecordReportJsonBuilder();
-        AtomicReference<String> reportJson = new AtomicReference<>(sampleLegacyLossReportMergedBodyJson());
-        when(jimuReportGateway.getReportJson("legacy-loss-report-1")).thenAnswer(invocation -> reportJson.get());
-        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
-            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
-            reportJson.set(jsonBuilder.build(saveReq.parsedTable(), saveReq.reportCode()));
-            return TestBatchRecordFixtures.generatedReport(
-                    "legacy-loss-report-1", saveReq.reportCode(), saveReq.reportName());
-        });
+        when(jimuReportGateway.getReportJson("legacy-loss-report-1"))
+                .thenReturn(sampleLegacyLossReportMergedBodyJson());
+        org.mockito.Mockito.doAnswer(invocation -> {
+            throw new AssertionError("getCellRules must not rewrite legacy Jimu reports on read");
+        }).when(jimuReportGateway).saveOrUpdateReport(any());
 
-        BatchRecordReportCellRulesRespVO cellRules = reportService.getCellRules("legacy-loss-report-1");
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.getCellRules("legacy-loss-report-1"));
 
-        assertEquals(63, cellRules.getSuggestions().size());
-        assertEquals(16, cellRules.getSuggestions().stream()
-                .filter(rule -> "checkbox".equals(rule.getComponentFlag())
-                        && Boolean.TRUE.equals(rule.getReviewed()))
-                .count());
-        JSONObject layout = JSONObject.parseObject(cellRules.getSheetLayoutJson());
-        assertEquals(13, layout.getJSONObject("rows").keySet().stream()
-                .filter(StrUtil::isNumeric)
-                .count());
-        assertEquals("损耗描述：", layout.getJSONObject("rows")
-                .getJSONObject("1").getJSONObject("cells").getJSONObject("0").getString("text"));
-        assertEquals(List.of(0, 8), layout.getJSONObject("rows")
-                .getJSONObject("1").getJSONObject("cells").getJSONObject("0").getJSONArray("merge"));
-        assertEquals("不合格日期", layout.getJSONObject("rows")
-                .getJSONObject("2").getJSONObject("cells").getJSONObject("0").getString("text"));
-        assertEquals("处置方式", layout.getJSONObject("rows")
-                .getJSONObject("2").getJSONObject("cells").getJSONObject("4").getString("text"));
-        assertEquals(List.of(0, 2), layout.getJSONObject("rows")
-                .getJSONObject("2").getJSONObject("cells").getJSONObject("4").getJSONArray("merge"));
-        assertEquals("生产人员/日期", layout.getJSONObject("rows")
-                .getJSONObject("2").getJSONObject("cells").getJSONObject("7").getString("text"));
-        assertTrue(layout.getJSONObject("rows")
-                .getJSONObject("2").getJSONObject("cells").getJSONObject("8").getString("text").contains("检验人员"));
-        assertTrue(layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("0").containsKey("fillForm"));
-        assertEquals("□报废", layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("4").getString("text"));
-        assertTrue(layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("4").containsKey("fillForm"));
-        assertEquals("checkbox", layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("4")
-                .getJSONObject("fillForm").getString("componentFlag"));
-        assertEquals("□其他：", layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("5").getString("text"));
-        assertTrue(layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("5").containsKey("fillForm"));
-        assertEquals("checkbox", layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("5")
-                .getJSONObject("fillForm").getString("componentFlag"));
-        assertTrue(layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("6").containsKey("fillForm"));
-        assertEquals(List.of(7, 0), layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("7").getJSONArray("merge"));
-        assertEquals(List.of(7, 0), layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("8").getJSONArray("merge"));
-        assertFalse(layout.getJSONObject("rows")
-                .getJSONObject("4").getJSONObject("cells").containsKey("7"));
-        assertFalse(layout.getJSONObject("rows")
-                .getJSONObject("4").getJSONObject("cells").containsKey("8"));
-        assertTrue(layout.getJSONObject("rows")
-                .getJSONObject("10").getJSONObject("cells").getJSONObject("6").containsKey("fillForm"));
-        assertTrue(layout.getJSONObject("rows")
-                .getJSONObject("11").getJSONObject("cells").getJSONObject("2").containsKey("fillForm"));
-        verify(jimuReportGateway).saveOrUpdateReport(any());
+        assertEquals(1_040_509_069, exception.getCode());
+        assertTrue(exception.getMessage().contains("旧布局"));
+        verify(jimuReportGateway, never()).saveOrUpdateReport(any());
+        verify(jimuReportGateway, never()).updateReportJson(eq("legacy-loss-report-1"), any());
     }
 
     @Test
-    void getCellRules_whenLegacyLossReportJsonHasVerticalBody_upgradesHorizontalDetailLayout() {
+    void getCellRules_whenLegacyLossReportJsonHasVerticalBody_failsFastWithoutRuntimeUpgrade() {
         MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
                 49L, "sample-legacy-vertical-loss-report", 1, "legacy-loss-report-vertical-1",
                 "EBR_LOSS_LEGACY_VERTICAL_T01", "损耗单", PILOT_FILE_NAME);
         report.setFormSlotType(MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
         reportMapper.insert(report);
-        MesProBatchRecordReportJsonBuilder jsonBuilder = new MesProBatchRecordReportJsonBuilder();
-        AtomicReference<String> reportJson = new AtomicReference<>(sampleLegacyLossReportVerticalBodyJson());
-        when(jimuReportGateway.getReportJson("legacy-loss-report-vertical-1")).thenAnswer(invocation -> reportJson.get());
-        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
-            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
-            reportJson.set(jsonBuilder.build(saveReq.parsedTable(), saveReq.reportCode()));
-            return TestBatchRecordFixtures.generatedReport(
-                    "legacy-loss-report-vertical-1", saveReq.reportCode(), saveReq.reportName());
-        });
+        when(jimuReportGateway.getReportJson("legacy-loss-report-vertical-1"))
+                .thenReturn(sampleLegacyLossReportVerticalBodyJson());
+        org.mockito.Mockito.doAnswer(invocation -> {
+            throw new AssertionError("getCellRules must not rewrite legacy Jimu reports on read");
+        }).when(jimuReportGateway).saveOrUpdateReport(any());
 
-        BatchRecordReportCellRulesRespVO cellRules = reportService.getCellRules("legacy-loss-report-vertical-1");
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.getCellRules("legacy-loss-report-vertical-1"));
 
-        assertEquals(63, cellRules.getSuggestions().size());
-        assertEquals(16, cellRules.getSuggestions().stream()
-                .filter(rule -> "checkbox".equals(rule.getComponentFlag())
-                        && Boolean.TRUE.equals(rule.getReviewed()))
-                .count());
-        JSONObject layout = JSONObject.parseObject(cellRules.getSheetLayoutJson());
-        assertEquals("损耗描述：", layout.getJSONObject("rows")
-                .getJSONObject("1").getJSONObject("cells").getJSONObject("0").getString("text"));
-        assertEquals(List.of(0, 8), layout.getJSONObject("rows")
-                .getJSONObject("1").getJSONObject("cells").getJSONObject("0").getJSONArray("merge"));
-        assertEquals("不合格日期", layout.getJSONObject("rows")
-                .getJSONObject("2").getJSONObject("cells").getJSONObject("0").getString("text"));
-        assertEquals("处置方式", layout.getJSONObject("rows")
-                .getJSONObject("2").getJSONObject("cells").getJSONObject("4").getString("text"));
-        assertEquals(List.of(0, 2), layout.getJSONObject("rows")
-                .getJSONObject("2").getJSONObject("cells").getJSONObject("4").getJSONArray("merge"));
-        assertEquals("生产人员/日期", layout.getJSONObject("rows")
-                .getJSONObject("2").getJSONObject("cells").getJSONObject("7").getString("text"));
-        assertTrue(layout.getJSONObject("rows")
-                .getJSONObject("2").getJSONObject("cells").getJSONObject("8").getString("text").contains("检验人员"));
-        assertEquals("□报废", layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("4").getString("text"));
-        assertTrue(layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("4").containsKey("fillForm"));
-        assertEquals("checkbox", layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("4")
-                .getJSONObject("fillForm").getString("componentFlag"));
-        assertEquals("□其他：", layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("5").getString("text"));
-        assertTrue(layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("5").containsKey("fillForm"));
-        assertEquals("checkbox", layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("5")
-                .getJSONObject("fillForm").getString("componentFlag"));
-        assertTrue(layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("6").containsKey("fillForm"));
-        assertEquals(List.of(7, 0), layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("7").getJSONArray("merge"));
-        assertEquals(List.of(7, 0), layout.getJSONObject("rows")
-                .getJSONObject("3").getJSONObject("cells").getJSONObject("8").getJSONArray("merge"));
-        assertFalse(layout.getJSONObject("rows")
-                .getJSONObject("4").getJSONObject("cells").containsKey("7"));
-        assertFalse(layout.getJSONObject("rows")
-                .getJSONObject("4").getJSONObject("cells").containsKey("8"));
-        verify(jimuReportGateway).saveOrUpdateReport(any());
+        assertEquals(1_040_509_069, exception.getCode());
+        assertTrue(exception.getMessage().contains("旧布局"));
+        verify(jimuReportGateway, never()).saveOrUpdateReport(any());
+        verify(jimuReportGateway, never()).updateReportJson(eq("legacy-loss-report-vertical-1"), any());
     }
 
     @Test

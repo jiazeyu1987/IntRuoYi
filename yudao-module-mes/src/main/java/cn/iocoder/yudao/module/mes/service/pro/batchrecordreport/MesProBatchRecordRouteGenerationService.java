@@ -38,4 +38,15 @@ public interface MesProBatchRecordRouteGenerationService {
                                                                    Long expectedRouteId,
                                                                    Long expectedRouteVersionId,
                                                                    Boolean routeUpgradeConfirmed);
+
+    MesProBatchRecordRouteGenerationResult generateForUploadedWord(String batchRecordName,
+                                                                   List<MesProBatchRecordParsedTable> parsedTables,
+                                                                   List<MesProBatchRecordReportView> reports,
+                                                                   List<String> productNames,
+                                                                   Long batchRecordDefinitionId,
+                                                                   Long batchRecordVersionId,
+                                                                   Long expectedRouteId,
+                                                                   Long expectedRouteVersionId,
+                                                                   Boolean routeUpgradeConfirmed,
+                                                                   boolean applyExistingRouteRebuild);
 }

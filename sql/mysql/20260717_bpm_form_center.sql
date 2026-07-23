@@ -183,19 +183,51 @@ BEGIN
     (605071206, '模板停用', 'form:template:disable', 3, 5, 605071201, '', '', '', '', 0, b'1', b'1', b'1'),
     (605071207, '模板作废', 'form:template:obsolete', 3, 6, 605071201, '', '', '', '', 0, b'1', b'1', b'1'),
     (605071208, '源文件下载', 'form:template-source:download', 3, 7, 605071201, '', '', '', '', 0, b'1', b'1', b'1'),
-    (605071209, '业务动作表单', 'form:instance:create', 2, 2, 605071200, 'business-action', 'ep:connection', 'form-center/business-action/index', 'FormCenterBusinessAction', 0, b'1', b'1', b'1'),
-    (605071210, '实例创建', 'form:instance:create', 3, 1, 605071209, '', '', '', '', 0, b'1', b'1', b'1'),
-    (605071211, '实例保存', 'form:instance:update', 3, 2, 605071209, '', '', '', '', 0, b'1', b'1', b'1'),
-    (605071212, '实例提交', 'form:instance:submit', 3, 3, 605071209, '', '', '', '', 0, b'1', b'1', b'1'),
-    (605071213, '实例放弃', 'form:instance:abandon', 3, 4, 605071209, '', '', '', '', 0, b'1', b'1', b'1'),
-    (605071214, '表单策略', 'form:policy:query', 2, 3, 605071200, 'policy', 'ep:operation', 'form-center/policy/index', 'FormCenterPolicy', 0, b'1', b'1', b'1'),
+    (605071210, '实例创建', 'form:instance:create', 3, 20, 605071200, '', '', '', '', 0, b'1', b'1', b'1'),
+    (605071211, '实例保存', 'form:instance:update', 3, 21, 605071200, '', '', '', '', 0, b'1', b'1', b'1'),
+    (605071212, '实例提交', 'form:instance:submit', 3, 22, 605071200, '', '', '', '', 0, b'1', b'1', b'1'),
+    (605071213, '实例放弃', 'form:instance:abandon', 3, 23, 605071200, '', '', '', '', 0, b'1', b'1', b'1'),
+    (605071214, '表单策略', 'form:policy:query', 2, 2, 605071200, 'policy', 'ep:operation', 'form-center/policy/index', 'FormCenterPolicy', 0, b'1', b'1', b'1'),
     (605071215, '策略查询', 'form:policy:query', 3, 1, 605071214, '', '', '', '', 0, b'1', b'1', b'1'),
     (605071216, '策略创建', 'form:policy:create', 3, 2, 605071214, '', '', '', '', 0, b'1', b'1', b'1'),
     (605071217, '策略发布', 'form:policy:publish', 3, 3, 605071214, '', '', '', '', 0, b'1', b'1', b'1'),
-    (605071218, 'BPM回调处理', 'form:bpm-callback:handle', 3, 4, 605071209, '', '', '', '', 0, b'1', b'1', b'1'),
-    (605071219, '实例快照查询', 'form:instance:snapshot:query', 3, 5, 605071209, '', '', '', '', 0, b'1', b'1', b'1'),
-    (605071220, '生效待处理', 'form:effect:query', 2, 4, 605071200, 'effect', 'ep:warning', 'form-center/effect/index', 'FormCenterEffect', 0, b'1', b'1', b'1'),
+    (605071218, 'BPM回调处理', 'form:bpm-callback:handle', 3, 24, 605071200, '', '', '', '', 0, b'1', b'1', b'1'),
+    (605071219, '实例快照查询', 'form:instance:snapshot:query', 3, 25, 605071200, '', '', '', '', 0, b'1', b'1', b'1'),
+    (605071220, '生效待处理', 'form:effect:query', 2, 3, 605071200, 'effect', 'ep:warning', 'form-center/effect/index', 'FormCenterEffect', 0, b'1', b'1', b'1'),
     (605071221, '生效重试', 'form:effect:retry', 3, 1, 605071220, '', '', '', '', 0, b'1', b'1', b'1');
+
+  UPDATE `system_menu`
+  SET `parent_id` = 605071200,
+      `sort` = CASE `id`
+        WHEN 605071210 THEN 20
+        WHEN 605071211 THEN 21
+        WHEN 605071212 THEN 22
+        WHEN 605071213 THEN 23
+        WHEN 605071218 THEN 24
+        WHEN 605071219 THEN 25
+        ELSE `sort`
+      END,
+      `updater` = '1',
+      `update_time` = NOW()
+  WHERE `deleted` = b'0'
+    AND `parent_id` = 605071209
+    AND `id` IN (605071210, 605071211, 605071212, 605071213, 605071218, 605071219);
+
+  UPDATE `system_menu`
+  SET `visible` = b'0',
+      `status` = 1,
+      `deleted` = b'1',
+      `updater` = '1',
+      `update_time` = NOW()
+  WHERE `id` = 605071209
+    AND `deleted` = b'0';
+
+  UPDATE `system_role_menu`
+  SET `deleted` = b'1',
+      `updater` = '1',
+      `update_time` = NOW()
+  WHERE `menu_id` = 605071209
+    AND `deleted` = b'0';
 
   IF EXISTS (
     SELECT 1
@@ -219,7 +251,7 @@ BEGIN
     WHERE `existing`.`deleted` = b'0'
       AND `existing`.`id` NOT IN (
         605071200, 605071201, 605071202, 605071203, 605071204, 605071205, 605071206,
-        605071207, 605071208, 605071209, 605071210, 605071211, 605071212, 605071213,
+        605071207, 605071208, 605071210, 605071211, 605071212, 605071213,
         605071214, 605071215, 605071216, 605071217, 605071218, 605071219, 605071220, 605071221
       )
   ) THEN
@@ -268,11 +300,11 @@ BEGIN
   WHERE `deleted` = b'0'
     AND `id` IN (
       605071200, 605071201, 605071202, 605071203, 605071204, 605071205, 605071206,
-      605071207, 605071208, 605071209, 605071210, 605071211, 605071212, 605071213,
+      605071207, 605071208, 605071210, 605071211, 605071212, 605071213,
       605071214, 605071215, 605071216, 605071217, 605071218, 605071219, 605071220, 605071221
     );
 
-  IF (SELECT COUNT(*) FROM `tmp_form_center_menu_ids`) <> 22 THEN
+  IF (SELECT COUNT(*) FROM `tmp_form_center_menu_ids`) <> 21 THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'Missing or duplicated form center menu rows';
   END IF;
@@ -304,7 +336,8 @@ BEGIN
     '$[*]' COLUMNS (`menu_id` bigint PATH '$')
   ) AS `existing_menu`
   WHERE `package`.`deleted` = b'0'
-    AND JSON_VALID(`package`.`menu_ids`);
+    AND JSON_VALID(`package`.`menu_ids`)
+    AND CAST(`existing_menu`.`menu_id` AS UNSIGNED) <> 605071209;
 
   INSERT IGNORE INTO `tmp_form_center_package_menu_ids` (`package_id`, `menu_id`)
   SELECT

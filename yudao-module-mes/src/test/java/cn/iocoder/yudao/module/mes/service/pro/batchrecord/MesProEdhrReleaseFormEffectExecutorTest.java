@@ -9,10 +9,7 @@ import cn.iocoder.yudao.module.bpm.formcenter.model.FormControlledActionApproval
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormPolicyType;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectPrecheck;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectResult;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseApproveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRejectReqVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRespVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseSubmitReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseWithdrawReqVO;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -24,12 +21,10 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 class MesProEdhrReleaseFormEffectExecutorTest extends BaseMockitoUnitTest {
 
@@ -40,19 +35,18 @@ class MesProEdhrReleaseFormEffectExecutorTest extends BaseMockitoUnitTest {
     private MesProEdhrReleaseFormEffectExecutor executor;
 
     @Test
-    void lifecyclePreflightValidatesReleaseTransactionBeforeBpmStarts() {
-        when(releaseService.get(700L)).thenReturn(releaseResp(MesProEdhrReleaseServiceImpl.STATUS_PRECHECK_PASSED));
-
+    void lifecyclePreflightRejectsRetiredBpmReleaseBeforeBpmStarts() {
         FormBusinessEffectPrecheck precheck = executor.preflight(releaseInstance());
 
-        assertTrue(precheck.isPassed());
-        verify(releaseService).get(700L);
+        assertFalse(precheck.isPassed());
+        assertEquals("EDHR_RELEASE no longer supports BPM approval; use owner signature release submit",
+                precheck.getFailureReason());
         verify(releaseService, never()).submit(any());
         verify(releaseService, never()).approve(any());
     }
 
     @Test
-    void lifecyclePreflightRejectsWrongContextAndPendingRelease() {
+    void lifecyclePreflightRejectsWrongContextWithoutCallingDomainRelease() {
         FormActionInstance wrongContext = instance("MES", "EDHR_BATCH_EXECUTION", "VOID", "CLOSED");
         wrongContext.setFormData(releaseFormData());
 
@@ -61,55 +55,31 @@ class MesProEdhrReleaseFormEffectExecutorTest extends BaseMockitoUnitTest {
         assertFalse(wrongContextResult.isPassed());
         assertEquals("EDHR_RELEASE lifecycle adapter only accepts MES EDHR_BATCH_EXECUTION RELEASE actions",
                 wrongContextResult.getFailureReason());
-        verify(releaseService, never()).get(700L);
-
-        when(releaseService.get(700L)).thenReturn(releaseResp(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL));
-
-        FormBusinessEffectPrecheck pendingResult = executor.preflight(releaseInstance());
-
-        assertFalse(pendingResult.isPassed());
-        assertEquals("eDHR release transaction must be PRECHECK_PASSED before platform BPM starts",
-                pendingResult.getFailureReason());
-    }
-
-    @Test
-    void pendingStartedMovesReleaseTransactionToDomainPendingOnly() {
-        FormActionInstance instance = releaseInstance();
-
-        executor.onPendingApprovalStarted(instance);
-
-        ArgumentCaptor<MesProEdhrReleaseSubmitReqVO> reqCaptor =
-                ArgumentCaptor.forClass(MesProEdhrReleaseSubmitReqVO.class);
-        verify(releaseService).submit(reqCaptor.capture());
-        assertEquals(700L, reqCaptor.getValue().getReleaseTransactionId());
-        assertEquals("IDEM-EDHR-RELEASE-1", reqCaptor.getValue().getIdempotencyKey());
+        verify(releaseService, never()).submit(any());
         verify(releaseService, never()).approve(any());
     }
 
     @Test
-    void executeReleaseAppliesExistingDomainApprovalAfterBpmApprovalOnly() {
-        when(releaseService.approve(any())).thenReturn(releaseResp(MesProEdhrReleaseServiceImpl.STATUS_RELEASED));
+    void pendingStartedFailsFastWithoutMovingReleaseTransactionToApproval() {
+        FormActionInstance instance = releaseInstance();
 
-        FormBusinessEffectResult result = executor.execute(releaseInstance(), "IDEM-EDHR-RELEASE-1");
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> executor.onPendingApprovalStarted(instance));
 
-        assertTrue(result.isSuccess());
-        assertEquals("700", result.getResultRef());
-        ArgumentCaptor<MesProEdhrReleaseApproveReqVO> reqCaptor =
-                ArgumentCaptor.forClass(MesProEdhrReleaseApproveReqVO.class);
-        verify(releaseService).approve(reqCaptor.capture());
-        assertEquals(700L, reqCaptor.getValue().getReleaseTransactionId());
-        assertEquals("SIGNOFF-HASH-1", reqCaptor.getValue().getSignoffEvidenceHash());
+        assertEquals("EDHR_RELEASE no longer supports BPM approval; use owner signature release submit",
+                ex.getMessage());
+        verify(releaseService, never()).submit(any());
+        verify(releaseService, never()).approve(any());
     }
 
     @Test
-    void executeReleaseDomainFailureBecomesQueryableEffectFailure() {
-        doThrow(new IllegalStateException("release domain effect failed"))
-                .when(releaseService).approve(any());
-
+    void executeReleaseFailsFastWithoutApplyingBpmApproval() {
         FormBusinessEffectResult result = executor.execute(releaseInstance(), "IDEM-EDHR-RELEASE-1");
 
         assertFalse(result.isSuccess());
-        assertEquals("release domain effect failed", result.getFailureReason());
+        assertEquals("EDHR_RELEASE no longer supports BPM approval; use owner signature release submit",
+                result.getFailureReason());
+        verify(releaseService, never()).approve(any());
     }
 
     @Test
@@ -183,10 +153,4 @@ class MesProEdhrReleaseFormEffectExecutorTest extends BaseMockitoUnitTest {
         return formData;
     }
 
-    private MesProEdhrReleaseRespVO releaseResp(String status) {
-        return new MesProEdhrReleaseRespVO()
-                .setReleaseTransactionId(700L)
-                .setBatchExecutionId(600L)
-                .setReleaseStatus(status);
-    }
 }

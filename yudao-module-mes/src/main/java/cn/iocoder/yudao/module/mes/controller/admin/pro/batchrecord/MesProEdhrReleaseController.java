@@ -60,7 +60,7 @@ public class MesProEdhrReleaseController {
     }
 
     @PostMapping("/submit")
-    @Operation(summary = "提交 eDHR 放行审批")
+    @Operation(summary = "负责人电子签名放行 eDHR 批次")
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-release:submit')")
     public CommonResult<MesProEdhrReleaseRespVO> submit(@Valid @RequestBody MesProEdhrReleaseSubmitReqVO reqVO) {
         return success(releaseService.submit(reqVO));

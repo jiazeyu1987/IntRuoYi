@@ -142,6 +142,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatc
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ARCHIVE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ARCHIVE_REGENERATE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_CLOSE_PRECHECK_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_PENDING_VOID_ACTION_LOCKED;
@@ -368,6 +369,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Resource
     private MesProEdhrPreReleaseEditabilityService preReleaseEditabilityService;
     @Resource
+    private MesProEdhrGoldenFingerPermissionService goldenFingerPermissionService;
+    @Resource
     private FormTemplateVersionMapper formTemplateVersionMapper;
     @Resource
     private FormCenterRuntimeService formCenterRuntimeService;
@@ -411,7 +414,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
 
     private EdhrBatchExecutionRespVO toPageResp(MesProEdhrBatchExecutionDO batch) {
         try {
-            return toResp(recoverMissingRouteFormTasksBeforeRead(batch));
+            return toResp(batch);
         } catch (ServiceException ex) {
             if (!isDefaultReportRequired(ex)) {
                 throw ex;
@@ -534,6 +537,14 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 return openExistingBatch(existingBatches.get(0));
             }
             if (existingBatches.size() > 1) {
+                long routeCount = existingBatches.stream()
+                        .map(MesProEdhrBatchExecutionDO::getRouteId)
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .count();
+                if (routeCount == 1) {
+                    return openExistingBatch(existingBatches.get(0));
+                }
                 throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
             }
         }
@@ -600,7 +611,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 "SUCCESS", null, null, null);
         return result;
     }
-
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -1027,6 +1037,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (optionalWorkTask != null) {
             workTaskService.completeOptionalFillTaskBySkip(optionalWorkTask.getId(), skipReason);
         }
+        if (specialNodeSkip) {
+            workTaskService.createNextFillAfterSpecialNodeResolved(task);
+        }
         syncBatchStatus(batch);
         MesProEdhrBatchExecutionDO latest = batchExecutionMapper.selectById(task.getBatchExecutionId());
         recordOperationAudit("BATCH_EXECUTION_TASK", String.valueOf(task.getId()), "SKIP",
@@ -1072,6 +1085,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setApprovedAt(operatedAt)
                 .setSpecialPayloadJson(payload.isEmpty() ? null : payload.toJSONString());
         batchTaskMapper.updateById(task);
+        workTaskService.createNextFillAfterSpecialNodeResolved(task);
         syncBatchStatus(batch);
         MesProEdhrBatchExecutionDO latest = batchExecutionMapper.selectById(task.getBatchExecutionId());
         recordOperationAudit("BATCH_EXECUTION_TASK", String.valueOf(task.getId()), "COMPLETE",
@@ -1775,11 +1789,11 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         }
         Set<Long> templateIds = tasks.stream().map(MesProEdhrBatchExecutionTaskDO::getFormTemplateId)
                 .collect(Collectors.toSet());
-        Set<String> bindingKeys = tasks.stream().map(MesProEdhrBatchExecutionTaskDO::getFormBindingKey)
-                .collect(Collectors.toSet());
         Set<Long> instanceIds = tasks.stream().map(MesProEdhrBatchExecutionTaskDO::getFormCenterInstanceId)
                 .collect(Collectors.toSet());
-        if (templateIds.size() != 1 || bindingKeys.size() != 1 || instanceIds.contains(null)) {
+        boolean bindingKeyMissing = tasks.stream()
+                .anyMatch(task -> StrUtil.isBlank(task.getFormBindingKey()));
+        if (templateIds.size() != 1 || templateIds.contains(null) || bindingKeyMissing || instanceIds.contains(null)) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
         }
     }
@@ -1861,7 +1875,11 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             return null;
         }
         MesProEdhrPreReleaseEditabilityService.MesProEdhrPreReleaseEditability editability =
-                preReleaseEditabilityService.requireSubmittedOrdinaryEditable(execution, reqVO.getWorkTaskId());
+                hasGoldenFingerActionBypass()
+                        ? preReleaseEditabilityService.requireSubmittedOrdinaryGoldenFingerEditable(
+                        execution, reqVO.getWorkTaskId())
+                        : preReleaseEditabilityService.requireSubmittedOrdinaryEditable(
+                        execution, reqVO.getWorkTaskId());
         Long permissionScopeId = resolveTaskPermissionScopeId(task);
         requireTaskFillAbility(batch, task, editability.workTask(), permissionScopeId);
         return buildTaskOpenResp(batch, task, editability.workTask(), permissionScopeId);
@@ -1965,7 +1983,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
 
     private void requireTaskFillAbility(MesProEdhrBatchExecutionDO batch, MesProEdhrBatchExecutionTaskDO task,
                                         MesProEdhrWorkTaskDO workTask, Long permissionScopeId) {
-        if (isFillOrReworkWorkTask(workTask) && !isAssignedOrCandidate(workTask, currentUserId())) {
+        if (isFillOrReworkWorkTask(workTask)
+                && !hasGoldenFingerActionBypass()
+                && !isAssignedOrCandidate(workTask, currentUserId())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_NOT_VISIBLE);
         }
         if (permissionScopeId == null) {
@@ -1997,6 +2017,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     public EdhrBatchExecutionRespVO syncStatus(Long id) {
         MesProEdhrBatchExecutionDO batch = validateBatchExists(id);
         syncBatchStatus(batch);
+        reconcileResolvedSpecialNodeAdvance(id);
         MesProEdhrBatchExecutionDO latest = batchExecutionMapper.selectById(id);
         EdhrBatchExecutionRespVO result = toResp(latest);
         recordOperationAudit("BATCH_EXECUTION", String.valueOf(id), "SYNC",
@@ -2004,6 +2025,18 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 null, null, "mes:pro-edhr-batch-execution:update", "ALLOW",
                 "SUCCESS", null, null, null);
         return result;
+    }
+
+    private void reconcileResolvedSpecialNodeAdvance(Long batchExecutionId) {
+        batchTaskMapper.selectListByBatchExecutionId(batchExecutionId).stream()
+                .filter(this::isSpecialNode)
+                .filter(task -> SKIPPABLE_SPECIAL_NODE_TYPES.contains(resolveNodeType(task)))
+                .filter(this::isTaskApproved)
+                .sorted(Comparator.comparing(MesProEdhrBatchExecutionTaskDO::getRouteProcessSort,
+                                Comparator.nullsFirst(Integer::compareTo))
+                        .thenComparing(MesProEdhrBatchExecutionTaskDO::getId,
+                                Comparator.nullsFirst(Long::compareTo)))
+                .forEach(workTaskService::createNextFillAfterSpecialNodeResolved);
     }
 
     @Override
@@ -2117,12 +2150,18 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 || Objects.equals(batch.getStatus(), BATCH_STATUS_VOIDED)) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
         }
+        boolean goldenFingerActionBypass = hasGoldenFingerActionBypass();
         requireBatchActionUnlocked(batch.getId());
-        List<String> blockers = collectCloseBlockers(batch.getId());
+        List<String> blockers = goldenFingerActionBypass ? List.of() : collectCloseBlockers(batch.getId());
         if (!blockers.isEmpty()) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED, String.join("；", blockers));
         }
-        validateCurrentUserIsBatchOwner(batch);
+        if (!goldenFingerActionBypass) {
+            requireReleasePrecheckPassedBeforeClose(batch.getId());
+        }
+        if (!goldenFingerActionBypass) {
+            validateCurrentUserIsBatchOwner(batch);
+        }
         String aggregateHash = DigestUtil.sha256Hex(batch.getId() + ":" + reqVO.getComment());
         Long actorId = currentUserId();
         validateBatchSignaturePassword(batch, actorId, reqVO.getPassword(), "BATCH_CLOSE",
@@ -3271,9 +3310,18 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         MesProEdhrWorkTaskAssignmentRuleDO closeRule = latest.getRouteId() == null ? null
                 : workTaskAssignmentRuleMapper.selectEnabledByScopeAndType(RULE_SCOPE_TYPE_ROUTE,
                 latest.getRouteId(), WORK_TASK_TYPE_CLOSE);
-        List<String> blockers = Objects.equals(latest.getStatus(), BATCH_STATUS_CLOSED)
+        boolean goldenFingerActionBypass = hasGoldenFingerActionBypass(currentUserId);
+        List<String> blockers = goldenFingerActionBypass
+                || Objects.equals(latest.getStatus(), BATCH_STATUS_CLOSED)
                 || Objects.equals(latest.getStatus(), BATCH_STATUS_ARCHIVED) ? List.of() : collectCloseBlockers(batch.getId());
         var releaseTransaction = releaseTransactionMapper.selectByBatchExecutionId(batch.getId());
+        if (!goldenFingerActionBypass
+                && blockers.isEmpty()
+                && !Objects.equals(latest.getStatus(), BATCH_STATUS_CLOSED)
+                && !Objects.equals(latest.getStatus(), BATCH_STATUS_ARCHIVED)
+                && !isReleasePrecheckPassed(releaseTransaction)) {
+            blockers = List.of("放行预检未通过，需先执行并通过放行预检");
+        }
         String mainStage = batchStageResolver.resolveMainStageCode(latest, releaseTransaction);
         MesProEdhrBatchExecutionTaskDO currentProcessTask =
                 batchExecutionVisibilityService.resolveCurrentProcessTask(tasks);
@@ -3283,7 +3331,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         boolean pendingVoid = pendingVoidChange != null;
         boolean voidedTerminal = Objects.equals(latest.getStatus(), BATCH_STATUS_VOIDED);
         boolean pendingReleaseApproval = isReleasePendingApproval(releaseTransaction);
-        String actionLockReason = pendingVoid ? PENDING_VOID_ACTION_LOCK_REASON
+        String actionLockReason = goldenFingerActionBypass ? null : pendingVoid ? PENDING_VOID_ACTION_LOCK_REASON
                 : pendingReleaseApproval ? PENDING_RELEASE_ACTION_LOCK_REASON
                 : voidedTerminal ? VOIDED_ACTION_LOCK_REASON : null;
         return new EdhrBatchExecutionRespVO()
@@ -3321,7 +3369,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setMainStageLabel(batchStageResolver.resolveMainStageDisplayLabel(mainStage))
                 .setStageOwnerRole(batchStageResolver.resolveStageOwnerRole(mainStage))
                 .setStageBlockers(batchStageResolver.resolveStageBlockers(latest, releaseTransaction))
-                .setCanClose(actionLockReason == null && isCurrentUserCloseOwner(closeRule, currentUserId)
+                .setCanClose(actionLockReason == null
+                        && (goldenFingerActionBypass || isCurrentUserCloseOwner(closeRule, currentUserId))
                         && blockers.isEmpty() && !tasks.isEmpty()
                         && !Objects.equals(latest.getStatus(), BATCH_STATUS_CLOSED)
                         && !Objects.equals(latest.getStatus(), BATCH_STATUS_ARCHIVED))
@@ -3329,8 +3378,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                         || Objects.equals(latest.getStatus(), BATCH_STATUS_ARCHIVED))
                 )
                 .setCloseBlockers(blockers)
-                .setReleaseActionLocked(pendingReleaseApproval)
-                .setReleaseActionLockReason(pendingReleaseApproval ? PENDING_RELEASE_ACTION_LOCK_REASON : null)
+                .setReleaseActionLocked(!goldenFingerActionBypass && pendingReleaseApproval)
+                .setReleaseActionLockReason(!goldenFingerActionBypass && pendingReleaseApproval
+                        ? PENDING_RELEASE_ACTION_LOCK_REASON : null)
                 .setTasks(tasks.stream()
                         .map(task -> toTaskResp(task, taskGateMap.get(task.getId()),
                                 fillableWorkTaskMap.get(task.getId()), fillableRuleMap.get(task.getId()),
@@ -3360,16 +3410,49 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     private void requireReleaseActionUnlocked(Long batchExecutionId) {
-        if (isReleasePendingApproval(releaseTransactionMapper.selectByBatchExecutionId(batchExecutionId))) {
+        if (!hasGoldenFingerActionBypass()
+                && isReleasePendingApproval(releaseTransactionMapper.selectByBatchExecutionId(batchExecutionId))) {
             throw exception(PRO_EDHR_RELEASE_STATUS_INVALID);
         }
     }
 
     private void requireBatchActionUnlocked(Long batchExecutionId) {
+        if (hasGoldenFingerActionBypass()) {
+            return;
+        }
         if (selectPendingBatchVoidChange(batchExecutionId) != null) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_PENDING_VOID_ACTION_LOCKED);
         }
         requireReleaseActionUnlocked(batchExecutionId);
+    }
+
+    private void requireReleasePrecheckPassedBeforeClose(Long batchExecutionId) {
+        MesProEdhrReleaseTransactionDO releaseTransaction =
+                releaseTransactionMapper.selectByBatchExecutionId(batchExecutionId);
+        if (isReleasePrecheckPassed(releaseTransaction)) {
+            return;
+        }
+        throw exception(PRO_EDHR_BATCH_EXECUTION_CLOSE_PRECHECK_REQUIRED);
+    }
+
+    private boolean isReleasePrecheckPassed(MesProEdhrReleaseTransactionDO releaseTransaction) {
+        return releaseTransaction != null
+                && MesProEdhrReleaseServiceImpl.STATUS_PRECHECK_PASSED.equals(releaseTransaction.getReleaseStatus())
+                && zero(releaseTransaction.getFailedCheckCount())
+                && zero(releaseTransaction.getBlockingCheckCount());
+    }
+
+    private boolean zero(Integer value) {
+        return value == null || value == 0;
+    }
+
+    private boolean hasGoldenFingerActionBypass() {
+        return hasGoldenFingerActionBypass(currentUserId());
+    }
+
+    private boolean hasGoldenFingerActionBypass(Long userId) {
+        return goldenFingerPermissionService != null
+                && goldenFingerPermissionService.hasGoldenFingerPermission(userId);
     }
 
     private boolean isReleasePendingApproval(MesProEdhrReleaseTransactionDO releaseTransaction) {
@@ -3609,21 +3692,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (workTask == null) {
             return List.of();
         }
-        Set<Long> userIds = new LinkedHashSet<>();
-        if (StrUtil.isNotBlank(workTask.getCandidateUserSnapshot())) {
-            for (String item : workTask.getCandidateUserSnapshot().split(",")) {
-                String token = StrUtil.trim(item);
-                if (StrUtil.isBlank(token)) {
-                    continue;
-                }
-                try {
-                    userIds.add(Long.valueOf(token));
-                } catch (NumberFormatException ex) {
-                    throw new IllegalStateException("EDHR_FILLABLE_USER_SNAPSHOT_INVALID: workTaskId="
-                            + workTask.getId() + ", token=" + token, ex);
-                }
-            }
-        }
+        Set<Long> userIds = new LinkedHashSet<>(
+                MesProEdhrWorkTaskAuthorization.parseCandidateSnapshotUserIds(workTask.getCandidateUserSnapshot()));
         if (userIds.isEmpty() && workTask.getAssigneeUserId() != null) {
             userIds.add(workTask.getAssigneeUserId());
         }
@@ -3759,24 +3829,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     private boolean isAssignedOrCandidate(MesProEdhrWorkTaskDO workTask, Long currentUserId) {
-        if (currentUserId == null || currentUserId <= 0 || workTask == null) {
-            return false;
-        }
-        return Objects.equals(workTask.getAssigneeUserId(), currentUserId)
-                || containsCandidate(workTask.getCandidateUserSnapshot(), currentUserId);
-    }
-
-    private boolean containsCandidate(String candidateUserSnapshot, Long currentUserId) {
-        if (StrUtil.isBlank(candidateUserSnapshot) || currentUserId == null) {
-            return false;
-        }
-        String token = String.valueOf(currentUserId);
-        for (String item : candidateUserSnapshot.split(",")) {
-            if (Objects.equals(StrUtil.trim(item), token)) {
-                return true;
-            }
-        }
-        return false;
+        return MesProEdhrWorkTaskAuthorization.isAssignedOrCandidate(workTask, currentUserId);
     }
 
     private String roleForTaskType(String taskType) {

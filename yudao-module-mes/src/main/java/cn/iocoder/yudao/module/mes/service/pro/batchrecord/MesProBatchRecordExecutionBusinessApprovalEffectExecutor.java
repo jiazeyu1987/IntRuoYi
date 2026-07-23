@@ -62,7 +62,6 @@ public class MesProBatchRecordExecutionBusinessApprovalEffectExecutor implements
         return EXECUTOR_CODE;
     }
 
-    @Override
     public String getBpmProcessDefinitionKey() {
         return PROCESS_DEFINITION_KEY;
     }

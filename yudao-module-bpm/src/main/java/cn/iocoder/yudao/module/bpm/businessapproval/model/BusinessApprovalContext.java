@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.bpm.businessapproval.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.extern.jackson.Jacksonized;
@@ -24,5 +25,7 @@ public class BusinessApprovalContext {
     private final String reason;
     private final Map<String, List<Long>> startUserSelectAssignees;
     private final Map<String, Object> variables;
+    @JsonIgnore
+    private final Map<String, Object> transientVariables;
 
 }

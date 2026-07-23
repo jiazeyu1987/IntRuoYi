@@ -68,8 +68,10 @@ public class MesProEdhrBatchStageResolver {
                     || MesProEdhrReleaseServiceImpl.STATUS_WITHDRAWN.equals(releaseStatus)) {
                 return "RELEASE_REJECTED";
             }
-            if (MesProEdhrReleaseServiceImpl.STATUS_PRECHECK_PASSED.equals(releaseStatus)
-                    || MesProEdhrReleaseServiceImpl.STATUS_PRECHECK_FAILED.equals(releaseStatus)) {
+            if ((MesProEdhrReleaseServiceImpl.STATUS_PRECHECK_PASSED.equals(releaseStatus)
+                    || MesProEdhrReleaseServiceImpl.STATUS_PRECHECK_FAILED.equals(releaseStatus))
+                    && batch.getStatus() != null
+                    && batch.getStatus() == MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED) {
                 return "CLOSED";
             }
         }

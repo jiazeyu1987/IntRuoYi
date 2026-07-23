@@ -1,8 +1,9 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
-import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleasePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleasePrecheckReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRespVO;
@@ -10,26 +11,39 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.USER_PASSWORD_FAILED;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.Mockito.verify;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 @Import(MesProEdhrReleaseServiceImpl.class)
 class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
@@ -46,6 +60,12 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
     private MesProBatchRecordExecutionSignatureMapper signatureMapper;
     @Resource
     private MesProEdhrReleaseTransactionMapper releaseTransactionMapper;
+    @Resource
+    private MesProEdhrBatchExecutionSignatureMapper batchSignatureMapper;
+    @Resource
+    private MesProEdhrWorkTaskAssignmentRuleMapper assignmentRuleMapper;
+    @MockitoBean
+    private AdminUserApi adminUserApi;
     @MockitoBean
     private MesProEdhrWorkTaskService workTaskService;
 
@@ -93,8 +113,9 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void submitAllowsPendingApprovalWhenDhrPassesAndExternalSourcesAreNotYetIntegrated() {
+    void submitReleasesDirectlyWhenOwnerSignsAndDhrPassesAndExternalSourcesAreNotYetIntegrated() {
         MesProEdhrBatchExecutionDO batch = insertClosedBatch("BATCH-REL-DHR-PASS-SOURCE-NA");
+        insertRouteCloseOwnerRule(batch.getRouteId(), 10001L);
         MesProEdhrBatchExecutionTaskDO task = insertApprovedOrdinaryTask(batch.getId(), 7301L);
         insertCompletedExecution(task.getExecutionId(), true);
 
@@ -116,16 +137,32 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
             submitted = releaseService.submit(new MesProEdhrReleaseSubmitReqVO()
                     .setReleaseTransactionId(precheck.getReleaseTransactionId())
                     .setIdempotencyKey("submit-dhr-pass-source-na")
+                    .setPassword("owner-sign-secret")
                     .setSubmitReason("DHR 完整且外部来源未接入项按非阻塞信息项处理"));
         }
 
-        assertEquals(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL, submitted.getReleaseStatus());
+        assertEquals(MesProEdhrReleaseServiceImpl.STATUS_RELEASED, submitted.getReleaseStatus());
         assertEquals(10001L, submitted.getSubmittedBy());
+        assertEquals(10001L, submitted.getApprovedBy());
+        assertNotNull(submitted.getSubmittedAt());
+        assertNotNull(submitted.getApprovedAt());
+        assertNotNull(submitted.getApprovalSignoffEvidenceHash());
+        verify(adminUserApi).validatePassword(10001L, "owner-sign-secret");
+        verify(workTaskService, never()).createReleaseApprovalTaskAfterSubmit(any(), any());
+        List<MesProEdhrBatchExecutionSignatureDO> signatures =
+                batchSignatureMapper.selectListByBatchExecutionId(batch.getId());
+        assertEquals(1, signatures.size());
+        assertEquals("BATCH_RELEASE", signatures.get(0).getActionType());
+        assertEquals(10001L, signatures.get(0).getActorId());
+        assertEquals(Boolean.TRUE, signatures.get(0).getPasswordVerified());
+        assertFalse(signatures.get(0).getAggregateHash().isBlank());
+        assertEquals(signatures.get(0).getAggregateHash(), submitted.getApprovalSignoffEvidenceHash());
     }
 
     @Test
-    void submitAllowsPendingApprovalBeforeBatchCloseWhenDhrEvidenceIsComplete() {
+    void submitReleasesDirectlyBeforeBatchCloseWhenOwnerSignsAndDhrEvidenceIsComplete() {
         MesProEdhrBatchExecutionDO batch = insertReadyToCloseBatch("BATCH-REL-PRE-CLOSE-DHR-PASS");
+        insertRouteCloseOwnerRule(batch.getRouteId(), 10001L);
         MesProEdhrBatchExecutionTaskDO task = insertApprovedOrdinaryTask(batch.getId(), 7401L);
         insertCompletedExecution(task.getExecutionId(), true);
 
@@ -140,37 +177,85 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
             submitted = releaseService.submit(new MesProEdhrReleaseSubmitReqVO()
                     .setReleaseTransactionId(precheck.getReleaseTransactionId())
-                    .setIdempotencyKey("submit-pre-close-dhr-pass"));
+                    .setIdempotencyKey("submit-pre-close-dhr-pass")
+                    .setPassword("owner-sign-secret"));
         }
 
-        assertEquals(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL, submitted.getReleaseStatus());
+        assertEquals(MesProEdhrReleaseServiceImpl.STATUS_RELEASED, submitted.getReleaseStatus());
+        verify(workTaskService, never()).createReleaseApprovalTaskAfterSubmit(any(), any());
     }
 
     @Test
-    void submitCreatesReleaseApprovalWorkTaskViaPlatformAdapter() {
-        MesProEdhrBatchExecutionDO batch = insertClosedBatch("BATCH-REL-CREATE-APPROVAL-TASK");
+    void submitRejectsWhenCurrentUserIsNotRouteCloseOwner() {
+        MesProEdhrBatchExecutionDO batch = insertClosedBatch("BATCH-REL-NON-OWNER");
+        insertRouteCloseOwnerRule(batch.getRouteId(), 10001L);
         MesProEdhrBatchExecutionTaskDO task = insertApprovedOrdinaryTask(batch.getId(), 7501L);
         insertCompletedExecution(task.getExecutionId(), true);
         MesProEdhrReleaseRespVO precheck = releaseService.precheck(new MesProEdhrReleasePrecheckReqVO()
                 .setBatchExecutionId(batch.getId()));
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
-            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
-            releaseService.submit(new MesProEdhrReleaseSubmitReqVO()
-                    .setReleaseTransactionId(precheck.getReleaseTransactionId())
-                    .setIdempotencyKey("submit-create-release-approval-task")
-                    .setSubmitReason("提交最终放行审批"));
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10002L);
+            ServiceException exception = assertThrows(ServiceException.class,
+                    () -> releaseService.submit(new MesProEdhrReleaseSubmitReqVO()
+                            .setReleaseTransactionId(precheck.getReleaseTransactionId())
+                            .setIdempotencyKey("submit-non-owner")
+                            .setPassword("non-owner-secret")
+                            .setSubmitReason("非负责人尝试放行")));
+            assertEquals(1_040_750_435, exception.getCode());
         }
 
-        ArgumentCaptor<MesProEdhrReleaseTransactionDO> transactionCaptor =
-                ArgumentCaptor.forClass(MesProEdhrReleaseTransactionDO.class);
-        ArgumentCaptor<MesProEdhrBatchExecutionDO> batchCaptor =
-                ArgumentCaptor.forClass(MesProEdhrBatchExecutionDO.class);
-        verify(workTaskService).createReleaseApprovalTaskAfterSubmit(transactionCaptor.capture(), batchCaptor.capture());
-        assertEquals(precheck.getReleaseTransactionId(), transactionCaptor.getValue().getId());
-        assertEquals(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL,
-                transactionCaptor.getValue().getReleaseStatus());
-        assertEquals(batch.getId(), batchCaptor.getValue().getId());
+        assertEquals(MesProEdhrReleaseServiceImpl.STATUS_PRECHECK_PASSED,
+                releaseTransactionMapper.selectById(precheck.getReleaseTransactionId()).getReleaseStatus());
+        assertEquals(0, batchSignatureMapper.selectListByBatchExecutionId(batch.getId()).size());
+        verify(workTaskService, never()).createReleaseApprovalTaskAfterSubmit(any(), any());
+    }
+
+    @Test
+    void submitRejectsWhenOwnerSignaturePasswordIsMissingOrInvalid() {
+        MesProEdhrBatchExecutionDO missingPasswordBatch = insertClosedBatch("BATCH-REL-MISSING-SIGNATURE");
+        insertRouteCloseOwnerRule(missingPasswordBatch.getRouteId(), 10001L);
+        MesProEdhrBatchExecutionTaskDO missingPasswordTask =
+                insertApprovedOrdinaryTask(missingPasswordBatch.getId(), 7601L);
+        insertCompletedExecution(missingPasswordTask.getExecutionId(), true);
+        MesProEdhrReleaseRespVO missingPasswordPrecheck = releaseService.precheck(new MesProEdhrReleasePrecheckReqVO()
+                .setBatchExecutionId(missingPasswordBatch.getId()));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
+            ServiceException exception = assertThrows(ServiceException.class,
+                    () -> releaseService.submit(new MesProEdhrReleaseSubmitReqVO()
+                            .setReleaseTransactionId(missingPasswordPrecheck.getReleaseTransactionId())
+                            .setIdempotencyKey("submit-missing-owner-signature")
+                            .setPassword(" ")));
+            assertEquals(1_040_750_436, exception.getCode());
+        }
+        assertEquals(MesProEdhrReleaseServiceImpl.STATUS_PRECHECK_PASSED,
+                releaseTransactionMapper.selectById(missingPasswordPrecheck.getReleaseTransactionId()).getReleaseStatus());
+        assertEquals(0, batchSignatureMapper.selectListByBatchExecutionId(missingPasswordBatch.getId()).size());
+
+        MesProEdhrBatchExecutionDO invalidPasswordBatch = insertClosedBatch("BATCH-REL-INVALID-SIGNATURE");
+        insertRouteCloseOwnerRule(invalidPasswordBatch.getRouteId(), 10001L);
+        MesProEdhrBatchExecutionTaskDO invalidPasswordTask =
+                insertApprovedOrdinaryTask(invalidPasswordBatch.getId(), 7602L);
+        insertCompletedExecution(invalidPasswordTask.getExecutionId(), true);
+        MesProEdhrReleaseRespVO invalidPasswordPrecheck = releaseService.precheck(new MesProEdhrReleasePrecheckReqVO()
+                .setBatchExecutionId(invalidPasswordBatch.getId()));
+        doThrow(new ServiceException(USER_PASSWORD_FAILED)).when(adminUserApi).validatePassword(10001L, "wrong-pass");
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
+            ServiceException exception = assertThrows(ServiceException.class,
+                    () -> releaseService.submit(new MesProEdhrReleaseSubmitReqVO()
+                            .setReleaseTransactionId(invalidPasswordPrecheck.getReleaseTransactionId())
+                            .setIdempotencyKey("submit-invalid-owner-signature")
+                            .setPassword("wrong-pass")));
+            assertEquals(USER_PASSWORD_FAILED.getCode(), exception.getCode());
+        }
+        assertEquals(MesProEdhrReleaseServiceImpl.STATUS_PRECHECK_PASSED,
+                releaseTransactionMapper.selectById(invalidPasswordPrecheck.getReleaseTransactionId()).getReleaseStatus());
+        assertEquals(0, batchSignatureMapper.selectListByBatchExecutionId(invalidPasswordBatch.getId()).size());
+        verify(workTaskService, never()).createReleaseApprovalTaskAfterSubmit(any(), any());
     }
 
     @Test
@@ -274,6 +359,65 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                 page.getList().get(0).getReleaseStatus());
     }
 
+    @Test
+    void pageCompletedTraceIncludesReleasedClosedBatchAndTerminalStatusesBeforePagination() {
+        MesProEdhrBatchExecutionDO releasedClosedBatch = insertClosedBatch(930000L, "BATCH-TRACE-RELEASED-CLOSED");
+        releaseTransactionMapper.insert(MesProEdhrReleaseTransactionDO.builder()
+                .id(931000L)
+                .releaseCode("EDHR-REL-COMPLETED-CLOSED")
+                .batchExecutionId(releasedClosedBatch.getId())
+                .batchExecutionCode(releasedClosedBatch.getBatchExecutionCode())
+                .workOrderId(releasedClosedBatch.getWorkOrderId())
+                .workOrderCode(releasedClosedBatch.getWorkOrderCode())
+                .batchCode(releasedClosedBatch.getBatchCode())
+                .productId(releasedClosedBatch.getProductId())
+                .productCode(releasedClosedBatch.getProductCode())
+                .productName(releasedClosedBatch.getProductName())
+                .routeId(releasedClosedBatch.getRouteId())
+                .routeCode(releasedClosedBatch.getRouteCode())
+                .routeName(releasedClosedBatch.getRouteName())
+                .releaseStatus(MesProEdhrReleaseServiceImpl.STATUS_RELEASED)
+                .dhrStatus(MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS)
+                .inspectionStatus(MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS)
+                .deviationStatus(MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS)
+                .reworkStatus(MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS)
+                .scrapStatus(MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS)
+                .inventoryStatus(MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS)
+                .requiredCheckCount(6)
+                .failedCheckCount(0)
+                .blockingCheckCount(0)
+                .submittedBy(10001L)
+                .submittedAt(LocalDateTime.now())
+                .approvedBy(10001L)
+                .approvedAt(LocalDateTime.now())
+                .version(1)
+                .build());
+        MesProEdhrBatchExecutionDO archivedBatch = insertClosedBatch(930001L, "BATCH-TRACE-ARCHIVED");
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
+                .setId(archivedBatch.getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_ARCHIVED));
+        MesProEdhrBatchExecutionDO rejectedBatch = insertClosedBatch(930002L, "BATCH-TRACE-REJECTED");
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
+                .setId(rejectedBatch.getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_REJECTED));
+        insertClosedBatch(930003L, "BATCH-TRACE-STILL-EXECUTING-CLOSED");
+
+        MesProEdhrReleasePageReqVO reqVO = new MesProEdhrReleasePageReqVO()
+                .setCompletedTraceOnly(true);
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+
+        PageResult<MesProEdhrReleaseRespVO> page = releaseService.getPage(reqVO);
+        List<Long> batchIds = page.getList().stream()
+                .map(MesProEdhrReleaseRespVO::getBatchExecutionId)
+                .toList();
+
+        assertEquals(3L, page.getTotal());
+        assertTrue(batchIds.contains(releasedClosedBatch.getId()));
+        assertTrue(batchIds.contains(archivedBatch.getId()));
+        assertTrue(batchIds.contains(rejectedBatch.getId()));
+    }
+
     private MesProEdhrBatchExecutionDO insertClosedBatch(String batchCode) {
         return insertClosedBatch(null, batchCode);
     }
@@ -340,6 +484,18 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                 .build();
         batchTaskMapper.insert(task);
         return task;
+    }
+
+    private void insertRouteCloseOwnerRule(Long routeId, Long ownerUserId) {
+        assignmentRuleMapper.insert(MesProEdhrWorkTaskAssignmentRuleDO.builder()
+                .scopeType("ROUTE")
+                .scopeId(routeId)
+                .taskType(MesProEdhrWorkTaskService.TASK_TYPE_CLOSE)
+                .assigneeUserId(ownerUserId)
+                .candidateSourceType("USER")
+                .candidateSourceId(ownerUserId)
+                .enabled(Boolean.TRUE)
+                .build());
     }
 
     private void insertWaitingSpecialTask(Long batchExecutionId, String nodeType) {

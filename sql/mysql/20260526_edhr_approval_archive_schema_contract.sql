@@ -103,7 +103,7 @@ BEGIN
     `execution_id` bigint NOT NULL COMMENT '执行记录ID',
     `process_definition_key` varchar(128) NOT NULL COMMENT 'BPM流程定义Key',
     `process_definition_id` varchar(64) DEFAULT NULL COMMENT 'BPM流程定义ID',
-    `process_instance_id` varchar(64) NOT NULL COMMENT 'BPM流程实例ID',
+    `process_instance_id` varchar(64) DEFAULT NULL COMMENT 'BPM流程实例ID',
     `approval_status` varchar(32) NOT NULL COMMENT '审批状态',
     `snapshot_json` longtext NOT NULL COMMENT '审批快照JSON',
     `snapshot_hash` char(64) NOT NULL COMMENT '审批快照SHA-256',
@@ -131,6 +131,17 @@ BEGIN
     UNIQUE KEY `uk_edhr_approval_process_instance` (`tenant_id`, `process_instance_id`),
     KEY `idx_edhr_approval_status` (`tenant_id`, `approval_status`, `update_time`)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MES eDHR审批快照';
+
+  IF EXISTS (
+      SELECT 1 FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'mes_pro_batch_record_approval_snapshot'
+        AND COLUMN_NAME = 'process_instance_id'
+        AND IS_NULLABLE = 'NO'
+  ) THEN
+    ALTER TABLE `mes_pro_batch_record_approval_snapshot`
+      MODIFY COLUMN `process_instance_id` varchar(64) DEFAULT NULL COMMENT 'BPM流程实例ID';
+  END IF;
 
   IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mes_pro_batch_record_execution_signature' AND COLUMN_NAME = 'process_instance_id') THEN
     ALTER TABLE `mes_pro_batch_record_execution_signature` ADD COLUMN `process_instance_id` varchar(64) DEFAULT NULL COMMENT 'BPM流程实例ID' AFTER `signed_at`;

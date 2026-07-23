@@ -46,6 +46,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROC
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_ROUTE_BINDING_MISSING;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_SIGNATURE_ROLE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_SOURCE_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_VERSION_REQUIRED;
 import static cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper.FORM_LEVEL_ROUTE_PROCESS_ID;
 
 @Service
@@ -124,11 +125,7 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
         List<MesProEdhrProcessFormPermissionRuleDO> exactRules =
                 processFormPermissionRuleMapper.selectListByRouteProcessReportAndVersion(
                         routeProcessId, batchRecordReportId, batchRecordVersionId);
-        if (!exactRules.isEmpty() || batchRecordVersionId == null) {
-            return exactRules;
-        }
-        return processFormPermissionRuleMapper.selectListByRouteProcessReportAndVersion(
-                routeProcessId, batchRecordReportId, null);
+        return exactRules;
     }
 
     @Override
@@ -174,12 +171,8 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
                     return report == null ? null : report.getBatchRecordVersionId();
                 });
         if (batchRecordVersionId != null) {
-            MesProEdhrProcessFormPermissionRuleDO versionedRule =
-                    processFormPermissionRuleMapper.selectEnabledFillRule(
-                            FORM_LEVEL_ROUTE_PROCESS_ID, reportId, batchRecordVersionId);
-            if (versionedRule != null) {
-                return versionedRule;
-            }
+            return processFormPermissionRuleMapper.selectEnabledFillRule(
+                    FORM_LEVEL_ROUTE_PROCESS_ID, reportId, batchRecordVersionId);
         }
         return processFormPermissionRuleMapper.selectEnabledFillRule(FORM_LEVEL_ROUTE_PROCESS_ID, reportId);
     }
@@ -226,6 +219,9 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
             String reportId,
             MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule fillRule,
             List<MesProRouteFlowProcessBatchRecordDO> routeBatchRecords) {
+        Long batchRecordVersionId = requireBatchRecordVersionId(
+                resolveReportBatchRecordVersionId(reportId, routeBatchRecords),
+                FORM_LEVEL_ROUTE_PROCESS_ID, reportId);
         processFormPermissionRuleMapper.physicalDeleteByRouteProcessAndReport(
                 FORM_LEVEL_ROUTE_PROCESS_ID, reportId);
         MesProRouteFlowProcessBatchRecordDO firstBinding =
@@ -237,7 +233,7 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
                         .setSignatureRules(List.of()),
                 firstBinding, RULE_TYPE_FILL, "", null, fillRule)
                 .setRouteProcessId(FORM_LEVEL_ROUTE_PROCESS_ID)
-                .setBatchRecordVersionId(resolveReportBatchRecordVersionId(reportId, routeBatchRecords));
+                .setBatchRecordVersionId(batchRecordVersionId);
         processFormPermissionRuleMapper.insert(rule);
         return rule;
     }
@@ -245,6 +241,8 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
     private MesProEdhrProcessFormPermissionRuleRespVO saveRuleForRouteBinding(
             MesProEdhrProcessFormPermissionRuleSaveReqVO reqVO,
             MesProRouteFlowProcessBatchRecordDO routeBatchRecord) {
+        requireBatchRecordVersionId(routeBatchRecord.getBatchRecordVersionId(),
+                reqVO.getRouteProcessId(), reqVO.getBatchRecordReportId());
         processFormPermissionRuleMapper.physicalDeleteByRouteProcessReportAndVersion(
                 reqVO.getRouteProcessId(), reqVO.getBatchRecordReportId(),
                 routeBatchRecord.getBatchRecordVersionId());
@@ -267,10 +265,12 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
     private String syncRouteLevelFillerEntitlement(
             MesProEdhrProcessFormPermissionRuleSaveReqVO reqVO,
             MesProRouteFlowProcessBatchRecordDO routeBatchRecord) {
-        Long batchRecordVersionId = routeBatchRecord == null ? null : routeBatchRecord.getBatchRecordVersionId();
+        Long batchRecordVersionId = requireBatchRecordVersionId(
+                routeBatchRecord == null ? null : routeBatchRecord.getBatchRecordVersionId(),
+                reqVO.getRouteProcessId(), reqVO.getBatchRecordReportId());
         String sourceKey = "ROUTE|" + reqVO.getRouteProcessId() + "|"
                 + StrUtil.trim(reqVO.getBatchRecordReportId()) + "|"
-                + normalizeEntitlementVersionId(batchRecordVersionId);
+                + batchRecordVersionId;
         syncFillerEntitlement(sourceKey, batchRecordVersionId, reqVO.getFillRule());
         return sourceKey;
     }
@@ -279,8 +279,10 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
             String reportId,
             MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule fillRule,
             List<MesProRouteFlowProcessBatchRecordDO> routeBatchRecords) {
-        Long batchRecordVersionId = resolveReportBatchRecordVersionId(reportId, routeBatchRecords);
-        String sourceKey = "FORM|" + reportId + "|" + normalizeEntitlementVersionId(batchRecordVersionId);
+        Long batchRecordVersionId = requireBatchRecordVersionId(
+                resolveReportBatchRecordVersionId(reportId, routeBatchRecords),
+                FORM_LEVEL_ROUTE_PROCESS_ID, reportId);
+        String sourceKey = "FORM|" + reportId + "|" + batchRecordVersionId;
         syncFillerEntitlement(sourceKey, batchRecordVersionId, fillRule);
         return sourceKey;
     }
@@ -299,12 +301,12 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
         if (tenantId == null) {
             throw new IllegalStateException("tenantId is required to sync eDHR filler entitlement");
         }
-        Long normalizedVersionId = normalizeEntitlementVersionId(batchRecordVersionId);
+        Long requiredVersionId = requireBatchRecordVersionId(batchRecordVersionId, null, sourceKey);
         permissionApi.syncEntitlementClaims(SystemEntitlementSyncReqDTO.builder()
                 .tenantId(tenantId)
                 .sourceType(ENTITLEMENT_SOURCE_TYPE_FILLER)
                 .sourceKey(sourceKey)
-                .sourceVersion(String.valueOf(normalizedVersionId))
+                .sourceVersion(String.valueOf(requiredVersionId))
                 .sourceDigest(buildFillerEntitlementSourceDigest(fillRule))
                 .policyCode(ENTITLEMENT_POLICY_FILLER_MINIMAL)
                 .resolvedUserIds(resolvedUserIds)
@@ -326,8 +328,12 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
                 });
     }
 
-    private Long normalizeEntitlementVersionId(Long batchRecordVersionId) {
-        return batchRecordVersionId == null ? 0L : batchRecordVersionId;
+    private Long requireBatchRecordVersionId(Long batchRecordVersionId, Long routeProcessId, String reportId) {
+        if (batchRecordVersionId == null) {
+            throw exception(PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_VERSION_REQUIRED,
+                    routeProcessId, StrUtil.trim(reportId));
+        }
+        return batchRecordVersionId;
     }
 
     private String buildFillerEntitlementSourceDigest(

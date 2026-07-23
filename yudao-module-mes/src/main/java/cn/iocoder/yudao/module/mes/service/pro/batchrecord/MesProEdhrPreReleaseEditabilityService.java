@@ -58,6 +58,8 @@ public class MesProEdhrPreReleaseEditabilityService {
     private MesProEdhrReleaseTransactionMapper releaseTransactionMapper;
     @Resource
     private MesProEdhrWorkTaskMapper workTaskMapper;
+    @Resource
+    private MesProEdhrGoldenFingerPermissionService goldenFingerPermissionService;
 
     public MesProEdhrPreReleaseEditability requireSubmittedOrdinaryEditable(MesProBatchRecordExecutionDO execution,
                                                                             Long workTaskId) {
@@ -84,7 +86,6 @@ public class MesProEdhrPreReleaseEditabilityService {
         }
         MesProEdhrBatchExecutionTaskDO batchTask = requireRouteFormBatchTask(execution.getId());
         MesProEdhrBatchExecutionDO batch = requireMutableBatch(batchTask.getBatchExecutionId());
-        requireReleaseUnlocked(batch.getId());
         MesProEdhrWorkTaskDO workTask = validateHistoricalFillTaskForGoldenFinger(workTaskId, execution.getId(), batchTask);
         return new MesProEdhrPreReleaseEditability(true, PRE_RELEASE_EDITABLE_REASON, batch, batchTask, workTask);
     }
@@ -102,9 +103,13 @@ public class MesProEdhrPreReleaseEditabilityService {
         if (batch == null || TERMINAL_BATCH_STATUSES.contains(batch.getStatus())) {
             return MesProEdhrPreReleaseEditability.locked(null);
         }
-        MesProEdhrWorkTaskDO workTask = selectHistoricalFillTaskForCurrentUser(execution.getId(), batchTask.getId());
+        Long currentUserId = SecurityFrameworkUtils.getLoginUserId();
+        boolean goldenFingerMode = hasGoldenFingerActionBypass(currentUserId);
+        MesProEdhrWorkTaskDO workTask = goldenFingerMode
+                ? selectHistoricalFillTaskForGoldenFinger(execution.getId(), batchTask.getId())
+                : selectHistoricalFillTaskForCurrentUser(execution.getId(), batchTask.getId());
         MesProEdhrReleaseTransactionDO releaseTransaction = releaseTransactionMapper.selectByBatchExecutionId(batch.getId());
-        if (isReleasePendingApproval(releaseTransaction)) {
+        if (!goldenFingerMode && isReleasePendingApproval(releaseTransaction)) {
             return MesProEdhrPreReleaseEditability.locked(PRE_RELEASE_LOCKED_REASON, batch, batchTask, workTask);
         }
         if (workTask == null) {
@@ -219,6 +224,23 @@ public class MesProEdhrPreReleaseEditabilityService {
                 .orElse(null);
     }
 
+    private MesProEdhrWorkTaskDO selectHistoricalFillTaskForGoldenFinger(Long executionId, Long batchTaskId) {
+        List<MesProEdhrWorkTaskDO> workTasks = workTaskMapper.selectList(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
+                .eq(MesProEdhrWorkTaskDO::getExecutionId, executionId)
+                .eq(MesProEdhrWorkTaskDO::getBatchTaskId, batchTaskId)
+                .in(MesProEdhrWorkTaskDO::getTaskType,
+                        MesProEdhrWorkTaskService.TASK_TYPE_FILL,
+                        MesProEdhrWorkTaskService.TASK_TYPE_REWORK)
+                .in(MesProEdhrWorkTaskDO::getStatus, HISTORICAL_FILL_STATUSES)
+                .orderByDesc(MesProEdhrWorkTaskDO::getId));
+        return workTasks.stream().findFirst().orElse(null);
+    }
+
+    private boolean hasGoldenFingerActionBypass(Long userId) {
+        return goldenFingerPermissionService != null
+                && goldenFingerPermissionService.hasGoldenFingerPermission(userId);
+    }
+
     private Long requireLoginUserId() {
         Long currentUserId = SecurityFrameworkUtils.getLoginUserId();
         if (currentUserId == null || currentUserId <= 0) {
@@ -228,22 +250,7 @@ public class MesProEdhrPreReleaseEditabilityService {
     }
 
     private boolean isAssignedOrCandidate(MesProEdhrWorkTaskDO workTask, Long userId) {
-        return workTask != null
-                && (Objects.equals(workTask.getAssigneeUserId(), userId)
-                || containsCandidate(workTask.getCandidateUserSnapshot(), userId));
-    }
-
-    private boolean containsCandidate(String candidateUserSnapshot, Long userId) {
-        if (StrUtil.isBlank(candidateUserSnapshot) || userId == null) {
-            return false;
-        }
-        String token = userId.toString();
-        for (String item : candidateUserSnapshot.split(",")) {
-            if (Objects.equals(token, item.trim())) {
-                return true;
-            }
-        }
-        return false;
+        return MesProEdhrWorkTaskAuthorization.isAssignedOrCandidate(workTask, userId);
     }
 
     public record MesProEdhrPreReleaseEditability(boolean editable,

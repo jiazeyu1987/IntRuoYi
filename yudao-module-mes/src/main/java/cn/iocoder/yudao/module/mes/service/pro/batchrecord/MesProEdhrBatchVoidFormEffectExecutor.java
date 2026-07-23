@@ -39,7 +39,6 @@ public class MesProEdhrBatchVoidFormEffectExecutor
         return EXECUTOR_CODE;
     }
 
-    @Override
     public String getBpmProcessDefinitionKey() {
         return MesProEdhrRecordChangeServiceImpl.BATCH_EXECUTION_VOID_PROCESS_DEFINITION_KEY;
     }
@@ -125,7 +124,7 @@ public class MesProEdhrBatchVoidFormEffectExecutor
                 && "MES".equals(context.getSystemCode())
                 && "EDHR_BATCH_EXECUTION".equals(context.getObjectType())
                 && "VOID".equals(context.getActionCode())
-                && "CLOSED".equals(context.getObjectState());
+                && StrUtil.isNotBlank(context.getObjectState());
     }
 
     @Override
@@ -187,7 +186,7 @@ public class MesProEdhrBatchVoidFormEffectExecutor
                 .setBatchExecutionId(requiredBatchExecutionId(context))
                 .setReasonCategory(requiredBusinessVariableString(context, "reasonCategory"))
                 .setReasonText(requiredBusinessVariableString(context, "reasonText"))
-                .setPassword(requiredBusinessVariableString(context, "password"))
+                .setPassword(requiredBusinessTransientVariableString(context, "password"))
                 .setComment(optionalBusinessVariableString(context, "comment"));
     }
 
@@ -251,7 +250,7 @@ public class MesProEdhrBatchVoidFormEffectExecutor
                 || !"MES".equals(context.getSystemCode())
                 || !"EDHR_BATCH_EXECUTION".equals(context.getObjectType())
                 || !"VOID".equals(context.getActionCode())
-                || !"CLOSED".equals(context.getObjectState())) {
+                || StrUtil.isBlank(context.getObjectState())) {
             throw businessContextInvalid(
                     "EDHR_BATCH_VOID business approval only accepts MES EDHR_BATCH_EXECUTION VOID actions");
         }
@@ -296,6 +295,15 @@ public class MesProEdhrBatchVoidFormEffectExecutor
         }
         String text = String.valueOf(value);
         return text.isBlank() ? null : text;
+    }
+
+    private String requiredBusinessTransientVariableString(BusinessApprovalContext context, String key) {
+        Object value = context.getTransientVariables() == null ? null : context.getTransientVariables().get(key);
+        String text = value == null ? null : String.valueOf(value);
+        if (text == null || text.isBlank()) {
+            throw businessContextInvalid("Missing eDHR batch void transient business approval variable: " + key);
+        }
+        return text;
     }
 
     private Long requiredBusinessActorUserId(Long actorUserId, String fieldName) {

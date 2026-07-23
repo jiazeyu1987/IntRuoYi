@@ -19,20 +19,25 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseCheckItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseCheckItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionEventMapper;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import com.alibaba.fastjson.JSON;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -50,8 +55,10 @@ import java.util.stream.Collectors;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_RELEASE_IDEMPOTENCY_KEY_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_RELEASE_OWNER_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_RELEASE_PRECHECK_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_RELEASE_REASON_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_RELEASE_SIGNATURE_PASSWORD_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_RELEASE_SIGNOFF_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_RELEASE_STATUS_INVALID;
 
@@ -92,6 +99,10 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     private static final String MODULE_QMS = "QMS";
     private static final String MODULE_MES = "MES";
     private static final String MODULE_WMS = "WMS";
+    private static final String RULE_SCOPE_TYPE_ROUTE = "ROUTE";
+    private static final String CANDIDATE_SOURCE_TYPE_USER = "USER";
+    private static final String ACTION_BATCH_RELEASE = "BATCH_RELEASE";
+    private static final String SIGNATURE_MODE_PASSWORD = "PASSWORD";
 
     @Resource
     private MesProEdhrBatchExecutionMapper batchExecutionMapper;
@@ -102,11 +113,17 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     @Resource
     private MesProBatchRecordExecutionSignatureMapper executionSignatureMapper;
     @Resource
+    private MesProEdhrBatchExecutionSignatureMapper batchSignatureMapper;
+    @Resource
     private MesProEdhrReleaseTransactionMapper releaseTransactionMapper;
     @Resource
     private MesProEdhrReleaseCheckItemMapper releaseCheckItemMapper;
     @Resource
     private MesProEdhrReleaseTransactionEventMapper releaseTransactionEventMapper;
+    @Resource
+    private MesProEdhrWorkTaskAssignmentRuleMapper workTaskAssignmentRuleMapper;
+    @Resource
+    private AdminUserApi adminUserApi;
     @Resource
     private MesProEdhrWorkTaskService workTaskService;
 
@@ -262,22 +279,32 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
 
         MesProEdhrReleaseTransactionDO transaction = requireTransaction(reqVO.getReleaseTransactionId());
         requirePrecheckPassed(transaction);
+        MesProEdhrBatchExecutionDO batch = requireBatchExecution(transaction.getBatchExecutionId());
         String fromStatus = transaction.getReleaseStatus();
         LocalDateTime occurredAt = now();
         Long actorUserId = SecurityFrameworkUtils.getLoginUserId();
-        String reason = StrUtil.blankToDefault(StrUtil.trim(reqVO.getSubmitReason()), "提交放行审批");
+        requireReleaseOwner(batch, actorUserId);
+        String password = requireReleaseSignaturePassword(reqVO.getPassword());
+        adminUserApi.validatePassword(actorUserId, password);
+        String reason = StrUtil.blankToDefault(StrUtil.trim(reqVO.getSubmitReason()), "负责人电子签名放行");
+        String signoffEvidenceHash = recordReleaseSignature(batch, actorUserId, password, reason,
+                idempotencyKey, occurredAt);
 
         releaseTransactionMapper.updateById(new MesProEdhrReleaseTransactionDO()
                 .setId(transaction.getId())
-                .setReleaseStatus(STATUS_PENDING_APPROVAL)
+                .setReleaseStatus(STATUS_RELEASED)
                 .setSubmitIdempotencyKey(idempotencyKey)
                 .setSubmittedBy(actorUserId)
-                .setSubmittedAt(occurredAt));
+                .setSubmittedAt(occurredAt)
+                .setApprovalIdempotencyKey(idempotencyKey)
+                .setApprovedBy(actorUserId)
+                .setApprovedAt(occurredAt)
+                .setApprovalSignoffEvidenceHash(signoffEvidenceHash)
+                .setApprovalOpinion(reason));
         transaction = releaseTransactionMapper.selectById(transaction.getId());
-        workTaskService.createReleaseApprovalTaskAfterSubmit(transaction, requireBatchExecution(transaction.getBatchExecutionId()));
-        recordTransactionEvent(transaction, EVENT_TYPE_SUBMIT, fromStatus, STATUS_PENDING_APPROVAL,
-                actorUserId, reason, null, idempotencyKey, null, occurredAt);
-        return toResp(requireBatchExecution(transaction.getBatchExecutionId()), transaction);
+        recordTransactionEvent(transaction, EVENT_TYPE_SUBMIT, fromStatus, STATUS_RELEASED,
+                actorUserId, reason, null, idempotencyKey, signoffEvidenceHash, occurredAt);
+        return toResp(batch, transaction);
     }
 
     @Override
@@ -399,6 +426,8 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         batchReqVO.setBatchCode(reqVO.getBatchCode());
         batchReqVO.setProductCode(reqVO.getProductCode());
         batchReqVO.setStatuses(reqVO.getBatchExecutionStatuses());
+        batchReqVO.setExcludeStatuses(reqVO.getExcludeBatchExecutionStatuses());
+        batchReqVO.setCompletedTraceOnly(reqVO.getCompletedTraceOnly());
         batchReqVO.setCreateTime(reqVO.getCreateTime());
         return batchReqVO;
     }
@@ -410,9 +439,23 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     }
 
     private boolean batchExecutionStatusMatches(MesProEdhrReleasePageReqVO reqVO, MesProEdhrReleaseRespVO item) {
+        List<Integer> excludedStatuses = reqVO.getExcludeBatchExecutionStatuses();
+        if (excludedStatuses != null && excludedStatuses.contains(item.getBatchExecutionStatus())) {
+            return false;
+        }
         List<Integer> expectedStatuses = reqVO.getBatchExecutionStatuses();
-        return expectedStatuses == null || expectedStatuses.isEmpty()
-                || expectedStatuses.contains(item.getBatchExecutionStatus());
+        if (expectedStatuses != null && !expectedStatuses.isEmpty()
+                && !expectedStatuses.contains(item.getBatchExecutionStatus())) {
+            return false;
+        }
+        if (Boolean.TRUE.equals(reqVO.getCompletedTraceOnly())) {
+            return STATUS_RELEASED.equals(item.getReleaseStatus())
+                    || Objects.equals(item.getBatchExecutionStatus(),
+                    MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_ARCHIVED)
+                    || Objects.equals(item.getBatchExecutionStatus(),
+                    MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_REJECTED);
+        }
+        return true;
     }
 
     private boolean matches(String expected, String actual) {
@@ -479,6 +522,14 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
             throw exception(PRO_EDHR_RELEASE_SIGNOFF_REQUIRED);
         }
         return signoffEvidenceHash;
+    }
+
+    private String requireReleaseSignaturePassword(String rawPassword) {
+        String password = StrUtil.trim(rawPassword);
+        if (StrUtil.isBlank(password)) {
+            throw exception(PRO_EDHR_RELEASE_SIGNATURE_PASSWORD_REQUIRED);
+        }
+        return password;
     }
 
     private String requireIdempotencyKey(String rawIdempotencyKey) {
@@ -604,6 +655,71 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 .eq(MesProBatchRecordExecutionSignatureDO::getFieldAuditRevision, execution.getFieldAuditRevision())
                 .eq(MesProBatchRecordExecutionSignatureDO::getFieldAuditHeadHash, execution.getFieldAuditHeadHash())
                 .eq(MesProBatchRecordExecutionSignatureDO::getCellValuesHash, execution.getCellValuesHash())) > 0;
+    }
+
+    private void requireReleaseOwner(MesProEdhrBatchExecutionDO batch, Long actorUserId) {
+        MesProEdhrWorkTaskAssignmentRuleDO closeRule = batch.getRouteId() == null ? null
+                : workTaskAssignmentRuleMapper.selectEnabledByScopeAndType(RULE_SCOPE_TYPE_ROUTE,
+                batch.getRouteId(), MesProEdhrWorkTaskService.TASK_TYPE_CLOSE);
+        if (isCurrentUserCloseOwner(closeRule, actorUserId)) {
+            return;
+        }
+        throw exception(PRO_EDHR_RELEASE_OWNER_INVALID, actorUserId);
+    }
+
+    private boolean isCurrentUserCloseOwner(MesProEdhrWorkTaskAssignmentRuleDO closeRule, Long actorUserId) {
+        if (closeRule == null || actorUserId == null) {
+            return false;
+        }
+        if (Objects.equals(closeRule.getAssigneeUserId(), actorUserId)) {
+            return true;
+        }
+        String sourceType = StrUtil.blankToDefault(closeRule.getCandidateSourceType(), CANDIDATE_SOURCE_TYPE_USER);
+        return Objects.equals(sourceType, CANDIDATE_SOURCE_TYPE_USER)
+                && Objects.equals(closeRule.getCandidateSourceId(), actorUserId);
+    }
+
+    private String recordReleaseSignature(MesProEdhrBatchExecutionDO batch,
+                                          Long actorUserId,
+                                          String password,
+                                          String reason,
+                                          String idempotencyKey,
+                                          LocalDateTime signedAt) {
+        String aggregateHash = DigestUtil.sha256Hex(String.join("|",
+                String.valueOf(batch.getId()),
+                ACTION_BATCH_RELEASE,
+                String.valueOf(actorUserId),
+                idempotencyKey,
+                StrUtil.nullToEmpty(reason),
+                String.valueOf(signedAt)));
+        String selectedTimeAuditHash = DigestUtil.sha256Hex(String.join("|",
+                MesProBatchRecordExecutionSignatureService.SIGNATURE_TIME_POLICY_VERSION,
+                String.valueOf(batch.getId()),
+                ACTION_BATCH_RELEASE,
+                String.valueOf(actorUserId),
+                String.valueOf(signedAt),
+                MesProBatchRecordExecutionSignatureService.SIGNATURE_TIME_MODE_SERVER,
+                String.valueOf(signedAt),
+                StrUtil.EMPTY,
+                StrUtil.EMPTY,
+                StrUtil.EMPTY));
+        batchSignatureMapper.insert(MesProEdhrBatchExecutionSignatureDO.builder()
+                .batchExecutionId(batch.getId())
+                .actorId(actorUserId)
+                .actorName(String.valueOf(actorUserId))
+                .actionType(ACTION_BATCH_RELEASE)
+                .signatureMode(SIGNATURE_MODE_PASSWORD)
+                .passwordVerified(Boolean.TRUE)
+                .comment(reason)
+                .signedAt(signedAt)
+                .signatureDisplayAt(signedAt)
+                .signatureTimeMode(MesProBatchRecordExecutionSignatureService.SIGNATURE_TIME_MODE_SERVER)
+                .selectedTimePolicyVersion(MesProBatchRecordExecutionSignatureService.SIGNATURE_TIME_POLICY_VERSION)
+                .selectedTimeAuditHash(selectedTimeAuditHash)
+                .signatureChallengeHash(DigestUtil.sha256Hex(batch.getId() + ":" + password))
+                .aggregateHash(aggregateHash)
+                .build());
+        return aggregateHash;
     }
 
     private MesProEdhrReleaseCheckItemDO buildSourceNotIntegratedItem(Long releaseTransactionId,

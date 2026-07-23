@@ -41,7 +41,7 @@ public class MesProBatchRecordLossReportNormalizer implements MesProBatchRecordF
                                     1, MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT, false),
                             MesProBatchRecordGenericDetailFormNormalizer.DetailCellSpec.fillable(
                                     1, MesProBatchRecordReportShapeRules.INPUT_TYPE_TEXTAREA, false),
-                            MesProBatchRecordGenericDetailFormNormalizer.DetailCellSpec.trailingUnderlineChoices(
+                            MesProBatchRecordGenericDetailFormNormalizer.DetailCellSpec.reviewedTrailingUnderlineChoices(
                                     LOSS_REPORT_DISPOSAL_LABEL_TEXT + "______________",
                                     3,
                                     MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT),

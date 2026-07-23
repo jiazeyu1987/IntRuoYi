@@ -26,6 +26,10 @@ public class MesProEdhrReleasePageReqVO extends PageParam {
 
     private List<Integer> batchExecutionStatuses;
 
+    private List<Integer> excludeBatchExecutionStatuses;
+
+    private Boolean completedTraceOnly;
+
     private String releaseStatus;
 
     private String dhrStatus;

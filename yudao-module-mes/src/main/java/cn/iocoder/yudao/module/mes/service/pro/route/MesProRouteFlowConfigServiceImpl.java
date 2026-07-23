@@ -80,6 +80,8 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLO
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_IDENTITY_AMBIGUOUS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_IDENTITY_NOT_FOUND;
 
 @Service
 @Validated
@@ -118,6 +120,11 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT,
             MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL,
             MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH);
+
+    private enum RouteVersionBatchBindingReadStrategy {
+        SNAPSHOT,
+        CURRENT_PROCESS_SETTINGS
+    }
 
     @Resource
     private MesProRouteMapper routeMapper;
@@ -161,7 +168,12 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         if (routeVersionId != null) {
             MesProRouteVersionDO routeVersion = requireReadableRouteVersion(routeVersionId, routeId);
             if (isReadableCandidate(routeVersion)) {
-                return getCandidateRouteFlowProcessConfigList(routeVersion, flowConfigType);
+                return getRouteVersionSnapshotFlowProcessConfigList(
+                        routeVersion, flowConfigType, resolveCandidateBatchBindingReadStrategy(routeVersion));
+            }
+            if (isActiveRouteVersion(routeVersion)) {
+                return getRouteVersionSnapshotFlowProcessConfigList(
+                        routeVersion, flowConfigType, RouteVersionBatchBindingReadStrategy.SNAPSHOT);
             }
         }
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(routeId);
@@ -245,9 +257,10 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         return result;
     }
 
-    private List<MesProRouteFlowProcessConfigRespVO> getCandidateRouteFlowProcessConfigList(
+    private List<MesProRouteFlowProcessConfigRespVO> getRouteVersionSnapshotFlowProcessConfigList(
             MesProRouteVersionDO routeVersion,
-            MesProRouteFlowConfigTypeEnum flowConfigType) {
+            MesProRouteFlowConfigTypeEnum flowConfigType,
+            RouteVersionBatchBindingReadStrategy batchBindingReadStrategy) {
         JSONObject configSnapshots = resolveCandidateConfigSnapshots(routeVersion);
         List<MesProRouteProcessDO> routeProcesses = parseCandidateRouteProcessesFromConfigSnapshots(routeVersion, configSnapshots);
         Map<Long, MesProRouteFlowProcessConfigSaveReqVO> configMap = parseCandidateUseConfigMap(
@@ -257,8 +270,21 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         Map<Long, MesProProcessDO> processMap = convertMap(
                 processMapper.selectBatchIds(convertSet(routeProcesses, MesProRouteProcessDO::getProcessId)),
                 MesProProcessDO::getId);
+        boolean readCurrentBatchBindings = batchBindingReadStrategy
+                == RouteVersionBatchBindingReadStrategy.CURRENT_PROCESS_SETTINGS;
+        List<MesProRouteFlowProcessBatchRecordDO> dynamicBatchRecords =
+                readCurrentBatchBindings && flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH
+                        ? selectCurrentOwnedBatchRecords(routeVersion.getRouteId(), flowConfigType)
+                        : Collections.emptyList();
+        Map<Long, List<MesProRouteFlowProcessBatchRecordDO>> dynamicBatchRecordMap =
+                readCurrentBatchBindings && flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH
+                        ? groupCurrentBatchRecordsBySnapshotRouteProcessId(
+                                routeVersion, routeProcesses, processMap, dynamicBatchRecords)
+                        : Collections.emptyMap();
         Map<String, MesProBatchRecordReportDO> reportMap = loadReportMap(
-                collectCandidateBatchReportIds(flowConfigType, configMap));
+                readCurrentBatchBindings
+                        ? collectBatchReportIds(dynamicBatchRecords)
+                        : collectCandidateBatchReportIds(flowConfigType, configMap));
         List<MesProRouteFlowProcessConfigRespVO> result = new ArrayList<>(routeProcesses.size());
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             MesProProcessDO process = processMap.get(routeProcess.getProcessId());
@@ -279,16 +305,130 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             vo.setProductionQuantityFactor(config == null
                     ? DEFAULT_PRODUCTION_QUANTITY_FACTOR
                     : resolveProductionQuantityFactor(routeProcess.getId(), config.getProductionQuantityFactor()));
-            vo.setBatchRecordReports(flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH && config != null
-                    ? toCandidateBatchRecordRespList(config, reportMap)
-                    : Collections.emptyList());
-            vo.setFormBindings(flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH && config != null
-                    ? toCandidateFormBindingRespList(config)
-                    : Collections.emptyList());
+            if (flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH && readCurrentBatchBindings) {
+                List<MesProRouteFlowProcessBatchRecordDO> records = dynamicBatchRecordMap.getOrDefault(
+                        routeProcess.getId(), Collections.emptyList());
+                vo.setBatchRecordReports(toBatchRecordRespList(records, reportMap));
+                vo.setFormBindings(toFormBindingRespList(records));
+            } else {
+                vo.setBatchRecordReports(flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH && config != null
+                        ? toCandidateBatchRecordRespList(config, reportMap)
+                        : Collections.emptyList());
+                vo.setFormBindings(flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH && config != null
+                        ? toCandidateFormBindingRespList(config)
+                        : Collections.emptyList());
+            }
             vo.setRemark(config == null ? null : config.getRemark());
             result.add(vo);
         }
         return result;
+    }
+
+    private RouteVersionBatchBindingReadStrategy resolveCandidateBatchBindingReadStrategy(
+            MesProRouteVersionDO routeVersion) {
+        if (MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(routeVersion.getLifecycleStatus())) {
+            return RouteVersionBatchBindingReadStrategy.CURRENT_PROCESS_SETTINGS;
+        }
+        return RouteVersionBatchBindingReadStrategy.SNAPSHOT;
+    }
+
+    private List<MesProRouteFlowProcessBatchRecordDO> selectCurrentOwnedBatchRecords(
+            Long routeId,
+            MesProRouteFlowConfigTypeEnum flowConfigType) {
+        if (flowConfigType != MesProRouteFlowConfigTypeEnum.BATCH) {
+            return Collections.emptyList();
+        }
+        MesProRouteFlowConfigDO flowConfig =
+                routeFlowConfigMapper.selectByRouteIdAndUseType(routeId, flowConfigType.getType());
+        Map<Long, MesProRouteFlowProcessConfigDO> configByRouteProcessId =
+                routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(routeId, flowConfigType.getType()).stream()
+                        .filter(config -> MesProRouteFlowContextMatcher.isProcessConfigOwnedBy(
+                                flowConfig, config, routeId, flowConfigType.getType()))
+                        .collect(Collectors.toMap(MesProRouteFlowProcessConfigDO::getRouteProcessId,
+                                config -> config, (left, right) -> left, LinkedHashMap::new));
+        return routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(routeId, flowConfigType.getType()).stream()
+                .filter(record -> isOwnedByProcessConfig(record, configByRouteProcessId.get(record.getRouteProcessId()),
+                        routeId, flowConfigType.getType()))
+                .toList();
+    }
+
+    private Map<Long, List<MesProRouteFlowProcessBatchRecordDO>> groupCurrentBatchRecordsBySnapshotRouteProcessId(
+            MesProRouteVersionDO routeVersion,
+            List<MesProRouteProcessDO> snapshotRouteProcesses,
+            Map<Long, MesProProcessDO> snapshotProcessMap,
+            List<MesProRouteFlowProcessBatchRecordDO> currentBatchRecords) {
+        if (CollUtil.isEmpty(currentBatchRecords)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, Long> currentToSnapshotRouteProcessIdMap =
+                buildCurrentToSnapshotRouteProcessIdMap(routeVersion, snapshotRouteProcesses, snapshotProcessMap);
+        Map<Long, List<MesProRouteFlowProcessBatchRecordDO>> result = new LinkedHashMap<>();
+        for (MesProRouteFlowProcessBatchRecordDO record : currentBatchRecords) {
+            Long snapshotRouteProcessId = currentToSnapshotRouteProcessIdMap.get(record.getRouteProcessId());
+            if (snapshotRouteProcessId == null) {
+                continue;
+            }
+            result.computeIfAbsent(snapshotRouteProcessId, key -> new ArrayList<>()).add(record);
+        }
+        return result;
+    }
+
+    private Map<Long, Long> buildCurrentToSnapshotRouteProcessIdMap(
+            MesProRouteVersionDO routeVersion,
+            List<MesProRouteProcessDO> snapshotRouteProcesses,
+            Map<Long, MesProProcessDO> snapshotProcessMap) {
+        Map<Long, Long> routeProcessIdMap = new LinkedHashMap<>();
+        Map<String, MesProRouteProcessDO> snapshotRouteProcessByIdentity = new LinkedHashMap<>();
+        for (MesProRouteProcessDO snapshotRouteProcess : snapshotRouteProcesses) {
+            routeProcessIdMap.put(snapshotRouteProcess.getId(), snapshotRouteProcess.getId());
+            String processIdentity = requireProcessIdentity(
+                    routeVersion.getRouteId(), snapshotRouteProcess, snapshotProcessMap.get(snapshotRouteProcess.getProcessId()));
+            MesProRouteProcessDO existing = snapshotRouteProcessByIdentity.putIfAbsent(processIdentity, snapshotRouteProcess);
+            if (existing != null) {
+                throw exception(PRO_ROUTE_PROCESS_IDENTITY_AMBIGUOUS,
+                        routeVersion.getRouteId(), snapshotRouteProcess.getProcessId(), processIdentity,
+                        List.of(existing.getId(), snapshotRouteProcess.getId()));
+            }
+        }
+
+        List<MesProRouteProcessDO> currentRouteProcesses = routeProcessMapper.selectListByRouteId(routeVersion.getRouteId());
+        Map<Long, MesProProcessDO> currentProcessMap = convertMap(
+                processMapper.selectBatchIds(convertSet(currentRouteProcesses, MesProRouteProcessDO::getProcessId)),
+                MesProProcessDO::getId);
+        Map<String, List<MesProRouteProcessDO>> currentRouteProcessesByIdentity = new LinkedHashMap<>();
+        for (MesProRouteProcessDO currentRouteProcess : currentRouteProcesses) {
+            String processIdentity = requireProcessIdentity(
+                    routeVersion.getRouteId(), currentRouteProcess, currentProcessMap.get(currentRouteProcess.getProcessId()));
+            currentRouteProcessesByIdentity
+                    .computeIfAbsent(processIdentity, key -> new ArrayList<>())
+                    .add(currentRouteProcess);
+        }
+
+        for (Map.Entry<String, MesProRouteProcessDO> entry : snapshotRouteProcessByIdentity.entrySet()) {
+            List<MesProRouteProcessDO> currentMatches = currentRouteProcessesByIdentity.get(entry.getKey());
+            if (CollUtil.isEmpty(currentMatches)) {
+                continue;
+            }
+            if (currentMatches.size() > 1) {
+                throw exception(PRO_ROUTE_PROCESS_IDENTITY_AMBIGUOUS,
+                        routeVersion.getRouteId(), entry.getValue().getProcessId(), entry.getKey(),
+                        currentMatches.stream().map(MesProRouteProcessDO::getId).toList());
+            }
+            routeProcessIdMap.put(currentMatches.get(0).getId(), entry.getValue().getId());
+        }
+        return routeProcessIdMap;
+    }
+
+    private String requireProcessIdentity(Long routeId, MesProRouteProcessDO routeProcess, MesProProcessDO process) {
+        String processCode = process == null ? null : StrUtil.trim(process.getCode());
+        if (StrUtil.isBlank(processCode)) {
+            throw exception(PRO_ROUTE_PROCESS_IDENTITY_NOT_FOUND,
+                    routeId,
+                    routeProcess == null ? null : routeProcess.getProcessId(),
+                    routeProcess == null ? null : routeProcess.getId(),
+                    processCode);
+        }
+        return processCode;
     }
 
     private JSONObject resolveCandidateConfigSnapshots(MesProRouteVersionDO routeVersion) {
@@ -388,7 +528,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         reqVO.setEnabled(config.getBoolean("enabled"));
         reqVO.setExecutionMode(config.getString("executionMode"));
         reqVO.setProductionQuantityFactor(config.getBigDecimal("productionQuantityFactor"));
-        reqVO.setBatchRecordReports(Collections.emptyList());
+        reqVO.setBatchRecordReports(parseCandidateBatchRecordReports(config));
         reqVO.setFormBindings(parseCandidateFormBindings(config));
         reqVO.setRemark(config.getString("remark"));
         result.put(routeProcessId, reqVO);
@@ -531,6 +671,17 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                 .filter(StrUtil::isNotBlank)
                 .forEach(reportIds::add);
         return reportIds;
+    }
+
+    private Set<String> collectBatchReportIds(List<MesProRouteFlowProcessBatchRecordDO> records) {
+        if (CollUtil.isEmpty(records)) {
+            return Collections.emptySet();
+        }
+        return records.stream()
+                .map(MesProRouteFlowProcessBatchRecordDO::getBatchRecordReportId)
+                .map(StrUtil::trim)
+                .filter(StrUtil::isNotBlank)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     private List<MesProRouteFlowBatchRecordRespVO> toCandidateBatchRecordRespList(

@@ -94,21 +94,7 @@ public class MesProEdhrBatchTaskVisibilityService {
     }
 
     private boolean isAssignedOrCandidate(MesProEdhrWorkTaskDO workTask, Long currentUserId) {
-        return Objects.equals(workTask.getAssigneeUserId(), currentUserId)
-                || containsCandidate(workTask.getCandidateUserSnapshot(), currentUserId);
-    }
-
-    private boolean containsCandidate(String candidateUserSnapshot, Long currentUserId) {
-        if (StrUtil.isBlank(candidateUserSnapshot)) {
-            return false;
-        }
-        String token = String.valueOf(currentUserId);
-        for (String item : candidateUserSnapshot.split(",")) {
-            if (Objects.equals(StrUtil.trim(item), token)) {
-                return true;
-            }
-        }
-        return false;
+        return MesProEdhrWorkTaskAuthorization.isAssignedOrCandidate(workTask, currentUserId);
     }
 
     private boolean matchesRule(MesProEdhrWorkTaskAssignmentRuleDO rule, Long currentUserId) {

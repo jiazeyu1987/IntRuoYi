@@ -153,33 +153,33 @@ class MesProRouteFlowConfigServiceImplTest {
     }
 
     @Test
-    void getRouteFlowProcessConfigList_shouldReadActiveVersionWhenRouteVersionIdIsActive() {
+    void getRouteFlowProcessConfigList_shouldReadActiveVersionSnapshotWhenRouteVersionIdIsActive() {
         MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
-        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
-                .id(100L).routeId(10L).processId(1000L).sort(1).build();
-        MesProRouteFlowConfigDO flowConfig = MesProRouteFlowConfigDO.builder()
-                .id(800L).routeId(10L).useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
-                .enabled(Boolean.TRUE).build();
-        MesProRouteFlowProcessConfigDO processConfig = MesProRouteFlowProcessConfigDO.builder()
-                .id(901L)
-                .routeFlowConfigId(800L)
+        MesProRouteVersionDO publishedVersion = MesProRouteVersionDO.builder()
+                .id(100L)
                 .routeId(10L)
-                .routeProcessId(100L)
-                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
-                .enabled(Boolean.TRUE)
-                .productionQuantityFactor(BigDecimal.ONE)
+                .active(Boolean.TRUE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 10,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "nodes": [
+                                {"routeProcessId": 100, "processId": 1000, "sort": 1, "keyFlag": true, "checkFlag": false}
+                              ]
+                            },
+                            "batchUseConfigs": [
+                              {"routeProcessId": 100, "enabled": true, "productionQuantityFactor": 1}
+                            ]
+                          }
+                        }
+                        """)
                 .build();
         when(routeMapper.selectById(10L)).thenReturn(route);
-        when(routeVersionMapper.selectById(100L)).thenReturn(activeRouteVersion(100L));
-        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
+        when(routeVersionMapper.selectById(100L)).thenReturn(publishedVersion);
         doReturn(List.of(MesProProcessDO.builder().id(1000L).code("P1000").name("生效工序").build()))
                 .when(processMapper).selectBatchIds(anyCollection());
-        when(routeFlowConfigMapper.selectByRouteIdAndUseType(
-                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(flowConfig);
-        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
-                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(List.of(processConfig));
-        when(routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(
-                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(List.of());
 
         List<MesProRouteFlowProcessConfigRespVO> result =
                 service.getRouteFlowProcessConfigList(
@@ -189,6 +189,8 @@ class MesProRouteFlowConfigServiceImplTest {
         assertEquals(100L, result.get(0).getRouteProcessId());
         assertEquals("P1000", result.get(0).getProcessCode());
         assertEquals("生效工序", result.get(0).getProcessName());
+        verify(routeFlowProcessBatchRecordMapper, never()).selectListByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType());
         verify(routeCandidateConfigService, never()).saveConfigSnapshot(any(), any(), any());
     }
 
@@ -280,14 +282,14 @@ class MesProRouteFlowConfigServiceImplTest {
     }
 
     @Test
-    void getRouteFlowProcessConfigList_shouldPreserveCandidateFormBindingFillerFields() {
+    void getRouteFlowProcessConfigList_shouldPreservePublishedSnapshotFormBindingFillerFields() {
         MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
         when(routeMapper.selectById(10L)).thenReturn(route);
         when(routeVersionMapper.selectById(1002L)).thenReturn(MesProRouteVersionDO.builder()
                 .id(1002L)
                 .routeId(10L)
-                .active(Boolean.FALSE)
-                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .active(Boolean.TRUE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE)
                 .routeSnapshotJson("""
                         {
                           "routeId": 10,
@@ -343,6 +345,286 @@ class MesProRouteFlowConfigServiceImplTest {
         assertEquals("USERS", binding.getCandidateSourceType());
         assertEquals(List.of(9001L), binding.getCandidateSourceIds());
         assertEquals(List.of("张三"), binding.getCandidateSourceNames());
+    }
+
+    @Test
+    void getRouteFlowProcessConfigList_shouldReadCurrentProcessSettingFormBindingsForDraftVersion() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteFlowConfigDO flowConfig = MesProRouteFlowConfigDO.builder()
+                .id(800L)
+                .routeId(10L)
+                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .enabled(Boolean.TRUE)
+                .build();
+        MesProRouteFlowProcessConfigDO processConfig = MesProRouteFlowProcessConfigDO.builder()
+                .id(901L)
+                .routeFlowConfigId(800L)
+                .routeId(10L)
+                .routeProcessId(100L)
+                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .enabled(Boolean.TRUE)
+                .productionQuantityFactor(BigDecimal.ONE)
+                .build();
+        MesProRouteFlowProcessBatchRecordDO currentBinding = MesProRouteFlowProcessBatchRecordDO.builder()
+                .id(9901L)
+                .routeFlowProcessConfigId(901L)
+                .routeId(10L)
+                .routeProcessId(100L)
+                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .formBindingKey("FB-LIVE")
+                .formTemplateId(2002L)
+                .formTemplateNameSnapshot("工序设置当前生产记录")
+                .lastPublishedTemplateVersionId(3002L)
+                .lastPublishedTemplateVersionNo("V2")
+                .instanceScope("PROCESS")
+                .recordCategory("BATCH_RECORD")
+                .validationProfile("CONTROLLED_BATCH")
+                .candidateSourceType("USERS")
+                .candidateSourceIds("9002")
+                .candidateSourceNames("[\"李四\"]")
+                .reportSort(1)
+                .build();
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeVersionMapper.selectById(1002L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(1002L)
+                .routeId(10L)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 10,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "nodes": [
+                                {"routeProcessId": 100, "processId": 1000, "sort": 1, "keyFlag": true, "checkFlag": false}
+                              ]
+                            },
+                            "batchUseConfigs": [
+                              {"routeProcessId": 100, "enabled": true, "productionQuantityFactor": 1}
+                            ]
+                          }
+                        }
+                        """)
+                .build());
+        doReturn(List.of(MesProProcessDO.builder().id(1000L).code("P1000").name("清洗工序").build()))
+                .when(processMapper).selectBatchIds(anyCollection());
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(flowConfig);
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(List.of(processConfig));
+        when(routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(List.of(currentBinding));
+
+        List<MesProRouteFlowProcessConfigRespVO> result =
+                service.getRouteFlowProcessConfigList(
+                        10L, MesProRouteFlowConfigTypeEnum.BATCH.getType(), 1002L);
+
+        assertEquals(1, result.size());
+        assertEquals(1, result.get(0).getFormBindings().size());
+        var binding = result.get(0).getFormBindings().get(0);
+        assertEquals("FB-LIVE", binding.getFormBindingKey());
+        assertEquals(2002L, binding.getFormTemplateId());
+        assertEquals("工序设置当前生产记录", binding.getFormTemplateName());
+        assertEquals("PROCESS", binding.getInstanceScope());
+        assertEquals("USERS", binding.getCandidateSourceType());
+        assertEquals(List.of(9002L), binding.getCandidateSourceIds());
+        assertEquals(List.of("李四"), binding.getCandidateSourceNames());
+    }
+
+    @Test
+    void getRouteFlowProcessConfigList_shouldMapCurrentProcessSettingBindingsByProcessIdentityForDraftVersion() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteFlowConfigDO flowConfig = MesProRouteFlowConfigDO.builder()
+                .id(800L)
+                .routeId(10L)
+                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .enabled(Boolean.TRUE)
+                .build();
+        MesProRouteProcessDO currentRouteProcess = MesProRouteProcessDO.builder()
+                .id(200L).routeId(10L).processId(2000L).sort(1)
+                .keyFlag(Boolean.TRUE).checkFlag(Boolean.FALSE).build();
+        MesProRouteFlowProcessConfigDO currentProcessConfig = MesProRouteFlowProcessConfigDO.builder()
+                .id(902L)
+                .routeFlowConfigId(800L)
+                .routeId(10L)
+                .routeProcessId(200L)
+                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .enabled(Boolean.TRUE)
+                .productionQuantityFactor(BigDecimal.ONE)
+                .build();
+        MesProRouteFlowProcessBatchRecordDO currentBinding = MesProRouteFlowProcessBatchRecordDO.builder()
+                .id(9902L)
+                .routeFlowProcessConfigId(902L)
+                .routeId(10L)
+                .routeProcessId(200L)
+                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .formBindingKey("FB-LIVE-DRIFT")
+                .formTemplateId(2003L)
+                .formTemplateNameSnapshot("当前清洗工序生产记录")
+                .instanceScope("PROCESS")
+                .recordCategory("BATCH_RECORD")
+                .validationProfile("CONTROLLED_BATCH")
+                .reportSort(1)
+                .build();
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeVersionMapper.selectById(1002L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(1002L)
+                .routeId(10L)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 10,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "nodes": [
+                                {"routeProcessId": 100, "processId": 1000, "sort": 1, "keyFlag": true, "checkFlag": false}
+                              ]
+                            },
+                            "batchUseConfigs": [
+                              {"routeProcessId": 100, "enabled": true, "productionQuantityFactor": 1}
+                            ]
+                          }
+                        }
+                        """)
+                .build());
+        doReturn(List.of(MesProProcessDO.builder().id(1000L).code("P-CLEAN").name("清洗工序").build()))
+                .when(processMapper).selectBatchIds(argThat(ids -> ids != null && ids.contains(1000L)));
+        doReturn(List.of(MesProProcessDO.builder().id(2000L).code("P-CLEAN").name("清洗工序").build()))
+                .when(processMapper).selectBatchIds(argThat(ids -> ids != null && ids.contains(2000L)));
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(currentRouteProcess));
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(flowConfig);
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(List.of(currentProcessConfig));
+        when(routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(List.of(currentBinding));
+
+        List<MesProRouteFlowProcessConfigRespVO> result =
+                service.getRouteFlowProcessConfigList(
+                        10L, MesProRouteFlowConfigTypeEnum.BATCH.getType(), 1002L);
+
+        assertEquals(1, result.size());
+        assertEquals(100L, result.get(0).getRouteProcessId());
+        assertEquals(1, result.get(0).getFormBindings().size());
+        var binding = result.get(0).getFormBindings().get(0);
+        assertEquals("FB-LIVE-DRIFT", binding.getFormBindingKey());
+        assertEquals(2003L, binding.getFormTemplateId());
+        assertEquals("当前清洗工序生产记录", binding.getFormTemplateName());
+    }
+
+    @Test
+    void getRouteFlowProcessConfigList_shouldReadSnapshotFormBindingsForPendingApprovalVersion() {
+        assertReviewCandidateVersionReadsSnapshotFormBinding(
+                MesProRouteVersionLifecycleServiceImpl.STATUS_PENDING_APPROVAL, 160L);
+    }
+
+    @Test
+    void getRouteFlowProcessConfigList_shouldReadSnapshotFormBindingsForReadyToPublishVersion() {
+        assertReviewCandidateVersionReadsSnapshotFormBinding(
+                MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH, 170L);
+    }
+
+    private void assertReviewCandidateVersionReadsSnapshotFormBinding(String lifecycleStatus, Long routeVersionId) {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteFlowConfigDO flowConfig = MesProRouteFlowConfigDO.builder()
+                .id(800L)
+                .routeId(10L)
+                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .enabled(Boolean.TRUE)
+                .build();
+        MesProRouteFlowProcessConfigDO processConfig = MesProRouteFlowProcessConfigDO.builder()
+                .id(901L)
+                .routeFlowConfigId(800L)
+                .routeId(10L)
+                .routeProcessId(100L)
+                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .enabled(Boolean.TRUE)
+                .productionQuantityFactor(BigDecimal.ONE)
+                .build();
+        MesProRouteFlowProcessBatchRecordDO currentBinding = MesProRouteFlowProcessBatchRecordDO.builder()
+                .id(9901L)
+                .routeFlowProcessConfigId(901L)
+                .routeId(10L)
+                .routeProcessId(100L)
+                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .formBindingKey("FB-LIVE")
+                .formTemplateId(2002L)
+                .formTemplateNameSnapshot("工序设置当前生产记录")
+                .lastPublishedTemplateVersionId(3002L)
+                .lastPublishedTemplateVersionNo("V2")
+                .instanceScope("PROCESS")
+                .recordCategory("BATCH_RECORD")
+                .validationProfile("CONTROLLED_BATCH")
+                .candidateSourceType("USERS")
+                .candidateSourceIds("9002")
+                .candidateSourceNames("[\"李四\"]")
+                .reportSort(1)
+                .build();
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeVersionMapper.selectById(routeVersionId)).thenReturn(MesProRouteVersionDO.builder()
+                .id(routeVersionId)
+                .routeId(10L)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(lifecycleStatus)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 10,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "nodes": [
+                                {"routeProcessId": 100, "processId": 1000, "sort": 1, "keyFlag": true, "checkFlag": false}
+                              ]
+                            },
+                            "batchUseConfigs": [
+                              {
+                                "routeProcessId": 100,
+                                "enabled": true,
+                                "productionQuantityFactor": 1,
+                                "formBindings": [
+                                  {
+                                    "formBindingKey": "FB-SNAPSHOT",
+                                    "formTemplateId": 2001,
+                                    "formTemplateName": "提交时生产记录",
+                                    "lastPublishedTemplateVersionId": 3001,
+                                    "lastPublishedTemplateVersionNo": "V1",
+                                    "instanceScope": "PROCESS",
+                                    "recordCategory": "BATCH_RECORD",
+                                    "validationProfile": "CONTROLLED_BATCH",
+                                    "candidateSourceType": "USERS",
+                                    "candidateSourceIds": [9001],
+                                    "candidateSourceNames": ["张三"],
+                                    "reportSort": 1
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                        """)
+                .build());
+        doReturn(List.of(MesProProcessDO.builder().id(1000L).code("P1000").name("清洗工序").build()))
+                .when(processMapper).selectBatchIds(anyCollection());
+        lenient().when(routeFlowConfigMapper.selectByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(flowConfig);
+        lenient().when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(List.of(processConfig));
+        lenient().when(routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(List.of(currentBinding));
+
+        List<MesProRouteFlowProcessConfigRespVO> result =
+                service.getRouteFlowProcessConfigList(
+                        10L, MesProRouteFlowConfigTypeEnum.BATCH.getType(), routeVersionId);
+
+        assertEquals(1, result.size());
+        assertEquals(1, result.get(0).getFormBindings().size());
+        var binding = result.get(0).getFormBindings().get(0);
+        assertEquals("FB-SNAPSHOT", binding.getFormBindingKey());
+        assertEquals(2001L, binding.getFormTemplateId());
+        assertEquals("提交时生产记录", binding.getFormTemplateName());
+        assertEquals(List.of(9001L), binding.getCandidateSourceIds());
+        verify(routeFlowProcessBatchRecordMapper, never()).selectListByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType());
     }
 
     @Test

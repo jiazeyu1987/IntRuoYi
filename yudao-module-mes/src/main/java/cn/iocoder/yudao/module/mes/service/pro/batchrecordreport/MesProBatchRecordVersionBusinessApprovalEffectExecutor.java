@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
 public class MesProBatchRecordVersionBusinessApprovalEffectExecutor implements BusinessApprovalEffectExecutor {
 
     public static final String EXECUTOR_CODE = "MES_BATCH_RECORD_VERSION_PUBLISH";
+    public static final String PROCESS_DEFINITION_KEY = "mes-batch-record-version-approval-v1";
     private static final String OBJECT_TYPE = "BATCH_RECORD_VERSION";
     private static final String ACTION_CODE = "PUBLISH";
     private static final String STATUS_PRECHECK_PASSED = "PRECHECK_PASSED";
@@ -42,6 +43,10 @@ public class MesProBatchRecordVersionBusinessApprovalEffectExecutor implements B
     @Override
     public String getExecutorCode() {
         return EXECUTOR_CODE;
+    }
+
+    public String getBpmProcessDefinitionKey() {
+        return PROCESS_DEFINITION_KEY;
     }
 
     @Override

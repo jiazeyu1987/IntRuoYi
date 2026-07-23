@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormPolicyRespVO;
+import cn.iocoder.yudao.module.bpm.dal.dataobject.businessapproval.BusinessApprovalPolicyDO;
+import cn.iocoder.yudao.module.bpm.dal.mysql.businessapproval.BusinessApprovalPolicyMapper;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionPolicyMapper;
 import cn.iocoder.yudao.module.bpm.formcenter.runtime.FormCenterRuntimeService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
@@ -88,6 +90,8 @@ class MesProRouteVersionPublishProjectionServiceTest {
     private FormCenterRuntimeService formCenterRuntimeService;
     @Mock
     private FormActionPolicyMapper formActionPolicyMapper;
+    @Mock
+    private BusinessApprovalPolicyMapper businessApprovalPolicyMapper;
     @Mock
     private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
 
@@ -229,6 +233,8 @@ class MesProRouteVersionPublishProjectionServiceTest {
         policy.setId(9901L);
         when(formActionPolicyMapper.selectPublishedByAction(any(), any(), any(), any(), any(), any()))
                 .thenReturn(List.of());
+        when(businessApprovalPolicyMapper.selectPublishedByAction(any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of());
         when(formCenterRuntimeService.savePolicy(any())).thenReturn(policy);
 
         service.projectCandidate(candidate);
@@ -302,6 +308,13 @@ class MesProRouteVersionPublishProjectionServiceTest {
         assertEquals("ANY_ONE", ruleCaptor.getValue().getCompletionPolicy());
         assertEquals(Integer.MAX_VALUE, ruleCaptor.getValue().getDueMinutes());
         verify(formCenterRuntimeService).publishPolicy(9901L);
+        ArgumentCaptor<BusinessApprovalPolicyDO> businessPolicyCaptor =
+                ArgumentCaptor.forClass(BusinessApprovalPolicyDO.class);
+        verify(businessApprovalPolicyMapper).insert(businessPolicyCaptor.capture());
+        assertEquals("EDHR_RF_2002_FB-001", businessPolicyCaptor.getValue().getActionCode());
+        assertEquals("DIRECT", businessPolicyCaptor.getValue().getPolicyMode());
+        assertEquals("MES_EDHR_ROUTE_FORM_FILL", businessPolicyCaptor.getValue().getEffectExecutorCode());
+        assertEquals("PUBLISHED", businessPolicyCaptor.getValue().getStatus());
     }
 
     @Test

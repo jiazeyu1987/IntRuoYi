@@ -557,7 +557,7 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void saveChanges_goldenFingerStillRejectsPendingReleaseLock() {
+    void saveChanges_goldenFingerBypassesPendingReleaseLock() {
         String beforeJson = JsonUtils.toJsonString(List.of(Map.of(
                 "rowIndex", 1,
                 "columnIndex", 2,
@@ -577,17 +577,23 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
                 .setReleaseStatus(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL));
         String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(beforeJson);
         grantGoldenFingerPermission(99L);
+        mockFieldChangeSignature();
 
-        ServiceException exception = assertThrows(ServiceException.class,
-                () -> fieldAuditService.saveChanges(saveCommand(execution, beforeHash,
-                        "idem-golden-finger-pending-release", new BigDecimal("36.6"),
+        MesProBatchRecordExecutionFieldAuditSaveResult result = fieldAuditService.saveChanges(
+                saveCommand(execution, beforeHash, "idem-golden-finger-pending-release", new BigDecimal("36.6"),
                         MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
                                 MesProBatchRecordExecutionFieldAuditValueType.NUMBER, new BigDecimal("36.6")))
-                        .setWorkTaskId(workTask.getId())));
-        assertEquals(PRO_EDHR_RELEASE_STATUS_INVALID.getCode(), exception.getCode());
+                        .setWorkTaskId(workTask.getId()));
 
-        verify(signatureService, never()).recordFieldChangeSignature(any());
-        assertTrue(batchMapper.selectList().isEmpty());
+        assertNotNull(result.getAuditBatchId());
+        assertEquals(1, result.getChangedFieldCount());
+        verify(signatureService).attachFieldChangeSignature(any());
+        verify(operationAuditService).record(argThat(audit ->
+                "FIELD_CHANGE".equals(audit.getOperationType())
+                        && MesProEdhrGoldenFingerPermissionService.PERMISSION.equals(audit.getPermissionCode())
+                        && "ALLOW_GOLDEN_FINGER".equals(audit.getPermissionDecision())
+                        && audit.getMetadataJson() != null
+                        && audit.getMetadataJson().contains("ACTION_LOCKS")));
     }
 
     @Test
