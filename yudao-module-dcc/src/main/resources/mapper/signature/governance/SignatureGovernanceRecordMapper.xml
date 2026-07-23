@@ -75,7 +75,8 @@
                 CONVERT(sig.signature_image_status_snapshot USING utf8mb4) AS signature_image_status_snapshot,
                 CONVERT(sig.signature_image_verified_status USING utf8mb4) AS signature_image_verified_status,
                 CONVERT('DccControlledFileDetail' USING utf8mb4) AS detail_route_name,
-                CONVERT(CONCAT('/dcc/controlled-file/detail?id=', sig.controlled_file_id) USING utf8mb4) AS detail_path
+                CONVERT(CONCAT('/dcc/controlled-file/detail/', sig.controlled_file_id,
+                    '?viewer=1&amp;from=signature-governance') USING utf8mb4) AS detail_path
             FROM dcc_controlled_file_signature sig
             LEFT JOIN dcc_controlled_file file
               ON file.id = sig.controlled_file_id
@@ -349,7 +350,8 @@
                 CONVERT(sig.signature_image_status_snapshot USING utf8mb4) AS signature_image_status_snapshot,
                 CONVERT(sig.signature_image_verified_status USING utf8mb4) AS signature_image_verified_status,
                 CONVERT('DccControlledFileDetail' USING utf8mb4) AS detail_route_name,
-                CONVERT(CONCAT('/dcc/controlled-file/detail?id=', sig.controlled_file_id) USING utf8mb4) AS detail_path
+                CONVERT(CONCAT('/dcc/controlled-file/detail/', sig.controlled_file_id,
+                    '?viewer=1&amp;from=signature-governance') USING utf8mb4) AS detail_path
             FROM dcc_controlled_file_signature sig
             LEFT JOIN dcc_controlled_file file
               ON file.id = sig.controlled_file_id

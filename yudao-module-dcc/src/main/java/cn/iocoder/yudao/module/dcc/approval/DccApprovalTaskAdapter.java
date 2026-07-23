@@ -31,6 +31,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -42,6 +43,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
 
     private static final String PROCESS_DEFINITION_KEY = "dcc-controlled-file-approval";
     private static final String SOURCE_TASK_TYPE = "DCC_CONTROLLED_FILE_TASK";
+    private static final String APPROVAL_CENTER_VIEWER_FROM = "approval-center";
     private static final Set<ApprovalTaskViewType> SUPPORTED_VIEWS = Set.of(
             ApprovalTaskViewType.TODO,
             ApprovalTaskViewType.DONE
@@ -205,6 +207,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
                 .taskCreatedAt(toLocalDateTime(task.getCreateTime()))
                 .requiresSignature(Boolean.TRUE)
                 .detailRoute("/dcc/controlled-file/detail/" + businessKey)
+                .detailQuery(approvalCenterViewerDetailQuery())
                 .availableActions(Set.of("PROCESS_IN_MODULE"))
                 .capabilities(CAPABILITIES)
                 .build();
@@ -241,6 +244,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
                         FlowableUtils.getTaskReason(task)))
                 .requiresSignature(Boolean.TRUE)
                 .detailRoute("/dcc/controlled-file/detail/" + businessKey)
+                .detailQuery(approvalCenterViewerDetailQuery())
                 .availableActions(Set.of("PROCESS_IN_MODULE"))
                 .capabilities(CAPABILITIES)
                 .build();
@@ -271,9 +275,17 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
                         FlowableUtils.getTaskReason(task)))
                 .requiresSignature(Boolean.TRUE)
                 .detailRoute("/dcc/controlled-file/detail/" + businessKey)
+                .detailQuery(approvalCenterViewerDetailQuery())
                 .availableActions(Set.of("PROCESS_IN_MODULE"))
                 .capabilities(CAPABILITIES)
                 .build();
+    }
+
+    private static Map<String, String> approvalCenterViewerDetailQuery() {
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("viewer", "1");
+        query.put("from", APPROVAL_CENTER_VIEWER_FROM);
+        return query;
     }
 
     private ApprovalTaskTimelineEntry toTimelineEntry(HistoricTaskInstance task, String businessKey) {

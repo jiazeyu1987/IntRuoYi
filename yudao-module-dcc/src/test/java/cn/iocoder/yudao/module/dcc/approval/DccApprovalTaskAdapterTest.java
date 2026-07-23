@@ -94,6 +94,7 @@ class DccApprovalTaskAdapterTest {
         assertEquals(Boolean.FALSE, summary.getBusinessDeleted());
         assertEquals(Boolean.TRUE, summary.getRequiresSignature());
         assertEquals("/dcc/controlled-file/detail/6001", summary.getDetailRoute());
+        assertEquals(Map.of("viewer", "1", "from", "approval-center"), summary.getDetailQuery());
 
         ArgumentCaptor<BpmTaskPageReqVO> captor = ArgumentCaptor.forClass(BpmTaskPageReqVO.class);
         verify(bpmTaskService).getTaskTodoPage(eq(100L), captor.capture());
@@ -220,6 +221,7 @@ class DccApprovalTaskAdapterTest {
         assertEquals(ApprovalTaskReviewResult.APPROVE, summary.getApprovalResult());
         assertEquals(Boolean.TRUE, summary.getRequiresSignature());
         assertEquals("/dcc/controlled-file/detail/6002", summary.getDetailRoute());
+        assertEquals(Map.of("viewer", "1", "from", "approval-center"), summary.getDetailQuery());
 
         ArgumentCaptor<BpmTaskPageReqVO> captor = ArgumentCaptor.forClass(BpmTaskPageReqVO.class);
         verify(bpmTaskService).getTaskDonePage(eq(100L), captor.capture());
@@ -273,6 +275,7 @@ class DccApprovalTaskAdapterTest {
         assertEquals("DELETED", summary.getBusinessStatus());
         assertEquals(Boolean.TRUE, summary.getBusinessDeleted());
         assertEquals("/dcc/controlled-file/detail/6009", summary.getDetailRoute());
+        assertEquals(Map.of("viewer", "1", "from", "approval-center"), summary.getDetailQuery());
     }
 
     @Test

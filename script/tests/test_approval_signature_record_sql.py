@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -81,3 +82,13 @@ def test_unified_signature_record_mapper_includes_bpm_review_signatures():
     assert "sig.signature_image_id AS signature_image_id" in text
     assert "CONVERT(sig.signature_image_sha256 USING utf8mb4) AS signature_image_sha256" in text
     assert "PASSWORD_VERIFIED" in text
+
+
+def test_unified_signature_record_mapper_routes_dcc_records_to_viewer_detail():
+    text = read(SIGNATURE_RECORD_MAPPER)
+    assert re.search(
+        r"CONCAT\('/dcc/controlled-file/detail/',\s*sig\.controlled_file_id,\s*"
+        r"'\?viewer=1&amp;from=signature-governance'\)",
+        text,
+    )
+    assert "CONCAT('/dcc/controlled-file/detail?id=', sig.controlled_file_id)" not in text
