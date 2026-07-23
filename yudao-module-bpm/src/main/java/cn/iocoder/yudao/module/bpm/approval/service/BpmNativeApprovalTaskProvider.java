@@ -29,6 +29,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Component
 public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
@@ -41,10 +43,15 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
             "BATCH_RECORD_VERSION_APPROVAL";
     private static final String EDHR_BATCH_EXECUTION_VOID_BUSINESS_TYPE =
             "EDHR_BATCH_EXECUTION_VOID";
+    private static final String MES_ROUTE_VERSION_PUBLISH_BUSINESS_TYPE =
+            "MES_ROUTE_VERSION_PUBLISH";
     private static final String BATCH_RECORD_VERSION_DETAIL_ROUTE =
             "/mes/pro/batch-record-form-list";
     private static final String EDHR_RECORD_CHANGE_DETAIL_ROUTE =
             "/mes/pro/feedback/edhr-change";
+    private static final String ROUTE_VERSION_DETAIL_ROUTE_PREFIX =
+            "/mes/pro/route/edit/";
+    private static final Pattern TEMPLATE_PLACEHOLDER_PATTERN = Pattern.compile("\\$\\{([^}]+)}");
     private static final Set<ApprovalTaskViewType> SUPPORTED_VIEWS = Set.of(
             ApprovalTaskViewType.TODO,
             ApprovalTaskViewType.DONE,
@@ -337,21 +344,81 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
     }
 
     private static String resolveBusinessTitle(String fallback, Map<String, Object> variables) {
-        if (variables == null || variables.isEmpty()
-                || !Objects.equals(BATCH_RECORD_VERSION_APPROVAL_BUSINESS_TYPE,
-                asText(variables.get("businessType")))) {
-            return fallback;
+        if (variables == null || variables.isEmpty()) {
+            return sanitizeBusinessTitle(fallback, null);
         }
+        String businessType = asText(variables.get("businessType"));
+        if (Objects.equals(BATCH_RECORD_VERSION_APPROVAL_BUSINESS_TYPE, businessType)) {
+            return resolveBatchRecordVersionTitle(variables);
+        }
+        if (Objects.equals(MES_ROUTE_VERSION_PUBLISH_BUSINESS_TYPE, businessType)) {
+            return resolveRouteVersionPublishTitle(variables);
+        }
+        return sanitizeBusinessTitle(fallback, variables);
+    }
+
+    private static String resolveBatchRecordVersionTitle(Map<String, Object> variables) {
         String batchRecordName = asText(variables.get("batchRecordName"));
         String versionNo = asText(variables.get("versionNo"));
         StringBuilder title = new StringBuilder("批记录升版");
-        if (batchRecordName != null && !batchRecordName.isBlank()) {
-            title.append(' ').append(batchRecordName);
+        if (hasText(batchRecordName)) {
+            title.append(' ').append(batchRecordName.trim());
         }
-        if (versionNo != null && !versionNo.isBlank()) {
-            title.append(' ').append(versionNo);
+        if (hasText(versionNo)) {
+            title.append(' ').append(versionNo.trim());
         }
         return title.toString();
+    }
+
+    private static String resolveRouteVersionPublishTitle(Map<String, Object> variables) {
+        String routeDisplay = firstText(variables.get("routeName"), variables.get("routeCode"),
+                variables.get("routeId"), variables.get("objectId"));
+        String versionNo = firstText(variables.get("routeVersionNo"), variables.get("objectVersion"));
+        StringBuilder title = new StringBuilder("工艺路线发布");
+        if (hasText(routeDisplay)) {
+            title.append(' ').append(routeDisplay.trim());
+        }
+        if (hasText(versionNo)) {
+            title.append(' ').append(versionNo.trim());
+        }
+        return title.toString();
+    }
+
+    private static String sanitizeBusinessTitle(String fallback, Map<String, Object> variables) {
+        String title = asText(fallback);
+        if (!hasText(title)) {
+            return "BPM 审批";
+        }
+        if (!title.contains("${")) {
+            return title;
+        }
+        String resolved = replaceTemplatePlaceholders(title, variables);
+        if (hasText(resolved) && !resolved.contains("${")) {
+            return resolved.trim();
+        }
+        String businessType = variables == null ? null : asText(variables.get("businessType"));
+        String businessKey = variables == null ? null : firstText(variables.get("businessKey"),
+                variables.get("objectId"));
+        StringBuilder sanitized = new StringBuilder("BPM 审批");
+        if (hasText(businessType)) {
+            sanitized.append(' ').append(businessType.trim());
+        }
+        if (hasText(businessKey)) {
+            sanitized.append(' ').append(businessKey.trim());
+        }
+        return sanitized.toString();
+    }
+
+    private static String replaceTemplatePlaceholders(String template, Map<String, Object> variables) {
+        Matcher matcher = TEMPLATE_PLACEHOLDER_PATTERN.matcher(template);
+        StringBuilder resolved = new StringBuilder();
+        while (matcher.find()) {
+            String variableName = matcher.group(1);
+            String value = variables == null ? null : asText(variables.get(variableName));
+            matcher.appendReplacement(resolved, Matcher.quoteReplacement(hasText(value) ? value.trim() : ""));
+        }
+        matcher.appendTail(resolved);
+        return resolved.toString().replaceAll("\\s+", " ").trim();
     }
 
     private static String resolveDecisionDetailRoute(Map<String, Object> variables) {
@@ -364,6 +431,10 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
         }
         if (Objects.equals(EDHR_BATCH_EXECUTION_VOID_BUSINESS_TYPE, businessType)) {
             return EDHR_RECORD_CHANGE_DETAIL_ROUTE;
+        }
+        if (Objects.equals(MES_ROUTE_VERSION_PUBLISH_BUSINESS_TYPE, businessType)) {
+            String routeId = asText(variables.get("routeId"));
+            return hasText(routeId) ? ROUTE_VERSION_DETAIL_ROUTE_PREFIX + routeId.trim() : null;
         }
         return null;
     }
@@ -399,6 +470,18 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
             putIfPresent(query, "reasonCategory", variables.get("reasonCategory"));
             putIfPresent(query, "reasonText", variables.get("reasonText"));
             putIfPresent(query, "processInstanceId", processInstanceId);
+            return query;
+        }
+        if (Objects.equals(MES_ROUTE_VERSION_PUBLISH_BUSINESS_TYPE, businessType)) {
+            putIfPresent(query, "businessType", businessType);
+            putIfPresent(query, "routeId", variables.get("routeId"));
+            putIfPresent(query, "routeVersionId", firstText(variables.get("routeVersionId"),
+                    variables.get("objectId")));
+            putIfPresent(query, "routeVersionNo", firstText(variables.get("routeVersionNo"),
+                    variables.get("objectVersion")));
+            putIfPresent(query, "routeVersionStatus", "PENDING_APPROVAL");
+            putIfPresent(query, "tab", "flow");
+            putIfPresent(query, "processInstanceId", processInstanceId);
         }
         return query;
     }
@@ -413,6 +496,20 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
 
     private static String asText(Object value) {
         return value == null ? null : String.valueOf(value);
+    }
+
+    private static String firstText(Object... values) {
+        for (Object value : values) {
+            String text = asText(value);
+            if (hasText(text)) {
+                return text.trim();
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 
     private static String requireText(String value, String message) {

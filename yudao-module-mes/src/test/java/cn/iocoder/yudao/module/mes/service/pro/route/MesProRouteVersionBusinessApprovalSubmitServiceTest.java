@@ -19,6 +19,8 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -77,6 +79,12 @@ class MesProRouteVersionBusinessApprovalSubmitServiceTest {
         assertEquals("PUBLISH", context.getActionCode());
         assertEquals(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT, context.getObjectState());
         assertEquals(501L, context.getApplicantUserId());
+        Map<String, Object> variables = context.getVariables();
+        assertEquals(9001L, variables.get("routeId"));
+        assertEquals(1002L, variables.get("routeVersionId"));
+        assertEquals("V2", variables.get("routeVersionNo"));
+        assertEquals("RT-001", variables.get("routeCode"));
+        assertEquals("球囊扩张压力泵工艺路线", variables.get("routeName"));
         assertSame(pending, result);
 
         InOrder order = inOrder(workflowService, businessApprovalOrchestrator);
@@ -139,6 +147,13 @@ class MesProRouteVersionBusinessApprovalSubmitServiceTest {
                 .active(Boolean.FALSE)
                 .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
                 .sourceRouteVersionId(1001L)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 9001,
+                          "routeCode": "RT-001",
+                          "routeName": "球囊扩张压力泵工艺路线"
+                        }
+                        """)
                 .build();
     }
 

@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -139,6 +140,42 @@ class BpmNativeApprovalTaskProviderTest {
         assertEquals("8001", summary.getDecisionDetailQuery().get("sourceVersionId"));
         assertEquals("V4.0", summary.getDecisionDetailQuery().get("sourceVersionNo"));
         assertEquals("pi-batch-version-detail", summary.getDecisionDetailQuery().get("processInstanceId"));
+    }
+
+    @Test
+    void pageTodoMapsRouteVersionPublishVariablesToReadableTitleAndRouteDetail() {
+        Task task = mock(Task.class);
+        when(task.getId()).thenReturn("task-route-version-detail");
+        when(task.getName()).thenReturn("${routeName}发布审批");
+        when(task.getTaskDefinitionKey()).thenReturn("routeVersionPublishApprove");
+        when(task.getProcessInstanceId()).thenReturn("pi-route-version-detail");
+        when(task.getCreateTime()).thenReturn(new Date(1782180000000L));
+        when(task.getProcessVariables()).thenReturn(Map.of(
+                "businessType", "MES_ROUTE_VERSION_PUBLISH",
+                "objectId", "1002",
+                "objectVersion", "V2",
+                "routeId", 9001L,
+                "routeVersionId", 1002L,
+                "routeVersionNo", "V2",
+                "routeCode", "RT-001",
+                "routeName", "球囊扩张压力泵工艺路线"));
+        when(taskService.getTaskTodoPage(eq(100L), any(BpmTaskPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(task), 1L));
+
+        ApprovalTaskSummary summary = provider.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.BPM, "工艺路线", 1, 10)).getList().get(0);
+
+        assertEquals("工艺路线发布 球囊扩张压力泵工艺路线 V2", summary.getBusinessTitle());
+        assertFalse(summary.getBusinessTitle().contains("${"));
+        assertEquals("/bpm/process-instance/detail", summary.getDetailRoute());
+        assertEquals("/mes/pro/route/edit/9001", summary.getDecisionDetailRoute());
+        assertEquals("MES_ROUTE_VERSION_PUBLISH", summary.getDecisionDetailQuery().get("businessType"));
+        assertEquals("9001", summary.getDecisionDetailQuery().get("routeId"));
+        assertEquals("1002", summary.getDecisionDetailQuery().get("routeVersionId"));
+        assertEquals("V2", summary.getDecisionDetailQuery().get("routeVersionNo"));
+        assertEquals("PENDING_APPROVAL", summary.getDecisionDetailQuery().get("routeVersionStatus"));
+        assertEquals("flow", summary.getDecisionDetailQuery().get("tab"));
+        assertEquals("pi-route-version-detail", summary.getDecisionDetailQuery().get("processInstanceId"));
     }
 
     @Test
