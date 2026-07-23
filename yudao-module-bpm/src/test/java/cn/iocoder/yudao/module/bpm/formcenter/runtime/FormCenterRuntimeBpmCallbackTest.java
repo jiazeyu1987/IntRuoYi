@@ -4,6 +4,8 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicy;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicyMode;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.BusinessActionContextReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessApprovedReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormBpmProcessCancelledReqVO;
@@ -15,12 +17,14 @@ import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceRe
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormInstanceSubmitReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormPolicyRespVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.FormPolicySwitchApprovalModeReqVO;
+import cn.iocoder.yudao.module.bpm.dal.dataobject.businessapproval.BusinessApprovalPolicyDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionPolicyDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormEffectExecutionDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionSnapshotDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormTaskPermissionDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormTemplateVersionDO;
+import cn.iocoder.yudao.module.bpm.dal.mysql.businessapproval.BusinessApprovalPolicyMapper;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionInstanceMapper;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionPolicyMapper;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionSnapshotMapper;
@@ -73,6 +77,8 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
     private FormTemplateVersionMapper templateVersionMapper;
     @Mock
     private FormActionPolicyMapper actionPolicyMapper;
+    @Mock
+    private BusinessApprovalPolicyMapper businessApprovalPolicyMapper;
     @Mock
     private FormActionInstanceMapper actionInstanceMapper;
     @Mock
@@ -208,8 +214,7 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
                 List.of(new FixedEffectExecutor("DCC_UPLOAD", FormBusinessEffectResult.success("FILE-1001"))));
         when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-1001")).thenReturn(instance);
         when(taskPermissionMapper.selectActiveByProcessInstanceId(122L, "PI-1001")).thenReturn(List.of(permission));
-        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
-        mockLatestTemplate();
+        when(businessApprovalPolicyMapper.selectById(20L)).thenReturn(businessPolicy());
 
         FormBpmProcessApprovedReqVO reqVO = new FormBpmProcessApprovedReqVO();
         reqVO.setProcessInstanceId("PI-1001");
@@ -235,8 +240,7 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
         ReflectionTestUtils.setField(runtimeService, "effectExecutors",
                 List.of(new FixedEffectExecutor("DCC_UPLOAD", FormBusinessEffectResult.failure("downstream locked"))));
         when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-1001")).thenReturn(instance);
-        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
-        mockLatestTemplate();
+        when(businessApprovalPolicyMapper.selectById(20L)).thenReturn(businessPolicy());
 
         FormBpmProcessApprovedReqVO reqVO = new FormBpmProcessApprovedReqVO();
         reqVO.setProcessInstanceId("PI-1001");
@@ -259,7 +263,7 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
         instance.setStatus(FormInstanceStatus.DRAFT.name());
         when(actionInstanceMapper.selectById(10L)).thenReturn(instance);
         when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-1001")).thenReturn(instance);
-        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+        when(businessApprovalPolicyMapper.selectById(20L)).thenReturn(businessPolicy());
         FixedLifecycleAdapter lifecycleAdapter = new FixedLifecycleAdapter(FormBusinessEffectPrecheck.pass());
         ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters",
                 List.of(lifecycleAdapter));
@@ -296,7 +300,7 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
         instance.setStatus(FormInstanceStatus.DRAFT.name());
         when(actionInstanceMapper.selectById(10L)).thenReturn(instance);
         when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-1001")).thenReturn(instance);
-        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+        when(businessApprovalPolicyMapper.selectById(20L)).thenReturn(businessPolicy());
         ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters",
                 List.of(new FixedLifecycleAdapter(FormBusinessEffectPrecheck.pass(), true)));
         when(processInstanceApi.createProcessInstance(any(), any())).thenReturn("PI-1001");
@@ -325,7 +329,7 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
         FormActionInstanceDO instance = instance();
         instance.setStatus(FormInstanceStatus.DRAFT.name());
         when(actionInstanceMapper.selectById(10L)).thenReturn(instance);
-        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+        when(businessApprovalPolicyMapper.selectById(20L)).thenReturn(businessPolicy());
         FixedLifecycleAdapter lifecycleAdapter = new FixedLifecycleAdapter(FormBusinessEffectPrecheck.pass());
         ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters", List.of(lifecycleAdapter));
         when(processInstanceApi.createProcessInstance(any(), any())).thenReturn("PI-NO-TASK");
@@ -381,7 +385,7 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
         ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters", List.of(lifecycleAdapter));
         when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-1001")).thenReturn(instance);
         when(taskPermissionMapper.selectActiveByProcessInstanceId(122L, "PI-1001")).thenReturn(List.of(permission));
-        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+        when(businessApprovalPolicyMapper.selectById(20L)).thenReturn(businessPolicy());
 
         FormBpmProcessRejectedReqVO reqVO = new FormBpmProcessRejectedReqVO();
         reqVO.setProcessInstanceId("PI-1001");
@@ -412,7 +416,7 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
         ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters", List.of(lifecycleAdapter));
         when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-1001")).thenReturn(instance);
         when(taskPermissionMapper.selectActiveByProcessInstanceId(122L, "PI-1001")).thenReturn(List.of(permission));
-        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+        when(businessApprovalPolicyMapper.selectById(20L)).thenReturn(businessPolicy());
 
         FormBpmProcessCancelledReqVO reqVO = new FormBpmProcessCancelledReqVO();
         reqVO.setProcessInstanceId("PI-1001");
@@ -436,8 +440,7 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
                 FormBusinessEffectResult.success("FILE-1001"));
         ReflectionTestUtils.setField(runtimeService, "effectExecutors", List.of(executor));
         when(actionInstanceMapper.selectByProcessInstanceId(122L, "PI-1001")).thenReturn(instance);
-        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
-        mockLatestTemplate();
+        when(businessApprovalPolicyMapper.selectById(20L)).thenReturn(businessPolicy());
 
         FormBpmProcessApprovedReqVO reqVO = new FormBpmProcessApprovedReqVO();
         reqVO.setProcessInstanceId("PI-1001");
@@ -470,10 +473,9 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
         ReflectionTestUtils.setField(runtimeService, "effectExecutors",
                 List.of(new FixedEffectExecutor("DCC_UPLOAD", FormBusinessEffectResult.success("FILE-1001"))));
         when(actionInstanceMapper.selectById(10L)).thenReturn(instance);
-        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+        when(businessApprovalPolicyMapper.selectById(20L)).thenReturn(businessPolicy());
         when(effectExecutionMapper.selectByInstanceIdAndIdempotencyKey(122L, 10L, "IDEM-1001"))
                 .thenReturn(execution);
-        mockLatestTemplate();
 
         FormEffectExecutionRespVO response = runtimeService.retryEffect(10L);
 
@@ -494,8 +496,7 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
                 FormBusinessEffectResult.success("FILE-1001"));
         ReflectionTestUtils.setField(runtimeService, "effectExecutors", List.of(executor));
         when(actionInstanceMapper.selectById(10L)).thenReturn(instance);
-        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
-        mockLatestTemplate();
+        when(businessApprovalPolicyMapper.selectById(20L)).thenReturn(businessPolicy());
 
         FormCenterException exception = assertThrows(FormCenterException.class,
                 () -> runtimeService.retryEffect(10L));
@@ -512,18 +513,17 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
         FormActionInstanceDO instance = instance();
         instance.setStatus(FormInstanceStatus.DRAFT.name());
         instance.setBpmProcessInstanceId(null);
-        FormActionPolicyDO policy = policy();
-        policy.setBpmProcessKey(null);
-        ReflectionTestUtils.setField(policy, "approvalMode", "DIRECT");
+        BusinessApprovalPolicyDO policy = businessPolicy();
+        policy.setProcessDefinitionKey(null);
+        policy.setPolicyMode(BusinessApprovalPolicyMode.DIRECT.name());
         FixedLifecycleAdapter lifecycleAdapter = new FixedLifecycleAdapter(FormBusinessEffectPrecheck.pass());
         ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters", List.of(lifecycleAdapter));
         ReflectionTestUtils.setField(runtimeService, "effectExecutors",
                 List.of(new FixedEffectExecutor("DCC_UPLOAD", FormBusinessEffectResult.success("FILE-1001"))));
         when(actionInstanceMapper.selectById(10L)).thenReturn(instance);
-        when(actionPolicyMapper.selectById(20L)).thenReturn(policy);
+        when(businessApprovalPolicyMapper.selectById(20L)).thenReturn(policy);
         when(effectExecutionMapper.selectByInstanceIdAndIdempotencyKey(122L, 10L, "IDEM-1001"))
                 .thenReturn(null);
-        mockLatestTemplate();
 
         FormInstanceSubmitReqVO reqVO = new FormInstanceSubmitReqVO();
         reqVO.setFormData(Map.of("reason", "direct obsolete"));
@@ -618,7 +618,7 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
         FormActionInstanceDO instance = instance();
         instance.setStatus(FormInstanceStatus.DRAFT.name());
         when(actionInstanceMapper.selectById(10L)).thenReturn(instance);
-        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+        when(businessApprovalPolicyMapper.selectById(20L)).thenReturn(businessPolicy());
 
         FormInstanceSubmitReqVO reqVO = new FormInstanceSubmitReqVO();
         reqVO.setFormData(Map.of("reason", "obsolete"));
@@ -638,7 +638,7 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
         FormActionInstanceDO instance = instance();
         instance.setStatus(FormInstanceStatus.DRAFT.name());
         when(actionInstanceMapper.selectById(10L)).thenReturn(instance);
-        when(actionPolicyMapper.selectById(20L)).thenReturn(policy());
+        when(businessApprovalPolicyMapper.selectById(20L)).thenReturn(businessPolicy());
         ReflectionTestUtils.setField(runtimeService, "lifecycleAdapters",
                 List.of(new FixedLifecycleAdapter(FormBusinessEffectPrecheck.fail("OBJECT_VERSION_MISMATCH"))));
 
@@ -678,6 +678,21 @@ class FormCenterRuntimeBpmCallbackTest extends BaseMockitoUnitTest {
                 .build();
     }
 
+    private BusinessApprovalPolicyDO businessPolicy() {
+        return BusinessApprovalPolicyDO.builder()
+                .id(20L)
+                .tenantId(122L)
+                .dataDomain("DCC")
+                .systemCode("DCC")
+                .objectType("CONTROLLED_FILE")
+                .actionCode("UPLOAD")
+                .objectState("DRAFT")
+                .policyMode(BusinessApprovalPolicyMode.BPM_REQUIRED.name())
+                .processDefinitionKey("form-change-approval")
+                .effectExecutorCode("DCC_UPLOAD")
+                .status(BusinessApprovalPolicy.STATUS_PUBLISHED)
+                .build();
+    }
     private FormActionPolicyDO policy() {
         return FormActionPolicyDO.builder()
                 .id(20L)

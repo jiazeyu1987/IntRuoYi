@@ -6,18 +6,22 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
 import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalContext;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicy;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicyMode;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequest;
 import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalErrorCode;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalException;
 import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalOrchestrator;
 import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalRequestStore;
 import cn.iocoder.yudao.module.bpm.controller.admin.formcenter.vo.*;
+import cn.iocoder.yudao.module.bpm.dal.dataobject.businessapproval.BusinessApprovalPolicyDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionSnapshotDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormEffectExecutionDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionPolicyDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormTaskPermissionDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormTemplateVersionDO;
+import cn.iocoder.yudao.module.bpm.dal.mysql.businessapproval.BusinessApprovalPolicyMapper;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionInstanceMapper;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionPolicyMapper;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionSnapshotMapper;
@@ -68,6 +72,8 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     private FormTemplateVersionMapper templateVersionMapper;
     @Resource
     private FormActionPolicyMapper actionPolicyMapper;
+    @Resource
+    private BusinessApprovalPolicyMapper businessApprovalPolicyMapper;
     @Resource
     private FormActionInstanceMapper actionInstanceMapper;
     @Resource
@@ -382,7 +388,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     public FormActionResolutionRespVO resolveAction(BusinessActionContextReqVO reqVO) {
         reqVO.setTenantId(resolveTenantId(reqVO.getTenantId()));
         BusinessActionContext context = toContext(reqVO);
-        List<FormActionPolicy> policies = actionPolicyMapper.selectPublishedByAction(reqVO.getTenantId(),
+        List<FormActionPolicy> policies = businessApprovalPolicyMapper.selectPublishedByAction(reqVO.getTenantId(),
                         reqVO.getDataDomain(), reqVO.getSystemCode(), reqVO.getObjectType(), reqVO.getActionCode(),
                         reqVO.getObjectState())
                 .stream().map(this::toPolicy).toList();
@@ -453,25 +459,22 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     public FormInstanceRespVO submitInstance(Long instanceId, FormInstanceSubmitReqVO reqVO, Long userId) {
         FormActionInstanceDO instance = requireInstance(instanceId);
         requireStatus(instance, FormInstanceStatus.DRAFT, FormInstanceStatus.REWORKING);
-        FormActionPolicyDO policy = actionPolicyMapper.selectById(instance.getPolicyId());
-        if (policy == null) {
-            throw new FormCenterException(FormCenterErrorCode.FORM_POLICY_NOT_FOUND,
-                    "Form policy not found: " + instance.getPolicyId());
-        }
-        FormApprovalMode approvalMode = parseApprovalModeOrDefault(policy.getApprovalMode());
+        BusinessApprovalPolicyDO policy = requireBusinessApprovalPolicy(instance.getPolicyId());
+        FormActionPolicy resolvedPolicy = toPolicy(policy);
+        FormApprovalMode approvalMode = resolvedPolicy.getApprovalMode();
         if (approvalMode == FormApprovalMode.BPM_REQUIRED
-                && (policy.getBpmProcessKey() == null || policy.getBpmProcessKey().isBlank())) {
+                && (resolvedPolicy.getBpmProcessKey() == null || resolvedPolicy.getBpmProcessKey().isBlank())) {
             throw new FormCenterException(FormCenterErrorCode.BPM_BINDING_MISSING,
                     "BPM process key is required before form action submit");
         }
-        FormActionInstance domainInstance = toDomainInstance(instance, toStoredPolicy(policy));
+        FormActionInstance domainInstance = toDomainInstance(instance, resolvedPolicy);
         domainInstance.setFormData(reqVO.getFormData());
         FormControlledActionLifecycleAdapter lifecycleAdapter = runLifecyclePreflight(domainInstance);
         if (approvalMode == FormApprovalMode.DIRECT) {
             instance.setFormDataJson(JsonUtils.toJsonString(reqVO.getFormData()));
             actionInstanceMapper.updateById(instance);
             recordSnapshot(instance, FormSnapshotType.SUBMIT, instance.getFormDataJson());
-            FormEffectExecutionRespVO response = applyBusinessEffect(instance, policy);
+            FormEffectExecutionRespVO response = applyBusinessEffect(instance, resolvedPolicy);
             FormControlledActionApprovalOutcome outcome = FormEffectStatus.APPLIED.name().equals(response.getStatus())
                     ? FormControlledActionApprovalOutcome.EFFECTIVE
                     : FormControlledActionApprovalOutcome.EFFECT_FAILED_PENDING;
@@ -479,7 +482,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
             return toInstanceResp(instance);
         }
         String processInstanceId = processInstanceApi.createProcessInstance(userId,
-                buildBpmRequest(instance, policy, reqVO.getStartUserSelectAssignees()));
+                buildBpmRequest(instance, resolvedPolicy, reqVO.getStartUserSelectAssignees()));
         try {
             instance.setStatus(FormInstanceStatus.IN_APPROVAL.name());
             instance.setFormDataJson(JsonUtils.toJsonString(reqVO.getFormData()));
@@ -587,7 +590,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     public FormEffectExecutionRespVO onBpmProcessApproved(FormBpmProcessApprovedReqVO reqVO) {
         FormActionInstanceDO instance = requireInstanceByProcessInstanceId(reqVO.getProcessInstanceId());
         requireStatus(instance, FormInstanceStatus.IN_APPROVAL);
-        FormActionPolicyDO policy = requirePolicy(instance.getPolicyId());
+        FormActionPolicy policy = toPolicy(requireBusinessApprovalPolicy(instance.getPolicyId()));
         FormControlledActionLifecycleAdapter lifecycleAdapter = requireLifecycleAdapter(toDomainInstance(instance, policy));
         revokeAllActiveTaskPermissions(instance);
         instance.setStatus(FormInstanceStatus.PENDING_EFFECT.name());
@@ -621,7 +624,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     public FormEffectExecutionRespVO retryEffect(Long instanceId) {
         FormActionInstanceDO instance = requireInstance(instanceId);
         requireStatus(instance, FormInstanceStatus.EFFECT_FAILED_PENDING);
-        FormActionPolicyDO policy = requirePolicy(instance.getPolicyId());
+        FormActionPolicy policy = toPolicy(requireBusinessApprovalPolicy(instance.getPolicyId()));
         FormControlledActionLifecycleAdapter lifecycleAdapter = requireLifecycleAdapter(toDomainInstance(instance, policy));
         instance.setStatus(FormInstanceStatus.PENDING_EFFECT.name());
         actionInstanceMapper.updateById(instance);
@@ -811,7 +814,7 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         return reason == null || reason.trim().isEmpty() ? "申请人撤回表单模板作废申请" : reason.trim();
     }
 
-    private BpmProcessInstanceCreateReqDTO buildBpmRequest(FormActionInstanceDO instance, FormActionPolicyDO policy,
+    private BpmProcessInstanceCreateReqDTO buildBpmRequest(FormActionInstanceDO instance, FormActionPolicy policy,
             Map<String, List<Long>> startUserSelectAssignees) {
         BpmProcessInstanceCreateReqDTO reqDTO = new BpmProcessInstanceCreateReqDTO();
         reqDTO.setProcessDefinitionKey(policy.getBpmProcessKey());
@@ -859,6 +862,16 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
         if (policy == null || !Objects.equals(policy.getTenantId(), currentTenantId)) {
             throw new FormCenterException(FormCenterErrorCode.FORM_POLICY_NOT_FOUND,
                     "Form policy not found: " + policyId);
+        }
+        return policy;
+    }
+
+    private BusinessApprovalPolicyDO requireBusinessApprovalPolicy(Long policyId) {
+        BusinessApprovalPolicyDO policy = businessApprovalPolicyMapper.selectById(policyId);
+        Long currentTenantId = TenantContextHolder.getRequiredTenantId();
+        if (policy == null || !Objects.equals(policy.getTenantId(), currentTenantId)) {
+            throw new FormCenterException(FormCenterErrorCode.FORM_POLICY_NOT_FOUND,
+                    "Business approval policy not found: " + policyId);
         }
         return policy;
     }
@@ -1039,6 +1052,25 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
                 .build();
     }
 
+    private FormActionPolicy toPolicy(BusinessApprovalPolicyDO policyDO) {
+        BusinessApprovalPolicyMode policyMode = parseBusinessApprovalPolicyMode(policyDO.getPolicyMode());
+        return FormActionPolicy.builder()
+                .policyId(policyDO.getId())
+                .tenantId(policyDO.getTenantId())
+                .dataDomain(policyDO.getDataDomain())
+                .systemCode(policyDO.getSystemCode())
+                .objectType(policyDO.getObjectType())
+                .actionCode(policyDO.getActionCode())
+                .objectState(policyDO.getObjectState())
+                .policyType(FormPolicyType.NONE)
+                .approvalMode(toFormApprovalMode(policyMode, policyDO.getId()))
+                .bpmProcessKey(policyDO.getProcessDefinitionKey())
+                .effectExecutorCode(policyDO.getEffectExecutorCode())
+                .status(policyDO.getStatus())
+                .slots(List.of())
+                .build();
+    }
+
     private FormActionPolicy toStoredPolicy(FormActionPolicyDO policyDO) {
         return FormActionPolicy.builder()
                 .policyId(policyDO.getId())
@@ -1174,10 +1206,10 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
     }
 
     private FormEffectExecutionRespVO applyBusinessEffect(FormActionInstanceDO instance) {
-        return applyBusinessEffect(instance, requirePolicy(instance.getPolicyId()));
+        return applyBusinessEffect(instance, toPolicy(requireBusinessApprovalPolicy(instance.getPolicyId())));
     }
 
-    private FormEffectExecutionRespVO applyBusinessEffect(FormActionInstanceDO instance, FormActionPolicyDO policy) {
+    private FormEffectExecutionRespVO applyBusinessEffect(FormActionInstanceDO instance, FormActionPolicy policy) {
         FormEffectExecutionDO existingExecution = effectExecutionMapper.selectByInstanceIdAndIdempotencyKey(
                 instance.getTenantId(), instance.getId(), instance.getIdempotencyKey());
         if (existingExecution != null && FormEffectStatus.APPLIED.name().equals(existingExecution.getStatus())) {
@@ -1267,8 +1299,8 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
 
     private void notifyPendingApprovalClosed(FormActionInstanceDO instance,
             FormControlledActionApprovalOutcome outcome, String reason, FormControlledActionLifecycleAdapter adapter) {
-        FormActionPolicyDO policy = requirePolicy(instance.getPolicyId());
-        FormActionInstance domainInstance = toDomainInstance(instance, toStoredPolicy(policy));
+        FormActionPolicy policy = toPolicy(requireBusinessApprovalPolicy(instance.getPolicyId()));
+        FormActionInstance domainInstance = toDomainInstance(instance, policy);
         FormControlledActionLifecycleAdapter lifecycleAdapter = adapter == null ? requireLifecycleAdapter(domainInstance) : adapter;
         lifecycleAdapter.onPendingApprovalClosed(domainInstance, outcome, reason);
     }
@@ -1286,6 +1318,26 @@ public class FormCenterRuntimeServiceImpl implements FormCenterRuntimeService {
 
     private FormActionInstance toDomainInstance(FormActionInstanceDO instance, FormActionPolicyDO policy) {
         return toDomainInstance(instance, toPolicy(policy));
+    }
+
+    private BusinessApprovalPolicyMode parseBusinessApprovalPolicyMode(String policyMode) {
+        try {
+            return BusinessApprovalPolicyMode.valueOf(policyMode);
+        } catch (IllegalArgumentException | NullPointerException ex) {
+            throw new FormCenterException(FormCenterErrorCode.FORM_ACTION_CONTEXT_INVALID,
+                    "Unsupported business approval policy mode: " + policyMode);
+        }
+    }
+
+    private FormApprovalMode toFormApprovalMode(BusinessApprovalPolicyMode policyMode, Long policyId) {
+        if (policyMode == BusinessApprovalPolicyMode.BPM_REQUIRED) {
+            return FormApprovalMode.BPM_REQUIRED;
+        }
+        if (policyMode == BusinessApprovalPolicyMode.DIRECT) {
+            return FormApprovalMode.DIRECT;
+        }
+        throw new FormCenterException(FormCenterErrorCode.FORM_ACTION_CONTEXT_INVALID,
+                "Form Center runtime does not support SIGNATURE_REQUIRED business approval policy: " + policyId);
     }
 
     private FormActionInstance toDomainInstance(FormActionInstanceDO instance, FormActionPolicy policy) {
