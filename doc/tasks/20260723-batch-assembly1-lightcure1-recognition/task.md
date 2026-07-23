@@ -25,7 +25,7 @@
 
 ## Current Status
 
-ready_for_closeout
+blocked
 
 ## 经验门禁
 
@@ -66,3 +66,5 @@ ready_for_closeout
 - 2026-07-23：全类组合回归 `MesProBatchRecordCellRuleSupportTest,MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportJsonBuilderTest,MesProBatchRecordPressurePumpCellDiffReportTest` 在 15 分钟超时停止，未作为通过证据；当前完成口径只采用上述定向 GREEN 证据与最终单元格差异报告。
 
 - 2026-07-23：用户要求融合进 `int_main`；预检确认目标提交 `95cd191e3d` 的合并树无已提交历史冲突，但主后端工作区 `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` 存在同文件未提交改动，重叠文件为 `yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/batchrecord/MesProBatchRecordExecutionServiceImpl.java`。按 `docs/worktree-memory.md` 主工作区脏改同文件重叠门禁，当前暂停融合，未执行 merge/stash/覆盖。
+
+- 2026-07-23：按用户指令先提交主线阻塞改动，再融合；主线阻塞改动已提交为 `a8e5ea61fa`，`codex/20260723_batch` 已通过合并提交 `226813a203` 融入后端 `int_main`。合并后验证 `mvn -pl yudao-module-mes -am "-DskipTests" compile` 失败，失败点来自主工作区既有 eDHR 审批适配器/VO/DO 编译不一致，非本次压力泵识别合并文件；因此不执行 worktree 清理，任务状态保持阻塞。
