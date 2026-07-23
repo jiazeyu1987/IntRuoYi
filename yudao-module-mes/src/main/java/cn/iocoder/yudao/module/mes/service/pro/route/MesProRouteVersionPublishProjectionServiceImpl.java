@@ -602,11 +602,8 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
     private void validateProjectedCandidateSourceOverride(String formBindingKey,
                                                           String candidateSourceType,
                                                           List<Long> candidateSourceIds) {
-        if (StrUtil.isBlank(candidateSourceType) && candidateSourceIds.isEmpty()) {
-            return;
-        }
         if (StrUtil.isBlank(candidateSourceType) || candidateSourceIds.size() != 1) {
-            throw new IllegalArgumentException("form binding candidate override is incomplete: " + formBindingKey);
+            throw new IllegalArgumentException("form binding filler is required: " + formBindingKey);
         }
     }
 

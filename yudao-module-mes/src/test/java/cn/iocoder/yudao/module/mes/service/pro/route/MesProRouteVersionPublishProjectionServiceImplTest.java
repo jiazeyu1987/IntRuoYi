@@ -33,6 +33,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -244,13 +246,8 @@ class MesProRouteVersionPublishProjectionServiceImplTest {
     }
 
     @Test
-    void projectCandidate_shouldClearRouteFillerOverrideWhenDynamicFormBindingInheritsFormRule() {
+    void projectCandidate_shouldRejectDynamicFormBindingWithoutFiller() {
         TenantContextHolder.setTenantId(122L);
-        FormPolicyRespVO policy = new FormPolicyRespVO();
-        policy.setId(9902L);
-        when(formActionPolicyMapper.selectPublishedByAction(any(), any(), any(), any(), any(), any()))
-                .thenReturn(List.of());
-        when(formCenterRuntimeService.savePolicy(any())).thenReturn(policy);
         MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
                 .id(9203L)
                 .routeId(9003L)
@@ -258,8 +255,8 @@ class MesProRouteVersionPublishProjectionServiceImplTest {
                 .routeSnapshotJson("""
                         {
                           "routeId": 9003,
-                          "routeCode": "RT-PUBLISH-FILLER-INHERIT",
-                          "routeName": "发布继承表单填写人",
+                          "routeCode": "RT-PUBLISH-FILLER-REQUIRED",
+                          "routeName": "发布缺少填写人失败",
                           "status": 1,
                           "configSnapshots": {
                             "flowGraph": {
@@ -284,7 +281,7 @@ class MesProRouteVersionPublishProjectionServiceImplTest {
                                 "executionMode": "SEQUENTIAL",
                                 "formBindings": [
                                   {
-                                    "formBindingKey": "FB-INHERIT",
+                                    "formBindingKey": "FB-MISSING-FILLER",
                                     "formTemplateId": 2002,
                                     "formTemplateName": "生产记录表",
                                     "lastPublishedTemplateVersionId": 3002,
@@ -292,6 +289,9 @@ class MesProRouteVersionPublishProjectionServiceImplTest {
                                     "instanceScope": "BATCH_SHARED",
                                     "sharedFormKey": "MAIN_2002",
                                     "requiredPolicy": "REQUIRED",
+                                    "candidateSourceType": null,
+                                    "candidateSourceIds": [],
+                                    "candidateSourceNames": [],
                                     "reportSort": 1
                                   }
                                 ]
@@ -308,20 +308,11 @@ class MesProRouteVersionPublishProjectionServiceImplTest {
             return 1;
         }).when(routeProcessMapper).insert(any(MesProRouteProcessDO.class));
 
-        service.projectCandidate(candidate);
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> service.projectCandidate(candidate));
 
-        ArgumentCaptor<MesProRouteFlowProcessBatchRecordDO> batchRecordCaptor =
-                ArgumentCaptor.forClass(MesProRouteFlowProcessBatchRecordDO.class);
-        verify(routeFlowProcessBatchRecordMapper).insert(batchRecordCaptor.capture());
-        MesProRouteFlowProcessBatchRecordDO inserted = batchRecordCaptor.getValue();
-        assertEquals("FB-INHERIT", inserted.getFormBindingKey());
-        assertEquals(2002L, inserted.getFormTemplateId());
-        assertEquals(null, inserted.getCandidateSourceType());
-        assertEquals(null, inserted.getCandidateSourceIds());
-        assertEquals("[]", inserted.getCandidateSourceNames());
-
-        verify(processFormPermissionRuleMapper).physicalDeleteByRouteProcessAndReport(9503L, "FB-INHERIT");
+        assertTrue(exception.getMessage().contains("FB-MISSING-FILLER"));
+        verify(routeFlowProcessBatchRecordMapper, never()).insert(any(MesProRouteFlowProcessBatchRecordDO.class));
         verify(processFormPermissionRuleMapper, never()).insert(any(MesProEdhrProcessFormPermissionRuleDO.class));
-        verify(formCenterRuntimeService).publishPolicy(9902L);
     }
 }

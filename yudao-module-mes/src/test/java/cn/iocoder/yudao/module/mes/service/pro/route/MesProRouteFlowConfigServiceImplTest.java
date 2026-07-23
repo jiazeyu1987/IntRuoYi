@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormTemplateVersionDO;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormTemplateVersionMapper;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowBatchRecordRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowBatchRecordSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowConfigSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteFlowFormBindingSaveReqVO;
@@ -41,6 +42,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 import java.math.BigDecimal;
 import java.lang.reflect.Field;
+import java.util.Set;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_TYPE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_DUPLICATE;
@@ -148,6 +150,46 @@ class MesProRouteFlowConfigServiceImplTest {
         assertEquals(1, result.size());
         assertEquals(100L, result.get(0).getRouteProcessId());
         assertEquals(Boolean.TRUE, result.get(0).getEnabled());
+    }
+
+    @Test
+    void getRouteFlowProcessConfigList_shouldReadActiveVersionWhenRouteVersionIdIsActive() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(100L).routeId(10L).processId(1000L).sort(1).build();
+        MesProRouteFlowConfigDO flowConfig = MesProRouteFlowConfigDO.builder()
+                .id(800L).routeId(10L).useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .enabled(Boolean.TRUE).build();
+        MesProRouteFlowProcessConfigDO processConfig = MesProRouteFlowProcessConfigDO.builder()
+                .id(901L)
+                .routeFlowConfigId(800L)
+                .routeId(10L)
+                .routeProcessId(100L)
+                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .enabled(Boolean.TRUE)
+                .productionQuantityFactor(BigDecimal.ONE)
+                .build();
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeVersionMapper.selectById(100L)).thenReturn(activeRouteVersion(100L));
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
+        doReturn(List.of(MesProProcessDO.builder().id(1000L).code("P1000").name("生效工序").build()))
+                .when(processMapper).selectBatchIds(anyCollection());
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(flowConfig);
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(List.of(processConfig));
+        when(routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(List.of());
+
+        List<MesProRouteFlowProcessConfigRespVO> result =
+                service.getRouteFlowProcessConfigList(
+                        10L, MesProRouteFlowConfigTypeEnum.BATCH.getType(), 100L);
+
+        assertEquals(1, result.size());
+        assertEquals(100L, result.get(0).getRouteProcessId());
+        assertEquals("P1000", result.get(0).getProcessCode());
+        assertEquals("生效工序", result.get(0).getProcessName());
+        verify(routeCandidateConfigService, never()).saveConfigSnapshot(any(), any(), any());
     }
 
     @Test
@@ -318,7 +360,6 @@ class MesProRouteFlowConfigServiceImplTest {
         reqVO.setProcessConfigs(List.of(processConfig));
         when(routeMapper.selectById(10L)).thenReturn(route);
         when(routeVersionMapper.selectById(1002L)).thenReturn(draftRouteVersion(1002L));
-        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(currentRouteProcess));
 
         service.saveRouteFlowConfig(reqVO);
 
@@ -343,8 +384,6 @@ class MesProRouteFlowConfigServiceImplTest {
         processConfig.setEnabled(Boolean.TRUE);
         reqVO.setProcessConfigs(List.of(processConfig));
         when(routeMapper.selectById(10L)).thenReturn(route);
-        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(
-                MesProRouteProcessDO.builder().id(100L).routeId(10L).processId(1000L).sort(1).build()));
         when(routeVersionMapper.selectById(99L)).thenReturn(activeRouteVersion(99L));
 
         ServiceException ex = assertThrows(ServiceException.class, () -> service.saveRouteFlowConfig(reqVO));
@@ -466,6 +505,64 @@ class MesProRouteFlowConfigServiceImplTest {
     }
 
     @Test
+    void getRouteFlowProcessConfigList_shouldReturnLegacyBatchRecordReportsForProcessDetailDisplay() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("RT000006").name("球囊扩张压力泵").build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(100L).routeId(10L).processId(1000L).sort(1).build();
+        MesProProcessDO process = MesProProcessDO.builder().id(1000L).code("P-CLEAN").name("清洗工序").build();
+        MesProRouteFlowConfigDO flowConfig = MesProRouteFlowConfigDO.builder()
+                .id(800L).routeId(10L).useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .enabled(Boolean.TRUE).build();
+        MesProRouteFlowProcessConfigDO processConfig = MesProRouteFlowProcessConfigDO.builder()
+                .id(901L)
+                .routeFlowConfigId(800L)
+                .routeId(10L)
+                .routeProcessId(100L)
+                .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                .enabled(Boolean.TRUE)
+                .build();
+        MesProRouteFlowProcessBatchRecordDO legacyReportBinding =
+                MesProRouteFlowProcessBatchRecordDO.builder()
+                        .routeFlowProcessConfigId(901L)
+                        .routeId(10L)
+                        .routeProcessId(100L)
+                        .useType(MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                        .batchRecordReportId("REPORT-CLEAN")
+                        .formSlotType("MAIN")
+                        .recordCategory("BATCH_RECORD")
+                        .validationProfile("CONTROLLED_BATCH")
+                        .reportSort(1)
+                        .build();
+        MesProBatchRecordReportDO report = new MesProBatchRecordReportDO();
+        report.setReportId("REPORT-CLEAN");
+        report.setReportCode("BR-CLEAN");
+        report.setReportName("清洗工序生产记录");
+        report.setFormSlotType("MAIN");
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
+        doReturn(List.of(process)).when(processMapper).selectBatchIds(anyCollection());
+        when(routeFlowConfigMapper.selectByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(flowConfig);
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(List.of(processConfig));
+        when(routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(List.of(legacyReportBinding));
+        when(batchRecordReportMapper.selectListByReportIds(Set.of("REPORT-CLEAN"))).thenReturn(List.of(report));
+
+        List<MesProRouteFlowProcessConfigRespVO> result =
+                service.getRouteFlowProcessConfigList(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType());
+
+        assertEquals(1, result.size());
+        assertEquals(List.of(), result.get(0).getFormBindings());
+        assertEquals(1, result.get(0).getBatchRecordReports().size());
+        MesProRouteFlowBatchRecordRespVO batchRecordReport = result.get(0).getBatchRecordReports().get(0);
+        assertEquals("REPORT-CLEAN", batchRecordReport.getBatchRecordReportId());
+        assertEquals("BR-CLEAN", batchRecordReport.getBatchRecordReportCode());
+        assertEquals("清洗工序生产记录", batchRecordReport.getBatchRecordReportName());
+        assertEquals("MAIN", batchRecordReport.getFormSlotType());
+    }
+
+    @Test
     void getRouteFlowProcessConfigList_shouldIgnoreConfigOwnedByDifferentFlow() {
         MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
@@ -511,7 +608,6 @@ class MesProRouteFlowConfigServiceImplTest {
 
         when(routeMapper.selectById(10L)).thenReturn(route);
         when(routeVersionMapper.selectById(1002L)).thenReturn(draftRouteVersion(1002L));
-        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
 
         ServiceException ex = assertThrows(ServiceException.class, () -> service.saveRouteFlowConfig(reqVO));
 
@@ -542,8 +638,7 @@ class MesProRouteFlowConfigServiceImplTest {
         reqVO.setProcessConfigs(List.of(firstConfig, secondConfig));
 
         when(routeMapper.selectById(10L)).thenReturn(route);
-        when(routeVersionMapper.selectById(1002L)).thenReturn(draftRouteVersion(1002L));
-        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(firstProcess, secondProcess));
+        when(routeVersionMapper.selectById(1002L)).thenReturn(draftRouteVersion(1002L, firstProcess, secondProcess));
 
         service.saveRouteFlowConfig(reqVO);
 
@@ -578,7 +673,6 @@ class MesProRouteFlowConfigServiceImplTest {
         reqVO.setProcessConfigs(List.of(processConfig));
         when(routeMapper.selectById(10L)).thenReturn(route);
         when(routeVersionMapper.selectById(1002L)).thenReturn(draftRouteVersion(1002L));
-        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
 
         ServiceException exception = assertThrows(ServiceException.class, () -> service.saveRouteFlowConfig(reqVO));
 
@@ -604,7 +698,6 @@ class MesProRouteFlowConfigServiceImplTest {
         reqVO.setProcessConfigs(List.of(processConfig));
         when(routeMapper.selectById(10L)).thenReturn(route);
         when(routeVersionMapper.selectById(1002L)).thenReturn(draftRouteVersion(1002L));
-        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
         when(formTemplateVersionMapper.selectLatestPublishedByTemplateId(122L, 2003L)).thenReturn(null);
 
         ServiceException exception = assertThrows(ServiceException.class, () -> service.saveRouteFlowConfig(reqVO));
@@ -614,10 +707,8 @@ class MesProRouteFlowConfigServiceImplTest {
     }
 
     @Test
-    void saveRouteFlowConfig_shouldAcceptSelectedFormWithoutFillerOverride() {
+    void saveRouteFlowConfig_shouldRejectSelectedFormWithoutFiller() {
         MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
-        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
-                .id(100L).routeId(10L).processId(1000L).sort(1).build();
         stubTenantAndTemplate(2002L, 3002L, "过程记录表");
         MesProRouteFlowConfigSaveReqVO reqVO = new MesProRouteFlowConfigSaveReqVO();
         reqVO.setRouteId(10L);
@@ -633,15 +724,11 @@ class MesProRouteFlowConfigServiceImplTest {
         reqVO.setProcessConfigs(List.of(processConfig));
         when(routeMapper.selectById(10L)).thenReturn(route);
         when(routeVersionMapper.selectById(1002L)).thenReturn(draftRouteVersion(1002L));
-        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
 
-        service.saveRouteFlowConfig(reqVO);
+        ServiceException exception = assertThrows(ServiceException.class, () -> service.saveRouteFlowConfig(reqVO));
 
-        verify(routeCandidateConfigService).saveConfigSnapshot(eq(1002L), eq("batchUseConfigs"),
-                argThat(snapshot -> snapshot instanceof List<?>
-                        && snapshot.toString().contains("FB-MISSING-FILLER")
-                        && snapshot.toString().contains("candidateSourceType=null")
-                        && snapshot.toString().contains("candidateSourceIds=[]")));
+        assertEquals(PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_FILLER_REQUIRED.getCode(), exception.getCode());
+        verify(routeCandidateConfigService, never()).saveConfigSnapshot(any(), any(), any());
         verify(adminUserApi, never()).validateUserList(anyCollection());
         verify(roleApi, never()).validRoleList(anyCollection());
         verify(routeFlowProcessBatchRecordMapper, never()).insert(any(MesProRouteFlowProcessBatchRecordDO.class));
@@ -801,6 +888,49 @@ class MesProRouteFlowConfigServiceImplTest {
     }
 
     @Test
+    void saveRouteFlowConfig_shouldUseDraftCandidateSnapshotRouteProcesses() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        stubTenantAndTemplate(2001L, 3001L, "生产记录表");
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeVersionMapper.selectById(1002L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(1002L)
+                .routeId(10L)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 10,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "nodes": [
+                                {"routeProcessId": 34501, "processId": 1000, "sort": 1, "keyFlag": true, "checkFlag": false}
+                              ]
+                            }
+                          }
+                        }
+                        """)
+                .build());
+
+        MesProRouteFlowConfigSaveReqVO reqVO = new MesProRouteFlowConfigSaveReqVO();
+        reqVO.setRouteId(10L);
+        reqVO.setRouteVersionId(1002L);
+        reqVO.setUseType(MesProRouteFlowConfigTypeEnum.BATCH.getType());
+        reqVO.setProcessConfigs(List.of(new MesProRouteFlowProcessConfigSaveReqVO()
+                .setRouteProcessId(34501L)
+                .setFormBindings(List.of(formBinding("FB-CANDIDATE", 2001L, "USER",
+                        List.of(9001L), List.of("张三"), 1)))));
+
+        service.saveRouteFlowConfig(reqVO);
+
+        verify(routeCandidateConfigService).saveConfigSnapshot(eq(1002L), eq("batchUseConfigs"),
+                argThat(snapshot -> snapshot instanceof List<?>
+                        && snapshot.toString().contains("routeProcessId=34501")
+                        && snapshot.toString().contains("FB-CANDIDATE")));
+        verify(routeProcessMapper, never()).selectListByRouteId(10L);
+        verify(adminUserApi).validateUserList(List.of(9001L));
+    }
+
+    @Test
     void saveRouteFlowConfig_shouldMergeDraftCandidateBatchUseSnapshotByRouteProcessId() {
         MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
         MesProRouteProcessDO firstProcess = MesProRouteProcessDO.builder()
@@ -819,6 +949,12 @@ class MesProRouteFlowConfigServiceImplTest {
                         {
                           "routeId": 10,
                           "configSnapshots": {
+                            "flowGraph": {
+                              "nodes": [
+                                {"routeProcessId": 100, "processId": 1000, "sort": 1, "keyFlag": true, "checkFlag": false},
+                                {"routeProcessId": 101, "processId": 1001, "sort": 2, "keyFlag": false, "checkFlag": false}
+                              ]
+                            },
                             "batchUseConfigs": [
                               {
                                 "routeProcessId": 100,
@@ -845,7 +981,6 @@ class MesProRouteFlowConfigServiceImplTest {
                         }
                         """)
                 .build());
-        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(firstProcess, secondProcess));
 
         MesProRouteFlowConfigSaveReqVO reqVO = new MesProRouteFlowConfigSaveReqVO();
         reqVO.setRouteId(10L);
@@ -880,13 +1015,7 @@ class MesProRouteFlowConfigServiceImplTest {
                 .id(100L).routeId(10L).processId(1000L).sort(1).build();
         stubTenantAndTemplate(2001L, 3001L, "生产记录表");
         when(routeMapper.selectById(10L)).thenReturn(route);
-        when(routeVersionMapper.selectById(1002L)).thenReturn(MesProRouteVersionDO.builder()
-                .id(1002L)
-                .routeId(10L)
-                .active(Boolean.FALSE)
-                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
-                .build());
-        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
+        when(routeVersionMapper.selectById(1002L)).thenReturn(draftRouteVersion(1002L));
 
         MesProRouteFlowConfigSaveReqVO reqVO = new MesProRouteFlowConfigSaveReqVO();
         reqVO.setRouteId(10L);
@@ -921,13 +1050,7 @@ class MesProRouteFlowConfigServiceImplTest {
                 .id(100L).routeId(10L).processId(1000L).sort(1).build();
         stubTenantAndTemplate(2001L, 3001L, "生产记录表");
         when(routeMapper.selectById(10L)).thenReturn(route);
-        when(routeVersionMapper.selectById(1002L)).thenReturn(MesProRouteVersionDO.builder()
-                .id(1002L)
-                .routeId(10L)
-                .active(Boolean.FALSE)
-                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
-                .build());
-        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
+        when(routeVersionMapper.selectById(1002L)).thenReturn(draftRouteVersion(1002L));
 
         MesProRouteFlowConfigSaveReqVO reqVO = new MesProRouteFlowConfigSaveReqVO();
         reqVO.setRouteId(10L);
@@ -947,16 +1070,53 @@ class MesProRouteFlowConfigServiceImplTest {
     }
 
     private MesProRouteVersionDO activeRouteVersion(Long versionId) {
-        return MesProRouteVersionDO.builder().id(versionId).routeId(10L).active(Boolean.TRUE).build();
+        return MesProRouteVersionDO.builder()
+                .id(versionId)
+                .routeId(10L)
+                .active(Boolean.TRUE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE)
+                .build();
     }
 
-    private MesProRouteVersionDO draftRouteVersion(Long versionId) {
+    private MesProRouteVersionDO draftRouteVersion(Long versionId, MesProRouteProcessDO... routeProcesses) {
+        List<MesProRouteProcessDO> snapshotProcesses = routeProcesses.length == 0
+                ? List.of(MesProRouteProcessDO.builder()
+                        .id(100L).routeId(10L).processId(1000L).sort(1)
+                        .keyFlag(Boolean.TRUE).checkFlag(Boolean.FALSE).build())
+                : List.of(routeProcesses);
         return MesProRouteVersionDO.builder()
                 .id(versionId)
                 .routeId(10L)
                 .active(Boolean.FALSE)
                 .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson(routeSnapshotJson(snapshotProcesses))
                 .build();
+    }
+
+    private String routeSnapshotJson(List<MesProRouteProcessDO> routeProcesses) {
+        StringBuilder nodes = new StringBuilder();
+        for (int i = 0; i < routeProcesses.size(); i++) {
+            MesProRouteProcessDO routeProcess = routeProcesses.get(i);
+            if (i > 0) {
+                nodes.append(",");
+            }
+            nodes.append("{\"routeProcessId\":").append(routeProcess.getId())
+                    .append(",\"processId\":").append(routeProcess.getProcessId())
+                    .append(",\"sort\":").append(routeProcess.getSort())
+                    .append(",\"keyFlag\":").append(Boolean.TRUE.equals(routeProcess.getKeyFlag()))
+                    .append(",\"checkFlag\":").append(Boolean.TRUE.equals(routeProcess.getCheckFlag()))
+                    .append("}");
+        }
+        return """
+                {
+                  "routeId": 10,
+                  "configSnapshots": {
+                    "flowGraph": {
+                      "nodes": [%s]
+                    }
+                  }
+                }
+                """.formatted(nodes);
     }
 
 }

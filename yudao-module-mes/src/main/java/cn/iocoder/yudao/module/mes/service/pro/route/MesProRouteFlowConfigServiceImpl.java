@@ -159,8 +159,10 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         MesProRouteFlowConfigTypeEnum flowConfigType = validateUseType(useType);
         validateRouteExists(routeId);
         if (routeVersionId != null) {
-            return getCandidateRouteFlowProcessConfigList(
-                    requireReadableCandidateVersion(routeVersionId, routeId), flowConfigType);
+            MesProRouteVersionDO routeVersion = requireReadableRouteVersion(routeVersionId, routeId);
+            if (isReadableCandidate(routeVersion)) {
+                return getCandidateRouteFlowProcessConfigList(routeVersion, flowConfigType);
+            }
         }
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(routeId);
         Map<Long, MesProRouteProcessDO> routeProcessMap =
@@ -201,6 +203,11 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                                 : routeProcessService.resolveCurrentRouteProcess(
                                         record.getRouteProcessId(), routeId, null).getId(),
                         LinkedHashMap::new, Collectors.toList()));
+        Map<String, MesProBatchRecordReportDO> reportMap = loadReportMap(batchRecords.stream()
+                .map(MesProRouteFlowProcessBatchRecordDO::getBatchRecordReportId)
+                .map(StrUtil::trim)
+                .filter(StrUtil::isNotBlank)
+                .collect(Collectors.toCollection(LinkedHashSet::new)));
         List<MesProRouteFlowProcessConfigRespVO> result = new ArrayList<>(routeProcesses.size());
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             MesProRouteFlowProcessConfigRespVO vo = new MesProRouteFlowProcessConfigRespVO();
@@ -228,7 +235,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             vo.setExecutionMode(null);
             vo.setProductionQuantityFactor(resolveProductionQuantityFactor(
                     config.getRouteProcessId(), config.getProductionQuantityFactor()));
-            vo.setBatchRecordReports(Collections.emptyList());
+            vo.setBatchRecordReports(toBatchRecordRespList(
+                    batchRecordMap.getOrDefault(routeProcess.getId(), Collections.emptyList()), reportMap));
             vo.setFormBindings(toFormBindingRespList(
                     batchRecordMap.getOrDefault(routeProcess.getId(), Collections.emptyList())));
             vo.setRemark(config.getRemark());
@@ -241,11 +249,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             MesProRouteVersionDO routeVersion,
             MesProRouteFlowConfigTypeEnum flowConfigType) {
         JSONObject configSnapshots = resolveCandidateConfigSnapshots(routeVersion);
-        JSONObject flowGraph = configSnapshots.getJSONObject(FLOW_GRAPH_KEY);
-        if (flowGraph == null) {
-            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
-        }
-        List<MesProRouteProcessDO> routeProcesses = parseCandidateRouteProcesses(routeVersion, flowGraph);
+        List<MesProRouteProcessDO> routeProcesses = parseCandidateRouteProcessesFromConfigSnapshots(routeVersion, configSnapshots);
         Map<Long, MesProRouteFlowProcessConfigSaveReqVO> configMap = parseCandidateUseConfigMap(
                 routeVersion,
                 configSnapshots.get(flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH
@@ -253,6 +257,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         Map<Long, MesProProcessDO> processMap = convertMap(
                 processMapper.selectBatchIds(convertSet(routeProcesses, MesProRouteProcessDO::getProcessId)),
                 MesProProcessDO::getId);
+        Map<String, MesProBatchRecordReportDO> reportMap = loadReportMap(
+                collectCandidateBatchReportIds(flowConfigType, configMap));
         List<MesProRouteFlowProcessConfigRespVO> result = new ArrayList<>(routeProcesses.size());
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             MesProProcessDO process = processMap.get(routeProcess.getProcessId());
@@ -273,7 +279,9 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             vo.setProductionQuantityFactor(config == null
                     ? DEFAULT_PRODUCTION_QUANTITY_FACTOR
                     : resolveProductionQuantityFactor(routeProcess.getId(), config.getProductionQuantityFactor()));
-            vo.setBatchRecordReports(Collections.emptyList());
+            vo.setBatchRecordReports(flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH && config != null
+                    ? toCandidateBatchRecordRespList(config, reportMap)
+                    : Collections.emptyList());
             vo.setFormBindings(flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH && config != null
                     ? toCandidateFormBindingRespList(config)
                     : Collections.emptyList());
@@ -298,6 +306,15 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
         }
         return configSnapshots;
+    }
+
+    private List<MesProRouteProcessDO> parseCandidateRouteProcessesFromConfigSnapshots(MesProRouteVersionDO routeVersion,
+                                                                    JSONObject configSnapshots) {
+        JSONObject flowGraph = configSnapshots.getJSONObject(FLOW_GRAPH_KEY);
+        if (flowGraph == null) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
+        }
+        return parseCandidateRouteProcesses(routeVersion, flowGraph);
     }
 
     private List<MesProRouteProcessDO> parseCandidateRouteProcesses(MesProRouteVersionDO routeVersion,
@@ -588,7 +605,9 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                     .setPermissionCode(resolveRouteFlowPermissionCode(flowConfigType))
                     .setActionName("保存路线工序使用配置"));
         }
-        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(saveReqVO.getRouteId());
+        MesProRouteVersionDO routeVersion = requireDraftCandidateVersion(saveReqVO.getRouteVersionId(), route.getId());
+        JSONObject configSnapshots = resolveCandidateConfigSnapshots(routeVersion);
+        List<MesProRouteProcessDO> routeProcesses = parseCandidateRouteProcessesFromConfigSnapshots(routeVersion, configSnapshots);
         Map<Long, MesProRouteProcessDO> routeProcessMap =
                 convertMap(routeProcesses, MesProRouteProcessDO::getId);
         for (MesProRouteFlowProcessConfigSaveReqVO processConfig : saveReqVO.getProcessConfigs()) {
@@ -596,7 +615,6 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                 throw exception(PRO_ROUTE_FLOW_CONFIG_PROCESS_REQUIRED);
             }
         }
-        MesProRouteVersionDO routeVersion = requireDraftCandidateVersion(saveReqVO.getRouteVersionId(), route.getId());
         Map<Long, MesProRouteFlowProcessConfigSaveReqVO> saveMap = new LinkedHashMap<>();
         for (MesProRouteFlowProcessConfigSaveReqVO processConfig : saveReqVO.getProcessConfigs()) {
             saveMap.put(processConfig.getRouteProcessId(), processConfig);
@@ -647,6 +665,37 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         }
         throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
                 routeVersion.getId(), routeVersion.getLifecycleStatus());
+    }
+
+    private MesProRouteVersionDO requireReadableRouteVersion(Long routeVersionId, Long routeId) {
+        MesProRouteVersionDO routeVersion = requireExistingRouteVersion(routeVersionId);
+        if (Objects.equals(routeVersion.getRouteId(), routeId)
+                && (isReadableCandidate(routeVersion) || isActiveRouteVersion(routeVersion))) {
+            return routeVersion;
+        }
+        throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
+                routeVersion.getId(), routeVersion.getLifecycleStatus());
+    }
+
+    private MesProRouteVersionDO requireExistingRouteVersion(Long routeVersionId) {
+        if (routeVersionId == null) {
+            throw exception(PRO_ROUTE_VERSION_NOT_EXISTS, routeVersionId);
+        }
+        MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(routeVersionId);
+        if (routeVersion == null) {
+            throw exception(PRO_ROUTE_VERSION_NOT_EXISTS, routeVersionId);
+        }
+        return routeVersion;
+    }
+
+    private boolean isReadableCandidate(MesProRouteVersionDO routeVersion) {
+        return Boolean.FALSE.equals(routeVersion.getActive())
+                && READABLE_CANDIDATE_STATUSES.contains(routeVersion.getLifecycleStatus());
+    }
+
+    private boolean isActiveRouteVersion(MesProRouteVersionDO routeVersion) {
+        return Boolean.TRUE.equals(routeVersion.getActive())
+                && MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE.equals(routeVersion.getLifecycleStatus());
     }
 
     private List<MesProRouteFlowProcessConfigSaveReqVO> buildCandidateUseConfigSnapshot(
@@ -1063,9 +1112,6 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     private void validateFormBindingCandidateSource(MesProRouteFlowFormBindingSaveReqVO binding,
                                                     String candidateSourceType,
                                                     List<Long> candidateSourceIds) {
-        if (StrUtil.isBlank(candidateSourceType) && CollUtil.isEmpty(candidateSourceIds)) {
-            return;
-        }
         if (StrUtil.isBlank(candidateSourceType) || candidateSourceIds.size() != 1) {
             throw exception(PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_FILLER_REQUIRED, binding.getFormBindingKey());
         }
@@ -1147,6 +1193,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             return Collections.emptyList();
         }
         return records.stream()
+                .filter(record -> StrUtil.isNotBlank(record.getBatchRecordReportId()))
                 .sorted(Comparator.comparing(MesProRouteFlowProcessBatchRecordDO::getReportSort,
                         Comparator.nullsLast(Integer::compareTo)))
                 .map(record -> {
