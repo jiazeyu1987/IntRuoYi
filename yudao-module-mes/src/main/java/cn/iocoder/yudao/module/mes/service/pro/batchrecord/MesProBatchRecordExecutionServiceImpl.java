@@ -624,6 +624,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         bypassedChecks.add("ATTACHMENT_REQUIREMENTS");
         bypassedChecks.add("DOMAIN_TRACE");
         bypassedChecks.add("REVIEW_ASSIGNMENT");
+        bypassedChecks.add("ACTION_LOCKS");
         metadata.put("bypassedChecks", bypassedChecks);
         return metadata.toJSONString();
     }
@@ -720,15 +721,13 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         approveReqVO.setReason(reqVO.getComment());
         bpmTaskService.approveTask(userId, approveReqVO);
         LocalDateTime now = LocalDateTime.now();
-        approvalSnapshotMapper.updateById(new MesProBatchRecordApprovalSnapshotDO()
+        approvalSnapshotMapper.approveAndClearCurrentBpmTask(new MesProBatchRecordApprovalSnapshotDO()
                 .setId(snapshot.getId())
                 .setApprovalStatus(APPROVAL_STATUS_APPROVED)
                 .setApproveSignatureId(signatureId)
                 .setApprovedBy(userId)
                 .setApprovedAt(now)
-                .setClosedAt(now)
-                .setCurrentBpmTaskId(null)
-                .setCurrentTaskDefinitionKey(null));
+                .setClosedAt(now));
         executionMapper.updateById(new MesProBatchRecordExecutionDO()
                 .setId(execution.getId())
                 .setStatus(EXECUTION_STATUS_APPROVED)

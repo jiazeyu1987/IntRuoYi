@@ -1365,6 +1365,51 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void submitBatchRecordExecution_goldenFingerBypassesPendingReleaseLockOnResubmit() {
+        MesProBatchRecordExecutionDO execution =
+                insertExecution(4, "BRE-GF-RELEASE-LOCK-BYPASS", "BATCH-GF-RELEASE-LOCK-BYPASS");
+        String cellValuesJson = "[{\"rowIndex\":4,\"columnIndex\":5,\"valueType\":\"NUMBER\","
+                + "\"value\":38.1,\"valueDisplay\":\"38.1\"}]";
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(requiredFieldOrdinaryExecutionSnapshotJson())
+                .setCellValuesJson(cellValuesJson)
+                .setCellValuesHash(MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(cellValuesJson))
+                .setSubmittedBy(77L)
+                .setSubmittedAt(LocalDateTime.of(2026, 7, 20, 8, 30))
+                .setClosedAt(LocalDateTime.of(2026, 7, 20, 8, 35)));
+        Long batchExecutionId = 95001L;
+        insertPreReleaseBatchTask(execution, batchExecutionId, 96001L,
+                MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_IN_PROGRESS);
+        releaseTransactionMapper.insert(new MesProEdhrReleaseTransactionDO()
+                .setBatchExecutionId(batchExecutionId)
+                .setReleaseCode("REL-GF-LOCK")
+                .setReleaseStatus(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL));
+        grantGoldenFingerPermission(99L);
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "金手指审批中修改"))
+                .thenReturn(9501L);
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("admin");
+            executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                    .setId(execution.getId())
+                    .setWorkTaskId(8001L)
+                    .setPassword("secret")
+                    .setComment("金手指审批中修改"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "金手指审批中修改");
+        verify(workTaskService, never()).completeFillAndCreateNextFillAfterGoldenFingerSubmit(anyLong(), anyLong());
+        MesProBatchRecordExecutionDO updated = executionMapper.selectById(execution.getId());
+        assertEquals(4, updated.getStatus());
+        assertEquals(99L, updated.getSubmittedBy());
+    }
+
+    @Test
     void submitWithValidatedFillWorkTaskDoesNotRequireExecutionScopeSign() {
         MesProBatchRecordExecutionDO execution =
                 insertExecution(0, "BRE-SUBMIT-WORK-TASK-SIGN", "BATCH-SUBMIT-WORK-TASK-SIGN");
