@@ -52,14 +52,31 @@ class BusinessApprovalPolicyMapperTest extends BaseDbUnitTest {
         assertEquals(2L, disabledPage.getTotal());
     }
 
+    @Test
+    void selectPublishedByActionReturnsAllObjectStatePolicyForConcreteState() {
+        insertPolicy(BusinessApprovalPolicyMode.BPM_REQUIRED, BusinessApprovalPolicy.STATUS_PUBLISHED,
+                BusinessApprovalPolicy.OBJECT_STATE_ALL);
+
+        var policies = policyMapper.selectPublishedByAction(122L, "MES", "ROUTE", "ROUTE_VERSION",
+                "PUBLISH", "READY_TO_PUBLISH");
+
+        assertEquals(1, policies.size());
+        assertEquals(BusinessApprovalPolicy.OBJECT_STATE_ALL, policies.get(0).getObjectState());
+    }
+
     private BusinessApprovalPolicyDO insertPolicy(BusinessApprovalPolicyMode policyMode, String status) {
+        return insertPolicy(policyMode, status, "READY_TO_PUBLISH");
+    }
+
+    private BusinessApprovalPolicyDO insertPolicy(BusinessApprovalPolicyMode policyMode, String status,
+            String objectState) {
         BusinessApprovalPolicyDO policy = BusinessApprovalPolicyDO.builder()
                 .tenantId(122L)
                 .dataDomain("MES")
                 .systemCode("ROUTE")
                 .objectType("ROUTE_VERSION")
                 .actionCode("PUBLISH")
-                .objectState("READY_TO_PUBLISH")
+                .objectState(objectState)
                 .policyMode(policyMode.name())
                 .processDefinitionKey(BusinessApprovalPolicyMode.BPM_REQUIRED.equals(policyMode)
                         ? "mes-route-version-approval-v1" : null)

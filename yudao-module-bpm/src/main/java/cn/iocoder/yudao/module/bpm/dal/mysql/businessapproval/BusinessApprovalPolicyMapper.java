@@ -43,15 +43,19 @@ public interface BusinessApprovalPolicyMapper extends BaseMapperX<BusinessApprov
 
     default List<BusinessApprovalPolicyDO> selectPublishedByAction(Long tenantId, String dataDomain, String systemCode,
             String objectType, String actionCode, String objectState) {
-        return selectList(new QueryWrapperX<BusinessApprovalPolicyDO>()
+        QueryWrapperX<BusinessApprovalPolicyDO> queryWrapper = new QueryWrapperX<BusinessApprovalPolicyDO>()
                 .eq("tenant_id", tenantId)
                 .eq("data_domain", dataDomain)
                 .eq("system_code", systemCode)
                 .eq("object_type", objectType)
                 .eq("action_code", actionCode)
-                .eq("object_state", objectState)
-                .eq("status", BusinessApprovalPolicy.STATUS_PUBLISHED)
-                .orderByDesc("id"));
+                .eq("status", BusinessApprovalPolicy.STATUS_PUBLISHED);
+        if (!BusinessApprovalPolicy.OBJECT_STATE_ALL.equals(objectState)) {
+            queryWrapper.and(wrapper -> wrapper.eq("object_state", objectState)
+                    .or()
+                    .eq("object_state", BusinessApprovalPolicy.OBJECT_STATE_ALL));
+        }
+        return selectList(queryWrapper.orderByDesc("id"));
     }
 
     default BusinessApprovalPolicyDO selectLatestBpmRequiredWithProcessDefinitionKey(Long tenantId, String dataDomain,

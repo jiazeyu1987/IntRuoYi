@@ -70,6 +70,17 @@ class BusinessApprovalPolicyResolveServiceTest {
         assertEquals("mes-route-version-approval-v1", resolution.getProcessDefinitionKey());
     }
 
+    @Test
+    void resolveMatchesAllObjectStatePolicyForConcreteContextState() {
+        BusinessApprovalPolicyResolveService service = new BusinessApprovalPolicyResolveService(List.of(
+                basePolicy().objectState("ALL").build()));
+
+        BusinessApprovalPolicyResolution resolution = service.resolve(baseContext().build());
+
+        assertEquals(BusinessApprovalPolicyMode.BPM_REQUIRED, resolution.getMode());
+        assertEquals("MES_ROUTE_VERSION_PUBLISH", resolution.getEffectExecutorCode());
+    }
+
     static BusinessApprovalContext.BusinessApprovalContextBuilder baseContext() {
         return BusinessApprovalContext.builder()
                 .tenantId(122L)
